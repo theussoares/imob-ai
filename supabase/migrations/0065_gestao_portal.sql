@@ -19,6 +19,15 @@
 -- `pessoa_ref` é a posição na locação, não um dado da pessoa, justamente para
 -- sobreviver à edição do cadastro. O servidor, nunca o navegador, define o par.
 --
+-- Tenant amarrado no banco: o vínculo só aceita usuário do portal DO MESMO tenant
+-- (FK composta `(tenant_id, portal_user_id)` -> `portal_users (tenant_id, id)`, com o
+-- unique index que a FK exige, como a 0064 fez para brokers e properties). Tenant é a
+-- invariante nº 1 do projeto e a service_role ignora RLS: se o servidor errar o
+-- tenant, o banco barra em vez de entregar a locação a uma conta de outra imobiliária.
+-- Também o `papel` dirige o recorte do portal, então o check amarra papel a
+-- pessoa_ref: um bug que gravasse o par errado mostraria ao cliente o recorte de
+-- outro papel.
+--
 -- `encerrada_em` vira coluna (e não fica só em `dados`) porque o cron de
 -- retenção filtra por ela: o índice parcial só carrega as locações encerradas,
 -- que são poucas perto do total. Esta migration só cria a coluna; quem a
@@ -33,15 +42,23 @@
 --
 -- Idempotente. NÃO aplicar sem conferir o banco: develop e produção o dividem.
 
+create unique index if not exists portal_users_tenant_id_id_idx on public.portal_users (tenant_id, id);
+
 create table if not exists public.gestao_portal_vinculos (
   id             uuid primary key default gen_random_uuid(),
   tenant_id      uuid not null references public.tenants(id) on delete cascade,
   locacao_id     text not null,
   papel          text not null check (papel in ('inquilino', 'proprietario', 'fiador')),
   pessoa_ref     text not null check (pessoa_ref ~ '^(locatario|locador|fiador:[0-2])$'),
-  portal_user_id uuid not null references public.portal_users(id) on delete cascade,
+  portal_user_id uuid not null,
   criado_por     text not null,
   created_at     timestamptz not null default now(),
+  foreign key (tenant_id, portal_user_id) references public.portal_users (tenant_id, id) on delete cascade,
+  check (
+    (papel = 'inquilino' and pessoa_ref = 'locatario')
+    or (papel = 'proprietario' and pessoa_ref = 'locador')
+    or (papel = 'fiador' and pessoa_ref like 'fiador:%')
+  ),
   foreign key (tenant_id, locacao_id) references public.gestao_locacoes (tenant_id, id) on delete cascade,
   unique (tenant_id, locacao_id, pessoa_ref)
 );

@@ -32,6 +32,20 @@ describe('0065 — vínculos do portal com a locação do gestão', () => {
     expect(SQL).toMatch(/tenant_id uuid not null references public\.tenants\(id\) on delete cascade/)
   })
 
+  test('vínculo só aceita usuário do portal do mesmo tenant (FK composta + unique index)', () => {
+    expect(SQL).toMatch(
+      /foreign key \(tenant_id, portal_user_id\) references public\.portal_users \(tenant_id, id\) on delete cascade/,
+    )
+    expect(SQL).toMatch(/create unique index if not exists \w+ on public\.portal_users \(tenant_id, id\)/)
+    expect(SQL).not.toMatch(/references public\.portal_users\(id\)/)
+  })
+
+  test('papel e pessoa_ref coerentes entre si', () => {
+    expect(SQL).toMatch(
+      /check \( \(papel = 'inquilino' and pessoa_ref = 'locatario'\) or \(papel = 'proprietario' and pessoa_ref = 'locador'\) or \(papel = 'fiador' and pessoa_ref like 'fiador:%'\) \)/,
+    )
+  })
+
   test('papel e pessoa_ref fechados por check', () => {
     expect(SQL).toMatch(/check \(papel in \('inquilino', 'proprietario', 'fiador'\)\)/)
     expect(SQL).toMatch(/check \(pessoa_ref ~ '\^\(locatario\|locador\|fiador:\[0-2\]\)\$'\)/)
@@ -56,5 +70,6 @@ describe('0065 — vínculos do portal com a locação do gestão', () => {
     expect(rb).toMatch(/drop table if exists public\.gestao_portal_vinculos/)
     expect(rb).toMatch(/drop column if exists visivel_cliente/)
     expect(rb).toMatch(/drop column if exists encerrada_em/)
+    expect(rb).toMatch(/drop index if exists public\.portal_users_tenant_id_id_idx/)
   })
 })
