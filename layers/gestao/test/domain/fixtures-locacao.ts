@@ -1,5 +1,6 @@
 import type { Ator, Estado } from '../../domain/acoes'
-import type { Locacao } from '../../domain/types'
+import type { NovaLocacaoVigente } from '../../domain/acoes-locacao'
+import type { ContratoLocacao, Locacao } from '../../domain/types'
 
 /**
  * Locação mínima e válida para os testes de ação que montam o próprio cenário.
@@ -27,3 +28,34 @@ export const locacaoBase = (): Locacao => ({
 export const estadoCom = (...locacoes: Locacao[]): Estado => ({ processos: [], documentos: [], locacoes })
 
 export const ator: Ator = { nome: 'Paulo' }
+
+export const vazio = (): Estado => estadoCom()
+
+export const contrato = (): ContratoLocacao => ({
+  valor: 2500,
+  diaVencimento: 10,
+  inicio: '2025-03-01',
+  fim: '2026-03-01',
+  reajuste: 'IGP-M',
+  taxaPct: 10,
+})
+
+/** Entrada de `abrirLocacaoVigente`: contrato que já corria antes do sistema. */
+export const vigente = (): NovaLocacaoVigente => ({
+  locador: { nome: 'Ana Souza', cpf: '111.222.333-44' },
+  locatario: { nome: 'Bruno Costa', cpf: '555.666.777-88' },
+  imovelId: 'im-101',
+  imovel: 'Apartamento 12 · Edifício Aurora',
+  corretorId: 'c1',
+  contrato: contrato(),
+})
+
+/** Ativa, na etapa 8, com a vistoria de saída já registrada: pronta para `encerrarLocacao`. */
+export const ativaComVistoriaSaida = (): Locacao => ({
+  ...locacaoBase(),
+  status: 'Ativa',
+  etapa: 8,
+  concluidas: [true, true, true, true, true, true, true, false],
+  contrato: contrato(),
+  vistoriaSaida: { data: '2026-12-01', responsavel: 'Marina Alves', fotos: [], observacao: '' },
+})

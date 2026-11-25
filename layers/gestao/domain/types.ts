@@ -309,6 +309,16 @@ export interface Locacao {
   obs: string
   /** Análise dos dados financeiros do contrato (valor do aluguel e taxa). Cobranças e repasses ficam só com `valores`. */
   analiseFin?: AnaliseFinanceira
+  /**
+   * Etapas (1..8) que não se aplicam a esta locação: o contrato já corria antes do sistema
+   * e elas nunca vão acontecer aqui. Dispensada conta como concluída para o avanço, mas a
+   * tela a mostra como dispensada, não como feita.
+   */
+  dispensadas?: number[]
+  /** ISO yyyy-mm-dd: dia em que a locação foi encerrada, no fuso do painel. */
+  encerradaEm?: string
+  /** ISO yyyy-mm-dd: dia em que os dados pessoais foram expurgados após o prazo de guarda. */
+  expurgadaEm?: string
   arquivado: boolean
 }
 

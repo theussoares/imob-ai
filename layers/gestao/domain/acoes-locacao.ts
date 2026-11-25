@@ -18,7 +18,7 @@ const SO_DIGITOS = (t: string) => t.replace(/\D/g, '')
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const COMPETENCIA = /^\d{4}-(0[1-9]|1[0-2])$/
 
-type Mudanca = { ok: true; locacao: Locacao; acao: string } | { ok: false; erro: string }
+export type Mudanca = { ok: true; locacao: Locacao; acao: string } | { ok: false; erro: string }
 
 function gravar(estado: Estado, id: string, novo: Locacao): Estado {
   return { ...estado, locacoes: estado.locacoes.map((l) => (l.id === id ? novo : l)) }
@@ -28,7 +28,7 @@ function gravar(estado: Estado, id: string, novo: Locacao): Estado {
  * Aplica `fn` e registra o evento. Centraliza «encerrada é só leitura» e o
  * recálculo do status, para nenhuma ação nova esquecer de um dos dois.
  */
-function alterar(estado: Estado, id: string, ator: Ator, quando: string, fn: (l: Locacao) => Mudanca): Resultado {
+export function alterar(estado: Estado, id: string, ator: Ator, quando: string, fn: (l: Locacao) => Mudanca): Resultado {
   const l = estado.locacoes.find((x) => x.id === id)
   if (!l) return { ok: false, erro: MSG_NAO_ENCONTRADA }
   if (locacaoFinal(l.status)) return { ok: false, erro: MSG_FINAL }
@@ -88,6 +88,52 @@ export function abrirLocacao(estado: Estado, d: NovaLocacao, ator: Ator, quando 
   return { ok: true, estado: { ...estado, locacoes: [nova, ...estado.locacoes] } }
 }
 
+/** Etapas que um contrato anterior ao sistema nunca vai cumprir aqui: da análise até o contrato assinado. */
+export const ETAPAS_DISPENSADAS_VIGENTE = [2, 3, 4, 5, 6]
+
+export interface NovaLocacaoVigente {
+  locador: Pessoa
+  locatario: Pessoa
+  imovelId: string
+  imovel: string
+  corretorId: string
+  contrato: ContratoLocacao
+  garantia?: GarantiaLocacao
+}
+
+/**
+ * Cadastra contrato que já estava em vigor antes do sistema. Nasce Ativa, na etapa 8, com 2 a 6
+ * dispensadas, e sem `analiseFin`: a análise financeira é da etapa 7 e o contrato já foi assinado.
+ * Alternativa descartada: abrir a locação e concluir as etapas uma a uma — exigiria documentos e
+ * vistoria que o cliente não tem, e o histórico mostraria etapas cumpridas que nunca aconteceram.
+ */
+export function abrirLocacaoVigente(estado: Estado, d: NovaLocacaoVigente, ator: Ator, quando = agora()): Resultado {
+  if (!d.imovelId.trim()) return { ok: false, erro: 'Informe o imóvel.' }
+  const erro = validarAbertura(d) ?? validarContrato(d.contrato) ?? (d.garantia ? validarGarantia(d.garantia) : null)
+  if (erro) return { ok: false, erro }
+  const nova: Locacao = {
+    id: proximoIdLocacao(estado.locacoes),
+    tipo: 'locacao',
+    locador: { ...d.locador, nome: d.locador.nome.trim() },
+    locatario: { ...d.locatario, nome: d.locatario.nome.trim() },
+    imovelId: d.imovelId,
+    imovel: d.imovel.trim(),
+    corretorId: d.corretorId,
+    status: 'Ativa',
+    updated: quando,
+    etapa: TOTAL_ETAPAS_LOCACAO,
+    concluidas: Array.from({ length: TOTAL_ETAPAS_LOCACAO }, (_, i) => i < TOTAL_ETAPAS_LOCACAO - 1),
+    dispensadas: [...ETAPAS_DISPENSADAS_VIGENTE],
+    contrato: d.contrato,
+    ...(d.garantia && { garantia: garantiaNormalizada(d.garantia) }),
+    cobrancas: [],
+    hist: [{ acao: 'Cadastrou contrato já vigente; etapas 2 a 6 dispensadas: contrato anterior ao sistema', quem: ator.nome, quando }],
+    obs: '',
+    arquivado: false,
+  }
+  return { ok: true, estado: { ...estado, locacoes: [nova, ...estado.locacoes] } }
+}
+
 export interface DadosAberturaLocacao {
   locador: Pessoa
   locatario: Pessoa
@@ -96,16 +142,23 @@ export interface DadosAberturaLocacao {
   corretorId: string
 }
 
+/** Mesmas frases para a abertura editada e para o contrato já vigente: as duas portas gravam os mesmos dados. */
+function validarAbertura(d: Pick<DadosAberturaLocacao, 'locador' | 'locatario' | 'imovel'>): string | null {
+  if (!d.locador.nome.trim()) return 'Informe o locador.'
+  if (!d.locatario.nome.trim()) return 'Informe o locatário.'
+  if (!d.imovel.trim()) return 'Informe o imóvel.'
+  for (const [rot, p] of [['locador', d.locador], ['locatário', d.locatario]] as const) {
+    if (p.cpf.trim() && ![11, 14].includes(SO_DIGITOS(p.cpf).length)) {
+      return `CPF ou CNPJ do ${rot} deve ter 11 ou 14 dígitos.`
+    }
+  }
+  return null
+}
+
 export function salvarAberturaLocacao(estado: Estado, id: string, d: DadosAberturaLocacao, ator: Ator, quando = agora()): Resultado {
   return alterar(estado, id, ator, quando, (l) => {
-    if (!d.locador.nome.trim()) return { ok: false, erro: 'Informe o locador.' }
-    if (!d.locatario.nome.trim()) return { ok: false, erro: 'Informe o locatário.' }
-    if (!d.imovel.trim()) return { ok: false, erro: 'Informe o imóvel.' }
-    for (const [rot, p] of [['locador', d.locador], ['locatário', d.locatario]] as const) {
-      if (p.cpf.trim() && ![11, 14].includes(SO_DIGITOS(p.cpf).length)) {
-        return { ok: false, erro: `CPF ou CNPJ do ${rot} deve ter 11 ou 14 dígitos.` }
-      }
-    }
+    const erro = validarAbertura(d)
+    if (erro) return { ok: false, erro }
     return { ok: true, acao: 'Atualizou os dados da abertura', locacao: { ...l, ...d } }
   })
 }
@@ -113,24 +166,34 @@ export function salvarAberturaLocacao(estado: Estado, id: string, d: DadosAbertu
 /** Teto de fiadores por locação: o contrato-modelo só tem espaço para três. */
 export const MAX_FIADORES = 3
 
+function validarGarantia(d: GarantiaLocacao): string | null {
+  if (d.tipo !== 'Fiador') return null
+  const lista = d.fiadores ?? []
+  if (!lista.length) return 'Cadastre ao menos um fiador.'
+  if (lista.length > MAX_FIADORES) return `No máximo ${MAX_FIADORES} fiadores.`
+  for (const [i, f] of lista.entries()) {
+    const n = i + 1
+    if (!f.nome.trim()) return `Informe o nome do fiador ${n}.`
+    // Diferente de locador/locatário, o CPF do fiador é obrigatório: é ele que identifica quem responde pela dívida.
+    if (![11, 14].includes(SO_DIGITOS(f.cpf).length)) return `CPF ou CNPJ do fiador ${n} deve ter 11 ou 14 dígitos.`
+  }
+  return null
+}
+
+/** Pressupõe `validarGarantia` sem erro: só normaliza (trim) o que já passou. */
+function garantiaNormalizada(d: GarantiaLocacao): GarantiaLocacao {
+  const garantia: GarantiaLocacao = { tipo: d.tipo, detalhe: d.detalhe.trim() }
+  if (d.tipo === 'Fiador') {
+    garantia.fiadores = (d.fiadores ?? []).map((f) => ({ ...f, nome: f.nome.trim(), email: f.email?.trim() }))
+  }
+  return garantia
+}
+
 export function salvarGarantia(estado: Estado, id: string, d: GarantiaLocacao, ator: Ator, quando = agora()): Resultado {
   return alterar(estado, id, ator, quando, (l) => {
-    const garantia: GarantiaLocacao = { tipo: d.tipo, detalhe: d.detalhe.trim() }
-    if (d.tipo === 'Fiador') {
-      const lista = d.fiadores ?? []
-      if (!lista.length) return { ok: false, erro: 'Cadastre ao menos um fiador.' }
-      if (lista.length > MAX_FIADORES) return { ok: false, erro: `No máximo ${MAX_FIADORES} fiadores.` }
-      const fiadores: Pessoa[] = []
-      for (const [i, f] of lista.entries()) {
-        const n = i + 1
-        if (!f.nome.trim()) return { ok: false, erro: `Informe o nome do fiador ${n}.` }
-        // Diferente de locador/locatário, o CPF do fiador é obrigatório: é ele que identifica quem responde pela dívida.
-        if (![11, 14].includes(SO_DIGITOS(f.cpf).length)) return { ok: false, erro: `CPF ou CNPJ do fiador ${n} deve ter 11 ou 14 dígitos.` }
-        fiadores.push({ ...f, nome: f.nome.trim(), email: f.email?.trim() })
-      }
-      garantia.fiadores = fiadores
-    }
-    return { ok: true, acao: `Registrou a garantia (${d.tipo})`, locacao: { ...l, garantia } }
+    const erro = validarGarantia(d)
+    if (erro) return { ok: false, erro }
+    return { ok: true, acao: `Registrou a garantia (${d.tipo})`, locacao: { ...l, garantia: garantiaNormalizada(d) } }
   })
 }
 
@@ -146,17 +209,23 @@ export function salvarVistoria(estado: Estado, id: string, quando: 'entrada' | '
   })
 }
 
+function validarContrato(d: ContratoLocacao): string | null {
+  // `v-model.number` entrega '' (ou null) com o campo apagado, e '' passa em `>= 0`: a taxa viraria 0%.
+  const numero = (n: unknown) => typeof n === 'number' && Number.isFinite(n)
+  if (!numero(d.valor) || !(d.valor > 0)) return 'Informe o valor do aluguel.'
+  if (!numero(d.diaVencimento) || !Number.isInteger(d.diaVencimento) || d.diaVencimento < 1 || d.diaVencimento > 28) {
+    return 'O dia de vencimento deve ficar entre 1 e 28.'
+  }
+  if (!ISO.test(d.inicio) || !ISO.test(d.fim)) return 'Informe o início e o fim do contrato.'
+  if (d.fim <= d.inicio) return 'O fim do contrato deve ser depois do início.'
+  if (!numero(d.taxaPct) || !(d.taxaPct >= 0 && d.taxaPct <= 100)) return 'A taxa da imobiliária deve ficar entre 0 e 100%.'
+  return null
+}
+
 export function salvarContrato(estado: Estado, id: string, d: ContratoLocacao, ator: Ator, quando = agora()): Resultado {
   return alterar(estado, id, ator, quando, (l) => {
-    // `v-model.number` entrega '' (ou null) com o campo apagado, e '' passa em `>= 0`: a taxa viraria 0%.
-    const numero = (n: unknown) => typeof n === 'number' && Number.isFinite(n)
-    if (!numero(d.valor) || !(d.valor > 0)) return { ok: false, erro: 'Informe o valor do aluguel.' }
-    if (!numero(d.diaVencimento) || !Number.isInteger(d.diaVencimento) || d.diaVencimento < 1 || d.diaVencimento > 28) {
-      return { ok: false, erro: 'O dia de vencimento deve ficar entre 1 e 28.' }
-    }
-    if (!ISO.test(d.inicio) || !ISO.test(d.fim)) return { ok: false, erro: 'Informe o início e o fim do contrato.' }
-    if (d.fim <= d.inicio) return { ok: false, erro: 'O fim do contrato deve ser depois do início.' }
-    if (!numero(d.taxaPct) || !(d.taxaPct >= 0 && d.taxaPct <= 100)) return { ok: false, erro: 'A taxa da imobiliária deve ficar entre 0 e 100%.' }
+    const erro = validarContrato(d)
+    if (erro) return { ok: false, erro }
     return { ok: true, acao: 'Salvou os dados do contrato', locacao: { ...l, contrato: d } }
   })
 }
@@ -181,7 +250,7 @@ export function gerarCobranca(estado: Estado, id: string, competencia: string, a
   })
 }
 
-function naCobranca(l: Locacao, cobrancaId: string, fn: (c: Cobranca) => Cobranca | string): Mudanca & { competencia?: string } {
+export function naCobranca(l: Locacao, cobrancaId: string, fn: (c: Cobranca) => Cobranca | string): Mudanca & { competencia?: string } {
   const c = l.cobrancas.find((x) => x.id === cobrancaId)
   if (!c) return { ok: false, erro: 'Cobrança não encontrada.' }
   const r = fn(c)
@@ -190,7 +259,7 @@ function naCobranca(l: Locacao, cobrancaId: string, fn: (c: Cobranca) => Cobranc
 }
 
 /** Hoje (ISO) no fuso do painel, tirado do rótulo `dd/mm/aaaa hh:mm` que o servidor/mock já passa. */
-const hojeDe = (quando: string): string => {
+export const hojeDe = (quando: string): string => {
   const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(quando)
   return m ? `${m[3]}-${m[2]}-${m[1]}` : ''
 }
@@ -328,7 +397,7 @@ export function encerrarLocacao(estado: Estado, id: string, ator: Ator, quando =
     return {
       ok: true,
       acao: 'Encerrou a locação',
-      locacao: { ...l, status: 'Encerrada', concluidas: l.concluidas.map(() => true) },
+      locacao: { ...l, status: 'Encerrada', concluidas: l.concluidas.map(() => true), encerradaEm: hojeDe(quando) },
     }
   })
 }
