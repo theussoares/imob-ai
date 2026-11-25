@@ -98,7 +98,8 @@ export function competenciasDisponiveis(locacoes: Locacao[]): string[] {
   return [...new Set(locacoes.flatMap((l) => l.cobrancas.map((c) => c.competencia)))].sort().reverse()
 }
 
-const repassado = (c: Cobranca) => (c.repasse ? (c.repasse.feito ? (c.repasse.repassado ?? c.repasse.valor) : (c.repasse.repassado ?? 0)) : 0)
+/** Quanto já foi repassado ao proprietário nesta cobrança (o Portal reusa, para não refazer a conta). */
+export const repassado = (c: Cobranca) => (c.repasse ? (c.repasse.feito ? (c.repasse.repassado ?? c.repasse.valor) : (c.repasse.repassado ?? 0)) : 0)
 
 /**
  * Cobranças de todas as locações, opcionalmente de uma competência. Situação, encargos e saldo vêm de
