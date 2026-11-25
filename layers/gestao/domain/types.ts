@@ -17,6 +17,7 @@ export type PermChave =
   | 'juridico'
   | 'arquivar'
   | 'valores'
+  | 'cobrancasAluguel'
   | 'financeiroLivre'
   | 'consulta'
   | 'auditoria'
