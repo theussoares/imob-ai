@@ -62,4 +62,28 @@ describe('fila de cobranças do Financeiro', () => {
   test('sem locações, os três grupos vêm vazios', () => {
     expect(filaCobrancas([])).toEqual({ semBoleto: [], segundaVia: [], comprovantes: [] })
   })
+
+  test('locação em «Contrato e aluguel» com cobrança sem boleto aparece em semBoleto', () => {
+    const D = loc('L-D', 'Casa D', [cb('2026-11')], { status: 'Contrato e aluguel' })
+    expect(filaCobrancas([D]).semBoleto.map((i) => i.locacaoId)).toEqual(['L-D'])
+  })
+
+  test('segundaVia e comprovantes saem ordenados por vencimento, mesmo com a entrada fora de ordem', () => {
+    const pedido = { pedidoEm: 'p', pedidoPor: 'Bia' }
+    const E = loc('L-E', 'Casa E', [
+      cb('2026-12', { boleto, segundaVia: pedido, comprovantesCliente: [pendente('cc-d')] }),
+      cb('2026-09', { boleto, segundaVia: pedido, comprovantesCliente: [pendente('cc-s')] }),
+      cb('2026-11', { boleto, segundaVia: pedido, comprovantesCliente: [pendente('cc-n')] }),
+    ])
+    const f = filaCobrancas([E])
+    expect(f.segundaVia.map((i) => i.competencia)).toEqual(['2026-09', '2026-11', '2026-12'])
+    expect(f.comprovantes.map((i) => i.comprovanteId)).toEqual(['cc-s', 'cc-n', 'cc-d'])
+  })
+
+  test('cobrança sem boleto e com segunda via pedida aparece nos dois grupos', () => {
+    const F = loc('L-F', 'Casa F', [cb('2026-11', { segundaVia: { pedidoEm: 'p', pedidoPor: 'Bia' } })])
+    const f = filaCobrancas([F])
+    expect(f.semBoleto.map((i) => i.cobrancaId)).toEqual(['cb-2026-11'])
+    expect(f.segundaVia.map((i) => i.cobrancaId)).toEqual(['cb-2026-11'])
+  })
 })

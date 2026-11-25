@@ -1,4 +1,4 @@
-import { situacaoCobranca } from './cobranca'
+import { locacaoFinal } from './locacao-status'
 import type { Cobranca, Locacao } from './types'
 
 export interface ItemFila {
@@ -20,14 +20,19 @@ export interface FilaCobrancas {
 }
 
 /**
- * «Paga» sai de `situacaoCobranca`, que só olha `pago`; o `hoje` só decide entre
- * atrasada e aberta, e aqui os dois pesam igual. Passar o próprio vencimento evita
- * criar um parâmetro de data na fila só para uma distinção que ela não usa.
+ * Mesma regra de `situacaoCobranca` para 'paga' (`pago` preenchido). Não chamo a função
+ * porque ela exige um `hoje` que só serve para separar atrasada de aberta, e a fila não
+ * distingue as duas; `cobranca.ts` não exporta um predicado só de "paga".
  */
-const paga = (c: Cobranca): boolean => situacaoCobranca(c, c.vencimento) === 'paga'
+const paga = (c: Cobranca): boolean => !!c.pago
 
-/** Locação arquivada ou encerrada é só consulta: nada nela está esperando o Financeiro. */
-const viva = (l: Locacao): boolean => !l.arquivado && l.status !== 'Encerrada'
+/**
+ * Entra toda locação que não é arquivada nem está em status final. Não comparo com
+ * `status === 'Ativa'`: `gerarCobranca` já funciona na etapa «Contrato e aluguel», e a
+ * primeira cobrança dessa fase também precisa de boleto. Fixar «Ativa» a esconderia do
+ * Financeiro justo quando o primeiro boleto está pendente.
+ */
+const viva = (l: Locacao): boolean => !l.arquivado && !locacaoFinal(l.status)
 
 const porVencimento = (a: ItemFila, b: ItemFila): number => a.vencimento.localeCompare(b.vencimento)
 
@@ -42,6 +47,7 @@ export function filaCobrancas(locacoes: Locacao[]): FilaCobrancas {
         locacaoId: l.id, imovel: l.imovel, locatario: l.locatario.nome,
         cobrancaId: c.id, competencia: c.competencia, vencimento: c.vencimento,
       }
+      // Os grupos são independentes: sem boleto e com segunda via pedida aparece nos dois.
       if (!c.boleto) fila.semBoleto.push(item)
       if (c.segundaVia) fila.segundaVia.push({ ...item, desde: c.segundaVia.pedidoEm })
       for (const cc of c.comprovantesCliente ?? []) {
