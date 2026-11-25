@@ -1,0 +1,262 @@
+import { describe, expect, test, vi } from 'vitest'
+import { abrirLocacao } from '~~/layers/gestao/domain/acoes-locacao'
+import { matrizPadrao } from '~~/layers/gestao/domain/permissions'
+import type { Locacao, Perfil } from '~~/layers/gestao/domain/types'
+import type { PortalUser } from '~~/shared/models/portal'
+import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
+import { papelDaPessoa } from '~~/server/mappers/gestao-portal-vinculo'
+import { listarAcessos, liberarAcesso, revogarAcesso, type DepsPortal } from '~~/server/utils/gestao-portal-acesso'
+import { fakeSupabase, hadEq, type RecordedCall } from '../helpers/fake-supabase'
+
+/**
+ * Sem rede: `convidarClientePortal` e o envio do aviso entram por `DepsPortal`. O que se
+ * afirma aqui é a regra de quem pode ganhar acesso, a que token/convite isso leva e que
+ * nada do portal escapa do tenant da sessão.
+ */
+
+const T = 'tenant-1'
+const IMOVEL = '22222222-2222-4222-8222-222222222222'
+const BROKER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const PU = 'pppppppp-pppp-4ppp-8ppp-pppppppppppp'
+const VINC = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const MSG_SEM_EMAIL = 'Cadastre o e-mail para liberar o acesso.'
+
+function locacao(extra: Partial<Locacao> = {}): Locacao {
+  const r = abrirLocacao({ processos: [], documentos: [], locacoes: [] }, { locador: 'Ana', locatario: 'Bruno', imovelId: IMOVEL, imovel: 'Casa 1', corretorId: BROKER }, { nome: 'C' }, '17/11/2026 10:00')
+  if (!r.ok) throw new Error(r.erro)
+  return { ...r.estado.locacoes[0]!, ...extra }
+}
+
+const comEmail = (l: Locacao): Locacao => ({
+  ...l,
+  locatario: { nome: 'Bruno Lima', cpf: '111.111.111-11', telefone: '11999990000', email: 'Bruno@Ex.com' },
+  locador: { nome: 'Ana Souza', cpf: '222.222.222-22', email: 'ana@ex.com' },
+})
+
+const linhaLoc = (l: Locacao) => ({ ...toLocacaoRow(l, T), versao: 1, updated_at: '2026-11-17T10:00:00Z' })
+
+const linhaVinc = (o: Partial<Record<string, string>> = {}) => ({
+  id: VINC, tenant_id: T, locacao_id: 'L-2026-0001', papel: 'inquilino', pessoa_ref: 'locatario', portal_user_id: PU, criado_por: 'u1', created_at: '2026-11-25T10:00:00Z', ...o,
+})
+
+const linhaPU = (o: Record<string, unknown> = {}) => ({
+  id: PU, tenant_id: T, user_id: 'auth-1', name: 'Bruno Lima', email: 'bruno@ex.com', doc: '111.111.111-11', phone: '11999990000', active: true, access_confirmed_at: null, first_login_at: null, created_at: '2026-11-01T10:00:00Z', ...o,
+})
+
+function ctx(results: Parameters<typeof fakeSupabase>[0], perfil: Perfil = 'dono') {
+  const { client, calls } = fakeSupabase(results)
+  const c = {
+    membro: { id: 'm1', userId: 'u1', tenantId: T, nome: 'Fulano', perfil, brokerId: null },
+    tenant: { id: T, slug: 't', name: 'Imob', email: 'contato@imob.com' },
+    sessao: { perfil, nome: 'Fulano', corretorId: null },
+    matriz: matrizPadrao(),
+    db: client,
+  } as never
+  return { c, calls }
+}
+
+function deps(over: Partial<DepsPortal> = {}) {
+  const convidar = vi.fn(async () => ({ cliente: { id: PU, name: 'Bruno Lima', email: 'bruno@ex.com' } as PortalUser }))
+  const avisarAcesso = vi.fn(async () => {})
+  return { d: { convidar, avisarAcesso, ...over } as DepsPortal, convidar, avisarAcesso }
+}
+
+const status = async (p: Promise<unknown>) => ((await p.then(() => null, (e) => e)) as { statusCode?: number; statusMessage?: string } | null)
+const em = (calls: RecordedCall[], table: string, method: string) => calls.filter((x) => x.table === table && x.method === method)
+
+describe('listar: bloqueio e recorte', () => {
+  test('pessoa sem e-mail aparece bloqueada com a frase do brief', async () => {
+    const { c } = ctx({ gestao_locacoes: { data: linhaLoc(locacao()), error: null }, gestao_portal_vinculos: { data: [], error: null } })
+    const acessos = await listarAcessos(c, 'L-2026-0001')
+    expect(acessos.map((a) => [a.pessoaRef, a.papel, a.motivoBloqueio])).toEqual([
+      ['locatario', 'inquilino', MSG_SEM_EMAIL],
+      ['locador', 'proprietario', MSG_SEM_EMAIL],
+    ])
+  })
+
+  test('trocar o e-mail da locação depois de liberar não muda o acesso mostrado', async () => {
+    const l = comEmail(locacao())
+    l.locatario = { ...l.locatario, email: 'novo@ex.com' }
+    const { c } = ctx({
+      gestao_locacoes: { data: linhaLoc(l), error: null },
+      gestao_portal_vinculos: { data: [linhaVinc()], error: null },
+      portal_users: { data: [linhaPU()], error: null },
+    })
+    const loc = (await listarAcessos(c, 'L-2026-0001')).find((a) => a.pessoaRef === 'locatario')!
+    expect(loc).toMatchObject({ vinculoId: VINC, email: 'bruno@ex.com', motivoBloqueio: null })
+  })
+
+  test('fiadores entram como fiador:n, na ordem da garantia', async () => {
+    const l = comEmail(locacao({ garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'F0', cpf: '1', email: 'f0@ex.com' }, { nome: 'F1', cpf: '2' }] } }))
+    const { c } = ctx({ gestao_locacoes: { data: linhaLoc(l), error: null }, gestao_portal_vinculos: { data: [], error: null } })
+    const a = await listarAcessos(c, 'L-2026-0001')
+    expect(a.filter((x) => x.papel === 'fiador').map((x) => [x.pessoaRef, x.motivoBloqueio])).toEqual([['fiador:0', null], ['fiador:1', MSG_SEM_EMAIL]])
+  })
+})
+
+describe('liberar', () => {
+  test('sem e-mail: 422 com a mesma frase, sem convite nem vínculo', async () => {
+    const { c, calls } = ctx({ gestao_locacoes: { data: linhaLoc(locacao()), error: null }, gestao_portal_vinculos: { data: [], error: null } })
+    const { d, convidar } = deps()
+    const e = await status(liberarAcesso(c, 'L-2026-0001', 'locatario', d))
+    expect(e).toMatchObject({ statusCode: 422, statusMessage: MSG_SEM_EMAIL })
+    expect(convidar).not.toHaveBeenCalled()
+    expect(em(calls, 'gestao_portal_vinculos', 'insert')).toHaveLength(0)
+  })
+
+  test('e-mail sem portal_user: convida com os dados da pessoa e grava o vínculo com papel derivado', async () => {
+    const { c, calls } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc(), error: null }, { data: [linhaVinc()], error: null }],
+      portal_users: [{ data: null, error: null }, { data: [linhaPU()], error: null }],
+    })
+    const { d, convidar, avisarAcesso } = deps()
+    const r = await liberarAcesso(c, 'L-2026-0001', 'locatario', d)
+    expect(convidar).toHaveBeenCalledWith({ name: 'Bruno Lima', email: 'bruno@ex.com', doc: '111.111.111-11', phone: '11999990000' })
+    expect(avisarAcesso).not.toHaveBeenCalled()
+    expect(em(calls, 'gestao_portal_vinculos', 'insert')[0]!.args[0]).toEqual({
+      tenant_id: T, locacao_id: 'L-2026-0001', papel: 'inquilino', pessoa_ref: 'locatario', portal_user_id: PU, criado_por: 'u1',
+    })
+    expect(r.find((a) => a.pessoaRef === 'locatario')!.vinculoId).toBe(VINC)
+  })
+
+  test('e-mail que já é portal_user com conta: não convida, só avisa, e grava o vínculo', async () => {
+    const { c, calls } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc({ papel: 'proprietario', pessoa_ref: 'locador' }), error: null }, { data: [], error: null }],
+      portal_users: { data: linhaPU({ name: 'Ana Souza', email: 'ana@ex.com' }), error: null },
+    })
+    const { d, convidar, avisarAcesso } = deps()
+    await liberarAcesso(c, 'L-2026-0001', 'locador', d)
+    expect(convidar).not.toHaveBeenCalled()
+    expect(avisarAcesso).toHaveBeenCalledWith({ nome: 'Ana Souza', email: 'ana@ex.com' })
+    expect(em(calls, 'gestao_portal_vinculos', 'insert')[0]!.args[0]).toMatchObject({ papel: 'proprietario', pessoa_ref: 'locador', portal_user_id: PU })
+  })
+
+  test('mesma pessoa em outra locação, como fiador: reaproveita o portal_user, novo vínculo', async () => {
+    const l = locacao({ id: 'L-2026-0002', garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'Bruno Lima', cpf: '1', email: 'bruno@ex.com' }] } })
+    const { c, calls } = ctx({
+      gestao_locacoes: { data: linhaLoc(l), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc({ locacao_id: 'L-2026-0002', papel: 'fiador', pessoa_ref: 'fiador:0' }), error: null }, { data: [], error: null }],
+      portal_users: { data: linhaPU(), error: null },
+    })
+    const { d, convidar } = deps()
+    await liberarAcesso(c, 'L-2026-0002', 'fiador:0', d)
+    expect(convidar).not.toHaveBeenCalled()
+    expect(em(calls, 'portal_users', 'insert')).toHaveLength(0)
+    expect(em(calls, 'gestao_portal_vinculos', 'insert')[0]!.args[0]).toMatchObject({ locacao_id: 'L-2026-0002', papel: 'fiador', pessoa_ref: 'fiador:0', portal_user_id: PU })
+  })
+
+  test('convite recusado com 409 (e-mail de membro do painel): a frase sobe e nada é gravado', async () => {
+    const { c, calls } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: { data: [], error: null },
+      portal_users: { data: null, error: null },
+    })
+    const frase = 'Este e-mail não pode receber acesso de cliente. Peça ao cliente um endereço pessoal.'
+    const { d } = deps({ convidar: async () => { throw Object.assign(new Error(frase), { statusCode: 409, statusMessage: frase }) } })
+    const e = await status(liberarAcesso(c, 'L-2026-0001', 'locatario', d))
+    expect(e).toMatchObject({ statusCode: 409, statusMessage: frase })
+    expect(em(calls, 'gestao_portal_vinculos', 'insert')).toHaveLength(0)
+  })
+
+  test('pessoa que já tem vínculo: 409 antes de convidar ou avisar', async () => {
+    const { c } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: { data: [linhaVinc()], error: null },
+      portal_users: { data: [linhaPU()], error: null },
+    })
+    const { d, convidar, avisarAcesso } = deps()
+    expect((await status(liberarAcesso(c, 'L-2026-0001', 'locatario', d)))?.statusCode).toBe(409)
+    expect(convidar).not.toHaveBeenCalled()
+    expect(avisarAcesso).not.toHaveBeenCalled()
+  })
+
+  test('corrida: unique violado no insert vira 409, não 500', async () => {
+    const { c } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: null, error: { code: '23505', message: 'dup' } }],
+      portal_users: { data: linhaPU(), error: null },
+    })
+    const { d } = deps()
+    expect((await status(liberarAcesso(c, 'L-2026-0001', 'locatario', d)))?.statusCode).toBe(409)
+  })
+
+  test('fiador que não existe na garantia: 404', async () => {
+    const { c } = ctx({ gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null }, gestao_portal_vinculos: { data: [], error: null } })
+    const { d, convidar } = deps()
+    expect((await status(liberarAcesso(c, 'L-2026-0001', 'fiador:2', d)))?.statusCode).toBe(404)
+    expect(convidar).not.toHaveBeenCalled()
+  })
+
+  test('falha no envio do aviso não desfaz o vínculo', async () => {
+    const { c, calls } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc(), error: null }, { data: [linhaVinc()], error: null }],
+      portal_users: [{ data: linhaPU(), error: null }, { data: [linhaPU()], error: null }],
+    })
+    const { d } = deps({ avisarAcesso: async () => { throw new Error('smtp') } })
+    await expect(liberarAcesso(c, 'L-2026-0001', 'locatario', d)).resolves.toBeDefined()
+    expect(em(calls, 'gestao_portal_vinculos', 'insert')).toHaveLength(1)
+  })
+})
+
+describe('revogar', () => {
+  test('apaga só o vínculo, escopado por tenant e locação; o portal_user continua', async () => {
+    const { c, calls } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [{ id: VINC }], error: null }, { data: [], error: null }],
+    })
+    await revogarAcesso(c, 'L-2026-0001', VINC)
+    const del = calls.filter((x) => x.method === 'delete')
+    expect(del.map((x) => x.table)).toEqual(['gestao_portal_vinculos'])
+    const eqs = calls.filter((x) => x.table === 'gestao_portal_vinculos' && x.method === 'eq').map((x) => x.args)
+    expect(eqs).toEqual(expect.arrayContaining([['tenant_id', T], ['locacao_id', 'L-2026-0001'], ['id', VINC]]))
+  })
+
+  test('vínculo de outra locação ou inexistente: 404', async () => {
+    const { c } = ctx({ gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null }, gestao_portal_vinculos: { data: [], error: null } })
+    expect((await status(revogarAcesso(c, 'L-2026-0001', VINC)))?.statusCode).toBe(404)
+  })
+
+  test('id de vínculo que não é uuid: 404 sem tocar no banco', async () => {
+    const { c, calls } = ctx({})
+    expect((await status(revogarAcesso(c, 'L-2026-0001', "x'; drop")))?.statusCode).toBe(404)
+    expect(calls).toHaveLength(0)
+  })
+})
+
+describe('permissão e escopo', () => {
+  test('perfil sem `convidar` recebe 403 em tudo, sem tocar no banco', async () => {
+    const { c, calls } = ctx({}, 'corretor')
+    const { d } = deps()
+    expect((await status(listarAcessos(c, 'L-2026-0001')))?.statusCode).toBe(403)
+    expect((await status(liberarAcesso(c, 'L-2026-0001', 'locatario', d)))?.statusCode).toBe(403)
+    expect((await status(revogarAcesso(c, 'L-2026-0001', VINC)))?.statusCode).toBe(403)
+    expect(calls).toHaveLength(0)
+  })
+
+  test('locação que não existe no tenant: 404', async () => {
+    const { c } = ctx({ gestao_locacoes: { data: null, error: null } })
+    expect((await status(listarAcessos(c, 'L-2026-0009')))?.statusCode).toBe(404)
+  })
+
+  test('toda leitura/escrita em gestao_portal_vinculos e portal_users leva tenant_id no where', async () => {
+    const { c, calls } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc(), error: null }, { data: [linhaVinc()], error: null }],
+      portal_users: [{ data: linhaPU(), error: null }, { data: [linhaPU()], error: null }],
+    })
+    await liberarAcesso(c, 'L-2026-0001', 'locatario', deps().d)
+    expect(hadEq(calls, 'gestao_portal_vinculos', 'tenant_id')).toBe(true)
+    expect(hadEq(calls, 'portal_users', 'tenant_id')).toBe(true)
+    const porTabela = (t: string) => calls.filter((x) => x.table === t && x.method === 'select').length
+    const comTenant = (t: string) => calls.filter((x) => x.table === t && x.method === 'eq' && x.args[0] === 'tenant_id').length
+    expect(comTenant('gestao_portal_vinculos')).toBeGreaterThanOrEqual(porTabela('gestao_portal_vinculos') - 1) // o select do insert não tem where
+    expect(comTenant('portal_users')).toBeGreaterThanOrEqual(porTabela('portal_users'))
+  })
+})
+
+test('papelDaPessoa', () => {
+  expect([papelDaPessoa('locatario'), papelDaPessoa('locador'), papelDaPessoa('fiador:1')]).toEqual(['inquilino', 'proprietario', 'fiador'])
+})

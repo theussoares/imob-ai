@@ -1,0 +1,93 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from '~~/shared/types/database.types'
+import type { PortalUser } from '~~/shared/models/portal'
+import { toVinculoPortal, type VinculoPortal } from '~~/server/mappers/gestao-portal-vinculo'
+import { toPortalUserModel } from '~~/server/mappers/portal-user.mapper'
+
+type Client = SupabaseClient<Database>
+
+const COLUNAS_CLIENTE = 'id, tenant_id, user_id, name, email, doc, phone, active, access_confirmed_at, first_login_at, last_recovery_at, created_at, updated_at'
+const COLUNAS = 'id, tenant_id, locacao_id, papel, pessoa_ref, portal_user_id, criado_por, created_at'
+
+/**
+ * Vínculos entre uma pessoa da locação e um cliente do portal (`gestao_portal_vinculos`, 0065).
+ *
+ * O client é a service_role (`ctx.db`): a tabela não tem policy para ninguém, então o
+ * único filtro de tenant é o `eq('tenant_id', …)` de cada query abaixo.
+ */
+
+function falha(error: { message?: string }, o: string): never {
+  throw createError({ statusCode: 500, statusMessage: `Falha ao ${o} o acesso à Área do Cliente: ${error.message ?? 'erro'}` })
+}
+
+/** Unique `(tenant_id, locacao_id, pessoa_ref)` violado: a pessoa já tinha acesso nesta locação. */
+export async function criarVinculo(
+  db: Client,
+  tenantId: string,
+  v: Omit<VinculoPortal, 'id' | 'criadoEm'>,
+): Promise<VinculoPortal | 'duplicado'> {
+  const { data, error } = await db
+    .from('gestao_portal_vinculos')
+    .insert({
+      tenant_id: tenantId,
+      locacao_id: v.locacaoId,
+      papel: v.papel,
+      pessoa_ref: v.pessoaRef,
+      portal_user_id: v.portalUserId,
+      criado_por: v.criadoPor,
+    })
+    .select(COLUNAS)
+    .single()
+  if ((error as { code?: string } | null)?.code === '23505') return 'duplicado'
+  if (error) falha(error, 'liberar')
+  return toVinculoPortal(data!)
+}
+
+/** `locacaoId` no where: um vínculo de outra locação do mesmo tenant não é apagável por esta rota. */
+export async function removerVinculo(db: Client, tenantId: string, locacaoId: string, vinculoId: string): Promise<boolean> {
+  const { data, error } = await db
+    .from('gestao_portal_vinculos')
+    .delete()
+    .eq('tenant_id', tenantId)
+    .eq('locacao_id', locacaoId)
+    .eq('id', vinculoId)
+    .select('id')
+  if (error) falha(error, 'revogar')
+  return (data?.length ?? 0) > 0
+}
+
+export async function listarVinculosDaLocacao(db: Client, tenantId: string, locacaoId: string): Promise<VinculoPortal[]> {
+  const { data, error } = await db
+    .from('gestao_portal_vinculos')
+    .select(COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('locacao_id', locacaoId)
+    .order('created_at', { ascending: true })
+  if (error) falha(error, 'listar')
+  return (data ?? []).map(toVinculoPortal)
+}
+
+export async function listarVinculosDoCliente(db: Client, tenantId: string, portalUserId: string): Promise<VinculoPortal[]> {
+  const { data, error } = await db
+    .from('gestao_portal_vinculos')
+    .select(COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('portal_user_id', portalUserId)
+    .order('created_at', { ascending: true })
+  if (error) falha(error, 'listar')
+  return (data ?? []).map(toVinculoPortal)
+}
+
+/** Cliente do portal deste tenant pelo e-mail (já normalizado). `null` se não há cadastro. */
+export async function buscarClientePorEmail(db: Client, tenantId: string, email: string): Promise<PortalUser | null> {
+  const { data, error } = await db.from('portal_users').select(COLUNAS_CLIENTE).eq('tenant_id', tenantId).eq('email', email).maybeSingle()
+  if (error) falha(error, 'buscar')
+  return data ? toPortalUserModel(data) : null
+}
+
+export async function listarClientesPorIds(db: Client, tenantId: string, ids: string[]): Promise<PortalUser[]> {
+  if (!ids.length) return []
+  const { data, error } = await db.from('portal_users').select(COLUNAS_CLIENTE).eq('tenant_id', tenantId).in('id', ids)
+  if (error) falha(error, 'listar')
+  return (data ?? []).map(toPortalUserModel)
+}
