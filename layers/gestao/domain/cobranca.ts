@@ -66,6 +66,20 @@ export function situacaoCobranca(c: Cobranca, hoje: string): SituacaoCobranca {
   return diasEntre(hoje, c.vencimento) < 0 ? 'atrasada' : 'aberta'
 }
 
+/** O que o cliente vê: a situação da cobrança, ou «em conferência» enquanto o comprovante dele espera decisão. */
+export type SituacaoCliente = SituacaoCobranca | 'em-conferencia'
+
+/**
+ * Só para a Área do Cliente. `situacaoCobranca` NÃO muda com o comprovante: o Financeiro e os avisos
+ * seguem tratando a cobrança como devida até alguém conferir; senão um arquivo enviado sem checagem
+ * esconderia uma cobrança em atraso do painel.
+ */
+export function situacaoParaCliente(c: Cobranca, hoje: string): SituacaoCliente {
+  const s = situacaoCobranca(c, hoje)
+  if (s !== 'paga' && c.comprovantesCliente?.some((x) => x.estado === 'pendente')) return 'em-conferencia'
+  return s
+}
+
 export interface Devido {
   situacao: SituacaoCobranca
   valorOriginal: number

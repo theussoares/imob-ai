@@ -291,6 +291,26 @@ export interface PedidoSegundaVia {
   pedidoPor: string
 }
 
+export type EstadoComprovanteCliente = 'pendente' | 'aceito' | 'recusado'
+
+/** Comprovante que o cliente enviou pela Área do Cliente; só vira pagamento quando a imobiliária aceita. */
+export interface ComprovanteCliente {
+  id: string
+  documentoId: string
+  nome: string
+  /** o que o cliente diz ter pago; o valor lançado é o que quem aceita confirma */
+  valor: number
+  /** ISO yyyy-mm-dd */
+  data: string
+  enviadoEm: string
+  enviadoPor: string
+  estado: EstadoComprovanteCliente
+  /** motivo da recusa */
+  motivo?: string
+  decididoPor?: string
+  decididoEm?: string
+}
+
 export interface Cobranca {
   id: string
   /** mês de ocupação, AAAA-MM */
@@ -305,6 +325,7 @@ export interface Cobranca {
   repasse?: Repasse
   boleto?: BoletoCobranca
   segundaVia?: PedidoSegundaVia
+  comprovantesCliente?: ComprovanteCliente[]
 }
 
 export interface Locacao {

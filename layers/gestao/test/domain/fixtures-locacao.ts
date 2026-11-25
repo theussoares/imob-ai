@@ -108,3 +108,15 @@ export const cob = (r: Resultado, id?: string): Cobranca => {
   if (!c) throw new Error('cobrança não encontrada')
   return c
 }
+
+/** Cobrança de 2026-11 com boleto, vencida em 2026-11-10: para os testes que enviam em `25/11/2026`. */
+export const comBoletoNovembro = (): Estado => comCobrancas(cobrancaDe('2026-11', { boleto: boletoPronto() }))
+/** `comBoletoNovembro` com o comprovante `cc-1` do cliente aguardando conferência. */
+export const comComprovantePendente = (): Estado =>
+  comCobrancas(cobrancaDe('2026-11', {
+    boleto: boletoPronto(),
+    comprovantesCliente: [{
+      id: 'cc-1', documentoId: DOC, nome: 'pix.png', valor: 1500, data: '2026-11-24',
+      enviadoEm: '25/11/2026 10:00', enviadoPor: cliente.nome, estado: 'pendente',
+    }],
+  }))
