@@ -4,7 +4,7 @@ import { pendenciasEtapaLocacao } from './locacao-requisitos.ts'
 import { locacaoFinal, statusPorEtapa, TOTAL_ETAPAS_LOCACAO } from './locacao-status.ts'
 import { requisitoPorChave } from './requisitos.ts'
 import { aplicarPagamento, totalPago, validarPagamento, type DadosPagamento } from './cobranca.ts'
-import type { CategoriaDocumento, Cobranca, ContratoLocacao, Documento, Locacao, Pessoa, TipoGarantia, Vistoria } from './types'
+import type { CategoriaDocumento, Cobranca, ContratoLocacao, Documento, GarantiaLocacao, Locacao, Pessoa, Vistoria } from './types'
 
 /**
  * Transições da locação, puras como as da venda (`acoes.ts`): recebem o estado e
@@ -110,12 +110,28 @@ export function salvarAberturaLocacao(estado: Estado, id: string, d: DadosAbertu
   })
 }
 
-export function salvarGarantia(estado: Estado, id: string, d: { tipo: TipoGarantia; detalhe: string }, ator: Ator, quando = agora()): Resultado {
-  return alterar(estado, id, ator, quando, (l) => ({
-    ok: true,
-    acao: `Registrou a garantia (${d.tipo})`,
-    locacao: { ...l, garantia: { tipo: d.tipo, detalhe: d.detalhe.trim() } },
-  }))
+/** Teto de fiadores por locação: o contrato-modelo só tem espaço para três. */
+export const MAX_FIADORES = 3
+
+export function salvarGarantia(estado: Estado, id: string, d: GarantiaLocacao, ator: Ator, quando = agora()): Resultado {
+  return alterar(estado, id, ator, quando, (l) => {
+    const garantia: GarantiaLocacao = { tipo: d.tipo, detalhe: d.detalhe.trim() }
+    if (d.tipo === 'Fiador') {
+      const lista = d.fiadores ?? []
+      if (!lista.length) return { ok: false, erro: 'Cadastre ao menos um fiador.' }
+      if (lista.length > MAX_FIADORES) return { ok: false, erro: `No máximo ${MAX_FIADORES} fiadores.` }
+      const fiadores: Pessoa[] = []
+      for (const [i, f] of lista.entries()) {
+        const n = i + 1
+        if (!f.nome.trim()) return { ok: false, erro: `Informe o nome do fiador ${n}.` }
+        // Diferente de locador/locatário, o CPF do fiador é obrigatório: é ele que identifica quem responde pela dívida.
+        if (![11, 14].includes(SO_DIGITOS(f.cpf).length)) return { ok: false, erro: `CPF ou CNPJ do fiador ${n} deve ter 11 ou 14 dígitos.` }
+        fiadores.push({ ...f, nome: f.nome.trim(), email: f.email?.trim() })
+      }
+      garantia.fiadores = fiadores
+    }
+    return { ok: true, acao: `Registrou a garantia (${d.tipo})`, locacao: { ...l, garantia } }
+  })
 }
 
 export function salvarVistoria(estado: Estado, id: string, quando: 'entrada' | 'saida', d: Vistoria, ator: Ator, agoraTexto = agora()): Resultado {

@@ -85,7 +85,7 @@ export const ACOES_LOCACAO: Record<string, DefAcao<unknown>> = {
   }),
   salvarGarantia: def({
     permissao: () => ['editar'],
-    schema: z.object({ tipo: z.enum(['Caução', 'Seguro-fiança', 'Fiador', 'Título de capitalização', 'Outra']), detalhe: z.string().max(1000) }),
+    schema: z.object({ tipo: z.enum(['Caução', 'Seguro-fiança', 'Fiador', 'Título de capitalização', 'Outra']), detalhe: z.string().max(1000), fiadores: z.array(pessoaSchema).max(acoes.MAX_FIADORES).optional() }),
     fn: (e, id, d, a, q) => acoes.salvarGarantia(e, id, d, a, q),
   }),
   salvarVistoria: def({

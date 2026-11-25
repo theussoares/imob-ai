@@ -221,6 +221,13 @@ export type StatusLocacao =
 
 export type TipoGarantia = 'Caução' | 'Seguro-fiança' | 'Fiador' | 'Título de capitalização' | 'Outra'
 
+export interface GarantiaLocacao {
+  tipo: TipoGarantia
+  detalhe: string
+  /** Só quando `tipo` é `Fiador`; qualquer outro tipo descarta a lista ao salvar. */
+  fiadores?: Pessoa[]
+}
+
 export interface Vistoria {
   /** ISO yyyy-mm-dd */
   data: string
@@ -293,7 +300,7 @@ export interface Locacao {
   /** etapa em que a locação está, 1..8 */
   etapa: number
   concluidas: boolean[]
-  garantia?: { tipo: TipoGarantia; detalhe: string }
+  garantia?: GarantiaLocacao
   vistoriaEntrada?: Vistoria
   vistoriaSaida?: Vistoria
   contrato?: ContratoLocacao

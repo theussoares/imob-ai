@@ -79,8 +79,8 @@ describe.each(fabricas)('GestaoRepository — $nome', ({ criar }) => {
     const id = aberta.ok ? aberta.locacao!.id : ''
     const g = await repo.executar('locacao', id, 'salvarGarantia', { tipo: 'Caução', detalhe: '3 meses' })
     expect(g.ok && g.locacao!.garantia?.tipo).toBe('Caução')
-    const de_novo = await repo.executar('locacao', id, 'salvarGarantia', { tipo: 'Fiador', detalhe: 'Maria' })
-    expect(de_novo.ok && de_novo.locacao!.garantia?.tipo).toBe('Fiador')
+    const de_novo = await repo.executar('locacao', id, 'salvarGarantia', { tipo: 'Seguro-fiança', detalhe: 'Maria' })
+    expect(de_novo.ok && de_novo.locacao!.garantia?.tipo).toBe('Seguro-fiança')
   })
 
   it('documento: envia, confere, apaga, restaura e baixa', async () => {
@@ -160,11 +160,11 @@ describe('GestaoRepository — http: erros e concorrência', () => {
     const id = d1.locacoes[0]!.id
     // A aba 1 grava; a aba 2 ainda tem a versão antiga.
     expect((await aba1.executar('locacao', id, 'salvarGarantia', { tipo: 'Caução', detalhe: 'a' })).ok).toBe(true)
-    const r = await aba2.executar('locacao', id, 'salvarGarantia', { tipo: 'Fiador', detalhe: 'b' })
+    const r = await aba2.executar('locacao', id, 'salvarGarantia', { tipo: 'Seguro-fiança', detalhe: 'b' })
     expect(r).toMatchObject({ ok: false, conflito: true, erro: MSG_409 })
     // Recarregar traz a versão nova e a tentativa seguinte vale.
     expect((await aba2.recarregar('locacao', id)).ok).toBe(true)
-    expect((await aba2.executar('locacao', id, 'salvarGarantia', { tipo: 'Fiador', detalhe: 'b' })).ok).toBe(true)
+    expect((await aba2.executar('locacao', id, 'salvarGarantia', { tipo: 'Seguro-fiança', detalhe: 'b' })).ok).toBe(true)
   })
 
   it('venda: aba defasada recebe o conflito e, relida, grava (o servidor exige a versão)', async () => {
