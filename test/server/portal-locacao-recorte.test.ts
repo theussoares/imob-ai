@@ -38,13 +38,31 @@ const cobPaga: Cobranca = {
   repasse: { valor: 2250, repassado: 2250, feito: true, data: '2026-09-15', forma: 'PIX' },
 }
 
+const parcial = (id: string, competencia: string, vencimento: string): Cobranca => ({
+  id, competencia, valor: 2500, vencimento,
+  pagamentos: [{ id: `pg-${id}`, valor: 500, data: '2026-11-20', forma: 'PIX' }],
+})
+const cobParcialVencida = parcial('cb-2026-11', '2026-11', '2026-11-10')
+const cobParcialAVencer = parcial('cb-2026-12', '2026-12', '2026-12-10')
+
 const loc: Locacao = {
   ...locacaoBase(),
   status: 'Ativa',
   contrato: contrato(),
   garantia: { tipo: 'Fiador', detalhe: '', fiadores: [FIADOR] },
-  cobrancas: [cobPaga, cobVencida],
-  hist: [{ acao: 'Gerou a cobrança de 2026-10', quem: 'Paulo', quando: Q }],
+  cobrancas: [cobPaga, cobVencida, cobParcialVencida, cobParcialAVencer],
+  hist: [
+    'Registrou o repasse de 2026-09 (PIX)',
+    'Anexou o comprovante do repasse de 2026-09',
+    'Anexou o boleto de 2026-10',
+    'Aceitou o comprovante do cliente de 2026-10',
+    'Registrou o pagamento de 2026-09 (PIX)',
+    'Registrou pagamento parcial de 2026-10 (PIX)',
+    'Aprovou a análise do financeiro',
+    'Gerou a cobrança de 2026-10',
+    'Renovou o contrato por 12 meses',
+    'Encerrou a locação',
+  ].map((acao) => ({ acao, quem: 'Paulo', quando: Q })),
 }
 const imovel: ImovelPortal = { titulo: 'Apartamento 12', endereco: 'Apartamento 12 · Edifício Aurora', tipo: 'apartamento', bairro: 'Centro', cidade: 'Campinas', foto: null }
 const ctx = { hoje: '2026-11-25', encargos: ENCARGOS_PADRAO, imovel, documentos: [{ id: 'd1', nome: 'Contrato.pdf', categoria: 'contrato', tamanho: 1000 }] }
@@ -56,7 +74,7 @@ describe('recorte da locação por papel', () => {
     for (const v of [loc.locador.cpf, loc.locatario.cpf, loc.locador.email, loc.locatario.telefone, FIADOR.cpf, FIADOR.email]) {
       expect(json(p)).not.toContain(v)
     }
-    expect(json(p)).not.toMatch(/"quem"|"cpf"|"telefone"|"email"|"enviadoPor"|"decididoPor"|"documentoId"/)
+    expect(json(p)).not.toMatch(/"quem"|"cpf"|"telefone"|"email"|"enviadoPor"|"decididoPor"|"documentoId"|"anexadoPor"|"pedidoPor"/)
   })
 
   test('inquilino nunca recebe taxa nem repasse', () => expect(json('inquilino')).not.toMatch(/taxa|repass/i))
@@ -82,13 +100,25 @@ describe('recorte da locação por papel', () => {
     const p = paraPapel(loc, 'proprietario', ctx) as LocacaoProprietario
     expect(p.taxaPct).toBe(10)
     expect(p.repasses).toEqual([{ competencia: '2026-09', aluguel: 2500, taxa: 250, repassado: 2250, data: '2026-09-15', feito: true }])
-    expect(p.cobrancas.map((c) => [c.id, c.situacao])).toEqual([['cb-2026-09', 'paga'], ['cb-2026-10', 'atrasada']])
+    expect(p.cobrancas.map((c) => [c.id, c.situacao])).toEqual([
+      ['cb-2026-09', 'paga'], ['cb-2026-10', 'atrasada'], ['cb-2026-11', 'atrasada'], ['cb-2026-12', 'aberta'],
+    ])
+  })
+
+  test('taxa do repasse feito é a descontada, mesmo com o contrato editado depois', () => {
+    const pendente: Cobranca = { id: 'cb-2026-08', competencia: '2026-08', valor: 2500, vencimento: '2026-08-10', pago: { data: '2026-08-09', comprovante: '' }, repasse: { valor: 2250, feito: false } }
+    const editada: Locacao = { ...loc, contrato: { ...contrato(), taxaPct: 20 }, cobrancas: [pendente, cobPaga] }
+    const r = (paraPapel(editada, 'proprietario', ctx) as LocacaoProprietario).repasses
+    expect(r.find((x) => x.competencia === '2026-09')).toMatchObject({ taxa: 250, repassado: 2250 })
+    expect(r.find((x) => x.competencia === '2026-08')).toMatchObject({ taxa: 500, feito: false })
   })
 
   test('fiador vê meses e valor em atraso', () => {
-    const esperado = devidoDaCobranca(cobVencida, ctx.hoje, ctx.encargos).saldo
-    expect((paraPapel(loc, 'fiador', ctx) as LocacaoFiador).situacao).toEqual({ emDia: false, mesesEmAtraso: 1, valorEmAtraso: esperado })
-    expect(esperado).toBeGreaterThan(cobVencida.valor) // multa e juros entram no total, sem aparecer separados
+    const saldo = (c: Cobranca) => devidoDaCobranca(c, ctx.hoje, ctx.encargos).saldo
+    // a parcial vencida também está em atraso; a parcial a vencer, não
+    const esperado = Math.round((saldo(cobVencida) + saldo(cobParcialVencida)) * 100) / 100
+    expect((paraPapel(loc, 'fiador', ctx) as LocacaoFiador).situacao).toEqual({ emDia: false, mesesEmAtraso: 2, valorEmAtraso: esperado })
+    expect(saldo(cobVencida)).toBeGreaterThan(cobVencida.valor) // multa e juros entram no total, sem aparecer separados
   })
 
   test('contrato vai sem taxa e fica null sem contrato; encerrada vem do status', () => {
@@ -105,6 +135,17 @@ describe('recorte da locação por papel', () => {
     expect(atividadesDoPapel([{ acao: 'Anexou o boleto de 2026-12', quem: 'Paulo', quando: Q }], 'inquilino')).toEqual([{ acao: 'Anexou o boleto de 2026-12', quando: Q }])
     expect(atividadesDoPapel([{ acao: 'Gerou a cobrança de 2026-12', quem: 'Paulo', quando: Q }], 'fiador')).toEqual([])
     expect(atividadesDoPapel([{ acao: 'Registrou o repasse de 2026-09 (PIX)', quem: 'Paulo', quando: Q }], 'proprietario')).toHaveLength(1)
+  })
+
+  test('cada papel recebe só as atividades da sua lista', () => {
+    const acoes = (p: PapelPortal) => paraPapel(loc, p, ctx).atividades.map((a) => a.acao)
+    expect(acoes('fiador')).toEqual(['Renovou o contrato por 12 meses', 'Encerrou a locação'])
+    const prop = acoes('proprietario')
+    expect(prop).toContain('Registrou o repasse de 2026-09 (PIX)')
+    expect(prop.join('|')).not.toMatch(/boleto|comprovante|parcial|análise/i)
+    const inq = acoes('inquilino')
+    expect(inq).toContain('Registrou pagamento parcial de 2026-10 (PIX)')
+    expect(inq.join('|')).not.toMatch(/repasse|análise/i)
   })
 
   test('atividades respeitam o limite, mantendo as mais recentes', () => {

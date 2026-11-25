@@ -7,7 +7,10 @@ import type { AtividadePortal, PapelPortal } from '~~/shared/models/portal-gesta
  * abaixo reconhece, por prefixo, e nunca o autor.
  *
  * Allowlist e não denylist de propósito: ação nova no painel nasce invisível para o cliente até alguém
- * decidir que ele deve vê-la. O custo é esquecer de listar; o da denylist seria vazar. O repasse fica de
+ * decidir que ele deve vê-la.
+ *
+ * O proprietário não tem «Registrou pagamento parcial»: ele só enxerga paga, em aberto e em atraso, e o
+ * sino de atividades não pode revelar o parcial que a situação esconde. O custo é esquecer de listar; o da denylist seria vazar. O repasse fica de
  * fora do inquilino e do fiador: é dinheiro entre a imobiliária e o proprietário.
  */
 const PREFIXOS: Record<PapelPortal, string[]> = {
@@ -22,7 +25,7 @@ const PREFIXOS: Record<PapelPortal, string[]> = {
     'Renovou',
     'Encerrou',
   ],
-  proprietario: ['Gerou a cobrança', 'Registrou o pagamento', 'Registrou pagamento parcial', 'Registrou o repasse', 'Renovou', 'Encerrou'],
+  proprietario: ['Gerou a cobrança', 'Registrou o pagamento', 'Registrou o repasse', 'Renovou', 'Encerrou'],
   fiador: ['Renovou', 'Encerrou'],
 }
 

@@ -88,7 +88,10 @@ function paraProprietario(l: Locacao, ctx: ContextoPortal): LocacaoProprietario 
         ? [{
             competencia: c.competencia,
             aluguel: c.valor,
-            taxa: linhas.get(c.id)?.taxa ?? 0,
+            // Repasse feito: a taxa é a de fato descontada. O valor foi congelado na quitação e editar o
+            // `taxaPct` do contrato depois não pode reescrever o extrato do proprietário. Só enquanto o
+            // repasse não saiu vale a percentagem atual do contrato.
+            taxa: c.repasse.feito ? Math.round((c.valor - repassado(c)) * 100) / 100 : (linhas.get(c.id)?.taxa ?? 0),
             repassado: repassado(c),
             data: c.repasse.data ?? null,
             feito: c.repasse.feito,
