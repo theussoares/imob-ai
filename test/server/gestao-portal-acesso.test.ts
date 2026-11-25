@@ -56,8 +56,8 @@ function ctx(results: Parameters<typeof fakeSupabase>[0], perfil: Perfil = 'dono
 }
 
 function deps(over: Partial<DepsPortal> = {}) {
-  const convidar = vi.fn(async () => ({ cliente: { id: PU, name: 'Bruno Lima', email: 'bruno@ex.com' } as PortalUser }))
-  const avisarAcesso = vi.fn(async () => {})
+  const convidar = vi.fn(async () => ({ cliente: { id: PU, name: 'Bruno Lima', email: 'bruno@ex.com' } as PortalUser, emailEnviado: true, motivoFalha: null as 'nao_configurado' | 'provedor' | null }))
+  const avisarAcesso = vi.fn(async () => true)
   return { d: { convidar, avisarAcesso, ...over } as DepsPortal, convidar, avisarAcesso }
 }
 
@@ -94,6 +94,38 @@ describe('listar: bloqueio e recorte', () => {
   })
 })
 
+describe('listar: vínculos órfãos', () => {
+  const vincFiador = linhaVinc({ papel: 'fiador', pessoa_ref: 'fiador:0' })
+  const ORFAO = 'Esta pessoa não está mais na locação.'
+  const listar = (l: Locacao) => {
+    const { c } = ctx({ gestao_locacoes: { data: linhaLoc(l), error: null }, gestao_portal_vinculos: { data: [vincFiador], error: null }, portal_users: { data: [linhaPU()], error: null } })
+    return listarAcessos(c, 'L-2026-0001')
+  }
+
+  test('fiador removido depois de liberado aparece como órfão revogável', async () => {
+    const a = await listar(comEmail(locacao()))
+    expect(a.find((x) => x.vinculoId === VINC)).toMatchObject({ pessoaRef: 'fiador:0', papel: 'fiador', nome: 'Bruno Lima', email: 'bruno@ex.com', motivoBloqueio: ORFAO })
+  })
+
+  test('garantia trocada para Caução: o fiador liberado aparece como órfão revogável', async () => {
+    const a = await listar(comEmail(locacao({ garantia: { tipo: 'Caução', detalhe: '' } })))
+    expect(a.find((x) => x.vinculoId === VINC)?.motivoBloqueio).toBe(ORFAO)
+  })
+
+  test('reordenação: o vínculo antigo não aparece na linha da pessoa nova, que fica livre', async () => {
+    const a = await listar(comEmail(locacao({ garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'Novo', cpf: '9', email: 'novo@ex.com' }] } })))
+    const nova = a.find((x) => x.pessoaRef === 'fiador:0' && x.vinculoId === null)
+    expect(nova).toMatchObject({ nome: 'Novo', motivoBloqueio: null })
+    expect(a.find((x) => x.vinculoId === VINC)?.motivoBloqueio).toBe(ORFAO)
+  })
+
+  test('fiador que continua na posição (mesmo e-mail) não é órfão', async () => {
+    const a = await listar(comEmail(locacao({ garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'Bruno', cpf: '1', email: 'BRUNO@ex.com' }] } })))
+    expect(a.filter((x) => x.vinculoId === VINC)).toHaveLength(1)
+    expect(a.find((x) => x.vinculoId === VINC)?.motivoBloqueio).toBeNull()
+  })
+})
+
 describe('liberar', () => {
   test('sem e-mail: 422 com a mesma frase, sem convite nem vínculo', async () => {
     const { c, calls } = ctx({ gestao_locacoes: { data: linhaLoc(locacao()), error: null }, gestao_portal_vinculos: { data: [], error: null } })
@@ -117,7 +149,7 @@ describe('liberar', () => {
     expect(em(calls, 'gestao_portal_vinculos', 'insert')[0]!.args[0]).toEqual({
       tenant_id: T, locacao_id: 'L-2026-0001', papel: 'inquilino', pessoa_ref: 'locatario', portal_user_id: PU, criado_por: 'u1',
     })
-    expect(r.find((a) => a.pessoaRef === 'locatario')!.vinculoId).toBe(VINC)
+    expect(r.acessos.find((a) => a.pessoaRef === 'locatario')!.vinculoId).toBe(VINC)
   })
 
   test('e-mail que já é portal_user com conta: não convida, só avisa, e grava o vínculo', async () => {
@@ -196,8 +228,54 @@ describe('liberar', () => {
       portal_users: [{ data: linhaPU(), error: null }, { data: [linhaPU()], error: null }],
     })
     const { d } = deps({ avisarAcesso: async () => { throw new Error('smtp') } })
-    await expect(liberarAcesso(c, 'L-2026-0001', 'locatario', d)).resolves.toBeDefined()
+    const r = await liberarAcesso(c, 'L-2026-0001', 'locatario', d)
     expect(em(calls, 'gestao_portal_vinculos', 'insert')).toHaveLength(1)
+    expect(r).toMatchObject({ emailEnviado: false, motivoFalha: 'O acesso foi liberado, mas o e-mail não foi enviado.' })
+  })
+
+  const cenarioAviso = () => ctx({
+    gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+    gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc(), error: null }, { data: [linhaVinc()], error: null }],
+    portal_users: [{ data: linhaPU(), error: null }, { data: [linhaPU()], error: null }],
+  })
+
+  test('aviso que devolve enviado=false sem lançar também vira emailEnviado=false com motivo', async () => {
+    const { c } = cenarioAviso()
+    const r = await liberarAcesso(c, 'L-2026-0001', 'locatario', deps({ avisarAcesso: async () => false }).d)
+    expect(r).toMatchObject({ emailEnviado: false, motivoFalha: 'O acesso foi liberado, mas o e-mail não foi enviado.' })
+  })
+
+  test('aviso enviado: emailEnviado=true e sem motivo', async () => {
+    const { c } = cenarioAviso()
+    const r = await liberarAcesso(c, 'L-2026-0001', 'locatario', deps().d)
+    expect(r).toMatchObject({ emailEnviado: true, motivoFalha: null })
+  })
+
+  test('convite com emailEnviado=false propaga o resultado, e o vínculo continua gravado', async () => {
+    const { c, calls } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc(), error: null }, { data: [linhaVinc()], error: null }],
+      portal_users: [{ data: null, error: null }, { data: [linhaPU()], error: null }],
+    })
+    const { d } = deps({ convidar: async () => ({ cliente: { id: PU, name: 'Bruno Lima', email: 'bruno@ex.com' } as PortalUser, emailEnviado: false, motivoFalha: 'nao_configurado' }) })
+    const r = await liberarAcesso(c, 'L-2026-0001', 'locatario', d)
+    expect(r.emailEnviado).toBe(false)
+    expect(r.motivoFalha).toMatch(/e-mail/)
+    expect(em(calls, 'gestao_portal_vinculos', 'insert')).toHaveLength(1)
+  })
+
+  test('fiador:0 com vínculo órfão (outra pessoa ocupa a posição): 409 mandando revogar o antigo, sem convite', async () => {
+    const l = comEmail(locacao({ garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'Novo', cpf: '9', email: 'novo@ex.com' }] } }))
+    const { c } = ctx({
+      gestao_locacoes: { data: linhaLoc(l), error: null },
+      gestao_portal_vinculos: { data: [linhaVinc({ papel: 'fiador', pessoa_ref: 'fiador:0' })], error: null },
+      portal_users: { data: [linhaPU()], error: null },
+    })
+    const { d, convidar } = deps()
+    const e = await status(liberarAcesso(c, 'L-2026-0001', 'fiador:0', d))
+    expect(e?.statusCode).toBe(409)
+    expect(e?.statusMessage).toMatch(/Revogue o acesso antigo/)
+    expect(convidar).not.toHaveBeenCalled()
   })
 })
 

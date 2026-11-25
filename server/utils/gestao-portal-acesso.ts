@@ -40,9 +40,24 @@ export interface AcessoPessoa {
  * e-mail, e o teste não pode depender de nenhum dos dois; o par real vem de `depsReais`.
  */
 export interface DepsPortal {
-  convidar: (input: PortalUserInput) => Promise<{ cliente: PortalUser }>
-  /** Aviso sem token para quem já tem conta: entra com a senha que já usa. */
-  avisarAcesso: (c: { nome: string; email: string }) => Promise<void>
+  convidar: (input: PortalUserInput) => Promise<{ cliente: PortalUser; emailEnviado: boolean; motivoFalha: 'nao_configurado' | 'provedor' | null }>
+  /** Aviso sem token para quem já tem conta: entra com a senha que já usa. `false` = não saiu. */
+  avisarAcesso: (c: { nome: string; email: string }) => Promise<boolean>
+}
+
+export interface ResultadoLiberacao {
+  acessos: AcessoPessoa[]
+  /** O vínculo vale mesmo com `false`: o operador precisa saber que o cliente não foi avisado. */
+  emailEnviado: boolean
+  motivoFalha: string | null
+}
+
+const MSG_ORFAO = 'Esta pessoa não está mais na locação.'
+const MSG_AVISO_FALHOU = 'O acesso foi liberado, mas o e-mail não foi enviado.'
+const MSG_REVOGAR_ANTES = 'Revogue o acesso antigo desta posição antes de liberar esta pessoa.'
+const MOTIVO_CONVITE = {
+  nao_configurado: 'O acesso foi liberado, mas o envio de e-mail não está configurado na plataforma.',
+  provedor: 'O acesso foi liberado, mas o provedor recusou o e-mail. Tente reenviar em instantes.',
 }
 
 const MSG_SEM_EMAIL = 'Cadastre o e-mail para liberar o acesso.'
@@ -63,7 +78,7 @@ function depsReais(ctx: ContextoGestao): DepsPortal {
     async avisarAcesso({ nome, email }) {
       const { origem, remetente } = await contexto()
       const corpo = emailAcessoLiberado({ nomeCliente: nome, nomeImobiliaria: remetente.nome, urlPortal: urlLoginPortal(origem) })
-      await enviarEmail({ para: email, assunto: corpo.assunto, html: corpo.html, texto: corpo.texto, remetente })
+      return (await enviarEmail({ para: email, assunto: corpo.assunto, html: corpo.html, texto: corpo.texto, remetente })).enviado
     },
   }
 }
@@ -83,13 +98,30 @@ async function carregar(ctx: ContextoGestao, locacaoId: string) {
   return item.locacao
 }
 
+/**
+ * O vínculo é da POSIÇÃO (`pessoa_ref`), mas dá acesso à PESSOA que recebeu o convite. Se a
+ * pessoa saiu da locação, ou outra passou a ocupar a posição, o vínculo continua valendo no
+ * banco: por isso ele aparece à parte, revogável, em vez de sumir da tela e seguir dando acesso.
+ *
+ * Locatário e locador não mudam de posição, então trocar o e-mail deles é o mesmo cliente
+ * (Review Focus 5). Fiador é posição em array: o mesmo e-mail é a única prova de que é a
+ * mesma pessoa depois de remover ou reordenar.
+ */
+function ehOrfao(ref: PessoaRef, pessoa: Pessoa | undefined, cliente: PortalUser | undefined): boolean {
+  if (!pessoa) return true
+  if (!ref.startsWith('fiador') || !cliente) return false
+  return emailDe(pessoa) !== (cliente.email ?? '').toLowerCase()
+}
+
 async function montar(ctx: ContextoGestao, locacao: Awaited<ReturnType<typeof carregar>>): Promise<AcessoPessoa[]> {
   const tenantId = ctx.membro.tenantId
   const vinculos = await listarVinculosDaLocacao(ctx.db, tenantId, locacao.id)
   const clientes = new Map((await listarClientesPorIds(ctx.db, tenantId, vinculos.map((v) => v.portalUserId))).map((c) => [c.id, c]))
+  const pessoas = pessoasDaLocacao(locacao)
 
-  return pessoasDaLocacao(locacao).map(({ ref, pessoa }) => {
-    const vinculo = vinculos.find((v) => v.pessoaRef === ref)
+  const orfaos = vinculos.filter((v) => ehOrfao(v.pessoaRef, pessoas.find((p) => p.ref === v.pessoaRef)?.pessoa, clientes.get(v.portalUserId)))
+  const linhas = pessoas.map(({ ref, pessoa }): AcessoPessoa => {
+    const vinculo = vinculos.find((v) => v.pessoaRef === ref && !orfaos.includes(v))
     // Com vínculo, o que vale é a conta que recebeu o acesso: o e-mail da locação pode ter
     // sido trocado depois, e mostrar o novo faria parecer que o acesso migrou com ele.
     const cliente = vinculo ? clientes.get(vinculo.portalUserId) : undefined
@@ -103,13 +135,18 @@ async function montar(ctx: ContextoGestao, locacao: Awaited<ReturnType<typeof ca
       motivoBloqueio: vinculo || email ? null : MSG_SEM_EMAIL,
     }
   })
+  const deOrfaos = orfaos.map((v): AcessoPessoa => {
+    const cliente = clientes.get(v.portalUserId)
+    return { pessoaRef: v.pessoaRef, papel: v.papel, nome: cliente?.name ?? '', email: cliente?.email ?? null, vinculoId: v.id, motivoBloqueio: MSG_ORFAO }
+  })
+  return [...linhas, ...deOrfaos]
 }
 
 export async function listarAcessos(ctx: ContextoGestao, locacaoId: string): Promise<AcessoPessoa[]> {
   return montar(ctx, await carregar(ctx, locacaoId))
 }
 
-export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pessoaRef: PessoaRef, deps?: DepsPortal): Promise<AcessoPessoa[]> {
+export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pessoaRef: PessoaRef, deps?: DepsPortal): Promise<ResultadoLiberacao> {
   const locacao = await carregar(ctx, locacaoId)
   const tenantId = ctx.membro.tenantId
   const pessoa = pessoasDaLocacao(locacao).find((p) => p.ref === pessoaRef)?.pessoa
@@ -117,8 +154,12 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
 
   // Antes de convidar: recusar depois deixaria conta criada e e-mail enviado sem vínculo.
   const atuais = await listarVinculosDaLocacao(ctx.db, tenantId, locacao.id)
-  if (atuais.some((v) => v.pessoaRef === pessoaRef)) {
-    throw createError({ statusCode: 409, statusMessage: 'Esta pessoa já tem acesso à Área do Cliente.' })
+  const naPosicao = atuais.find((v) => v.pessoaRef === pessoaRef)
+  if (naPosicao) {
+    // O unique é por posição: vínculo órfão (outra pessoa ocupa `fiador:n`) também barraria o
+    // insert, e dizer «já tem acesso» seria enganoso — a pessoa nova não tem.
+    const [dono] = await listarClientesPorIds(ctx.db, tenantId, [naPosicao.portalUserId])
+    throw createError({ statusCode: 409, statusMessage: ehOrfao(pessoaRef, pessoa, dono) ? MSG_REVOGAR_ANTES : 'Esta pessoa já tem acesso à Área do Cliente.' })
   }
   const email = emailDe(pessoa)
   if (!email) throw createError({ statusCode: 422, statusMessage: MSG_SEM_EMAIL })
@@ -127,19 +168,26 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
   const existente = await buscarClientePorEmail(ctx.db, tenantId, email)
 
   let cliente: PortalUser
+  let emailEnviado = true
+  let motivoFalha: string | null = null
   if (existente?.userId) {
     // Já tem conta neste tenant: convidar de novo geraria link de senha para quem já tem
     // senha (ver a nota em `convidarClientePortal`). Só o aviso, sem token.
     cliente = existente
     try {
-      await d.avisarAcesso({ nome: cliente.name, email })
+      emailEnviado = await d.avisarAcesso({ nome: cliente.name, email })
     } catch (e) {
       // O vínculo vale sem o e-mail; a pessoa entra com a conta que já tem.
+      emailEnviado = false
       logWarn('gestao.portal_aviso_falhou', { tenant: tenantId, reason: errMessage(e) })
     }
+    if (!emailEnviado) motivoFalha = MSG_AVISO_FALHOU
   } else {
     // Sem cadastro, ou cadastro sem acesso (0050): o convite cria/liga a conta e avisa.
-    cliente = (await d.convidar({ name: pessoa.nome, email, doc: pessoa.cpf?.trim() || null, phone: pessoa.telefone?.trim() || null })).cliente
+    const r = await d.convidar({ name: pessoa.nome, email, doc: pessoa.cpf?.trim() || null, phone: pessoa.telefone?.trim() || null })
+    cliente = r.cliente
+    emailEnviado = r.emailEnviado
+    if (!emailEnviado) motivoFalha = MOTIVO_CONVITE[r.motivoFalha ?? 'provedor']
   }
 
   const criado = await criarVinculo(ctx.db, tenantId, {
@@ -152,7 +200,7 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
   if (criado === 'duplicado') throw createError({ statusCode: 409, statusMessage: 'Esta pessoa já tem acesso à Área do Cliente.' })
 
   await registrarEvento(ctx.db, tenantId, { atorUserId: ctx.membro.userId, atorNome: ctx.membro.nome, acao: 'portal.liberar', alvoTipo: 'locacao', alvoId: locacao.id })
-  return montar(ctx, locacao)
+  return { acessos: await montar(ctx, locacao), emailEnviado, motivoFalha }
 }
 
 export async function revogarAcesso(ctx: ContextoGestao, locacaoId: string, vinculoId: string): Promise<AcessoPessoa[]> {
