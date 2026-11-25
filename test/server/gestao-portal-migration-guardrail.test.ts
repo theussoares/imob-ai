@@ -36,7 +36,10 @@ describe('0065 — vínculos do portal com a locação do gestão', () => {
     expect(SQL).toMatch(
       /foreign key \(tenant_id, portal_user_id\) references public\.portal_users \(tenant_id, id\) on delete cascade/,
     )
-    expect(SQL).toMatch(/create unique index if not exists \w+ on public\.portal_users \(tenant_id, id\)/)
+    // Reusa o unique da 0041: a 0065 não pode criar um segundo, equivalente, em portal_users.
+    expect(SQL).not.toMatch(/create (unique )?index[^;]*on public\.portal_users/)
+    const s41 = readFileSync(join(DIR, '0041_modelo_financeiro.sql'), 'utf8').replace(/--[^\n]*/g, '').replace(/\s+/g, ' ')
+    expect(s41).toMatch(/create unique index if not exists portal_users_id_tenant_idx on public\.portal_users \(id, tenant_id\)/)
     expect(SQL).not.toMatch(/references public\.portal_users\(id\)/)
   })
 
@@ -70,6 +73,6 @@ describe('0065 — vínculos do portal com a locação do gestão', () => {
     expect(rb).toMatch(/drop table if exists public\.gestao_portal_vinculos/)
     expect(rb).toMatch(/drop column if exists visivel_cliente/)
     expect(rb).toMatch(/drop column if exists encerrada_em/)
-    expect(rb).toMatch(/drop index if exists public\.portal_users_tenant_id_id_idx/)
+    expect(rb.replace(/--[^\n]*/g, '')).not.toMatch(/drop index[^;]*portal_users/)
   })
 })

@@ -5,4 +5,4 @@ drop index if exists public.gestao_locacoes_encerrada_idx;
 alter table public.gestao_locacoes drop column if exists encerrada_em;
 alter table public.gestao_documentos drop column if exists visivel_cliente;
 drop table if exists public.gestao_portal_vinculos;
-drop index if exists public.portal_users_tenant_id_id_idx;
+-- O unique `portal_users_id_tenant_idx` é da 0041 e a FK se apoiava nele: não é derrubado aqui.

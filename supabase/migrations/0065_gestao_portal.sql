@@ -21,7 +21,9 @@
 --
 -- Tenant amarrado no banco: o vínculo só aceita usuário do portal DO MESMO tenant
 -- (FK composta `(tenant_id, portal_user_id)` -> `portal_users (tenant_id, id)`, com o
--- unique index que a FK exige, como a 0064 fez para brokers e properties). Tenant é a
+-- unique `(id, tenant_id)` de `portal_users` que a 0041 já criou, `portal_users_id_tenant_idx`:
+-- o Postgres casa o unique pelo conjunto de colunas, não pela ordem, então esta migration
+-- não cria índice novo e a escrita em `portal_users` não mantém dois únicos iguais). Tenant é a
 -- invariante nº 1 do projeto e a service_role ignora RLS: se o servidor errar o
 -- tenant, o banco barra em vez de entregar a locação a uma conta de outra imobiliária.
 -- Também o `papel` dirige o recorte do portal, então o check amarra papel a
@@ -41,8 +43,6 @@
 -- anon e authenticated e a anon key vai no HTML de toda página.
 --
 -- Idempotente. NÃO aplicar sem conferir o banco: develop e produção o dividem.
-
-create unique index if not exists portal_users_tenant_id_id_idx on public.portal_users (tenant_id, id);
 
 create table if not exists public.gestao_portal_vinculos (
   id             uuid primary key default gen_random_uuid(),
