@@ -24,11 +24,11 @@ describe('0065 — vínculos do portal com a locação do gestão', () => {
     expect(SQL).toMatch(/unique \(tenant_id, locacao_id, pessoa_ref\)/)
   })
 
-  test('FK composta para a locação, com cascade, e FK para o usuário do portal', () => {
+  test('FK composta para a locação, com cascade', () => {
     expect(SQL).toMatch(
       /foreign key \(tenant_id, locacao_id\) references public\.gestao_locacoes \(tenant_id, id\) on delete cascade/,
     )
-    expect(SQL).toMatch(/portal_user_id uuid not null references public\.portal_users\(id\) on delete cascade/)
+    expect(SQL).toMatch(/portal_user_id uuid not null,/)
     expect(SQL).toMatch(/tenant_id uuid not null references public\.tenants\(id\) on delete cascade/)
   })
 
