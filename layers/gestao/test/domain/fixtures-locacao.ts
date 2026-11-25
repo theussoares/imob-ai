@@ -1,6 +1,6 @@
-import type { Ator, Estado } from '../../domain/acoes'
+import type { Ator, Estado, Resultado } from '../../domain/acoes'
 import type { NovaLocacaoVigente } from '../../domain/acoes-locacao'
-import type { ContratoLocacao, Locacao } from '../../domain/types'
+import type { BoletoCobranca, Cobranca, ContratoLocacao, Locacao } from '../../domain/types'
 
 /**
  * Locação mínima e válida para os testes de ação que montam o próprio cenário.
@@ -59,3 +59,52 @@ export const ativaComVistoriaSaida = (): Locacao => ({
   contrato: contrato(),
   vistoriaSaida: { data: '2026-12-01', responsavel: 'Marina Alves', fotos: [], observacao: '' },
 })
+
+// --- Cobrança, boleto e Área do Cliente (Tasks 4 a 7 reusam) ---
+
+export const ID = 'L-2026-0001'
+export const DOC = '11111111-1111-4111-8111-111111111111'
+export const DOC2 = '22222222-2222-4222-8222-222222222222'
+/** Rótulo `dd/mm/aaaa hh:mm`: depois do vencimento de 2026-10 e antes do de 2026-12. */
+export const Q = '20/11/2026 10:00'
+export const cliente: Ator = { nome: 'Bia Souza (Área do Cliente)' }
+
+const ativaComContrato = (): Locacao => ({
+  ...locacaoBase(),
+  status: 'Ativa',
+  etapa: 8,
+  concluidas: [true, true, true, true, true, true, true, false],
+  contrato: contrato(),
+})
+
+const cobrancaDe = (competencia: string, extra: Partial<Cobranca> = {}): Cobranca => ({
+  id: `cb-${competencia}`,
+  competencia,
+  valor: 2500,
+  vencimento: `${competencia}-10`,
+  ...extra,
+})
+
+const boletoPronto = (): BoletoCobranca => ({ documentoId: DOC, nome: 'boleto.pdf', anexadoEm: '01/10/2026 09:00', anexadoPor: 'Paulo' })
+
+const comCobrancas = (...cobrancas: Cobranca[]): Estado => estadoCom({ ...ativaComContrato(), cobrancas })
+
+/** Cobrança de 2026-12 (a vencer), sem boleto. */
+export const comCobranca = (): Estado => comCobrancas(cobrancaDe('2026-12'))
+export const comCobrancaPaga = (): Estado =>
+  comCobrancas(cobrancaDe('2026-12', { pago: { data: '2026-12-09', comprovante: '' } }))
+/** Cobrança de 2026-10 com boleto, vencida em relação a `Q`. */
+export const comBoletoVencido = (): Estado => comCobrancas(cobrancaDe('2026-10', { boleto: boletoPronto() }))
+/** Cobrança de 2026-12 com boleto, ainda no prazo em relação a `Q`. */
+export const comBoletoAVencer = (): Estado => comCobrancas(cobrancaDe('2026-12', { boleto: boletoPronto() }))
+export const comBoleto = comBoletoAVencer
+export const encerradaComBoletoVencido = (): Estado =>
+  estadoCom({ ...ativaComContrato(), status: 'Encerrada', encerradaEm: '2026-11-01', cobrancas: [cobrancaDe('2026-10', { boleto: boletoPronto() })] })
+
+/** Cobrança `id` (padrão: a única) da primeira locação do estado devolvido por uma ação bem-sucedida. */
+export const cob = (r: Resultado, id?: string): Cobranca => {
+  if (!r.ok) throw new Error(r.erro)
+  const c = r.estado.locacoes[0]!.cobrancas.find((x) => !id || x.id === id)
+  if (!c) throw new Error('cobrança não encontrada')
+  return c
+}

@@ -1,0 +1,49 @@
+import { describe, expect, test } from 'vitest'
+import { anexarBoleto, pedirSegundaVia } from '../../domain/acoes-cobranca-cliente'
+import {
+  ator, cliente, cob, comBoleto, comBoletoAVencer, comBoletoVencido, comCobranca, comCobrancaPaga,
+  DOC, DOC2, encerradaComBoletoVencido, ID, Q,
+} from './fixtures-locacao'
+
+describe('boleto e segunda via', () => {
+  test('anexa boleto com linha digitável só de números', () => {
+    const r = anexarBoleto(comCobranca(), ID, 'cb-2026-12', { documentoId: DOC, nome: 'boleto.pdf', linhaDigitavel: '23790.12345 60000.000003 00000.000400 1 99990000150000' }, ator, Q)
+    expect(r.ok && cob(r).boleto).toEqual({ documentoId: DOC, nome: 'boleto.pdf', linhaDigitavel: '23790123456000000000300000000400199990000150000', anexadoEm: Q, anexadoPor: 'Paulo' })
+    expect(r.ok && r.estado.locacoes[0]!.hist[0]!.acao).toBe('Anexou o boleto de 2026-12')
+  })
+  test('linha digitável com tamanho errado e cobrança paga são recusadas', () => {
+    expect(anexarBoleto(comCobranca(), ID, 'cb-2026-12', { documentoId: DOC, nome: 'b.pdf', linhaDigitavel: '123' }, ator, Q))
+      .toEqual({ ok: false, erro: 'A linha digitável deve ter 47 ou 48 números.' })
+    expect(anexarBoleto(comCobrancaPaga(), ID, 'cb-2026-12', { documentoId: DOC, nome: 'b.pdf' }, ator, Q))
+      .toEqual({ ok: false, erro: 'Esta cobrança já está paga.' })
+  })
+  test('substituir registra no histórico e atende a segunda via aberta', () => {
+    const comPedido = pedirSegundaVia(comBoletoVencido(), ID, 'cb-2026-10', cliente, '05/11/2026 08:00')
+    if (!comPedido.ok) throw new Error(comPedido.erro)
+    const r = anexarBoleto(comPedido.estado, ID, 'cb-2026-10', { documentoId: DOC2, nome: 'novo.pdf' }, ator, Q)
+    expect(r.ok && cob(r, 'cb-2026-10').segundaVia).toBeUndefined()
+    expect(r.ok && r.estado.locacoes[0]!.hist[0]!.acao).toBe('Substituiu o boleto de 2026-10 (atendeu o pedido de segunda via)')
+  })
+  test('substituir sem pedido aberto não cita segunda via', () => {
+    const r = anexarBoleto(comBoleto(), ID, 'cb-2026-12', { documentoId: DOC2, nome: 'novo.pdf' }, ator, Q)
+    expect(r.ok && r.estado.locacoes[0]!.hist[0]!.acao).toBe('Substituiu o boleto de 2026-12')
+  })
+  test('segunda via só em cobrança vencida, não paga, com boleto', () => {
+    expect(pedirSegundaVia(comCobranca(), ID, 'cb-2026-12', cliente, Q)).toEqual({ ok: false, erro: 'Esta cobrança ainda não tem boleto.' })
+    expect(pedirSegundaVia(comBoletoAVencer(), ID, 'cb-2026-12', cliente, Q)).toEqual({ ok: false, erro: 'O boleto ainda não venceu.' })
+  })
+  test('pedido registra quem e quando, e entra no histórico', () => {
+    const r = pedirSegundaVia(comBoletoVencido(), ID, 'cb-2026-10', cliente, Q)
+    expect(r.ok && cob(r).segundaVia).toEqual({ pedidoEm: Q, pedidoPor: 'Bia Souza (Área do Cliente)' })
+    expect(r.ok && r.estado.locacoes[0]!.hist[0]!.acao).toBe('Pediu a segunda via do boleto de 2026-10')
+  })
+  test('segundo pedido não cria outro nem muda a data (Review Focus 2)', () => {
+    const r1 = pedirSegundaVia(comBoletoVencido(), ID, 'cb-2026-10', cliente, '05/11/2026 08:00')
+    if (!r1.ok) throw new Error(r1.erro)
+    const r2 = pedirSegundaVia(r1.estado, ID, 'cb-2026-10', cliente, '06/11/2026 09:00')
+    expect(r2.ok && r2.estado).toBe(r1.estado)
+  })
+  test('locação encerrada recusa pedido (Review Focus 4)', () => {
+    expect(pedirSegundaVia(encerradaComBoletoVencido(), ID, 'cb-2026-10', cliente, Q)).toEqual({ ok: false, erro: 'Esta locação está encerrada e só aceita consulta.' })
+  })
+})

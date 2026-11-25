@@ -273,6 +273,24 @@ export interface Repasse {
   comprovante?: string | null
 }
 
+/** Boleto que o painel anexa à cobrança para o cliente baixar na Área do Cliente. */
+export interface BoletoCobranca {
+  documentoId: string
+  nome: string
+  /** só dígitos, 47 ou 48 */
+  linhaDigitavel?: string
+  /** rótulo `dd/mm/aaaa hh:mm`, como o `hist` */
+  anexadoEm: string
+  anexadoPor: string
+}
+
+/** Pedido do cliente por novo boleto, enquanto o painel não atende. */
+export interface PedidoSegundaVia {
+  /** rótulo `dd/mm/aaaa hh:mm`, como o `hist` */
+  pedidoEm: string
+  pedidoPor: string
+}
+
 export interface Cobranca {
   id: string
   /** mês de ocupação, AAAA-MM */
@@ -285,6 +303,8 @@ export interface Cobranca {
   /** Recebimentos, inclusive parciais (a cobrança só vira `pago` quando a soma cobre o valor atualizado). */
   pagamentos?: Pagamento[]
   repasse?: Repasse
+  boleto?: BoletoCobranca
+  segundaVia?: PedidoSegundaVia
 }
 
 export interface Locacao {
