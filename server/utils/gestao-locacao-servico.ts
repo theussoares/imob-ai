@@ -8,7 +8,7 @@ import { capacidades } from '~~/layers/gestao/domain/permissions'
 import { listBrokerNames } from '~~/server/repositories/broker.repository'
 import { avisosLocacao, hojeISO, type AvisoLocacao } from '~~/layers/gestao/domain/avisos-locacao'
 import type { Documento, Locacao } from '~~/layers/gestao/domain/types'
-import { ehUuid, paraPerfil, type LocacaoSemValores, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
+import { ehUuid, paraPerfil, type LocacaoCobrancas, type LocacaoSemValores, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
 import {
   buscarLocacao,
   contarLocacoesPorStatus,
@@ -55,7 +55,7 @@ export function idDeLocacao(valor: string | null | undefined): string {
 }
 
 export interface RespostaLocacao {
-  locacao: Locacao | LocacaoSemValores
+  locacao: Locacao | LocacaoSemValores | LocacaoCobrancas
   /** número a devolver em `versao` na próxima ação */
   versao: number
   avisos: AvisoLocacao[]
@@ -84,7 +84,7 @@ function resposta(ctx: ContextoGestao, { locacao, versao }: LocacaoVersionada): 
   // «Hoje» é o do servidor em Brasília: o cliente não escolhe a data dos avisos.
   const avisos = avisosLocacao(locacao, hojeISO(agoraBrasil()))
   const c = capacidades(ctx.matriz, { perfil: ctx.membro.perfil, nome: ctx.membro.nome, corretorId: ctx.membro.brokerId }, locacao)
-  return { locacao: paraPerfil(locacao, verValores(ctx), c.verFinanceiro), versao, avisos }
+  return { locacao: paraPerfil(locacao, verValores(ctx), c.verFinanceiro, c.cobrancasAluguel), versao, avisos }
 }
 
 export async function listar(ctx: ContextoGestao, arquivadas: boolean): Promise<RespostaLocacao[]> {

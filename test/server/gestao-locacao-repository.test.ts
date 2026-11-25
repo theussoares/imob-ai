@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { abrirLocacao } from '~~/layers/gestao/domain/acoes-locacao'
-import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
+import { abrirLocacao, salvarGarantia } from '~~/layers/gestao/domain/acoes-locacao'
+import { toLocacaoModel, toLocacaoRow } from '~~/server/mappers/gestao-locacao'
 import {
   buscarLocacao,
   gravarLocacao,
@@ -62,6 +62,18 @@ describe('repository de locações do gestão', () => {
     expect(upd).not.toHaveProperty('id')
     const eqs = calls.filter((c) => c.method === 'eq').map((c) => [c.args[0], c.args[1]])
     expect(eqs).toEqual(expect.arrayContaining([['tenant_id', T], ['versao', 5]]))
+  })
+
+  test('fiadores salvos por salvarGarantia chegam ao update e voltam na leitura', async () => {
+    // Antes o Zod da garantia descartava `fiadores` em silêncio: a tela salvava e a lista voltava vazia.
+    const l = nova()
+    const r = salvarGarantia({ processos: [], documentos: [], locacoes: [l] }, l.id, { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'Dora', cpf: '123.456.789-09' }] }, { nome: 'C' }, '17/11/2026 11:00')
+    if (!r.ok) throw new Error(r.erro)
+    const { client, calls } = fakeSupabase({ gestao_locacoes: { data: [{ id: l.id }], error: null } })
+    expect(await gravarLocacao(client, T, r.estado.locacoes[0]!, 1)).toBe('ok')
+    const upd = calls.find((c) => c.method === 'update')!.args[0] as { dados: unknown }
+    const volta = toLocacaoModel({ ...linha(2), dados: upd.dados })
+    expect(volta.locacao.garantia?.fiadores).toEqual([{ nome: 'Dora', cpf: '123.456.789-09' }])
   })
 
   test('gravar: zero linhas afetadas = conflito', async () => {
