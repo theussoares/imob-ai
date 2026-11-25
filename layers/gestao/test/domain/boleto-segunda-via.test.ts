@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'vitest'
+import type { Estado } from '../../domain/acoes'
+import { registrarPagamento } from '../../domain/acoes-locacao'
 import { anexarBoleto, pedirSegundaVia } from '../../domain/acoes-cobranca-cliente'
 import {
   ator, cliente, cob, comBoleto, comBoletoAVencer, comBoletoVencido, comCobranca, comCobrancaPaga,
@@ -17,6 +19,10 @@ describe('boleto e segunda via', () => {
     expect(anexarBoleto(comCobrancaPaga(), ID, 'cb-2026-12', { documentoId: DOC, nome: 'b.pdf' }, ator, Q))
       .toEqual({ ok: false, erro: 'Esta cobrança já está paga.' })
   })
+  test('linha digitável preenchida sem nenhum dígito é recusada, não descartada em silêncio', () => {
+    expect(anexarBoleto(comCobranca(), ID, 'cb-2026-12', { documentoId: DOC, nome: 'b.pdf', linhaDigitavel: 'abc' }, ator, Q))
+      .toEqual({ ok: false, erro: 'A linha digitável deve ter 47 ou 48 números.' })
+  })
   test('substituir registra no histórico e atende a segunda via aberta', () => {
     const comPedido = pedirSegundaVia(comBoletoVencido(), ID, 'cb-2026-10', cliente, '05/11/2026 08:00')
     if (!comPedido.ok) throw new Error(comPedido.erro)
@@ -31,6 +37,18 @@ describe('boleto e segunda via', () => {
   test('segunda via só em cobrança vencida, não paga, com boleto', () => {
     expect(pedirSegundaVia(comCobranca(), ID, 'cb-2026-12', cliente, Q)).toEqual({ ok: false, erro: 'Esta cobrança ainda não tem boleto.' })
     expect(pedirSegundaVia(comBoletoAVencer(), ID, 'cb-2026-12', cliente, Q)).toEqual({ ok: false, erro: 'O boleto ainda não venceu.' })
+  })
+  test('parcial vencida aceita o pedido; parcial a vencer e cobrança paga não', () => {
+    const parcial = (e: Estado, comp: string): Estado => {
+      const r = registrarPagamento(e, ID, `cb-${comp}`, { valor: 100, data: '2026-11-19', forma: 'PIX' }, ator, Q)
+      if (!r.ok) throw new Error(r.erro)
+      return r.estado
+    }
+    expect(pedirSegundaVia(parcial(comBoletoVencido(), '2026-10'), ID, 'cb-2026-10', cliente, Q).ok).toBe(true)
+    expect(pedirSegundaVia(parcial(comBoletoAVencer(), '2026-12'), ID, 'cb-2026-12', cliente, Q))
+      .toEqual({ ok: false, erro: 'O boleto ainda não venceu.' })
+    expect(pedirSegundaVia(comCobrancaPaga(), ID, 'cb-2026-12', cliente, Q))
+      .toEqual({ ok: false, erro: 'Esta cobrança já está paga.' })
   })
   test('pedido registra quem e quando, e entra no histórico', () => {
     const r = pedirSegundaVia(comBoletoVencido(), ID, 'cb-2026-10', cliente, Q)
