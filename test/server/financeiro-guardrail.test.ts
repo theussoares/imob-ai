@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { stripComments } from '../helpers/strip-comments'
 
 /**
  * As invariantes de segurança da 0041, travadas por leitura do SQL.
@@ -427,5 +428,34 @@ describe('0041 — o que a spec decidiu, travado', () => {
     // Única asserção que lê o SQL COM comentário, e de propósito: aqui o aviso
     // É o comentário.
     expect(SQL).toMatch(/competence[\s\S]{0,200}ocupa/i)
+  })
+})
+
+/**
+ * `financeiro()` serve dois públicos com a mesma rota: quem tem `valores` (tudo) e quem só tem
+ * «Cobranças do aluguel» (a fila). A ameaça: um refactor que calcula `resumoLocacoes` ANTES do
+ * `if` e o devolve junto da fila, ou que a fila passe a carregar taxa e repasse. Nada quebra na
+ * tela; a recepção só passa a receber comissão e repasse no JSON.
+ *
+ * Lê o fonte, como o resto deste arquivo, mas sobre o RECORTE do ramo de quem só cobra (do `if`
+ * até o `return`), nunca o arquivo inteiro: `resumoVendas` existe legitimamente logo abaixo.
+ */
+describe('financeiro() — o ramo de quem só cobra não toca em dinheiro', () => {
+  const FONTE = stripComments(readFileSync(join(process.cwd(), 'server', 'utils', 'gestao-leituras.ts'), 'utf8'))
+  const ramo = FONTE.match(/if \(!cap\.valores\) \{[\s\S]*?\n  \}\n/)?.[0] ?? ''
+
+  test('o recorte foi encontrado', () => {
+    expect(ramo, 'âncora `if (!cap.valores)` não achada: o teste mediria o texto errado').toContain('filaCobrancas(')
+  })
+
+  test('o ramo não calcula resumo nem lê vendas', () => {
+    expect(ramo).not.toMatch(/resumoVendas|resumoLocacoes|pendenciasFinanceiras|contratosVisiveis|listarTodasVendas/)
+  })
+
+  test('o item da fila não tem campo de dinheiro de repasse, taxa ou comissão', () => {
+    const dominio = stripComments(readFileSync(join(process.cwd(), 'layers', 'gestao', 'domain', 'fila-cobrancas.ts'), 'utf8'))
+    const item = dominio.match(/export interface ItemFila \{[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(item).toContain('cobrancaId')
+    expect(item).not.toMatch(/taxa|repasse|comissao|valor/i)
   })
 })

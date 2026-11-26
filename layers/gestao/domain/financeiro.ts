@@ -1,6 +1,7 @@
 import { calcularComissao } from './commission.ts'
 import { locacaoFinal } from './locacao-status.ts'
 import { devidoDaCobranca, ENCARGOS_PADRAO, ROTULO_SITUACAO_COBRANCA, type EncargosConfig, type SituacaoCobranca } from './cobranca.ts'
+import { filaCobrancas, type FilaCobrancas } from './fila-cobrancas.ts'
 import type { Cobranca, Locacao, Processo } from './types'
 
 /**
@@ -189,6 +190,14 @@ export interface RespostaFinanceiro {
   locacoes: ResumoLocacoes
   competencias: string[]
   pendencias: PendenciasFinanceiras
+  /** Boletos a anexar, segundas vias e comprovantes a conferir: o trabalho de quem cobra o aluguel. */
+  fila: FilaCobrancas
   /** `true` = passou de 5000 contratos por tipo; os totais cobrem só os mais recentes. */
   truncado: boolean
 }
+
+/**
+ * O que quem só tem «Cobranças do aluguel» recebe: a fila e nada mais. É tipo à parte, e não
+ * `Partial<RespostaFinanceiro>`, para a tela não ler `vendas` ou `locacoes` achando que existem.
+ */
+export type RespostaFinanceiroCobrancas = { fila: FilaCobrancas; truncado: boolean }

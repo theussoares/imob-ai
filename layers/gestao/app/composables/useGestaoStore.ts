@@ -15,6 +15,7 @@ import { CORRETORES, documentosSeedCompleto, processosSeed } from '../../domain/
 import { hojeISO } from '../../domain/avisos-locacao'
 import { agoraBrasilData } from '../../domain/periodo'
 import { resumoDashboard, type ResumoDashboard } from '../../domain/dashboard'
+import { filaCobrancas } from '../../domain/fila-cobrancas'
 import { competenciasDisponiveis, pendenciasFinanceiras, type RespostaFinanceiro, resumoLocacoes, resumoVendas } from '../../domain/financeiro'
 import { filtrarLocacoes } from '../../domain/filtro-locacao'
 import { filtrarProcessos } from '../../domain/filtro'
@@ -347,6 +348,7 @@ export function useGestaoStore() {
       locacoes: resumoLocacoes(l, h, competencia, enc),
       competencias: competenciasDisponiveis(l),
       pendencias: pendenciasFinanceiras(l, h, enc),
+      fila: filaCobrancas(l),
       truncado: false,
     }
   }

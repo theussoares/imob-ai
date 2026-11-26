@@ -93,6 +93,76 @@ describe('financeiro', () => {
     expect(r.locacoes.linhas.map((l) => l.locacaoId)).toEqual(['L-2026-0001'])
   })
 
+  describe('quem só tem «Cobranças do aluguel»', () => {
+    /**
+     * Locação com taxa de 8% e repasse já calculado no contrato: sem isso a ausência de
+     * `taxa`/`repasse` no JSON seria vazia (nada a vazar). Boleto ausente, segunda via
+     * pedida e comprovante pendente, para a fila ter os três grupos.
+     */
+    function locacaoComCobranca(corretorId: string, id: string, tenant = T): Locacao {
+      const base = locacaoAtiva(corretorId, tenant)
+      return {
+        ...base,
+        id,
+        cobrancas: [{
+          id: 'cb-2026-11', competencia: '2026-11', valor: 3200, vencimento: '2026-11-10',
+          repasse: { valor: 2944, feito: false },
+          segundaVia: { pedidoEm: '20/11/2026 09:00', pedidoPor: 'Bruno' },
+          comprovantesCliente: [{ id: 'cc-1', documentoId: '33333333-3333-4333-8333-333333333333', nome: 'pix.pdf', valor: 3200, data: '2026-11-10', enviadoEm: '21/11/2026 10:00', enviadoPor: 'Bruno', estado: 'pendente' }],
+        }],
+      } as Locacao
+    }
+    const matrizCobrancas = () => { const m = matrizPadrao(); m.cobrancasAluguel.recepcao = 'sim'; return m }
+    const chaves = (o: unknown): string[] =>
+      o && typeof o === 'object' ? Object.entries(o).flatMap(([k, v]) => [k, ...chaves(v)]) : []
+
+    beforeEach(() => {
+      mem = memoriaSupabase({
+        gestao_vendas: [venda(A)],
+        gestao_locacoes: [
+          linhaLoc(locacaoComCobranca(A, 'L-2026-0001')),
+          linhaLoc(locacaoComCobranca(B, 'L-2026-0002')),
+          linhaLoc(locacaoComCobranca(A, 'L-2026-0003', OUTRO), OUTRO),
+        ],
+        gestao_documentos: [],
+        gestao_eventos: [],
+        gestao_consultas: [],
+      })
+    })
+
+    test('recebe só `fila` e `truncado`, sem vendas, comissão, taxa nem repasse', async () => {
+      const r = await financeiro(ctx('recepcao', null, mem.db, matrizCobrancas()), '')
+      expect(Object.keys(r).sort()).toEqual(['fila', 'truncado'])
+      // Fixture de verdade: o contrato tem taxaPct 8 e a cobrança tem repasse, então a
+      // ausência abaixo prova o recorte e não a falta de dado.
+      expect(chaves(r).filter((k) => /comissao|repasse|taxa/i.test(k))).toEqual([])
+      expect(JSON.stringify(r)).not.toContain('2944')
+    })
+
+    test('a fila traz os três grupos e só do tenant', async () => {
+      const r = (await financeiro(ctx('recepcao', null, mem.db, matrizCobrancas()), '')) as unknown as { fila: Record<string, { locacaoId: string }[]> }
+      expect(r.fila.semBoleto!.map((i) => i.locacaoId).sort()).toEqual(['L-2026-0001', 'L-2026-0002'])
+      expect(r.fila.segundaVia).toHaveLength(2)
+      expect(r.fila.comprovantes).toHaveLength(2)
+      expect(mem.consultas.every((c) => c.eq.tenant_id === T)).toBe(true)
+      // Nem as vendas são lidas: quem só cobra não tem por que carregá-las.
+      expect(mem.consultas.some((c) => c.table === 'gestao_vendas')).toBe(false)
+    })
+
+    test('corretor com escopo próprio só vê a fila das suas locações', async () => {
+      const m = matrizPadrao()
+      m.cobrancasAluguel.corretor = 'sim'
+      const r = (await financeiro(ctx('corretor', A, mem.db, m), '')) as unknown as { fila: { semBoleto: { locacaoId: string }[] } }
+      expect(r.fila.semBoleto.map((i) => i.locacaoId)).toEqual(['L-2026-0001'])
+    })
+
+    test('quem tem `valores` recebe tudo e mais a fila', async () => {
+      const r = await financeiro(ctx('dono', null, mem.db), '')
+      expect(Object.keys(r).sort()).toEqual(['competencias', 'fila', 'locacoes', 'pendencias', 'truncado', 'vendas'])
+      expect((r as unknown as { fila: { semBoleto: unknown[] } }).fila.semBoleto).toHaveLength(2)
+    })
+  })
+
   test('competência fora de AAAA-MM é 422; válida filtra os aluguéis', async () => {
     expect((await erro(financeiro(ctx('dono', null, mem.db), "2026-13'")))?.statusCode).toBe(422)
     expect((await financeiro(ctx('dono', null, mem.db), '2030-01')).locacoes.linhas).toEqual([])
