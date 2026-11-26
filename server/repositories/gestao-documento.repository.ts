@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { visivelPorPadrao } from '~~/layers/gestao/domain/documentos'
 import type { CategoriaDocumento } from '~~/layers/gestao/domain/types'
 import {
   COLUNAS_COM_CAMINHO,
@@ -194,6 +195,7 @@ export async function criarDocumentoPendente(
       nome: novo.nome,
       categoria: novo.categoria,
       requisito: novo.requisito,
+      visivel_cliente: visivelPorPadrao({ alvoTipo: novo.alvoTipo, categoria: novo.categoria, requisito: novo.requisito }),
       enviado_por: novo.enviadoPor,
       estado: 'pendente',
       versao: 0,
@@ -283,3 +285,51 @@ export const enviarParaLixeira = (db: SupabaseClient, tenantId: string, id: stri
 
 export const restaurarDaLixeira = (db: SupabaseClient, tenantId: string, id: string, versao: number) =>
   atualizar(db, tenantId, id, versao, { apagado_por: null, apagado_em: null }, (q) => q.not('apagado_em', 'is', null))
+
+/**
+ * Liga ou desliga a chave de um documento de LOCAÇÃO confirmado. O `alvo_tipo` no where é a segunda
+ * barreira: a venda não tem Área do Cliente, e a chave nunca deve ficar ligada numa linha de venda
+ * nem por um chamador descuidado. `updated_at` não muda: a chave não é versão do arquivo, e mexer
+ * nele reordenaria a lista de documentos a cada clique.
+ */
+export async function definirVisivelCliente(
+  db: SupabaseClient,
+  tenantId: string,
+  id: string,
+  visivel: boolean,
+): Promise<DocumentoGestao | null> {
+  const { data, error } = await db
+    .from('gestao_documentos')
+    .update({ visivel_cliente: visivel })
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .eq('alvo_tipo', 'locacao')
+    .not('estado', 'eq', 'pendente')
+    .select(COLUNAS_DOCUMENTO)
+    .maybeSingle()
+  if (error) throw error
+  return data ? toDocumentoGestao(data as unknown as GestaoDocumentoRow) : null
+}
+
+/**
+ * O que a Área do Cliente pode listar de uma locação: confirmado (não `pendente`), fora da lixeira e
+ * com a chave ligada. `financeiro` fica de fora MESMO ligado: boleto e comprovante chegam ao cliente
+ * pela cobrança, com recorte próprio; a chave não pode virar atalho para vazar documento financeiro.
+ * Colunas explícitas, sem `storage_path`: o download é por URL assinada, nunca pelo caminho.
+ */
+export async function listarVisiveisAoCliente(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<DocumentoGestao[]> {
+  const { data, error } = await db
+    .from('gestao_documentos')
+    .select(COLUNAS_DOCUMENTO)
+    .eq('tenant_id', tenantId)
+    .eq('alvo_tipo', 'locacao')
+    .eq('alvo_id', locacaoId)
+    .eq('visivel_cliente', true)
+    .not('estado', 'eq', 'pendente')
+    .not('categoria', 'eq', 'financeiro')
+    .is('apagado_em', null)
+    .order('updated_at', { ascending: false })
+    .limit(LIMITE_LISTA)
+  if (error) throw error
+  return ((data ?? []) as unknown as GestaoDocumentoRow[]).map(toDocumentoGestao)
+}

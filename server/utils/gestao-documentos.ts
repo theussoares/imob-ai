@@ -6,6 +6,7 @@ import type { DocumentoGestao } from '~~/server/mappers/gestao-documento'
 import {
   confirmarVersao,
   criarDocumentoPendente,
+  definirVisivelCliente,
   descartarPendente,
   enviarParaLixeira,
   listarDocumentosDoAlvo,
@@ -273,3 +274,16 @@ export const restaurarDocumentoGestao = async (ctx: CtxDocs, id: string) =>
       (v) => restaurarDaLixeira(ctx.db, ctx.membro.tenantId, id, v),
     ),
   )
+
+/**
+ * Liga ou desliga a exibição do documento na Área do Cliente. A permissão (`enviarDocs`) é do endpoint.
+ * Documento de venda é 422 e não 404: a pessoa enxerga a venda, só não existe Área do Cliente para ela.
+ */
+export async function alterarVisibilidade(ctx: CtxDocs, id: string, visivel: unknown): Promise<DocumentoGestao> {
+  if (typeof visivel !== 'boolean') throw recusa('Informe se o documento fica visível ao cliente.')
+  const { doc } = await carregarConfirmado(ctx, id)
+  if (doc.alvoTipo !== 'locacao') throw recusa('Só documentos de locação aparecem na Área do Cliente.')
+  const gravado = await definirVisivelCliente(ctx.db, ctx.membro.tenantId, doc.id, visivel)
+  if (!gravado) throw naoEncontrado()
+  return gravado
+}
