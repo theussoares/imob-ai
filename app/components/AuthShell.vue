@@ -26,6 +26,11 @@ export interface RecursoAcesso {
 }
 
 defineProps<{
+  /**
+   * `gestao` veste o tema do /gestao (claro e escuro) em vez da identidade Moradi. Só a Área do Cliente usa:
+   * o painel da imobiliária segue com o amarelo e preto da landing.
+   */
+  tema?: 'moradi' | 'gestao'
   /** "Painel" ou "Área do Cliente": aparece no topo do lado escuro. */
   marca: string
   recursos: readonly RecursoAcesso[]
@@ -39,7 +44,7 @@ const year = new Date().getFullYear()
 </script>
 
 <template>
-  <div class="pa moradi-tema">
+  <div class="pa" :class="tema === 'gestao' ? 'pa-gestao gestao-tema' : 'moradi-tema'">
     <aside class="pa-side" :class="{ 'com-foto': foto }" :aria-label="`O que você encontra em ${marca}`">
       <img v-if="foto" :src="foto.src" :alt="foto.alt" class="pa-foto" width="1200" height="800" fetchpriority="high">
 
@@ -512,5 +517,50 @@ const year = new Date().getFullYear()
   .pa h1 {
     font-size: 24px;
   }
+}
+
+/* ---------- tema do /gestao (Área do Cliente) ----------
+   O resto deste arquivo lê a paleta Moradi (--ipe, --muted, --ink-2, --night). Aqui elas passam a apontar
+   para os tokens do gestão, que mudam sozinhos no tema escuro (`html.gestao-escuro`). O que era cor fixa
+   clara (#fff, #f3f2ed, o vermelho do erro) vira token, senão no escuro ficaria uma ilha branca; o
+   botão e o selo mantêm texto escuro porque o amarelo não escurece e o --ink vira claro. */
+.pa-gestao {
+  --night: #17171a;
+  --ipe: var(--gestao-amarelo);
+  --ipe-hover: #fde047;
+  --ipe-soft: var(--brand-ghost);
+  --muted: var(--ink-soft);
+  --ink-2: var(--ink-soft);
+  --font-display: "Schibsted Grotesk", "Schibsted Grotesk Fallback: sans-serif", sans-serif;
+  --font-body: "Figtree", "Figtree Fallback: sans-serif", system-ui, sans-serif;
+  font-family: var(--font-body);
+  background: var(--paper);
+}
+.pa-gestao h1,
+.pa-gestao h2 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.pa-gestao .pa-inp {
+  background: var(--paper);
+}
+.pa-gestao .pa-caixa {
+  background: var(--surface);
+}
+.pa-gestao .pa-caixa.destaque {
+  background: var(--ipe-soft);
+}
+.pa-gestao .pa-erro {
+  background: var(--danger-ghost);
+  color: var(--danger);
+}
+.pa-gestao .pa-tenant-nome,
+.pa-gestao .pa-btn,
+.pa-gestao .pa-rotulo {
+  color: #17171a;
+}
+.pa-gestao .pa-rotulo {
+  background: var(--ipe);
 }
 </style>

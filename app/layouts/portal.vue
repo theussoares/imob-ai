@@ -1,181 +1,393 @@
 <script setup lang="ts">
+import { ROTULO_PAPEL } from '~~/shared/models/portal-gestao'
+import { SCRIPT_TEMA_GESTAO } from '~~/shared/tema-gestao'
+import type { ItemMenuPortal } from '~/components/portal/PortalMenu.vue'
+
 /**
  * Layout da Área do Cliente.
  *
- * Veste a identidade da Moradi (amarelo-ipê e preto, a mesma paleta da
- * landing), e NÃO o `--brand` que o `app.vue` injeta por tenant. A área do
- * cliente é um produto da plataforma, igual em todas as imobiliárias: com a cor
- * de cada tenant, um verde-escuro aqui e um coral ali, o botão principal mudava
- * de contraste a cada cliente e nenhum tema foi desenhado para esta tela. A
- * imobiliária continua reconhecível pelo nome e pelo logo no topo — é isso que
- * o inquilino procura, não a cor.
+ * Veste o tema do /gestao (`.gestao-tema`: preto, amarelo e cinza, com claro e escuro) e o logo da
+ * imobiliária, e NÃO a identidade Moradi que este layout tinha. A decisão mudou porque o portal passou a
+ * ser a vitrine do que a imobiliária faz no /gestao: quem aluga e quem aloca o imóvel vê, do lado do
+ * cliente, as mesmas cores e o mesmo tema escuro que a equipe usa lá, em vez de uma terceira paleta.
+ * Alternativa descartada: o `--brand` de cada tenant, que o `app.vue` injeta no site público. O botão
+ * principal mudava de contraste a cada imobiliária (verde-escuro numa, coral noutra) e nenhum tema foi
+ * desenhado para esta tela; o painel já resolveu isso com paleta fixa. A imobiliária continua
+ * reconhecível pelo logo no menu e pelo nome no rodapé.
  *
- * Deliberadamente sem o header do site público: quem está aqui veio para
- * resolver uma coisa, e o menu de imóveis à venda não é ela.
+ * O tema certo no PRIMEIRO quadro: o portal renderiza no servidor, que não sabe a preferência (ela está
+ * no `localStorage`, não em cookie). `SCRIPT_TEMA_GESTAO` entra no `<head>` e roda antes da pintura; só
+ * então o JavaScript do app assume (`useGestaoTema().iniciar()`). Sem o script, quem escolheu o escuro
+ * levava um clarão branco a cada recarregada.
+ *
+ * Deliberadamente sem o header do site público: quem está aqui veio para resolver uma coisa, e o menu de
+ * imóveis à venda não é ela. O CSS do tema já chega por `layers/gestao`, para todas as páginas.
  */
+useHead({ script: [{ innerHTML: SCRIPT_TEMA_GESTAO, tagPosition: 'head' }] })
+
+const route = useRoute()
 const tenant = useTenant()
-const { user, signOut } = usePortalAuth()
+const { user, init, signOut } = usePortalAuth()
 const { expired, reconnect } = usePortalSessionExpired()
 const { name: builtByName, link: builtByLink } = useBuiltBy()
+const tema = useGestaoTema()
+const { selecionada, detalhe, carregarDetalhe, recarregar, limpar, erro } = usePortalLocacao()
+
+// Ícones de linha (24x24, traço), no mesmo estilo do menu do painel.
+const ITENS: readonly ItemMenuPortal[] = [
+  { rota: '/area-cliente', rotulo: 'Visão geral', icone: 'M3 13h8V3H3v10Zm10 8h8V11h-8v10ZM3 21h8v-6H3v6Zm10-12h8V3h-8v6Z' },
+  { rota: '/area-cliente/imovel', rotulo: 'Meu imóvel', icone: 'M3 11 12 3l9 8M5 10v10h14V10M10 20v-5h4v5' },
+  { rota: '/area-cliente/financeiro', rotulo: 'Financeiro', icone: 'M3 7a2 2 0 0 1 2-2h12v3M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-1Zm13 6.5h2' },
+  { rota: '/area-cliente/documentos', rotulo: 'Documentos', icone: 'M6 3h9l3 3v15H6V3Zm3 7h6M9 14h6M9 18h4' },
+  { rota: '/area-cliente/solicitacoes', rotulo: 'Solicitações', icone: 'M4 5h16v11H9l-5 4V5Zm4 4h8M8 12h5' },
+]
+const TEMAS = [
+  { v: 'sistema', r: 'Sistema' },
+  { v: 'claro', r: 'Claro' },
+  { v: 'escuro', r: 'Escuro' },
+] as const
+
+const secao = computed(() => {
+  const achada = [...ITENS].reverse().find((i) => (i.rota === '/area-cliente' ? route.path === i.rota : route.path.startsWith(i.rota)))
+  return achada?.rotulo ?? (route.path.startsWith('/area-cliente/ajuda') ? 'Ajuda' : '')
+})
+
+const gaveta = ref(false)
+const menuAvatar = ref(false)
+watch(() => route.fullPath, () => { gaveta.value = false; menuAvatar.value = false })
+
+const inicial = computed(() => (user.value?.email || '?').slice(0, 1).toUpperCase())
 
 async function sair() {
+  menuAvatar.value = false
   await signOut()
+  limpar()
   await navigateTo('/area-cliente/login')
 }
+
+function teclas(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return
+  gaveta.value = false
+  menuAvatar.value = false
+}
+
+onMounted(async () => {
+  tema.iniciar()
+  document.addEventListener('keydown', teclas)
+  if (user.value === null) await init()
+  if (user.value) await recarregar()
+})
+// Sair do layout (para o login) zera o estado, para o próximo a entrar no mesmo aparelho não ver as
+// locações de quem saiu.
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', teclas)
+  limpar()
+})
+
+// Trocar locação ou papel (menu, URL colada, botão voltar) muda a chave; o detalhe acompanha. A carga
+// inicial também passa por aqui e é aproveitada pelo `recarregar`, que está no ar com a mesma chave.
+watch(
+  () => (selecionada.value ? `${selecionada.value.id}:${selecionada.value.papel}` : ''),
+  (chave) => { if (chave) void carregarDetalhe() },
+)
 </script>
 
 <template>
-  <div class="portal moradi-tema">
-    <header class="portal-top">
-      <NuxtLink to="/area-cliente" class="portal-brand">
-        <!-- Logo num selo claro: o topo é preto, e logo de imobiliária quase
-             sempre é escuro sobre transparente — direto no preto, sumia. -->
-        <span v-if="tenant?.logoUrl" class="portal-logo-chip">
-          <img :src="tenant.logoUrl" :alt="tenant?.name || ''" class="portal-logo" >
-        </span>
-        <span v-else class="portal-mark" aria-hidden="true">
-          <svg viewBox="0 0 26 26" width="22" height="22"><path d="M13 2 24 10.5V23a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V10.5Z" fill="#f4b400" /><path d="M8 24v-8.5a5 5 0 0 1 10 0V24" fill="none" stroke="#16181b" stroke-width="2.6" /></svg>
-        </span>
-        <span class="portal-brand-text">
-          <b>{{ tenant?.name || 'Moradi' }}</b>
-          <small>Área do Cliente</small>
-        </span>
-      </NuxtLink>
+  <div class="gestao-tema portal">
+    <a href="#portal-conteudo" class="portal-pular">Ir para o conteúdo</a>
 
-      <button v-if="user" type="button" class="portal-exit" @click="sair">Sair</button>
-    </header>
+    <PortalMenu :itens="ITENS" :aberto="gaveta" @fechar="gaveta = false" />
+    <div v-if="gaveta" class="portal-veu" aria-hidden="true" @click="gaveta = false" />
 
-    <!--
-      O aviso de sessão caída fica FORA do slot: ele precisa aparecer em
-      qualquer tela do portal, e some junto com a sessão que o causou.
-    -->
-    <div v-if="expired" class="portal-expired" role="alert">
-      <span>Sua sessão expirou. Entre novamente para continuar.</span>
-      <button type="button" @click="reconnect">Entrar de novo</button>
+    <div class="portal-corpo">
+      <header class="portal-top">
+        <button
+          type="button"
+          class="portal-burger"
+          aria-label="Abrir menu"
+          :aria-expanded="gaveta"
+          aria-controls="portal-menu"
+          @click="gaveta = true"
+        >
+          <AppIcon name="menu" />
+        </button>
+
+        <!-- Abaixo de 640 px o caminho inteiro não cabe ao lado do sino e do avatar (no mockup ele
+             encavalava os três): some o «Área do cliente ›» e fica só o nome da seção. -->
+        <nav class="portal-trilha" aria-label="Você está em">
+          <span class="portal-trilha-raiz">Área do cliente</span>
+          <span class="portal-trilha-sep" aria-hidden="true">›</span>
+          <b>{{ secao || 'Área do cliente' }}</b>
+        </nav>
+
+        <div class="portal-top-acoes">
+          <PortalSino v-if="detalhe" :atividades="detalhe.atividades" :locacao-id="detalhe.id" />
+
+          <div v-if="user" class="portal-avatar-area">
+            <button
+              type="button"
+              class="portal-avatar"
+              aria-haspopup="menu"
+              :aria-expanded="menuAvatar"
+              data-testid="menu-avatar"
+              @click="menuAvatar = !menuAvatar"
+            >
+              <span class="portal-avatar-ic" aria-hidden="true">{{ inicial }}</span>
+              <span class="portal-avatar-txt">
+                <strong>{{ user.email }}</strong>
+                <small>{{ selecionada ? ROTULO_PAPEL[selecionada.papel] : 'Cliente' }}</small>
+              </span>
+            </button>
+            <div v-if="menuAvatar" role="menu" class="portal-avatar-menu">
+              <div role="group" aria-label="Tema" class="portal-temas" data-testid="tema">
+                <button
+                  v-for="t in TEMAS"
+                  :key="t.v"
+                  type="button"
+                  :class="{ ligado: tema.preferencia.value === t.v }"
+                  :aria-pressed="tema.preferencia.value === t.v"
+                  :data-testid="`tema-${t.v}`"
+                  @click="tema.definir(t.v)"
+                >
+                  {{ t.r }}
+                </button>
+              </div>
+              <button type="button" role="menuitem" class="portal-sair" data-testid="sair" @click="sair">Sair</button>
+            </div>
+            <div v-if="menuAvatar" class="portal-fora" aria-hidden="true" @click="menuAvatar = false" />
+          </div>
+        </div>
+      </header>
+
+      <!--
+        O aviso de sessão caída fica FORA do slot: ele precisa aparecer em
+        qualquer tela do portal, e some junto com a sessão que o causou.
+      -->
+      <div v-if="expired" class="portal-aviso" role="alert">
+        <span>Sua sessão expirou. Entre novamente para continuar.</span>
+        <button type="button" @click="reconnect">Entrar de novo</button>
+      </div>
+      <div v-else-if="erro" class="portal-aviso" role="alert">
+        <span>{{ erro }}</span>
+        <button type="button" @click="recarregar">Tentar de novo</button>
+      </div>
+
+      <main id="portal-conteudo" class="portal-main" tabindex="-1">
+        <PortalSeletores />
+        <slot />
+      </main>
+
+      <footer class="portal-foot">
+        <p>
+          <template v-if="tenant?.name">{{ tenant.name }} · </template>Desenvolvido pela
+          <a v-if="builtByLink" :href="builtByLink" target="_blank" rel="noopener noreferrer">{{ builtByName }}</a>
+          <b v-else>{{ builtByName }}</b>
+        </p>
+      </footer>
     </div>
-
-    <main class="portal-main">
-      <slot />
-    </main>
-
-    <footer class="portal-foot">
-      <p class="portal-foot-dim">
-        <template v-if="tenant?.name">{{ tenant.name }} · </template>Desenvolvido pela
-        <a v-if="builtByLink" :href="builtByLink" target="_blank" rel="noopener noreferrer">{{ builtByName }}</a>
-        <b v-else>{{ builtByName }}</b>
-      </p>
-    </footer>
   </div>
 </template>
 
 <style scoped>
 .portal {
-  min-height: 100vh;
   display: flex;
-  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-ui);
+}
+.portal-pular {
+  position: absolute;
+  top: 8px;
+  left: -999px;
+  z-index: 60;
+  padding: 8px 12px;
+  border-radius: 8px;
   background: var(--paper);
 }
+.portal-pular:focus {
+  left: 8px;
+}
+.portal-veu {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(0, 0, 0, 0.4);
+}
+.portal-corpo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
 .portal-top {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 12px 16px;
-  background: var(--ink);
-  color: #f2f1ec;
-  /* Filete amarelo: a única faixa de cor da moldura, e o que diz "Moradi" antes
-     de qualquer texto ser lido. */
-  box-shadow: inset 0 -3px 0 var(--ipe);
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
 }
-.portal-brand {
+.portal-burger {
+  display: none;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 22px;
+  cursor: pointer;
+}
+.portal-burger:focus-visible,
+.portal-avatar:focus-visible,
+.portal-temas button:focus-visible,
+.portal-sair:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.portal-trilha {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.portal-trilha b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.portal-trilha-raiz,
+.portal-trilha-sep {
+  color: var(--ink-soft);
+}
+.portal-top-acoes {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  margin-left: auto;
+}
+.portal-avatar-area {
+  position: relative;
+}
+.portal-avatar {
   display: flex;
   align-items: center;
   gap: 10px;
-  text-decoration: none;
-  color: inherit;
-  min-width: 0;
+  min-height: 44px;
+  padding: 3px 12px 3px 3px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  cursor: pointer;
 }
-.portal-brand:focus-visible,
-.portal-exit:focus-visible {
-  outline: 2px solid var(--ipe);
-  outline-offset: 3px;
-  border-radius: var(--r-sm);
+.portal-avatar:hover {
+  background: var(--brand-ghost);
 }
-.portal-logo-chip {
-  display: grid;
-  place-items: center;
-  flex: none;
-  height: 38px;
-  padding: 3px 8px;
-  border-radius: var(--r-sm);
-  background: #fff;
-}
-.portal-logo {
-  height: 30px;
-  width: auto;
-  max-width: 130px;
-  object-fit: contain;
-}
-.portal-mark {
+.portal-avatar-ic {
   display: grid;
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: var(--r-sm);
-  background: #26292d;
-  flex: none;
+  border-radius: 50%;
+  background: var(--brand);
+  color: var(--on-brand);
+  font-weight: 700;
 }
-.portal-brand-text {
+.portal-avatar-txt {
   display: flex;
   flex-direction: column;
-  line-height: 1.15;
-  min-width: 0;
+  max-width: 180px;
+  text-align: left;
+  line-height: 1.2;
 }
-.portal-brand-text b {
-  font-family: var(--font-display);
-  font-size: var(--fs-body);
-  color: #fff;
+.portal-avatar-txt strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.portal-brand-text small {
+.portal-avatar-txt small {
+  color: var(--ink-soft);
+}
+.portal-avatar-menu {
+  position: absolute;
+  right: 0;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 232px;
+  margin-top: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 8px 24px rgba(20, 22, 26, 0.16);
+}
+.portal-fora {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+}
+.portal-temas {
+  display: flex;
+  gap: 4px;
+}
+.portal-temas button {
+  flex: 1;
+  min-height: 40px;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
   font-size: var(--fs-caption);
   font-weight: 600;
-  color: var(--ipe);
+  cursor: pointer;
 }
-.portal-exit {
-  flex: none;
-  border: 1px solid #4a4f55;
+.portal-temas button.ligado {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.portal-sair {
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
   background: transparent;
-  color: #f2f1ec;
-  border-radius: var(--r-sm);
-  padding: 7px 14px;
-  font-size: var(--fs-label);
+  color: var(--ink);
+  text-align: left;
+  padding: 0 10px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease;
 }
-.portal-exit:hover {
-  border-color: var(--ipe);
-  color: var(--ipe);
+.portal-sair:hover {
+  background: var(--surface);
 }
-.portal-expired {
+.portal-aviso {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 16px;
-  background: var(--ipe-soft);
-  border-bottom: 1px solid #f1d98a;
+  background: var(--brand-ghost);
+  border-bottom: 1px solid var(--line-2);
   font-size: var(--fs-label);
 }
-.portal-expired button {
+.portal-aviso button {
+  min-height: 36px;
   border: 0;
-  background: var(--ink);
-  color: #fff;
-  border-radius: var(--r-sm);
-  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--brand);
+  color: var(--on-brand);
+  padding: 0 12px;
   font-size: var(--fs-label);
   font-weight: 600;
   cursor: pointer;
@@ -183,15 +395,16 @@ async function sair() {
 .portal-main {
   flex: 1;
   width: 100%;
-  max-width: 880px;
+  max-width: 1100px;
   margin: 0 auto;
-  padding: 22px 16px 40px;
+  padding: 24px 28px 48px;
+  outline: none;
 }
 .portal-foot {
   padding: 18px 16px 26px;
   text-align: center;
   font-size: var(--fs-caption);
-  color: var(--muted);
+  color: var(--ink-soft);
   border-top: 1px solid var(--line);
 }
 .portal-foot p {
@@ -204,11 +417,30 @@ async function sair() {
 }
 .portal-foot a {
   text-decoration: underline;
-  text-decoration-color: var(--ipe);
+  text-decoration-color: var(--gestao-amarelo);
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
-.portal-foot p + p {
-  margin-top: 4px;
+
+/* Os pontos de corte são `max-width`, e a base é a tela larga: `test/shared/portal-mobile.test.ts` proíbe
+   `min-width` com px neste arquivo (a regra existe para o elemento que trava a tela, e não distingue
+   media query). O de 768 px é o mesmo de `PortalMenu`, que vira gaveta abaixo dele. */
+@media (max-width: 767px) {
+  .portal-burger {
+    display: grid;
+  }
+  .portal-veu {
+    display: block;
+  }
+  .portal-main {
+    padding: 20px 16px 40px;
+  }
+}
+@media (max-width: 639px) {
+  .portal-avatar-txt,
+  .portal-trilha-raiz,
+  .portal-trilha-sep {
+    display: none;
+  }
 }
 </style>

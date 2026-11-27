@@ -3,10 +3,15 @@
  * aparelho; o servidor não a conhece. Alternativa descartada: cookie — o servidor não precisa dela (as
  * rotas /gestao não renderizam no servidor) e um cookie a mais entraria na política de privacidade
  * sem ganho. O primeiro quadro, antes do JavaScript, é pintado pelo script do esqueleto
- * (`server/utils/gestao-splash.ts`), que lê a MESMA chave.
+ * (`server/utils/gestao-splash.ts`) e, na Área do Cliente, pelo layout `portal`, os dois com
+ * `SCRIPT_TEMA_GESTAO` (`shared/tema-gestao.ts`), que lê a MESMA chave.
  */
+import { CHAVE_TEMA_GESTAO } from '~~/shared/tema-gestao'
+
 export type PreferenciaTema = 'sistema' | 'claro' | 'escuro'
-export const CHAVE_TEMA_GESTAO = 'gestao_tema'
+
+// O layout do portal remonta a cada ida e volta ao login; sem isto cada remontagem somava um ouvinte.
+let ouvindoSistema = false
 
 export function useGestaoTema() {
   const preferencia = useState<PreferenciaTema>('gestao-tema', () => 'sistema')
@@ -38,6 +43,8 @@ export function useGestaoTema() {
       // ver acima
     }
     aplicar()
+    if (ouvindoSistema) return
+    ouvindoSistema = true
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', aplicar)
   }
 
