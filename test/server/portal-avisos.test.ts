@@ -17,6 +17,9 @@ vi.mock('~~/server/utils/mailer', () => ({ enviarEmail: (m: unknown) => enviarEm
 vi.mock('~~/server/utils/portal-origin', () => ({ portalOrigin: async () => 'https://acme.exemplo.com.br' }))
 vi.mock('~~/server/utils/mail-sender', () => ({ remetenteDoTenant: async () => 'avisos@acme.exemplo.com.br' }))
 
+const portalAtivo = vi.fn()
+vi.mock('~~/server/utils/entitlement', () => ({ areaClienteAtiva: (t: string) => portalAtivo(t) }))
+
 import { agir } from '~~/server/utils/gestao-locacao-servico'
 
 const T = 'tenant-1'
@@ -72,6 +75,7 @@ const enviados = () => enviarEmail.mock.calls.map((c) => c[0] as { para: string;
 // Chaves: um `beforeEach` que devolve a função vira o gancho de limpeza do vitest, e ele a CHAMARIA ao fim do teste.
 beforeEach(() => {
   enviarEmail.mockReset().mockResolvedValue({ enviado: true, provedor: 'resend' })
+  portalAtivo.mockReset().mockResolvedValue(true)
 })
 
 describe('anexar boleto', () => {
@@ -185,6 +189,37 @@ describe('conferência do comprovante', () => {
     const [e] = enviados()
     expect(e!.assunto).toBe('Pagamento de 11/2026 confirmado')
     expect(e!.texto + e!.html).not.toMatch(/3\.?200/)
+  })
+})
+
+describe('aceite parcial e portal desligado', () => {
+  const aceite = { cobrancaId: 'cb-2026-11', comprovanteId: 'cc-1', data: '2026-11-09', forma: 'PIX' }
+  const vinc = { gestao_portal_vinculos: { data: [vinculo('p1')], error: null }, portal_users: { data: [cliente('p1', 'Bruno')], error: null } }
+
+  test('aceite que não quita: «registrado», com saldo em aberto, sem «confirm» nem valor', async () => {
+    const { c } = ctx({ gestao_locacoes: [{ data: linha(comComprovante()), error: null }, { data: gravou, error: null }], gestao_settings: { data: null, error: null }, ...vinc })
+    await agir(c, LOC, corpo('aceitarComprovanteCliente', { ...aceite, valor: 1000 }))
+    const [e] = enviados()
+    expect(e!.assunto).toBe('Pagamento de 11/2026 registrado')
+    expect(e!.texto).toContain('saldo em aberto')
+    expect((e!.assunto + e!.texto + e!.html).toLowerCase()).not.toContain('confirm')
+    expect(e!.texto + e!.html).not.toMatch(/1\.?000/)
+  })
+
+  test('aceite que quita: «confirmado»', async () => {
+    const { c } = ctx({ gestao_locacoes: [{ data: linha(comComprovante()), error: null }, { data: gravou, error: null }], gestao_settings: { data: null, error: null }, ...vinc })
+    await agir(c, LOC, corpo('aceitarComprovanteCliente', { ...aceite, valor: 3200 }))
+    expect(enviados()[0]!.assunto).toBe('Pagamento de 11/2026 confirmado')
+  })
+
+  test('portal desligado: a ação vale, zero envios e nenhuma consulta de destinatário', async () => {
+    portalAtivo.mockResolvedValue(false)
+    const { c, calls } = ctx({ gestao_locacoes: [{ data: linha(base()), error: null }, { data: gravou, error: null }], gestao_documentos: { data: docRow, error: null }, ...vinc })
+    const r = await agir(c, LOC, corpo('anexarBoleto', { cobrancaId: 'cb-2026-11', documentoId: DOC }))
+    expect(r.versao).toBe(2)
+    expect(portalAtivo).toHaveBeenCalledWith(T)
+    expect(enviarEmail).not.toHaveBeenCalled()
+    expect(calls.some((x) => x.table === 'gestao_portal_vinculos' || x.table === 'portal_users')).toBe(false)
   })
 })
 

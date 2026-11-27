@@ -1,8 +1,9 @@
 import type { Locacao } from '~~/layers/gestao/domain/types'
 import type { CorpoEmail } from '~~/server/utils/email-templates'
-import { emailBoletoDisponivel, emailComprovanteAceito, emailComprovanteRecusado } from '~~/server/utils/email-templates'
+import { emailBoletoDisponivel, emailComprovanteAceito, emailPagamentoRegistrado, emailComprovanteRecusado } from '~~/server/utils/email-templates'
 import { listarClientesPorIds, listarVinculosDaLocacao } from '~~/server/repositories/gestao-portal-vinculo.repository'
 import type { ContextoGestao } from '~~/server/utils/gestao-auth'
+import { areaClienteAtiva } from '~~/server/utils/entitlement'
 import { enviarEmail, type Remetente } from '~~/server/utils/mailer'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { portalOrigin } from '~~/server/utils/portal-origin'
@@ -25,12 +26,15 @@ import { portalOrigin } from '~~/server/utils/portal-origin'
  */
 
 export interface DepsAviso {
+  /** Mesma checagem do código de acesso (`areaClienteAtiva`): portal desligado = ninguém tem acesso, então ninguém é avisado. */
+  portalAtivo: (tenantId: string) => Promise<boolean>
   enviar: (para: string, corpo: CorpoEmail, remetente: Remetente) => Promise<unknown>
   origem: (ctx: ContextoGestao) => Promise<string>
   remetente: (ctx: ContextoGestao) => Promise<Remetente>
 }
 
 const DEPS_REAIS: DepsAviso = {
+  portalAtivo: areaClienteAtiva,
   enviar: (para, c, remetente) => enviarEmail({ para, assunto: c.assunto, html: c.html, texto: c.texto, remetente }),
   origem: (ctx) => portalOrigin(ctx.db, ctx.tenant),
   remetente: async (ctx) => ({ nome: ctx.tenant.name, endereco: await remetenteDoTenant(ctx.tenant), replyTo: ctx.tenant.email }),
@@ -65,6 +69,10 @@ function montar(acao: string, antes: Locacao, depois: Locacao, dados: Dados) {
     if (era?.estado !== 'pendente' || !agora) return null
     if (acao === 'aceitarComprovanteCliente') {
       if (agora.estado !== 'aceito') return null
+      // «Confirmado» só com a cobrança quitada (`pago`, o critério do domínio). O aceite parcial é comum:
+      // pagar o nominal depois do vencimento deixa multa e juros em aberto, e dizer «confirmado» ali
+      // faria o cliente achar que não deve mais nada.
+      if (!nova.pago) return (nomeCliente: string, base: Base) => emailPagamentoRegistrado({ ...base, nomeCliente, competencia })
       return (nomeCliente: string, base: Base) => emailComprovanteAceito({ ...base, nomeCliente, competencia })
     }
     if (agora.estado !== 'recusado' || !agora.motivo) return null
@@ -110,6 +118,7 @@ export async function avisarCliente(
     const montador = montar(acao, antes, depois, (dados && typeof dados === 'object' ? dados : {}) as Dados)
     if (!montador) return
 
+    if (!(await deps.portalAtivo(ctx.membro.tenantId))) return
     const para = await destinatarios(ctx, depois.id)
     if (!para.length) return
     const origem = await deps.origem(ctx)

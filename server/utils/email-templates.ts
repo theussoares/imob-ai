@@ -288,6 +288,23 @@ export function emailComprovanteAceito(d: DadosAvisoFinanceiro): CorpoEmail {
   )
 }
 
+/** O comprovante foi aceito, mas a cobrança segue com saldo (multa e juros, pagamento parcial). Sem valor: ele fica no portal. */
+export function emailPagamentoRegistrado(d: DadosAvisoFinanceiro): CorpoEmail {
+  const imob = esc(d.nomeImobiliaria)
+  return avisoFinanceiro(
+    d,
+    [
+      `<p style="margin:0 0 14px">A <b>${imob}</b> conferiu o comprovante que você enviou e`,
+      ` registrou o pagamento de <b>${esc(d.competencia)}</b>.</p>`,
+      '<p style="margin:0 0 14px">Ainda há saldo em aberto nesta cobrança.</p>',
+      '<p style="margin:0">Veja os detalhes na Área do Cliente:</p>',
+    ],
+    [`A ${d.nomeImobiliaria} conferiu o comprovante que você enviou e registrou o pagamento de ${d.competencia}.`, '', 'Ainda há saldo em aberto nesta cobrança.', '', 'Veja os detalhes na Área do Cliente:'],
+    `Pagamento de ${d.competencia} registrado`,
+    'Ver meu financeiro',
+  )
+}
+
 /**
  * O comprovante foi recusado. O motivo é texto digitado por um operador do painel
  * e entra no corpo: passa por `esc` como todo dado de terceiro.
