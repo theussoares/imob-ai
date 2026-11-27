@@ -5,6 +5,7 @@ import type { Tenant } from '~~/shared/models/tenant'
 import type { DocumentoPortal, ImovelPortal, LocacaoPortal, PapelPortal, ResumoLocacaoPortal } from '~~/shared/models/portal-gestao'
 import { encargosDaConfig } from '~~/layers/gestao/domain/configuracoes'
 import { hojeISO } from '~~/layers/gestao/domain/avisos-locacao'
+import type { Locacao } from '~~/layers/gestao/domain/types'
 import { ehIdDeLocacao, ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
 import type { VinculoPortal } from '~~/server/mappers/gestao-portal-vinculo'
 import { paraPapel, resumoParaPortal } from '~~/server/mappers/portal-locacao.mapper'
@@ -103,9 +104,13 @@ const documentoParaPortal = (d: { id: string; nome: string; categoria: string; t
   tamanho: d.tamanho,
 })
 
-export async function detalhe(ctx: CtxPortal, locacaoId: string, papel: unknown): Promise<LocacaoPortal> {
-  const { vinculo, item } = await exigirVinculo(ctx, locacaoId, papel)
-  const l = item.locacao
+/**
+ * Recorte da locação para um papel, com imóvel, documentos visíveis e encargos. É a montagem do `detalhe`,
+ * separada para quem acabou de gravar (comprovante) devolver a locação NOVA já recortada, sem outra leitura
+ * da locação e sem reimplementar o recorte: o que o cliente recebe depois de agir é o mesmo objeto que a
+ * tela de detalhe mostra.
+ */
+export async function recortarLocacao(ctx: CtxPortal, l: Locacao, papel: PapelPortal): Promise<LocacaoPortal> {
   const tenantId = ctx.tenant.id
 
   // Imóvel apagado do catálogo (ou id que não é uuid, de locação antiga): a locação continua legível pelo
@@ -120,10 +125,15 @@ export async function detalhe(ctx: CtxPortal, locacaoId: string, papel: unknown)
     lerSettings(ctx.db, tenantId),
   ])
 
-  return paraPapel(l, vinculo.papel, {
+  return paraPapel(l, papel, {
     hoje: hojeISO(agoraBrasil()),
     encargos: encargosDaConfig(settings.config),
     imovel,
     documentos: documentos.map(documentoParaPortal),
   })
+}
+
+export async function detalhe(ctx: CtxPortal, locacaoId: string, papel: unknown): Promise<LocacaoPortal> {
+  const { vinculo, item } = await exigirVinculo(ctx, locacaoId, papel)
+  return recortarLocacao(ctx, item.locacao, vinculo.papel)
 }
