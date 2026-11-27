@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~~/shared/types/database.types'
 import type { Property, PropertyCard, PropertyInput, PropertyStatus } from '~~/shared/models/property'
 import type { Broker, PublicBroker } from '~~/shared/models/broker'
+import type { ImovelPortal } from '~~/shared/models/portal-gestao'
 import {
   toPropertyModel,
   toPropertyAdminModel,
@@ -278,6 +279,41 @@ export async function getPropertyByCodeWithCaptador(
   if (!broker_id) return model
 
   return { ...model, capturedBy: await fetchPublicCaptador(client, tenantId, broker_id) }
+}
+
+/**
+ * O que a Área do Cliente mostra do imóvel de uma locação: título, tipo, bairro, cidade e a foto de capa.
+ *
+ * Leitura por service_role (sem RLS), então a lista de colunas é a única barreira: nada de `select('*')` e
+ * nada de `location`, `broker_id`, `owner_*`, `updated_by` ou endereço estruturado, que o inquilino de um
+ * imóvel não tem motivo para ver (e o proprietário já tem a própria cópia). `endereco` não sai daqui: é o
+ * texto `Locacao.imovel` digitado no painel, e quem chama o junta. Imóvel apagado do catálogo volta `null`
+ * e a locação continua legível pelo texto.
+ */
+export async function imovelParaPortal(
+  client: Client,
+  tenantId: string,
+  imovelId: string,
+): Promise<Omit<ImovelPortal, 'endereco'> | null> {
+  const { data, error } = await client
+    .from('properties')
+    .select('title, type, neighborhood, city, property_images(url_sm, url, is_cover, position)')
+    .eq('tenant_id', tenantId)
+    .eq('id', imovelId)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  const fotos = [...(data.property_images ?? [])].sort(
+    (a, b) => Number(b.is_cover) - Number(a.is_cover) || (a.position ?? 0) - (b.position ?? 0),
+  )
+  const capa = fotos[0]
+  return {
+    titulo: data.title,
+    tipo: data.type ?? null,
+    bairro: data.neighborhood ?? null,
+    cidade: data.city ?? null,
+    foto: capa ? (capa.url_sm ?? capa.url ?? null) : null,
+  }
 }
 
 export async function getPropertyById(client: Client, tenantId: string, id: string): Promise<Property | null> {

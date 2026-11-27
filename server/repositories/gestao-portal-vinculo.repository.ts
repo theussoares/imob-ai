@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~~/shared/types/database.types'
 import type { PortalUser } from '~~/shared/models/portal'
+import type { PapelPortal } from '~~/shared/models/portal-gestao'
 import { toVinculoPortal, type VinculoPortal } from '~~/server/mappers/gestao-portal-vinculo'
 import { toPortalUserModel } from '~~/server/mappers/portal-user.mapper'
 
@@ -76,6 +77,29 @@ export async function listarVinculosDoCliente(db: Client, tenantId: string, port
     .order('created_at', { ascending: true })
   if (error) falha(error, 'listar')
   return (data ?? []).map(toVinculoPortal)
+}
+
+/**
+ * O vínculo EXATO deste cliente com esta locação, neste papel. Os quatro filtros vão ao banco: um
+ * vínculo de outro cliente, de outra locação ou de outro papel volta `null`, igual a um que não existe.
+ */
+export async function buscarVinculoDoCliente(
+  db: Client,
+  tenantId: string,
+  portalUserId: string,
+  locacaoId: string,
+  papel: PapelPortal,
+): Promise<VinculoPortal | null> {
+  const { data, error } = await db
+    .from('gestao_portal_vinculos')
+    .select(COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('portal_user_id', portalUserId)
+    .eq('locacao_id', locacaoId)
+    .eq('papel', papel)
+    .maybeSingle()
+  if (error) falha(error, 'buscar')
+  return data ? toVinculoPortal(data) : null
 }
 
 /** Cliente do portal deste tenant pelo e-mail (já normalizado). `null` se não há cadastro. */

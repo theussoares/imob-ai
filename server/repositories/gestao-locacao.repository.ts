@@ -136,6 +136,17 @@ export async function buscarLocacao(
 }
 
 /**
+ * As locações pelos ids, sem filtro de arquivadas nem de corretor: quem chama (a Área do Cliente) já
+ * chega com os ids vindos de vínculos do próprio cliente. Ids em lote evitam uma ida ao banco por locação.
+ */
+export async function buscarLocacoesPorIds(db: SupabaseClient, tenantId: string, ids: string[]): Promise<LocacaoVersionada[]> {
+  if (!ids.length) return []
+  const { data, error } = await db.from('gestao_locacoes').select(COLUNAS).eq('tenant_id', tenantId).in('id', ids)
+  if (error) falha(error, 'buscar')
+  return ((data ?? []) as GestaoLocacaoRow[]).map(toLocacaoModel)
+}
+
+/**
  * Maior id do ano, para numerar a próxima abertura (`L-AAAA-NNNN`). Ordena o texto:
  * correto enquanto o número tiver 4 dígitos; passando de 9999 locações num ano por
  * imobiliária isto precisa virar coluna numérica.

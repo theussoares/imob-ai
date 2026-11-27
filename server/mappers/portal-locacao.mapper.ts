@@ -13,6 +13,7 @@ import type {
   LocacaoPortal,
   LocacaoProprietario,
   PapelPortal,
+  ResumoLocacaoPortal,
 } from '~~/shared/models/portal-gestao'
 
 /**
@@ -112,4 +113,9 @@ export function paraPapel(l: Locacao, papel: PapelPortal, ctx: ContextoPortal): 
   if (papel === 'inquilino') return paraInquilino(l, ctx)
   if (papel === 'proprietario') return paraProprietario(l, ctx)
   return paraFiador(l, ctx)
+}
+
+/** Linha da lista «minhas locações»: só o que identifica e rotula. Campo a campo, como o resto do arquivo. */
+export function resumoParaPortal(l: Locacao, papel: PapelPortal): ResumoLocacaoPortal {
+  return { id: l.id, papel, imovel: l.imovel, encerrada: locacaoFinal(l.status) }
 }

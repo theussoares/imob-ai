@@ -8,7 +8,7 @@ import { capacidades } from '~~/layers/gestao/domain/permissions'
 import { listBrokerNames } from '~~/server/repositories/broker.repository'
 import { avisosLocacao, hojeISO, type AvisoLocacao } from '~~/layers/gestao/domain/avisos-locacao'
 import type { Documento, Locacao } from '~~/layers/gestao/domain/types'
-import { ehUuid, paraPerfil, pessoaSchema, type LocacaoCobrancas, type LocacaoSemValores, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
+import { ehIdDeLocacao, ehUuid, paraPerfil, pessoaSchema, type LocacaoCobrancas, type LocacaoSemValores, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
 import {
   buscarLocacao,
   contarLocacoesPorStatus,
@@ -41,7 +41,6 @@ import { lerSettings } from '~~/server/repositories/gestao-settings.repository'
  */
 
 const MSG_VERSAO = 'Esta locação foi alterada por outra pessoa. Recarregue.'
-const ID = /^L-\d{4}-\d{4,}$/
 
 /**
  * O id da locação é o código `L-AAAA-NNNN` do domínio, não um uuid: não passa por
@@ -50,7 +49,7 @@ const ID = /^L-\d{4}-\d{4,}$/
  */
 export function idDeLocacao(valor: string | null | undefined): string {
   const id = (valor || '').trim()
-  if (!ID.test(id)) throw createError({ statusCode: 400, statusMessage: 'ID da locação inválido.' })
+  if (!ehIdDeLocacao(id)) throw createError({ statusCode: 400, statusMessage: 'ID da locação inválido.' })
   return id
 }
 
@@ -130,7 +129,7 @@ export async function listarPagina(ctx: ContextoGestao, filtro: FiltroPaginaLoca
 }
 
 export async function ler(ctx: ContextoGestao, id: string): Promise<RespostaLocacao> {
-  if (!ID.test(id)) throw naoEncontrada()
+  if (!ehIdDeLocacao(id)) throw naoEncontrada()
   const item = await buscarLocacao(ctx.db, ctx.membro.tenantId, id, escopo(ctx))
   // Arquivada some para quem não vê arquivados, igual à lista: ainda é 404, não 403.
   if (!item || (item.locacao.arquivado && !veArquivadas(ctx))) throw naoEncontrada()
@@ -269,7 +268,7 @@ interface Agregado {
 }
 
 export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Promise<RespostaLocacao> {
-  if (!ID.test(id)) throw naoEncontrada()
+  if (!ehIdDeLocacao(id)) throw naoEncontrada()
   const c = corpoAcaoSchema.safeParse(corpo)
   if (!c.success) corpoInvalido(c.error)
   const def = ACOES_LOCACAO[c.data.acao]

@@ -166,6 +166,10 @@ export interface LocacaoVersionada {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const ehUuid = (s: string): boolean => UUID.test(s)
 
+const ID_LOCACAO = /^L-\d{4}-\d{4,}$/
+/** Forma do id da locação (`L-AAAA-NNNN`), a única que pode ir ao banco vinda de uma rota. */
+export const ehIdDeLocacao = (s: string): boolean => ID_LOCACAO.test(s)
+
 /**
  * As colunas mandam nos campos que filtram: se `dados` e coluna divergirem (edição
  * manual), vale a coluna, que é o que a listagem e o escopo do corretor usaram.
