@@ -15,6 +15,7 @@ import {
 import { convidarClientePortal } from '~~/server/repositories/portal-invite.repository'
 import { emailAcessoLiberado } from '~~/server/utils/email-templates'
 import { exigirPermissao, type ContextoGestao } from '~~/server/utils/gestao-auth'
+import { areaClienteAtiva } from '~~/server/utils/entitlement'
 import { escopo } from '~~/server/utils/gestao-locacao-servico'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { enviarEmail } from '~~/server/utils/mailer'
@@ -43,7 +44,13 @@ export interface DepsPortal {
   convidar: (input: PortalUserInput) => Promise<{ cliente: PortalUser; emailEnviado: boolean; motivoFalha: 'nao_configurado' | 'provedor' | null }>
   /** Aviso sem token para quem já tem conta: entra com a senha que já usa. `false` = não saiu. */
   avisarAcesso: (c: { nome: string; email: string }) => Promise<boolean>
+  /** O tenant tem a Área do Cliente contratada (entitlement `portal`)? Lê `tenant_features`, por isso entra por aqui. */
+  portalAtivo: (tenantId: string) => Promise<boolean>
 }
+
+/** GET e DELETE só precisam do entitlement; o padrão é o real. */
+type DepsEntitlement = Pick<DepsPortal, 'portalAtivo'>
+const ENTITLEMENT_REAL: DepsEntitlement = { portalAtivo: areaClienteAtiva }
 
 export interface ResultadoLiberacao {
   acessos: AcessoPessoa[]
@@ -71,6 +78,7 @@ function depsReais(ctx: ContextoGestao): DepsPortal {
     remetente: { nome: tenant.name, endereco: await remetenteDoTenant(tenant), replyTo: tenant.email },
   })
   return {
+    portalAtivo: areaClienteAtiva,
     async convidar(input) {
       const { origem, remetente } = await contexto()
       return convidarClientePortal(ctx.db, ctx.membro.tenantId, remetente, input, urlDefinirSenha(origem), urlLoginPortal(origem))
@@ -146,25 +154,27 @@ const MSG_PORTAL_INATIVO = 'A Área do Cliente não está ativa para esta imobil
 
 /**
  * `requireGestaoMember` só confere o recurso `gestao`. Sem esta checagem, um membro com `convidar`
- * num tenant sem `portal` criaria conta, vínculo e e-mail chamando a API direto. Lê `ctx.tenant.portalEnabled`,
- * o valor EFETIVO (flag do tenant E entitlement, ver `comLinksEfetivos`): a mesma fonte do site público,
- * em vez de uma segunda consulta a `tenant_features` que pudesse divergir.
- * Vem DEPOIS da permissão (quem não convida leva o 403 de permissão) e ANTES de tocar o banco.
+ * num tenant sem `portal` criaria conta, vínculo e e-mail chamando a API direto.
+ * A condição é o ENTITLEMENT (`areaClienteAtiva`), e não `tenant.portalEnabled`: este é o interruptor do
+ * LINK no site público. O portal funciona por entitlement (a RLS lê `tenant_features`), então quem
+ * contratou e escondeu o link ainda precisa poder convidar.
+ * Vem DEPOIS da permissão e ANTES de tocar o banco.
  */
-function exigirPortalLigado(ctx: ContextoGestao): void {
-  if (!ctx.tenant.portalEnabled) throw createError({ statusCode: 403, statusMessage: MSG_PORTAL_INATIVO })
+async function exigirPortalLigado(ctx: ContextoGestao, d: DepsEntitlement): Promise<void> {
+  if (!(await d.portalAtivo(ctx.membro.tenantId))) throw createError({ statusCode: 403, statusMessage: MSG_PORTAL_INATIVO })
 }
 
-export async function listarAcessos(ctx: ContextoGestao, locacaoId: string): Promise<AcessoPessoa[]> {
+export async function listarAcessos(ctx: ContextoGestao, locacaoId: string, d: DepsEntitlement = ENTITLEMENT_REAL): Promise<AcessoPessoa[]> {
   exigirPermissao(ctx, 'convidar')
-  // Portal desligado: ninguém tem nem pode ter acesso. Lista vazia, não erro: a tela só esconde o controle.
-  if (!ctx.tenant.portalEnabled) return []
+  // Sem entitlement ninguém tem nem pode ter acesso: lista vazia, não erro (a tela só esconde o controle).
+  if (!(await d.portalAtivo(ctx.membro.tenantId))) return []
   return montar(ctx, await carregar(ctx, locacaoId))
 }
 
 export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pessoaRef: PessoaRef, deps?: DepsPortal): Promise<ResultadoLiberacao> {
   exigirPermissao(ctx, 'convidar')
-  exigirPortalLigado(ctx)
+  const d = deps ?? depsReais(ctx)
+  await exigirPortalLigado(ctx, d)
   const locacao = await carregar(ctx, locacaoId)
   const tenantId = ctx.membro.tenantId
   const pessoa = pessoasDaLocacao(locacao).find((p) => p.ref === pessoaRef)?.pessoa
@@ -182,7 +192,6 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
   const email = emailDe(pessoa)
   if (!email) throw createError({ statusCode: 422, statusMessage: MSG_SEM_EMAIL })
 
-  const d = deps ?? depsReais(ctx)
   const existente = await buscarClientePorEmail(ctx.db, tenantId, email)
 
   let cliente: PortalUser
@@ -221,9 +230,9 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
   return { acessos: await montar(ctx, locacao), emailEnviado, motivoFalha }
 }
 
-export async function revogarAcesso(ctx: ContextoGestao, locacaoId: string, vinculoId: string): Promise<AcessoPessoa[]> {
+export async function revogarAcesso(ctx: ContextoGestao, locacaoId: string, vinculoId: string, d: DepsEntitlement = ENTITLEMENT_REAL): Promise<AcessoPessoa[]> {
   exigirPermissao(ctx, 'convidar')
-  exigirPortalLigado(ctx)
+  await exigirPortalLigado(ctx, d)
   if (!ehUuid(vinculoId)) throw createError({ statusCode: 404, statusMessage: 'Acesso não encontrado.' })
   const locacao = await carregar(ctx, locacaoId)
   const tenantId = ctx.membro.tenantId

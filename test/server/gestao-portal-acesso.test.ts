@@ -43,11 +43,11 @@ const linhaPU = (o: Record<string, unknown> = {}) => ({
   id: PU, tenant_id: T, user_id: 'auth-1', name: 'Bruno Lima', email: 'bruno@ex.com', doc: '111.111.111-11', phone: '11999990000', active: true, access_confirmed_at: null, first_login_at: null, created_at: '2026-11-01T10:00:00Z', ...o,
 })
 
-function ctx(results: Parameters<typeof fakeSupabase>[0], perfil: Perfil = 'dono', portalEnabled = true) {
+function ctx(results: Parameters<typeof fakeSupabase>[0], perfil: Perfil = 'dono') {
   const { client, calls } = fakeSupabase(results)
   const c = {
     membro: { id: 'm1', userId: 'u1', tenantId: T, nome: 'Fulano', perfil, brokerId: null },
-    tenant: { id: T, slug: 't', name: 'Imob', email: 'contato@imob.com', portalEnabled },
+    tenant: { id: T, slug: 't', name: 'Imob', email: 'contato@imob.com' },
     sessao: { perfil, nome: 'Fulano', corretorId: null },
     matriz: matrizPadrao(),
     db: client,
@@ -55,10 +55,14 @@ function ctx(results: Parameters<typeof fakeSupabase>[0], perfil: Perfil = 'dono
   return { c, calls }
 }
 
+/** Entitlement `portal` injetado: o teste não consulta `tenant_features`. */
+const LIGADO = { portalAtivo: async () => true }
+const DESLIGADO = { portalAtivo: async () => false }
+
 function deps(over: Partial<DepsPortal> = {}) {
   const convidar = vi.fn(async () => ({ cliente: { id: PU, name: 'Bruno Lima', email: 'bruno@ex.com' } as PortalUser, emailEnviado: true, motivoFalha: null as 'nao_configurado' | 'provedor' | null }))
   const avisarAcesso = vi.fn(async () => true)
-  return { d: { convidar, avisarAcesso, ...over } as DepsPortal, convidar, avisarAcesso }
+  return { d: { convidar, avisarAcesso, portalAtivo: LIGADO.portalAtivo, ...over } as DepsPortal, convidar, avisarAcesso }
 }
 
 const status = async (p: Promise<unknown>) => ((await p.then(() => null, (e) => e)) as { statusCode?: number; statusMessage?: string } | null)
@@ -67,7 +71,7 @@ const em = (calls: RecordedCall[], table: string, method: string) => calls.filte
 describe('listar: bloqueio e recorte', () => {
   test('pessoa sem e-mail aparece bloqueada com a frase do brief', async () => {
     const { c } = ctx({ gestao_locacoes: { data: linhaLoc(locacao()), error: null }, gestao_portal_vinculos: { data: [], error: null } })
-    const acessos = await listarAcessos(c, 'L-2026-0001')
+    const acessos = await listarAcessos(c, 'L-2026-0001', LIGADO)
     expect(acessos.map((a) => [a.pessoaRef, a.papel, a.motivoBloqueio])).toEqual([
       ['locatario', 'inquilino', MSG_SEM_EMAIL],
       ['locador', 'proprietario', MSG_SEM_EMAIL],
@@ -82,14 +86,14 @@ describe('listar: bloqueio e recorte', () => {
       gestao_portal_vinculos: { data: [linhaVinc()], error: null },
       portal_users: { data: [linhaPU()], error: null },
     })
-    const loc = (await listarAcessos(c, 'L-2026-0001')).find((a) => a.pessoaRef === 'locatario')!
+    const loc = (await listarAcessos(c, 'L-2026-0001', LIGADO)).find((a) => a.pessoaRef === 'locatario')!
     expect(loc).toMatchObject({ vinculoId: VINC, email: 'bruno@ex.com', motivoBloqueio: null })
   })
 
   test('fiadores entram como fiador:n, na ordem da garantia', async () => {
     const l = comEmail(locacao({ garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'F0', cpf: '1', email: 'f0@ex.com' }, { nome: 'F1', cpf: '2' }] } }))
     const { c } = ctx({ gestao_locacoes: { data: linhaLoc(l), error: null }, gestao_portal_vinculos: { data: [], error: null } })
-    const a = await listarAcessos(c, 'L-2026-0001')
+    const a = await listarAcessos(c, 'L-2026-0001', LIGADO)
     expect(a.filter((x) => x.papel === 'fiador').map((x) => [x.pessoaRef, x.motivoBloqueio])).toEqual([['fiador:0', null], ['fiador:1', MSG_SEM_EMAIL]])
   })
 })
@@ -99,7 +103,7 @@ describe('listar: vínculos órfãos', () => {
   const ORFAO = 'Esta pessoa não está mais na locação.'
   const listar = (l: Locacao) => {
     const { c } = ctx({ gestao_locacoes: { data: linhaLoc(l), error: null }, gestao_portal_vinculos: { data: [vincFiador], error: null }, portal_users: { data: [linhaPU()], error: null } })
-    return listarAcessos(c, 'L-2026-0001')
+    return listarAcessos(c, 'L-2026-0001', LIGADO)
   }
 
   test('fiador removido depois de liberado aparece como órfão revogável', async () => {
@@ -285,7 +289,7 @@ describe('revogar', () => {
       gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
       gestao_portal_vinculos: [{ data: [{ id: VINC }], error: null }, { data: [], error: null }],
     })
-    await revogarAcesso(c, 'L-2026-0001', VINC)
+    await revogarAcesso(c, 'L-2026-0001', VINC, LIGADO)
     const del = calls.filter((x) => x.method === 'delete')
     expect(del.map((x) => x.table)).toEqual(['gestao_portal_vinculos'])
     const eqs = calls.filter((x) => x.table === 'gestao_portal_vinculos' && x.method === 'eq').map((x) => x.args)
@@ -294,12 +298,12 @@ describe('revogar', () => {
 
   test('vínculo de outra locação ou inexistente: 404', async () => {
     const { c } = ctx({ gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null }, gestao_portal_vinculos: { data: [], error: null } })
-    expect((await status(revogarAcesso(c, 'L-2026-0001', VINC)))?.statusCode).toBe(404)
+    expect((await status(revogarAcesso(c, 'L-2026-0001', VINC, LIGADO)))?.statusCode).toBe(404)
   })
 
   test('id de vínculo que não é uuid: 404 sem tocar no banco', async () => {
     const { c, calls } = ctx({})
-    expect((await status(revogarAcesso(c, 'L-2026-0001', "x'; drop")))?.statusCode).toBe(404)
+    expect((await status(revogarAcesso(c, 'L-2026-0001', "x'; drop", LIGADO)))?.statusCode).toBe(404)
     expect(calls).toHaveLength(0)
   })
 })
@@ -308,15 +312,15 @@ describe('permissão e escopo', () => {
   test('perfil sem `convidar` recebe 403 em tudo, sem tocar no banco', async () => {
     const { c, calls } = ctx({}, 'corretor')
     const { d } = deps()
-    expect((await status(listarAcessos(c, 'L-2026-0001')))?.statusCode).toBe(403)
+    expect((await status(listarAcessos(c, 'L-2026-0001', LIGADO)))?.statusCode).toBe(403)
     expect((await status(liberarAcesso(c, 'L-2026-0001', 'locatario', d)))?.statusCode).toBe(403)
-    expect((await status(revogarAcesso(c, 'L-2026-0001', VINC)))?.statusCode).toBe(403)
+    expect((await status(revogarAcesso(c, 'L-2026-0001', VINC, LIGADO)))?.statusCode).toBe(403)
     expect(calls).toHaveLength(0)
   })
 
   test('locação que não existe no tenant: 404', async () => {
     const { c } = ctx({ gestao_locacoes: { data: null, error: null } })
-    expect((await status(listarAcessos(c, 'L-2026-0009')))?.statusCode).toBe(404)
+    expect((await status(listarAcessos(c, 'L-2026-0009', LIGADO)))?.statusCode).toBe(404)
   })
 
   test('toda leitura/escrita em gestao_portal_vinculos e portal_users leva tenant_id no where', async () => {
@@ -339,19 +343,19 @@ test('papelDaPessoa', () => {
   expect([papelDaPessoa('locatario'), papelDaPessoa('locador'), papelDaPessoa('fiador:1')]).toEqual(['inquilino', 'proprietario', 'fiador'])
 })
 
-describe('flag portal desligada no tenant', () => {
+describe('Área do Cliente sem entitlement `portal`', () => {
   const MSG = 'A Área do Cliente não está ativa para esta imobiliária.'
   const resultados = () => ({ gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null }, gestao_portal_vinculos: { data: [linhaVinc()], error: null } })
 
   test('GET devolve lista vazia, sem ler locação nem vínculo', async () => {
-    const { c, calls } = ctx(resultados(), 'dono', false)
-    expect(await listarAcessos(c, 'L-2026-0001')).toEqual([])
+    const { c, calls } = ctx(resultados())
+    expect(await listarAcessos(c, 'L-2026-0001', DESLIGADO)).toEqual([])
     expect(calls).toHaveLength(0)
   })
 
   test('POST é recusado com 403 antes de convidar, gravar vínculo ou mandar e-mail', async () => {
-    const { c, calls } = ctx(resultados(), 'dono', false)
-    const { d, convidar, avisarAcesso } = deps()
+    const { c, calls } = ctx(resultados())
+    const { d, convidar, avisarAcesso } = deps(DESLIGADO)
     const e = await status(liberarAcesso(c, 'L-2026-0001', 'locatario', d))
     expect(e).toMatchObject({ statusCode: 403, statusMessage: MSG })
     expect(convidar).not.toHaveBeenCalled()
@@ -361,16 +365,29 @@ describe('flag portal desligada no tenant', () => {
   })
 
   test('DELETE é recusado com 403, sem delete', async () => {
-    const { c, calls } = ctx(resultados(), 'dono', false)
-    expect(await status(revogarAcesso(c, 'L-2026-0001', VINC))).toMatchObject({ statusCode: 403, statusMessage: MSG })
+    const { c, calls } = ctx(resultados())
+    expect(await status(revogarAcesso(c, 'L-2026-0001', VINC, DESLIGADO))).toMatchObject({ statusCode: 403, statusMessage: MSG })
     expect(em(calls, 'gestao_portal_vinculos', 'delete')).toHaveLength(0)
     expect(calls).toHaveLength(0)
   })
 
-  test('sem a permissão convidar continua sendo 403 de permissão, antes da flag', async () => {
-    const { c } = ctx(resultados(), 'corretor', false)
-    const e = await status(liberarAcesso(c, 'L-2026-0001', 'locatario', deps().d))
+  test('sem a permissão convidar continua sendo 403 de permissão, antes do entitlement', async () => {
+    const { c } = ctx(resultados(), 'corretor')
+    const e = await status(liberarAcesso(c, 'L-2026-0001', 'locatario', deps(DESLIGADO).d))
     expect(e?.statusCode).toBe(403)
     expect(e?.statusMessage).not.toBe(MSG)
+  })
+
+  test('o interruptor do LINK no site (tenant.portalEnabled) desligado NÃO bloqueia: vale o entitlement', async () => {
+    const { c } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc(), error: null }, { data: [linhaVinc()], error: null }],
+      portal_users: [{ data: null, error: null }, { data: [linhaPU()], error: null }],
+    })
+    ;(c as { tenant: { portalEnabled: boolean } }).tenant.portalEnabled = false
+    const { d, convidar } = deps()
+    const r = await liberarAcesso(c, 'L-2026-0001', 'locatario', d)
+    expect(r.acessos.length).toBeGreaterThan(0)
+    expect(convidar).toHaveBeenCalledTimes(1)
   })
 })

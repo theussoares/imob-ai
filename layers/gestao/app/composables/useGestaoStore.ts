@@ -457,18 +457,16 @@ export function useGestaoStore() {
   const SEM_LOCACAO: Falha = { ok: false, erro: 'Locação não encontrada.' }
 
   /**
-   * `http`: a Área do Cliente está ligada para esta imobiliária? Pergunta uma vez por sessão do SPA; falha de
-   * rede NÃO vira estado (a próxima abertura tenta de novo) e, sem resposta, a tela esconde o controle.
-   * `mock`: sempre ligada, para o demo mostrar a tela.
+   * `http`: a imobiliária contratou a Área do Cliente? Rota autenticada do gestão (o entitlement não é
+   * público). Pergunta uma vez por sessão do SPA; falha de rede NÃO vira estado (a próxima abertura tenta
+   * de novo) e, sem resposta, a tela esconde o controle. `mock`: sempre ligada, para o demo mostrar a tela.
    */
   const portalAtivo = useState<boolean | null>('gestao:portal-ativo', () => null)
   async function portalLigado(): Promise<boolean> {
-    if (!http) return true
+    if (!api) return true
     if (portalAtivo.value !== null) return portalAtivo.value
     try {
-      // `useRequestFetch` repassa o Host no SSR; um $fetch cru resolveria o tenant padrão.
-      const r = await useRequestFetch()<{ ativo: boolean }>('/api/recursos/portal')
-      portalAtivo.value = r.ativo === true
+      portalAtivo.value = (await api.get<{ ativo: boolean }>('/api/gestao/recursos/portal')).ativo === true
       return portalAtivo.value
     } catch {
       return false
