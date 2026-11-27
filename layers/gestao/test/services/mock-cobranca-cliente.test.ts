@@ -36,11 +36,18 @@ describe('mock: boleto, comprovante do cliente e visibilidade', () => {
   it('a chave «Visível ao cliente» liga e desliga o documento da locação', async () => {
     const { repo, aberta } = montar()
     const { locacaoId } = aberta()
-    const env = await repo.enviarDocumento({ tipo: 'locacao', id: locacaoId }, { name: 'boleto.pdf', size: 1000 }, { categoria: 'financeiro' })
+    const env = await repo.enviarDocumento({ tipo: 'locacao', id: locacaoId }, { name: 'rg.pdf', size: 1000 }, { categoria: 'pessoas' })
     const doc = env.ok ? env.documento! : (() => { throw new Error('envio falhou') })()
     expect(doc.visivelCliente).toBe(false)
     const ligado = await repo.alterarVisibilidadeDocumento(doc, true)
     expect(ligado.ok && ligado.documento!.visivelCliente).toBe(true)
+  })
+
+  it('documento financeiro (boleto) não ganha a chave: mesma recusa do servidor', async () => {
+    const { repo, aberta } = montar()
+    const env = await repo.enviarDocumento({ tipo: 'locacao', id: aberta().locacaoId }, { name: 'boleto.pdf', size: 1000 }, { categoria: 'financeiro' })
+    expect(await repo.alterarVisibilidadeDocumento(env.ok ? env.documento! : (() => { throw new Error('envio falhou') })(), true))
+      .toEqual({ ok: false, erro: 'Boletos e comprovantes chegam ao cliente pela cobrança, não por aqui.' })
   })
 
   it('documento de venda não ganha a chave: 422 com a frase do servidor', async () => {

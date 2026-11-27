@@ -115,6 +115,18 @@ export interface DadosPagamento {
   comprovante?: string | null
 }
 
+/**
+ * Linha digitável do boleto, opcional. Colar com pontos e espaços é o normal: guardamos só os números.
+ * Preenchida e sem dígito ('abc') também é recusada: descartar em silêncio gravaria um boleto sem a linha
+ * que o usuário achou ter colado. Vazia é válida (`digitos` indefinido). Única regra, usada pela tela e pelo domínio.
+ */
+export const MSG_LINHA_DIGITAVEL = 'A linha digitável deve ter 47 ou 48 números.'
+export function validarLinhaDigitavel(linha: string | undefined | null): { ok: true; digitos?: string } | { ok: false; erro: string } {
+  if (!linha?.trim()) return { ok: true }
+  const digitos = linha.replace(/\D/g, '')
+  return digitos.length === 47 || digitos.length === 48 ? { ok: true, digitos } : { ok: false, erro: MSG_LINHA_DIGITAVEL }
+}
+
 /** Valida um pagamento/repasse. `hoje` ISO. Devolve a frase de erro ou `null`. */
 export function validarPagamento(d: DadosPagamento, hoje: string): string | null {
   if (typeof d.valor !== 'number' || !Number.isFinite(d.valor) || d.valor <= 0) return 'Informe um valor maior que zero.'

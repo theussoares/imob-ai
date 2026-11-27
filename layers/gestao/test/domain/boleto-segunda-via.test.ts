@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Estado } from '../../domain/acoes'
 import { registrarPagamento } from '../../domain/acoes-locacao'
+import { validarLinhaDigitavel } from '../../domain/cobranca'
 import { anexarBoleto, pedirSegundaVia } from '../../domain/acoes-cobranca-cliente'
 import {
   ator, cliente, cob, comBoleto, comBoletoAVencer, comBoletoVencido, comCobranca, comCobrancaPaga,
@@ -63,5 +64,23 @@ describe('boleto e segunda via', () => {
   })
   test('locação encerrada recusa pedido (Review Focus 4)', () => {
     expect(pedirSegundaVia(encerradaComBoletoVencido(), ID, 'cb-2026-10', cliente, Q)).toEqual({ ok: false, erro: 'Esta locação está encerrada e só aceita consulta.' })
+  })
+})
+
+describe('validarLinhaDigitavel (regra única da tela e do domínio)', () => {
+  const l47 = '1'.repeat(47)
+  test('vazia ou só espaços é válida e não devolve dígitos', () => {
+    expect(validarLinhaDigitavel(undefined)).toEqual({ ok: true })
+    expect(validarLinhaDigitavel('  ')).toEqual({ ok: true })
+  })
+  test('47 e 48 números passam, com pontos e espaços removidos', () => {
+    expect(validarLinhaDigitavel(l47)).toEqual({ ok: true, digitos: l47 })
+    expect(validarLinhaDigitavel(`${'2'.repeat(24)}.${'2'.repeat(24)}`)).toEqual({ ok: true, digitos: '2'.repeat(48) })
+  })
+  test('tamanho errado e texto sem dígito são recusados com a mesma frase', () => {
+    const erro = { ok: false, erro: 'A linha digitável deve ter 47 ou 48 números.' }
+    expect(validarLinhaDigitavel('123')).toEqual(erro)
+    expect(validarLinhaDigitavel('abc')).toEqual(erro)
+    expect(validarLinhaDigitavel('1'.repeat(49))).toEqual(erro)
   })
 })

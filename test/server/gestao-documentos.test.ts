@@ -394,6 +394,15 @@ describe('documento visível ao cliente (Área do Cliente)', () => {
     expect(m.tabelas.gestao_documentos![0]!.visivel_cliente).toBe(false)
   })
 
+  test('financeiro (boleto, comprovante): 422, porque a Área do Cliente nunca lista essa categoria', async () => {
+    const { doc } = await enviar(dono(), { alvo: L, categoria: 'financeiro', nome: 'Boleto.pdf' })
+    await expect(alterarVisibilidade(dono(), doc.id, true)).rejects.toMatchObject({
+      statusCode: 422,
+      statusMessage: 'Boletos e comprovantes chegam ao cliente pela cobrança, não por aqui.',
+    })
+    expect(m.tabelas.gestao_documentos![0]!.visivel_cliente).toBe(false)
+  })
+
   test('corretor alheio e outro tenant: 404, e nada muda', async () => {
     const { doc } = await enviar(corretor1(), { alvo: L, categoria: 'pessoas' })
     expect(await codigo(alterarVisibilidade(corretor2(), doc.id, true))).toBe(404)
@@ -412,7 +421,8 @@ describe('documento visível ao cliente (Área do Cliente)', () => {
     const oculto = (await enviar(dono(), { alvo: L, categoria: 'pessoas', nome: 'RG.pdf' })).doc
     const lixo = (await enviar(dono(), { alvo: L, categoria: 'locacao', nome: 'Aditivo.pdf' })).doc
     const fin = (await enviar(dono(), { alvo: L, categoria: 'financeiro', nome: 'Boleto.pdf' })).doc
-    await liga(fin.id)
+    // Chave forçada no banco: a API recusa financeiro, mas a lista não pode depender disso.
+    m.tabelas.gestao_documentos!.find((r) => r.id === fin.id)!.visivel_cliente = true
     await apagarDocumentoGestao(dono(), lixo.id)
     await iniciarEnvio(dono(), envio({ alvo: L, categoria: 'vistoria', nome: 'Pendente.pdf' }))
     // Linha de OUTRO tenant com o mesmo id de locação e a chave ligada.

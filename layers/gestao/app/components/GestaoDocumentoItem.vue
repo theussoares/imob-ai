@@ -54,7 +54,9 @@ const TOM_ESTADO: Record<Documento['estado'], string> = {
 
 // Só locação tem Área do Cliente (id `L-…`; venda é `V-…`). O documento de venda não mostra a chave:
 // ligá-la não teria efeito, e o servidor recusa com 422.
-const deLocacao = computed(() => props.doc.processoId.startsWith('L-'))
+// Financeiro (boleto, comprovante) também fica sem a chave: a Área do Cliente nunca lista essa categoria,
+// e o boleto chega ao cliente pela cobrança. O servidor recusa com 422.
+const deLocacao = computed(() => props.doc.processoId.startsWith('L-') && props.doc.categoria !== 'financeiro')
 
 function mudouVisibilidade(e: Event) {
   const input = e.target as HTMLInputElement

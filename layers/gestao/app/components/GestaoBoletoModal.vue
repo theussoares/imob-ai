@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { validarLinhaDigitavel } from '../../domain/cobranca'
 import { ACEITA_ARQUIVO, validarArquivo } from '../../domain/documentos'
 
 /**
@@ -43,9 +44,8 @@ function conferir() {
     const msg = validarArquivo(arquivo.value.name, arquivo.value.size)
     if (msg) e.arquivo = msg
   }
-  // Colar com pontos e espaços é o normal: conta só os números, como o domínio.
-  const digitos = linha.value.replace(/\D/g, '')
-  if (linha.value.trim() && digitos.length !== 47 && digitos.length !== 48) e.linha = 'A linha digitável deve ter 47 ou 48 números.'
+  const l = validarLinhaDigitavel(linha.value)
+  if (!l.ok) e.linha = l.erro
   erros.value = e
   return e
 }

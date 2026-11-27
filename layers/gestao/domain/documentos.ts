@@ -29,6 +29,9 @@ export function visivelPorPadrao(d: { alvoTipo: 'venda' | 'locacao'; categoria: 
   return d.categoria === 'locacao' && d.requisito === null
 }
 
+/** 422 de quem tenta ligar a chave num documento `financeiro`; a tela também esconde a chave. */
+export const MSG_FINANCEIRO_FORA_DA_AREA = 'Boletos e comprovantes chegam ao cliente pela cobrança, não por aqui.'
+
 export type AbaDocumentos = 'documentos' | 'lixeira' | 'sem-pdf'
 
 export type FiltroCategoria = CategoriaDocumento | 'todas'

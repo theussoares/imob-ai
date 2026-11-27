@@ -20,7 +20,7 @@ describe('documento da locação visível ao cliente', () => {
   })
 
   test('liga e desliga o documento', () => {
-    const e = enviar(estadoCom(locacaoBase()), 'boleto.pdf', 'financeiro')
+    const e = enviar(estadoCom(locacaoBase()), 'rg.pdf', 'pessoas')
     const id = e.documentos[0]!.id
     const ligado = definirVisibilidadeDocumento(e, id, true)
     expect(ligado.ok && ligado.estado.documentos[0]!.visivelCliente).toBe(true)
@@ -32,6 +32,11 @@ describe('documento da locação visível ao cliente', () => {
     const e: Estado = { ...estadoCom(locacaoBase()), documentos: [{ id: 'dv', nome: 'x.pdf', categoria: 'venda', processoId: 'V-2026-0001', estado: 'enviado', tamanho: 1, versoes: 1, enviadoPor: 'a', apagado: null }] }
     expect(definirVisibilidadeDocumento(e, 'dv', true)).toEqual({ ok: false, erro: 'Só documentos de locação aparecem na Área do Cliente.' })
     expect(definirVisibilidadeDocumento(e, 'nao-existe', true)).toEqual({ ok: false, erro: 'Documento não encontrado.' })
+  })
+
+  test('documento financeiro é recusado: a Área do Cliente nunca o lista', () => {
+    const e = enviar(estadoCom(locacaoBase()), 'boleto.pdf', 'financeiro')
+    expect(definirVisibilidadeDocumento(e, e.documentos[0]!.id, true)).toEqual({ ok: false, erro: 'Boletos e comprovantes chegam ao cliente pela cobrança, não por aqui.' })
   })
 
   test('o seed das locações de exemplo traz a chave em todo documento', () => {

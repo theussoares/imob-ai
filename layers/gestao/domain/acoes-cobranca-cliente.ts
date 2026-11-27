@@ -1,7 +1,7 @@
 import { agora, type Ator, type Estado, type Resultado } from './acoes.ts'
 import { alterar, hojeDe, naCobranca, registrarPagamento } from './acoes-locacao.ts'
 import { MOTIVO_MAX } from './analise-financeira.ts'
-import { devidoDaCobranca, validarPagamento } from './cobranca.ts'
+import { devidoDaCobranca, validarLinhaDigitavel, validarPagamento } from './cobranca.ts'
 import { locacaoFinal } from './locacao-status.ts'
 import type { Cobranca, ComprovanteCliente, FormaPagamentoCobranca } from './types'
 
@@ -26,10 +26,9 @@ export function anexarBoleto(
     if (!d.documentoId || !d.nome?.trim()) return { ok: false, erro: 'Escolha o arquivo do boleto.' }
     // Colar com pontos e espaços é o normal; guardamos só os números.
     // Preenchida e sem dígito ('abc') também é recusada: descartar em silêncio gravaria um boleto sem a linha que o usuário achou ter colado.
-    const digitos = d.linhaDigitavel?.replace(/\D/g, '')
-    if (d.linhaDigitavel?.trim() && digitos!.length !== 47 && digitos!.length !== 48) {
-      return { ok: false, erro: 'A linha digitável deve ter 47 ou 48 números.' }
-    }
+    const linha = validarLinhaDigitavel(d.linhaDigitavel)
+    if (!linha.ok) return { ok: false, erro: linha.erro }
+    const digitos = linha.digitos
     const r = naCobranca(l, cobrancaId, (c) => {
       if (c.pago) return MSG_PAGA
       const boleto = {

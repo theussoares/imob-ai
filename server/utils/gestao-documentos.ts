@@ -1,6 +1,6 @@
 import { apagarDocumento, conferirDocumento, restaurarDocumento, type Estado } from '~~/layers/gestao/domain/acoes'
 import { requisitoPorChave } from '~~/layers/gestao/domain/requisitos'
-import { ROTULO_CATEGORIA } from '~~/layers/gestao/domain/documentos'
+import { MSG_FINANCEIRO_FORA_DA_AREA, ROTULO_CATEGORIA } from '~~/layers/gestao/domain/documentos'
 import type { CategoriaDocumento } from '~~/layers/gestao/domain/types'
 import type { DocumentoGestao } from '~~/server/mappers/gestao-documento'
 import {
@@ -283,6 +283,9 @@ export async function alterarVisibilidade(ctx: CtxDocs, id: string, visivel: unk
   if (typeof visivel !== 'boolean') throw recusa('Informe se o documento fica visível ao cliente.')
   const { doc } = await carregarConfirmado(ctx, id)
   if (doc.alvoTipo !== 'locacao') throw recusa('Só documentos de locação aparecem na Área do Cliente.')
+  // `listarVisiveisAoCliente` exclui `financeiro` no SQL: gravar a chave aqui daria ao operador um «liberado»
+  // que o cliente nunca vê. O boleto e o comprovante chegam pela cobrança.
+  if (doc.categoria === 'financeiro') throw recusa(MSG_FINANCEIRO_FORA_DA_AREA)
   const gravado = await definirVisivelCliente(ctx.db, ctx.membro.tenantId, doc.id, visivel)
   if (!gravado) throw naoEncontrado()
   return gravado
