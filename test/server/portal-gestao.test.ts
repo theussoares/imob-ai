@@ -169,3 +169,26 @@ describe('detalhe: o que sai', () => {
     expect(JSON.stringify(r)).not.toMatch(/cpf|telefone|email|taxaPct/i)
   })
 })
+
+describe('mesmo cliente em duas posições de fiador (fiador:0 e fiador:1)', () => {
+  const dois = [linhaVinc({ papel: 'fiador', pessoa_ref: 'fiador:0' }), linhaVinc({ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', papel: 'fiador', pessoa_ref: 'fiador:1' })]
+
+  test('a lista traz uma entrada só por locação e papel', async () => {
+    const { c } = ctx({ gestao_portal_vinculos: { data: dois, error: null }, gestao_locacoes: { data: [linhaLoc()], error: null } })
+    expect(await minhasLocacoes(c)).toEqual([{ id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false }])
+  })
+
+  test('a busca do vínculo limita a 1 linha, senão maybeSingle() recebe 2 e vira 500', async () => {
+    const { c, calls } = ctx({ gestao_portal_vinculos: { data: dois[0], error: null }, gestao_locacoes: { data: linhaLoc(), error: null }, properties: { data: null, error: null }, gestao_documentos: { data: [], error: null }, gestao_settings: { data: null, error: null } })
+    const r = await detalhe(c, ID, 'fiador')
+    expect(r.papel).toBe('fiador')
+    expect(calls.some((x) => x.table === 'gestao_portal_vinculos' && x.method === 'limit' && x.args[0] === 1)).toBe(true)
+  })
+
+  test('erro do banco no vínculo não leva o texto do PostgREST à statusMessage', async () => {
+    const { c } = ctx({ gestao_portal_vinculos: { data: null, error: { message: 'relation "gestao_portal_vinculos" does not exist' } } })
+    const e = await erro(detalhe(c, ID, 'fiador'))
+    expect(e?.statusCode).toBe(500)
+    expect(e?.statusMessage).not.toMatch(/relation|gestao_portal_vinculos|does not exist/)
+  })
+})

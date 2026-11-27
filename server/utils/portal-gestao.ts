@@ -85,9 +85,14 @@ export async function minhasLocacoes(ctx: CtxPortal): Promise<ResumoLocacaoPorta
   const ids = [...new Set(vinculos.map((v) => v.locacaoId))]
   const porId = new Map((await buscarLocacoesPorIds(ctx.db, ctx.tenant.id, ids)).map((x) => [x.locacao.id, x.locacao]))
   // Vínculo cuja locação sumiu fica de fora, em vez de virar linha vazia.
+  // Dois vínculos do mesmo cliente com a mesma locação e papel (`fiador:0` e `fiador:1`) são uma entrada só.
+  const vistos = new Set<string>()
   return vinculos.flatMap((v) => {
+    const chave = `${v.locacaoId}|${v.papel}`
     const l = porId.get(v.locacaoId)
-    return l ? [resumoParaPortal(l, v.papel)] : []
+    if (!l || vistos.has(chave)) return []
+    vistos.add(chave)
+    return [resumoParaPortal(l, v.papel)]
   })
 }
 

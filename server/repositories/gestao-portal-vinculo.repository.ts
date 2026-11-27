@@ -18,7 +18,10 @@ const COLUNAS = 'id, tenant_id, locacao_id, papel, pessoa_ref, portal_user_id, c
  */
 
 function falha(error: { message?: string }, o: string): never {
-  throw createError({ statusCode: 500, statusMessage: `Falha ao ${o} o acesso à Área do Cliente: ${error.message ?? 'erro'}` })
+  // O texto do PostgREST (nome de tabela, constraint) não vai na `statusMessage`: o portal é lido por
+  // clientes, e esta função também serve as leituras do cliente. Vai para o log do servidor.
+  logError('gestao.portal_vinculo_falhou', { operacao: o, reason: error.message ?? 'erro' })
+  throw createError({ statusCode: 500, statusMessage: `Falha ao ${o} o acesso à Área do Cliente.` })
 }
 
 /** Unique `(tenant_id, locacao_id, pessoa_ref)` violado: a pessoa já tinha acesso nesta locação. */
@@ -97,6 +100,10 @@ export async function buscarVinculoDoCliente(
     .eq('portal_user_id', portalUserId)
     .eq('locacao_id', locacaoId)
     .eq('papel', papel)
+    // O mesmo cliente pode ocupar duas posições de fiador (`fiador:0` e `fiador:1`; o unique da 0065 é por
+    // posição) e `maybeSingle()` com 2 linhas é erro. O recorte de fiador não usa `pessoa_ref`: qualquer uma serve.
+    .order('created_at', { ascending: true })
+    .limit(1)
     .maybeSingle()
   if (error) falha(error, 'buscar')
   return data ? toVinculoPortal(data) : null
