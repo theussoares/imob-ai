@@ -29,6 +29,7 @@ import { exigirPermissao, type ContextoGestao } from '~~/server/utils/gestao-aut
 import { agoraBrasil } from '~~/server/utils/gestao-tempo'
 import { encargosDaConfig } from '~~/layers/gestao/domain/configuracoes'
 import { lerSettings } from '~~/server/repositories/gestao-settings.repository'
+import { avisarCliente } from '~~/server/utils/portal-avisos'
 
 /**
  * Casos de uso de locação do gestão: o que os endpoints de `server/api/gestao/locacoes*`
@@ -288,6 +289,7 @@ export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Pro
 
   const tenantId = membro.tenantId
   let versaoLida = 0
+  let antes: Locacao | undefined
   // Multa e juros em vigor só pesam ao dar baixa (registrar pagamento, aceitar comprovante do cliente: valor atualizado na data): nas outras ações a leitura seria à toa.
   const encargos = c.data.acao === 'registrarPagamento' || c.data.acao === 'aceitarComprovanteCliente' ? encargosDaConfig((await lerSettings(ctx.db, tenantId)).config) : undefined
 
@@ -306,6 +308,7 @@ export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Pro
       if (def.documento) dados = await comNomeDoDocumento(ctx, id, dados as { documentoId: string })
       if (def.tocaVinculos) dados = await validarVinculos(ctx, dados as Vinculos, item.locacao)
       versaoLida = item.versao
+      antes = item.locacao
       // Os documentos só pesam em «concluir etapa» (checklist): nas outras ações a leitura seria à toa.
       const documentos = c.data.acao === 'concluirEtapaLocacao' ? await listarDocumentosDoAlvo(ctx.db, tenantId, { tipo: 'locacao', id }) : []
       return { id, versao: item.versao, locacao: item.locacao, documentos }
@@ -320,6 +323,9 @@ export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Pro
   })
 
   await auditar(ctx, c.data.acao, id)
+  // Depois de gravar e fora de qualquer nova tentativa: o e-mail não pode sair de uma gravação que não valeu.
+  // `avisarCliente` não lança (falha vai ao log), então a resposta da ação não depende do provedor.
+  if (antes) await avisarCliente(ctx, c.data.acao, antes, novo.locacao, dados)
   // O agregado devolvido é o estado novo; a versão gravada é a lida + 1 (é o que o `update` escreve).
   return resposta(ctx, { locacao: novo.locacao, versao: versaoLida + 1 })
 }
