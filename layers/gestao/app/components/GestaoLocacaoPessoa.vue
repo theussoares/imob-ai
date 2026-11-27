@@ -22,5 +22,7 @@ const botao =
       <label :class="rotulo">E-mail<input v-model="form.email" :class="campo" :disabled="!podeEditar" type="email" autocomplete="off" data-testid="pessoa-email" /></label>
     </div>
     <div v-if="podeEditar"><button type="submit" :class="botao" data-testid="salvar-pessoa">Salvar cadastro</button></div>
+    <!-- Área do Cliente desta pessoa: a página encaixa aqui só quando há permissão e o recurso está ligado. -->
+    <div v-if="$slots.acesso" class="border-t border-[var(--line)] pt-3"><slot name="acesso" /></div>
   </form>
 </template>

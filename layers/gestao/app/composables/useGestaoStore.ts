@@ -23,6 +23,8 @@ import { contarPorStatus, paginar, type PaginaComContagens } from '../../domain/
 import { STATUS_VENDA } from '../../domain/status'
 import { STATUS_LOCACAO } from '../../domain/locacao-status'
 import type { CategoriaDocumento, Corretor, Documento, Locacao, MatrizPermissoes, Processo } from '../../domain/types'
+import { acessosDaLocacao, novoVinculo, type AcessoPortal, type PessoaRefPortal, type ResultadoLiberacaoPortal, type VinculoDemo } from '../../domain/portal-acesso'
+import { paraFalha, type Falha } from '../services/clienteGestao'
 import { type FiltroPagina, HttpGestaoRepository } from '../services/HttpGestaoRepository'
 import { HttpImoveisRepository } from '../services/HttpImoveisRepository'
 import { paginaDeImoveis as paginarImoveisEmMemoria, type FiltroListaImoveis, type PaginaImoveis } from '../../domain/imoveis-lista'
@@ -429,6 +431,96 @@ export function useGestaoStore() {
   const restaurarDocumento = async (doc: Documento) => comAplicar(await repo.restaurarDocumento(doc))
   const baixarDocumento = (doc: Documento) => repo.baixarDocumento(doc)
 
+  // --- Área do Cliente por pessoa da locação ------------------------------------------------
+
+  /** Vínculos do demo, por locação. Fora do blob principal: é só do mock, e o servidor é quem guarda em `http`. */
+  const CHAVE_PORTAL = 'gestao-demo-portal-v1'
+  const lerVinculosDemo = (): Record<string, VinculoDemo[]> => {
+    if (!import.meta.client) return {}
+    try {
+      return JSON.parse(localStorage.getItem(CHAVE_PORTAL) ?? '{}') as Record<string, VinculoDemo[]>
+    } catch {
+      return {}
+    }
+  }
+  const gravarVinculosDemo = (v: Record<string, VinculoDemo[]>) => {
+    try {
+      localStorage.setItem(CHAVE_PORTAL, JSON.stringify(v))
+    } catch {
+      /* sem persistência: o demo segue em memória até recarregar */
+    }
+  }
+  /** Em memória também: se o localStorage recusar, a tela ainda mostra o que o operador acabou de fazer. */
+  const vinculosDemo = useState<Record<string, VinculoDemo[]>>('gestao:portal-demo', () => lerVinculosDemo())
+
+  const locacaoDoEstado = (id: string) => estado.value.locacoes.find((l) => l.id === id)
+  const SEM_LOCACAO: Falha = { ok: false, erro: 'Locação não encontrada.' }
+
+  /**
+   * `http`: a Área do Cliente está ligada para esta imobiliária? Pergunta uma vez por sessão do SPA; falha de
+   * rede NÃO vira estado (a próxima abertura tenta de novo) e, sem resposta, a tela esconde o controle.
+   * `mock`: sempre ligada, para o demo mostrar a tela.
+   */
+  const portalAtivo = useState<boolean | null>('gestao:portal-ativo', () => null)
+  async function portalLigado(): Promise<boolean> {
+    if (!http) return true
+    if (portalAtivo.value !== null) return portalAtivo.value
+    try {
+      // `useRequestFetch` repassa o Host no SSR; um $fetch cru resolveria o tenant padrão.
+      const r = await useRequestFetch()<{ ativo: boolean }>('/api/recursos/portal')
+      portalAtivo.value = r.ativo === true
+      return portalAtivo.value
+    } catch {
+      return false
+    }
+  }
+
+  async function acessosPortal(locacaoId: string): Promise<({ ok: true; acessos: AcessoPortal[] }) | Falha> {
+    if (api) {
+      try {
+        return { ok: true, acessos: await api.get<AcessoPortal[]>(`/api/gestao/locacoes/${locacaoId}/portal`) }
+      } catch (e) {
+        return paraFalha(e)
+      }
+    }
+    const l = locacaoDoEstado(locacaoId)
+    return l ? { ok: true, acessos: acessosDaLocacao(l, vinculosDemo.value[locacaoId] ?? []) } : SEM_LOCACAO
+  }
+
+  /** O vínculo vale mesmo com `emailEnviado: false`: a tela avisa o operador, não trata como erro. */
+  async function liberarAcessoPortal(locacaoId: string, pessoaRef: PessoaRefPortal): Promise<({ ok: true } & ResultadoLiberacaoPortal) | Falha> {
+    if (api) {
+      try {
+        return { ok: true, ...(await api.post<ResultadoLiberacaoPortal>(`/api/gestao/locacoes/${locacaoId}/portal`, { pessoaRef })) }
+      } catch (e) {
+        return paraFalha(e)
+      }
+    }
+    const l = locacaoDoEstado(locacaoId)
+    if (!l) return SEM_LOCACAO
+    const atuais = vinculosDemo.value[locacaoId] ?? []
+    const r = novoVinculo(l, atuais, pessoaRef, `demo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`)
+    if (!r.ok) return { ok: false, erro: r.erro }
+    vinculosDemo.value = { ...vinculosDemo.value, [locacaoId]: [...atuais, r.vinculo] }
+    gravarVinculosDemo(vinculosDemo.value)
+    return { ok: true, acessos: acessosDaLocacao(l, vinculosDemo.value[locacaoId]!), emailEnviado: true, motivoFalha: null }
+  }
+
+  async function revogarAcessoPortal(locacaoId: string, vinculoId: string): Promise<({ ok: true; acessos: AcessoPortal[] }) | Falha> {
+    if (api) {
+      try {
+        return { ok: true, acessos: await api.del<AcessoPortal[]>(`/api/gestao/locacoes/${locacaoId}/portal/${vinculoId}`) }
+      } catch (e) {
+        return paraFalha(e)
+      }
+    }
+    const l = locacaoDoEstado(locacaoId)
+    if (!l) return SEM_LOCACAO
+    vinculosDemo.value = { ...vinculosDemo.value, [locacaoId]: (vinculosDemo.value[locacaoId] ?? []).filter((v) => v.id !== vinculoId) }
+    gravarVinculosDemo(vinculosDemo.value)
+    return { ok: true, acessos: acessosDaLocacao(l, vinculosDemo.value[locacaoId]!) }
+  }
+
   // --- consulta, configurações e matriz -----------------------------------------------------
 
   /** Faz a consulta (simulada), grava no histórico e devolve o resultado para a tela. */
@@ -569,6 +661,10 @@ export function useGestaoStore() {
     apagarDocumento,
     restaurarDocumento,
     baixarDocumento,
+    portalLigado,
+    acessosPortal,
+    liberarAcessoPortal,
+    revogarAcessoPortal,
     consultar,
     consultas: computed(() => consultas.value),
     imoveis: computed(() => imoveis.value),

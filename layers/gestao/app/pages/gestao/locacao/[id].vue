@@ -6,6 +6,7 @@ import { validarArquivo } from '../../../../domain/documentos'
 import { pendenciasEtapaLocacao, requisitosDaEtapaLocacao } from '../../../../domain/locacao-requisitos'
 import { ETAPAS_LOCACAO, locacaoFinal, TOTAL_ETAPAS_LOCACAO } from '../../../../domain/locacao-status'
 import type { Requisito } from '../../../../domain/requisitos'
+import type { AcessoPortal, PessoaRefPortal } from '../../../../domain/portal-acesso'
 import type { ContratoLocacao, Documento, Pessoa, Vistoria } from '../../../../domain/types'
 import type { ArquivoGestao as ArquivoEscolhido } from '../../../services/GestaoRepository'
 
@@ -62,6 +63,53 @@ async function executar(acao: string, dados: unknown, sucesso?: string): Promise
 
 const id = () => locacao.value!.id
 
+// --- Área do Cliente por pessoa ---------------------------------------------------------------
+// Só no cliente (`onMounted`): em http o token vive em memória do navegador, e uma chamada no SSR
+// iria sem ele, tomaria 401 e derrubaria a sessão.
+const portalOk = ref(false)
+const acessos = ref<AcessoPortal[]>([])
+const ocupadoPortal = ref(false)
+/** Liberou, mas o e-mail não saiu: não é erro (o acesso vale), então fica na tela até o operador ler. */
+const avisoPortal = ref('')
+
+async function carregarAcessos() {
+  if (!locacao.value || !caps.value?.convidar) return
+  if (!(await store.portalLigado())) return
+  const r = await store.acessosPortal(id())
+  if (!r.ok) return void toast.error(r.erro)
+  acessos.value = r.acessos
+  portalOk.value = true
+}
+onMounted(carregarAcessos)
+
+const acessoDe = (ref: PessoaRefPortal) => (portalOk.value ? acessos.value.find((a) => a.pessoaRef === ref && !(a.vinculoId && a.motivoBloqueio)) : undefined)
+const orfaos = computed(() => (portalOk.value ? acessos.value.filter((a) => a.vinculoId && a.motivoBloqueio) : []))
+
+async function comPortal(fazer: () => Promise<{ ok: true; acessos: AcessoPortal[]; emailEnviado?: boolean; motivoFalha?: string | null } | { ok: false; erro: string }>, sucesso: string) {
+  ocupadoPortal.value = true
+  avisoPortal.value = ''
+  const r = await fazer()
+  ocupadoPortal.value = false
+  if (!r.ok) return void toast.error(r.erro)
+  acessos.value = r.acessos
+  if (r.emailEnviado === false) avisoPortal.value = r.motivoFalha ?? 'O acesso foi liberado, mas o e-mail não foi enviado.'
+  else toast.success(sucesso)
+}
+
+const liberarAcesso = (ref: PessoaRefPortal) => comPortal(() => store.liberarAcessoPortal(id(), ref), 'Acesso liberado. O cliente recebeu um e-mail.')
+
+async function revogarAcesso(a: AcessoPortal) {
+  const quem = a.nome || a.email || 'esta pessoa'
+  const ok = await askConfirm({
+    title: `Revogar o acesso de ${quem}?`,
+    description: 'Ela deixa de ver esta locação na Área do Cliente. O cadastro na locação não muda, e o acesso pode ser liberado de novo.',
+    confirmLabel: 'Revogar acesso',
+    cancelLabel: 'Voltar',
+    danger: true,
+  })
+  if (ok && a.vinculoId) await comPortal(() => store.revogarAcessoPortal(id(), a.vinculoId!), 'Acesso revogado.')
+}
+
 /** O que a abertura da locação grava: só estes campos (o resto do agregado é do servidor). */
 const abertura = (l: { locador: Pessoa; locatario: Pessoa; imovelId: string; imovel: string; corretorId: string }) => ({
   locador: l.locador,
@@ -78,9 +126,14 @@ async function concluirEtapa() {
   }
 }
 
+/** Salvar pode mudar o e-mail ou a lista de fiadores: a lista de acessos é relida para a tela não mostrar a posição antiga. */
+async function salvarERecarregarAcessos(acao: string, dados: unknown, sucesso: string) {
+  if (await executar(acao, dados, sucesso)) await carregarAcessos()
+}
+
 function salvarPessoa(quem: 'locador' | 'locatario', pessoa: Pessoa) {
   const l = locacao.value!
-  void executar('salvarAberturaLocacao', abertura({ ...l, [quem]: pessoa }), 'Cadastro salvo.')
+  void salvarERecarregarAcessos('salvarAberturaLocacao', abertura({ ...l, [quem]: pessoa }), 'Cadastro salvo.')
 }
 
 function salvarVistoria(quando: 'entrada' | 'saida', v: Vistoria) {
@@ -217,9 +270,17 @@ const btn =
         <h2 class="m-0 text-[length:var(--fs-title-sm)] font-bold">Etapa {{ etapaVista }}: {{ ETAPAS_LOCACAO[etapaVista - 1] }}</h2>
 
         <GestaoLocacaoAbertura v-if="etapaVista === 1" :key="locacao.updated" :locacao="locacao" :pode-editar="podeEditar" :corretor-travado="sessao?.perfil === 'corretor'" @salvar="(d) => executar('salvarAberturaLocacao', abertura(d), 'Abertura salva.')" />
-        <GestaoLocacaoPessoa v-else-if="etapaVista === 2" :key="locacao.updated" titulo="Cadastro do locatário" :pessoa="locacao.locatario" :pode-editar="podeEditar" @salvar="salvarPessoa('locatario', $event)" />
-        <GestaoLocacaoPessoa v-else-if="etapaVista === 3" :key="locacao.updated" titulo="Cadastro do locador" :pessoa="locacao.locador" :pode-editar="podeEditar" @salvar="salvarPessoa('locador', $event)" />
-        <GestaoLocacaoGarantia v-else-if="etapaVista === 5" :key="locacao.updated" :locacao="locacao" :pode-editar="podeEditar" @salvar="(d) => executar('salvarGarantia', d, 'Garantia salva.')" />
+        <GestaoLocacaoPessoa v-else-if="etapaVista === 2" :key="locacao.updated" titulo="Cadastro do locatário" :pessoa="locacao.locatario" :pode-editar="podeEditar" @salvar="salvarPessoa('locatario', $event)">
+          <template v-if="acessoDe('locatario')" #acesso><GestaoAcessoPortal :acesso="acessoDe('locatario')!" :ocupado="ocupadoPortal" @liberar="liberarAcesso('locatario')" @revogar="revogarAcesso(acessoDe('locatario')!)" /></template>
+        </GestaoLocacaoPessoa>
+        <GestaoLocacaoPessoa v-else-if="etapaVista === 3" :key="locacao.updated" titulo="Cadastro do locador" :pessoa="locacao.locador" :pode-editar="podeEditar" @salvar="salvarPessoa('locador', $event)">
+          <template v-if="acessoDe('locador')" #acesso><GestaoAcessoPortal :acesso="acessoDe('locador')!" :ocupado="ocupadoPortal" @liberar="liberarAcesso('locador')" @revogar="revogarAcesso(acessoDe('locador')!)" /></template>
+        </GestaoLocacaoPessoa>
+        <GestaoLocacaoGarantia v-else-if="etapaVista === 5" :key="locacao.updated" :locacao="locacao" :pode-editar="podeEditar" @salvar="(d) => salvarERecarregarAcessos('salvarGarantia', d, 'Garantia salva.')">
+          <template #acesso-fiador="{ indice }">
+            <GestaoAcessoPortal v-if="acessoDe(`fiador:${indice}` as PessoaRefPortal)" :acesso="acessoDe(`fiador:${indice}` as PessoaRefPortal)!" :ocupado="ocupadoPortal" @liberar="liberarAcesso(`fiador:${indice}` as PessoaRefPortal)" @revogar="revogarAcesso(acessoDe(`fiador:${indice}` as PessoaRefPortal)!)" />
+          </template>
+        </GestaoLocacaoGarantia>
         <GestaoLocacaoVistoria v-else-if="etapaVista === 6" :key="locacao.updated" titulo="Vistoria de entrada" :vistoria="locacao.vistoriaEntrada" :pode-editar="podeEditar" :demo="demo" @salvar="salvarVistoria('entrada', $event)" />
 
         <template v-else-if="etapaVista === 7">
@@ -268,6 +329,12 @@ const btn =
           />
           <p v-else class="m-0 text-[var(--ink-soft)]">A vistoria de saída fica disponível depois do contrato.</p>
         </template>
+
+        <section v-if="avisoPortal || orfaos.length" class="[display:grid] gap-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4" aria-labelledby="portal-titulo" data-testid="portal-avisos">
+          <h2 id="portal-titulo" class="m-0 text-[length:var(--fs-body)] font-bold">Área do Cliente</h2>
+          <p v-if="avisoPortal" class="m-0 font-semibold" role="status" data-testid="portal-aviso">⚠ {{ avisoPortal }}</p>
+          <GestaoAcessoPortal v-for="a in orfaos" :key="a.vinculoId!" :acesso="a" :ocupado="ocupadoPortal" @revogar="revogarAcesso(a)" />
+        </section>
 
         <GestaoRequisitos
           v-if="requisitos.length"
