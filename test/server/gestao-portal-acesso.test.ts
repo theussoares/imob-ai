@@ -43,11 +43,11 @@ const linhaPU = (o: Record<string, unknown> = {}) => ({
   id: PU, tenant_id: T, user_id: 'auth-1', name: 'Bruno Lima', email: 'bruno@ex.com', doc: '111.111.111-11', phone: '11999990000', active: true, access_confirmed_at: null, first_login_at: null, created_at: '2026-11-01T10:00:00Z', ...o,
 })
 
-function ctx(results: Parameters<typeof fakeSupabase>[0], perfil: Perfil = 'dono') {
+function ctx(results: Parameters<typeof fakeSupabase>[0], perfil: Perfil = 'dono', portalEnabled = true) {
   const { client, calls } = fakeSupabase(results)
   const c = {
     membro: { id: 'm1', userId: 'u1', tenantId: T, nome: 'Fulano', perfil, brokerId: null },
-    tenant: { id: T, slug: 't', name: 'Imob', email: 'contato@imob.com' },
+    tenant: { id: T, slug: 't', name: 'Imob', email: 'contato@imob.com', portalEnabled },
     sessao: { perfil, nome: 'Fulano', corretorId: null },
     matriz: matrizPadrao(),
     db: client,
@@ -337,4 +337,40 @@ describe('permissão e escopo', () => {
 
 test('papelDaPessoa', () => {
   expect([papelDaPessoa('locatario'), papelDaPessoa('locador'), papelDaPessoa('fiador:1')]).toEqual(['inquilino', 'proprietario', 'fiador'])
+})
+
+describe('flag portal desligada no tenant', () => {
+  const MSG = 'A Área do Cliente não está ativa para esta imobiliária.'
+  const resultados = () => ({ gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null }, gestao_portal_vinculos: { data: [linhaVinc()], error: null } })
+
+  test('GET devolve lista vazia, sem ler locação nem vínculo', async () => {
+    const { c, calls } = ctx(resultados(), 'dono', false)
+    expect(await listarAcessos(c, 'L-2026-0001')).toEqual([])
+    expect(calls).toHaveLength(0)
+  })
+
+  test('POST é recusado com 403 antes de convidar, gravar vínculo ou mandar e-mail', async () => {
+    const { c, calls } = ctx(resultados(), 'dono', false)
+    const { d, convidar, avisarAcesso } = deps()
+    const e = await status(liberarAcesso(c, 'L-2026-0001', 'locatario', d))
+    expect(e).toMatchObject({ statusCode: 403, statusMessage: MSG })
+    expect(convidar).not.toHaveBeenCalled()
+    expect(avisarAcesso).not.toHaveBeenCalled()
+    expect(em(calls, 'gestao_portal_vinculos', 'insert')).toHaveLength(0)
+    expect(calls).toHaveLength(0)
+  })
+
+  test('DELETE é recusado com 403, sem delete', async () => {
+    const { c, calls } = ctx(resultados(), 'dono', false)
+    expect(await status(revogarAcesso(c, 'L-2026-0001', VINC))).toMatchObject({ statusCode: 403, statusMessage: MSG })
+    expect(em(calls, 'gestao_portal_vinculos', 'delete')).toHaveLength(0)
+    expect(calls).toHaveLength(0)
+  })
+
+  test('sem a permissão convidar continua sendo 403 de permissão, antes da flag', async () => {
+    const { c } = ctx(resultados(), 'corretor', false)
+    const e = await status(liberarAcesso(c, 'L-2026-0001', 'locatario', deps().d))
+    expect(e?.statusCode).toBe(403)
+    expect(e?.statusMessage).not.toBe(MSG)
+  })
 })

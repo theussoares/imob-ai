@@ -1,5 +1,3 @@
-import { areaClienteAtiva } from '~~/server/utils/entitlement'
-
 /**
  * A Área do Cliente está ligada para a imobiliária deste domínio? O /gestao pergunta antes de
  * mostrar «Liberar Área do Cliente» na locação.
@@ -14,5 +12,6 @@ import { areaClienteAtiva } from '~~/server/utils/entitlement'
 export default defineEventHandler(async (event) => {
   const tenant = useTenantContext(event)
   setHeader(event, 'Cache-Control', 'no-store')
-  return { ativo: await areaClienteAtiva(tenant.id) }
+  // `portalEnabled` do tenant resolvido já é o efetivo (flag E entitlement): mesma fonte do servidor de acesso.
+  return { ativo: tenant.portalEnabled === true }
 })

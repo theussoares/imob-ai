@@ -142,11 +142,29 @@ async function montar(ctx: ContextoGestao, locacao: Awaited<ReturnType<typeof ca
   return [...linhas, ...deOrfaos]
 }
 
+const MSG_PORTAL_INATIVO = 'A Área do Cliente não está ativa para esta imobiliária.'
+
+/**
+ * `requireGestaoMember` só confere o recurso `gestao`. Sem esta checagem, um membro com `convidar`
+ * num tenant sem `portal` criaria conta, vínculo e e-mail chamando a API direto. Lê `ctx.tenant.portalEnabled`,
+ * o valor EFETIVO (flag do tenant E entitlement, ver `comLinksEfetivos`): a mesma fonte do site público,
+ * em vez de uma segunda consulta a `tenant_features` que pudesse divergir.
+ * Vem DEPOIS da permissão (quem não convida leva o 403 de permissão) e ANTES de tocar o banco.
+ */
+function exigirPortalLigado(ctx: ContextoGestao): void {
+  if (!ctx.tenant.portalEnabled) throw createError({ statusCode: 403, statusMessage: MSG_PORTAL_INATIVO })
+}
+
 export async function listarAcessos(ctx: ContextoGestao, locacaoId: string): Promise<AcessoPessoa[]> {
+  exigirPermissao(ctx, 'convidar')
+  // Portal desligado: ninguém tem nem pode ter acesso. Lista vazia, não erro: a tela só esconde o controle.
+  if (!ctx.tenant.portalEnabled) return []
   return montar(ctx, await carregar(ctx, locacaoId))
 }
 
 export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pessoaRef: PessoaRef, deps?: DepsPortal): Promise<ResultadoLiberacao> {
+  exigirPermissao(ctx, 'convidar')
+  exigirPortalLigado(ctx)
   const locacao = await carregar(ctx, locacaoId)
   const tenantId = ctx.membro.tenantId
   const pessoa = pessoasDaLocacao(locacao).find((p) => p.ref === pessoaRef)?.pessoa
@@ -205,6 +223,7 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
 
 export async function revogarAcesso(ctx: ContextoGestao, locacaoId: string, vinculoId: string): Promise<AcessoPessoa[]> {
   exigirPermissao(ctx, 'convidar')
+  exigirPortalLigado(ctx)
   if (!ehUuid(vinculoId)) throw createError({ statusCode: 404, statusMessage: 'Acesso não encontrado.' })
   const locacao = await carregar(ctx, locacaoId)
   const tenantId = ctx.membro.tenantId
