@@ -8,7 +8,9 @@ import { ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao
 import {
   confirmarVersao,
   criarDocumentoPendente,
+  descartarEnviado,
   descartarPendente,
+  listarPendentesDoAutor,
   obterDocumento,
   type DocumentoComCaminho,
 } from '~~/server/repositories/gestao-documento.repository'
@@ -22,6 +24,7 @@ import {
   inspecionarBytes,
   validarEnvio,
 } from '~~/server/utils/gestao-documento-regras'
+import { assertSubmitRateLimit } from '~~/server/utils/rate-limit'
 import { exigirVinculo, MSG_LOCACAO_NAO_ENCONTRADA, recortarLocacao, type CtxPortal } from '~~/server/utils/portal-gestao'
 
 /**
@@ -124,11 +127,24 @@ async function documentoEntregavel(
 }
 
 /** URL assinada de `VALIDADE_DOWNLOAD_SEGUNDOS`. O caminho vem da linha e é conferido contra a pasta do tenant antes de assinar. */
-async function assinar(ctx: CtxPortal, { doc, storagePath }: DocumentoComCaminho): Promise<{ url: string }> {
+async function assinar(ctx: CtxPortal, { doc, storagePath }: DocumentoComCaminho, acao: 'baixarBoleto' | 'baixarDocumento' | 'baixarComprovante'): Promise<{ url: string }> {
   if (!caminhoPertenceAoTenant(storagePath, ctx.tenant.id)) {
     logError('portal.arquivos.caminho_fora_do_tenant', { tenant: ctx.tenant.id, documentoId: doc.id })
     throw naoEncontrada()
   }
+  // 30 por minuto por cliente, contados em `gestao_eventos` (os downloads gravam lá, logo abaixo). Conta também
+  // as outras ações do mesmo cliente no minuto: é um teto de abuso, e as outras são raras. Falha da contagem
+  // deixa passar (o helper registra o aviso).
+  await assertSubmitRateLimit(ctx.db, {
+    table: 'gestao_eventos',
+    tenantId: ctx.tenant.id,
+    column: 'ator_user_id',
+    value: ctx.portalUserId,
+    timeColumn: 'quando',
+    windowMs: 60_000,
+    max: 30,
+    message: 'Muitos downloads em pouco tempo. Aguarde um minuto e tente de novo.',
+  })
   const { data, error } = await doBanco('url_assinada', ctx, () =>
     ctx.db.storage.from(BUCKET_GESTAO_DOCS).createSignedUrl(storagePath!, VALIDADE_DOWNLOAD_SEGUNDOS, { download: doc.nome }),
   )
@@ -136,6 +152,7 @@ async function assinar(ctx: CtxPortal, { doc, storagePath }: DocumentoComCaminho
     logError('portal.arquivos.url_assinada', { tenant: ctx.tenant.id, documentoId: doc.id, reason: errMessage(error) })
     throw recusa('Não foi possível abrir o arquivo. Tente de novo.', 502)
   }
+  await auditar(ctx, acao, doc.id, 'documento')
   return { url: data.signedUrl }
 }
 
@@ -144,14 +161,14 @@ export async function urlDoBoleto(ctx: CtxPortal, locacaoId: string, cobrancaId:
   const { item } = await comoInquilino(ctx, locacaoId)
   const boleto = cobrancaDe(item.locacao, cobrancaId)?.boleto
   if (!boleto) throw naoEncontrada()
-  return assinar(ctx, await documentoEntregavel(ctx, item.locacao.id, boleto.documentoId, 'financeiro'))
+  return assinar(ctx, await documentoEntregavel(ctx, item.locacao.id, boleto.documentoId, 'financeiro'), 'baixarBoleto')
 }
 
 /** O papel vem do pedido (a mesma pessoa pode ser inquilina e fiadora), mas só vale o que o vínculo no banco confirma. */
 export async function urlDoDocumento(ctx: CtxPortal, locacaoId: string, papel: unknown, docId: unknown): Promise<{ url: string }> {
   if (!ehIdDeDocumento(docId)) throw naoEncontrada()
   const { item } = await comVinculo(ctx, locacaoId, papel)
-  return assinar(ctx, await documentoEntregavel(ctx, item.locacao.id, docId, 'visivel'))
+  return assinar(ctx, await documentoEntregavel(ctx, item.locacao.id, docId, 'visivel'), 'baixarDocumento')
 }
 
 export async function urlDoComprovante(ctx: CtxPortal, locacaoId: string, cobrancaId: unknown, comprovanteId: unknown): Promise<{ url: string }> {
@@ -159,7 +176,7 @@ export async function urlDoComprovante(ctx: CtxPortal, locacaoId: string, cobran
   const { item } = await comoInquilino(ctx, locacaoId)
   const comprovante = cobrancaDe(item.locacao, cobrancaId)?.comprovantesCliente?.find((x) => x.id === comprovanteId)
   if (!comprovante) throw naoEncontrada()
-  return assinar(ctx, await documentoEntregavel(ctx, item.locacao.id, comprovante.documentoId, 'financeiro'))
+  return assinar(ctx, await documentoEntregavel(ctx, item.locacao.id, comprovante.documentoId, 'financeiro'), 'baixarComprovante')
 }
 
 /**
@@ -173,6 +190,25 @@ function conferirComprovante(ctx: CtxPortal, l: Locacao, cobrancaId: string, d: 
   const quando = agora()
   const r = enviarComprovanteCliente(estadoDe(l), l.id, cobrancaId, { ...d, data: typeof d.data === 'string' ? d.data : '' }, { nome: nomeDoAtor(ctx) }, quando)
   if (!r.ok) throw recusa(r.erro)
+}
+
+/**
+ * Um envio em andamento por cliente e locação. Pendente não aparece em lista nenhuma do painel e nada o
+ * expurga, e cada `iniciarComprovante` abre uma URL de upload de até 15 MB: sem este descarte, quem chama o
+ * passo 1 em laço (ou desiste no meio) encheria o bucket sem ninguém ver. Alternativa descartada: contar e
+ * recusar com 429 acima de N, que travaria o cliente de boa-fé por lixo que ele não alcança. Só descarta o
+ * que ESTE cliente iniciou (o pendente que o painel sobe é de outro autor) e nunca o confirmado.
+ */
+async function descartarEnviosAnteriores(ctx: CtxPortal, locacaoId: string): Promise<void> {
+  const tenantId = ctx.tenant.id
+  const ids = await doBanco('listar_pendentes', ctx, () => listarPendentesDoAutor(ctx.db, tenantId, locacaoId, nomeDoAtor(ctx)))
+  for (const documentoId of ids) {
+    await doBanco('descartar_anterior', ctx, async () => {
+      const { error } = await ctx.db.storage.from(BUCKET_GESTAO_DOCS).remove([caminhoDoDocumento({ tenantId, alvoTipo: 'locacao', alvoId: locacaoId, documentoId, versao: 1 })])
+      if (error) logError('portal.arquivos.remover_anterior', { tenant: tenantId, documentoId, reason: errMessage(error) })
+      await descartarPendente(ctx.db, tenantId, documentoId)
+    })
+  }
 }
 
 /**
@@ -191,6 +227,7 @@ export async function iniciarComprovante(ctx: CtxPortal, locacaoId: string, b: C
   conferirComprovante(ctx, l, b.cobrancaId, { documentoId: 'pendente', nome: envio.nome, valor: 1, data: hojeDe(agora()) })
 
   const tenantId = ctx.tenant.id
+  await descartarEnviosAnteriores(ctx, l.id)
   const documentoId = await doBanco('criar_pendente', ctx, () =>
     criarDocumentoPendente(ctx.db, tenantId, {
       alvoTipo: 'locacao',
@@ -249,12 +286,33 @@ async function aplicarNaLocacao(
   throw recusa(MSG_GRAVACAO, 409)
 }
 
-/** Como `auditar` do painel: a ação já valeu, então falhar o registro não pode virar erro (o cliente repetiria o que já foi feito). */
-async function auditar(ctx: CtxPortal, acao: string, locacaoId: string): Promise<void> {
+/**
+ * Como `auditar` do painel: a ação já valeu, então falhar o registro não pode virar erro (o cliente repetiria
+ * o que já foi feito); fica o `logError`. Nos downloads o registro também É o contador do limite por minuto,
+ * então é gravado ANTES de responder, e sem registro o limite deixa de contar (a falha fica no log).
+ *
+ * `ator_user_id` leva o id do cliente do portal (`portal_users`), não o de um membro do painel: a coluna não
+ * tem FK, mas quem juntar com `tenant_members` atribuiria a ação à pessoa errada. O nome do ator termina em
+ * «(Área do Cliente)» justamente para o histórico dizer de onde veio. Download grava `alvo_tipo = documento` e
+ * o id do documento; as ações sobre a cobrança gravam a locação.
+ */
+async function auditar(ctx: CtxPortal, acao: string, alvoId: string, alvoTipo: 'locacao' | 'documento' = 'locacao'): Promise<void> {
   try {
-    await registrarEvento(ctx.db, ctx.tenant.id, { atorUserId: ctx.portalUserId, atorNome: nomeDoAtor(ctx), acao, alvoTipo: 'locacao', alvoId: locacaoId })
+    await registrarEvento(ctx.db, ctx.tenant.id, { atorUserId: ctx.portalUserId, atorNome: nomeDoAtor(ctx), acao, alvoTipo, alvoId })
   } catch (e) {
-    logError('portal.arquivos.evento', { tenant: ctx.tenant.id, acao, alvoId: locacaoId, reason: errMessage(e) })
+    logError('portal.arquivos.evento', { tenant: ctx.tenant.id, acao, alvoId, reason: errMessage(e) })
+  }
+}
+
+/** Melhor esforço: a falha original é a que o cliente recebe, a desta limpeza vai para o log. */
+async function compensarEnvio(ctx: CtxPortal, documentoId: string, caminho: string): Promise<void> {
+  const tenantId = ctx.tenant.id
+  try {
+    const { error } = await ctx.db.storage.from(BUCKET_GESTAO_DOCS).remove([caminho])
+    if (error) logError('portal.arquivos.compensar_objeto', { tenant: tenantId, documentoId, reason: errMessage(error) })
+    await descartarEnviado(ctx.db, tenantId, documentoId, nomeDoAtor(ctx))
+  } catch (e) {
+    logError('portal.arquivos.compensar', { tenant: tenantId, documentoId, reason: errMessage(e) })
   }
 }
 
@@ -304,9 +362,20 @@ export async function confirmarComprovante(ctx: CtxPortal, locacaoId: string, b:
   const r = await doBanco('confirmar_documento', ctx, () => confirmarVersao(ctx.db, tenantId, doc.id, 0, { tamanho: blob.size, mime: veredito.mime, storagePath: caminho }))
   if (r === 'conflito') throw recusa(MSG_GRAVACAO, 409)
 
-  const { locacao } = await aplicarNaLocacao(ctx, item, (estado, quando) =>
-    enviarComprovanteCliente(estado, l.id, cobrancaId, dados as Parameters<typeof enviarComprovanteCliente>[3], { nome: nomeDoAtor(ctx) }, quando),
-  )
+  let locacao: Locacao
+  try {
+    ;({ locacao } = await aplicarNaLocacao(ctx, item, (estado, quando) =>
+      enviarComprovanteCliente(estado, l.id, cobrancaId, dados as Parameters<typeof enviarComprovanteCliente>[3], { nome: nomeDoAtor(ctx) }, quando),
+    ))
+  } catch (e) {
+    // O arquivo já foi confirmado e o comprovante não entrou (3 conflitos, cobrança quitada no meio, banco):
+    // sem isto sobraria um documento financeiro `enviado` que nenhuma cobrança aponta e que o painel listaria.
+    // Compensa apagando linha e objeto, e o cliente refaz pelo passo 1. Alternativa descartada: aceitar de
+    // novo um `enviado` v1 que nenhum comprovante aponta («retomar»): o órfão ficaria visível ao painel até
+    // alguém retomar, e o passo 2 passaria a aceitar arquivo já confirmado, sem repetir a conferência de bytes.
+    await compensarEnvio(ctx, doc.id, caminho)
+    throw e
+  }
   await auditar(ctx, 'enviarComprovanteCliente', l.id)
   // O recorte do inquilino é o único que traz comprovantes; o papel é literal, então o cast só diz o que já é.
   return (await doBanco('recortar', ctx, () => recortarLocacao(ctx, locacao, 'inquilino'))) as LocacaoInquilino

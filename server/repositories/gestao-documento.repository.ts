@@ -219,6 +219,42 @@ export async function descartarPendente(db: SupabaseClient, tenantId: string, id
 }
 
 /**
+ * Ids dos envios que `enviadoPor` começou nesta locação e nunca confirmou. A Área do Cliente descarta os
+ * anteriores a cada envio novo: pendente não aparece em lista nenhuma do painel, então sem isto o lixo de um
+ * cliente (linha mais objeto de até 15 MB) seria invisível e sem teto.
+ */
+export async function listarPendentesDoAutor(db: SupabaseClient, tenantId: string, locacaoId: string, enviadoPor: string): Promise<string[]> {
+  const { data, error } = await db
+    .from('gestao_documentos')
+    .select('id')
+    .eq('tenant_id', tenantId)
+    .eq('alvo_tipo', 'locacao')
+    .eq('alvo_id', locacaoId)
+    .eq('enviado_por', enviadoPor)
+    .eq('estado', 'pendente')
+    .eq('versao', 0)
+    .limit(50)
+  if (error) throw error
+  return ((data ?? []) as { id: string }[]).map((r) => r.id)
+}
+
+/**
+ * Desfaz a confirmação de um envio cuja gravação na locação não aconteceu. Só apaga o que ainda é o primeiro
+ * envio, do mesmo autor e não conferido: se o painel já mexeu no documento, ele fica.
+ */
+export async function descartarEnviado(db: SupabaseClient, tenantId: string, id: string, enviadoPor: string): Promise<void> {
+  const { error } = await db
+    .from('gestao_documentos')
+    .delete()
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .eq('enviado_por', enviadoPor)
+    .eq('estado', 'enviado')
+    .eq('versao', 1)
+  if (error) throw error
+}
+
+/**
  * Grava a versão confirmada. `versao = versaoAnterior` no where é a concorrência
  * otimista: duas abas confirmando a mesma troca → a segunda não acerta linha e
  * recebe `conflito`. Substituir volta o estado para `enviado` (conferência

@@ -37,9 +37,11 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
     let limite = Infinity
     let inicio = 0
     let unico: 'maybe' | 'single' | null = null
+    let contar = false
 
     const chain: Record<string, unknown> = {
-      select(c?: string) {
+      select(c?: string, opcoes?: { count?: string; head?: boolean }) {
+        if (opcoes?.count) contar = true
         colunas = !c || c.trim() === '*' ? null : c.split(',').map((x) => x.trim())
         return chain
       },
@@ -47,6 +49,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
       update(v: Row) { op = 'update'; patch = v; return chain },
       delete() { op = 'delete'; return chain },
       eq(c: string, v: unknown) { eq[c] = v; preds.push((r) => r[c] === v); return chain },
+      gte(c: string, v: unknown) { preds.push((r) => String(r[c]) >= String(v)); return chain },
       neq(c: string, v: unknown) { preds.push((r) => r[c] !== v); return chain },
       not(c: string, o: string, v: unknown) {
         preds.push((r) => (o === 'is' ? r[c] !== v && !(v === null && r[c] == null) : r[c] !== v))
@@ -69,7 +72,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
       let error: unknown = null
       if (op === 'insert') {
         const agora = new Date((relogio += 1000)).toISOString()
-        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, ...novo }
+        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...novo }
         tabelas[table]!.push(linha)
         data = [linha]
       } else {
@@ -85,6 +88,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         if (!lista.length && unico === 'single') { data = null; error = { code: 'PGRST116', message: 'sem linha' } }
         else data = lista[0] ?? null
       } else data = lista
+      if (contar) return Promise.resolve({ data: null, error, count: (data as Row[] | null)?.length ?? 0 }).then(ok, err)
       return Promise.resolve({ data, error }).then(ok, err)
     }
     return chain

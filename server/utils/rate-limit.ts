@@ -19,11 +19,13 @@ type Client = SupabaseClient<Database>
 export async function assertSubmitRateLimit(
   client: Client,
   opts: {
-    table: 'leads' | 'portal_document_access'
+    table: 'leads' | 'portal_document_access' | 'gestao_eventos'
     tenantId: string
     /** Coluna que identifica quem enviou (ex.: telefone). */
     column: string
     value: string
+    /** Coluna de data do registro. Padrão `created_at`; `gestao_eventos` usa `quando`. */
+    timeColumn?: string
     /** Janela de tempo considerada. Padrão: 10 min. */
     windowMs?: number
     /** Quantos envios são tolerados na janela. Padrão: 3. */
@@ -41,7 +43,7 @@ export async function assertSubmitRateLimit(
     .select('id', { count: 'exact', head: true })
     .eq('tenant_id', opts.tenantId)
     .eq(opts.column, opts.value)
-    .gte('created_at', since)
+    .gte(opts.timeColumn ?? 'created_at', since)
 
   // Falha na checagem não pode derrubar o formulário do cliente: na dúvida,
   // deixa passar (o limite é anti-abuso, não um controle de acesso). Mas fica

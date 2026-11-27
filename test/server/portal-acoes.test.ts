@@ -95,6 +95,14 @@ const dadosDa = (id = ID) => linhaDaLocacao(id).dados as Locacao
 const escritasNaLocacao = () => m.consultas.filter((c) => c.table === 'gestao_locacoes' && c.op === 'update')
 const urlsEmitidas = () => m.eventosStorage.filter((e) => e.op === 'upload-url' || e.op === 'signed-url')
 
+/** Cadeia do PostgREST que sempre responde com erro, no formato do `message` que o PostgREST manda. */
+const cadeiaComErro = (message: string): unknown => {
+  const c: Record<string, unknown> = new Proxy({}, {
+    get: (_, p) => (p === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message } }).then(ok) : () => c),
+  })
+  return c
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date('2026-11-26T15:00:00Z'))
@@ -410,6 +418,67 @@ describe('confirmarComprovante', () => {
       expect(e).toMatchObject({ statusCode: 409, statusMessage: 'Não foi possível registrar agora. Tente de novo.' })
       expect(escritasNaLocacao()).toHaveLength(3)
       expect(dadosDa().cobrancas.find((c) => c.id === 'cb-2026-10')!.comprovantesCliente).toHaveLength(1)
+      // O arquivo já tinha sido confirmado: sem compensação sobrava um financeiro `enviado` que o painel listaria.
+      expect(m.tabelas.gestao_documentos!.some((d) => d.id === id)).toBe(false)
+      expect(m.objetos.has(`${T}/locacao/${ID}/${id}/1`)).toBe(false)
+    })
+
+    test('cobrança quitada no meio (422 do domínio depois de confirmar o arquivo): linha e objeto também saem', async () => {
+      const id = await subir(PDF)
+      const de = m.db.from
+      m.db.from = (tabela: string) => {
+        const cadeia = de(tabela)
+        if (tabela !== 'gestao_locacoes') return cadeia
+        const update = cadeia.update
+        cadeia.update = (v: unknown) => {
+          const linha = linhaDaLocacao()
+          const l = linha.dados as Locacao
+          linha.dados = { ...l, cobrancas: l.cobrancas.map((c) => (c.id === 'cb-2026-10' ? { ...c, pago: { data: '2026-11-25', comprovante: '' } } : c)) }
+          linha.versao = (linha.versao as number) + 1
+          return update(v)
+        }
+        return cadeia
+      }
+      expect(await erro(confirmarComprovante(ctx(), ID, dados(id)))).toMatchObject({ statusCode: 422 })
+      expect(m.tabelas.gestao_documentos!.some((d) => d.id === id)).toBe(false)
+      expect(m.objetos.has(`${T}/locacao/${ID}/${id}/1`)).toBe(false)
+    })
+
+    test('erro do banco ao gravar a locação: 500 genérico e o documento confirmado é desfeito', async () => {
+      const id = await subir(PDF)
+      const de = m.db.from
+      m.db.from = (t: string) => {
+        const cadeia = de(t) as Record<string, (...a: unknown[]) => unknown>
+        if (t !== 'gestao_locacoes') return cadeia
+        const update = cadeia.update!
+        cadeia.update = (v: unknown) => {
+          update(v)
+          const c: Record<string, unknown> = new Proxy({}, { get: (_, p) => (p === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'duplicate key gestao_locacoes' } }).then(ok) : () => c) })
+          return c
+        }
+        return cadeia
+      }
+      const e = await erro(confirmarComprovante(ctx(), ID, dados(id)))
+      expect(e?.statusCode).toBe(500)
+      expect(JSON.stringify(e)).not.toMatch(/duplicate|gestao_locacoes/)
+      expect(m.tabelas.gestao_documentos!.some((d) => d.id === id)).toBe(false)
+    })
+
+    test('a compensação não apaga o que o painel já conferiu', async () => {
+      const id = await subir(PDF)
+      painelEditaNoMeio(99)
+      // Documento já conferido por outra pessoa antes da falha: `descartarEnviado` só mexe em `enviado` v1 do próprio autor.
+      const linha = m.tabelas.gestao_documentos!.find((d) => d.id === id)!
+      const confirmar = m.db.from
+      m.db.from = (t: string) => {
+        const c = confirmar(t)
+        if (t !== 'gestao_locacoes') return c
+        const up = c.update
+        c.update = (v: unknown) => { linha.estado = 'conferido'; return up(v) }
+        return c
+      }
+      await erro(confirmarComprovante(ctx(), ID, dados(id)))
+      expect(m.tabelas.gestao_documentos!.some((d) => d.id === id)).toBe(true)
     })
   })
 })
@@ -470,16 +539,103 @@ describe('pedirSegundaViaPortal', () => {
   })
 })
 
+describe('iniciarComprovante: um envio em andamento por cliente e locação', () => {
+  const inicia = () => iniciarComprovante(ctx(), ID, { cobrancaId: 'cb-2026-10', nome: 'pix.pdf', tamanho: 8, mime: 'application/pdf' })
+  const meus = () => m.tabelas.gestao_documentos!.filter((d) => d.estado === 'pendente' && d.enviado_por === NOME_ATOR)
+
+  test('iniciar de novo descarta o pendente anterior, linha e objeto', async () => {
+    const a = await inicia()
+    const caminhoA = `${T}/locacao/${ID}/${a.documentoId}/1`
+    m.objetos.set(caminhoA, PDF)
+    const b = await inicia()
+    expect(meus().map((d) => d.id)).toEqual([b.documentoId])
+    expect(m.objetos.has(caminhoA)).toBe(false)
+  })
+
+  test('em laço fica sempre um só', async () => {
+    for (let i = 0; i < 6; i++) await inicia()
+    expect(meus()).toHaveLength(1)
+  })
+
+  test('não toca no pendente de outro autor (o painel subindo um boleto) nem no confirmado', async () => {
+    await inicia()
+    await inicia()
+    const ids = m.tabelas.gestao_documentos!.map((d) => d.id)
+    expect(ids).toEqual(expect.arrayContaining([D_PENDENTE, D_BOLETO, D_COMPROVANTE]))
+  })
+
+  test('recusado pela regra (cobrança paga) não descarta o envio em andamento', async () => {
+    const a = await inicia()
+    await erro(iniciarComprovante(ctx(), ID, { cobrancaId: 'cb-2026-09', nome: 'pix.pdf', tamanho: 8, mime: 'application/pdf' }))
+    expect(meus().map((d) => d.id)).toEqual([a.documentoId])
+  })
+})
+
+describe('download: trilha em gestao_eventos e limite por minuto', () => {
+  const eventos = () => m.tabelas.gestao_eventos!
+  const baixarTudo = async () => {
+    await urlDoBoleto(ctx(), ID, 'cb-2026-10')
+    await urlDoDocumento(ctx(), ID, 'inquilino', D_CONTRATO)
+    await urlDoComprovante(ctx(), ID, 'cb-2026-10', 'cc-1')
+  }
+
+  test('cada download bem-sucedido grava o evento com a ação certa e o id do documento', async () => {
+    await baixarTudo()
+    expect(eventos().map((e) => [e.acao, e.alvo_tipo, e.alvo_id])).toEqual([
+      ['baixarBoleto', 'documento', D_BOLETO],
+      ['baixarDocumento', 'documento', D_CONTRATO],
+      ['baixarComprovante', 'documento', D_COMPROVANTE],
+    ])
+    for (const e of eventos()) expect(e).toMatchObject({ tenant_id: T, ator_user_id: PU, ator_nome: NOME_ATOR })
+    // A trilha não guarda endereço de internet nem outro dado do visitante.
+    expect(Object.keys(eventos()[0]!).sort()).toEqual(['acao', 'alvo_id', 'alvo_tipo', 'ator_nome', 'ator_user_id', 'created_at', 'id', 'quando', 'tenant_id', 'updated_at'])
+  })
+
+  test('download recusado (404) não grava evento', async () => {
+    await erro(urlDoDocumento(ctx(), ID, 'inquilino', D_INTERNO))
+    await erro(urlDoBoleto(ctx(), OUTRA, 'cb-2026-10'))
+    expect(eventos()).toEqual([])
+  })
+
+  const agoraIso = () => new Date().toISOString()
+  const seed = (n: number, quando = agoraIso(), cliente = PU) => {
+    for (let i = 0; i < n; i++) eventos().push({ id: `x${i}`, tenant_id: T, ator_user_id: cliente, ator_nome: NOME_ATOR, acao: 'baixarDocumento', alvo_tipo: 'documento', alvo_id: D_CONTRATO, quando })
+  }
+
+  test('30 na janela passam; o 31º recebe 429 com a mensagem de download e nenhuma URL', async () => {
+    seed(29)
+    await urlDoBoleto(ctx(), ID, 'cb-2026-10')
+    expect(eventos()).toHaveLength(30)
+    // O relógio do Supabase em memória é fixo em 17/11; o do teste é o `Date` falso.
+    eventos().at(-1)!.quando = agoraIso()
+    const e = await erro(urlDoBoleto(ctx(), ID, 'cb-2026-10'))
+    expect(e).toMatchObject({ statusCode: 429, statusMessage: expect.stringMatching(/downloads/i) })
+    expect(m.eventosStorage.filter((x) => x.op === 'signed-url')).toHaveLength(1)
+    expect(eventos()).toHaveLength(30)
+  })
+
+  test('evento fora da janela (mais de 1 min) e de outro cliente não contam', async () => {
+    seed(30, new Date(Date.now() - 61_000).toISOString())
+    seed(30, agoraIso(), 'dddddddd-dddd-4ddd-8ddd-dddddddddddd')
+    expect((await urlDoBoleto(ctx(), ID, 'cb-2026-10')).url).toBeTruthy()
+  })
+
+  test('o limite lê gestao_eventos com tenant_id e o cliente da sessão no where', async () => {
+    await urlDoBoleto(ctx(), ID, 'cb-2026-10')
+    const c = m.consultas.find((x) => x.table === 'gestao_eventos' && x.op === 'select')!
+    expect(c.eq).toMatchObject({ tenant_id: T, ator_user_id: PU })
+  })
+
+  test('registro do evento falha: o download passa (o erro vai para o log)', async () => {
+    const de = m.db.from
+    m.db.from = (t: string) => (t === 'gestao_eventos' ? (cadeiaComErro('relation "gestao_eventos" does not exist') as never) : de(t))
+    expect((await urlDoBoleto(ctx(), ID, 'cb-2026-10')).url).toContain(D_BOLETO)
+  })
+})
+
 describe('erro do banco ou do Storage não vira texto na tela', () => {
   const VAZAMENTO = /duplicate|constraint|gestao_locacoes|gestao_docs|relation|does not exist|Object not found|bucket/i
 
-  /** Cadeia do PostgREST que sempre responde com erro, no formato do `message` que o PostgREST manda. */
-  const cadeiaComErro = (message: string): unknown => {
-    const c: Record<string, unknown> = new Proxy({}, {
-      get: (_, p) => (p === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message } }).then(ok) : () => c),
-    })
-    return c
-  }
   const quebrar = (tabela: string, message: string) => {
     const de = m.db.from
     m.db.from = (t: string) => (t === tabela ? cadeiaComErro(message) : de(t))
