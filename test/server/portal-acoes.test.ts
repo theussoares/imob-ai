@@ -304,7 +304,7 @@ describe('confirmarComprovante', () => {
     expect(linhaDaLocacao().versao).toBe(2)
 
     expect(m.tabelas.gestao_documentos!.find((d) => d.id === id)).toMatchObject({ estado: 'enviado', versao: 1, mime: 'application/pdf', storage_path: `${T}/locacao/${ID}/${id}/1` })
-    expect(m.tabelas.gestao_eventos).toEqual([expect.objectContaining({ tenant_id: T, ator_user_id: PU, ator_nome: NOME_ATOR, acao: 'enviarComprovanteCliente', alvo_tipo: 'locacao', alvo_id: ID })])
+    expect(m.tabelas.gestao_eventos!.filter((e) => e.acao === 'enviarComprovanteCliente')).toEqual([expect.objectContaining({ tenant_id: T, ator_user_id: PU, ator_nome: NOME_ATOR, acao: 'enviarComprovanteCliente', alvo_tipo: 'locacao', alvo_id: ID })])
 
     // Devolve o recorte do inquilino: o comprovante novo aparece, o dado interno não.
     expect(r.papel).toBe('inquilino')
@@ -479,6 +479,8 @@ describe('confirmarComprovante', () => {
       }
       await erro(confirmarComprovante(ctx(), ID, dados(id)))
       expect(m.tabelas.gestao_documentos!.some((d) => d.id === id)).toBe(true)
+      // A linha não saiu, então o objeto fica: nunca um documento visível ao painel sem arquivo.
+      expect(m.objetos.has(`${T}/locacao/${ID}/${id}/1`)).toBe(true)
     })
   })
 })
@@ -562,6 +564,39 @@ describe('iniciarComprovante: um envio em andamento por cliente e locação', ()
     await inicia()
     const ids = m.tabelas.gestao_documentos!.map((d) => d.id)
     expect(ids).toEqual(expect.arrayContaining([D_PENDENTE, D_BOLETO, D_COMPROVANTE]))
+  })
+
+  const agoraNosEventos = () => { for (const e of m.tabelas.gestao_eventos!) e.quando = new Date().toISOString() }
+
+  test('limite por janela: 5 inícios sem subir nada passam, o 6º recebe 429 sem URL nem linha nova', async () => {
+    for (let i = 0; i < 5; i++) { await inicia(); agoraNosEventos() }
+    const urls = m.eventosStorage.filter((e) => e.op === 'upload-url').length
+    const linhas = m.tabelas.gestao_documentos!.length
+    const e = await erro(inicia())
+    expect(e).toMatchObject({ statusCode: 429, statusMessage: expect.stringMatching(/envios/i) })
+    expect(m.eventosStorage.filter((x) => x.op === 'upload-url')).toHaveLength(urls)
+    expect(m.tabelas.gestao_documentos!).toHaveLength(linhas)
+    expect(m.tabelas.gestao_eventos!.filter((x) => x.acao === 'iniciarComprovante')).toHaveLength(5)
+  })
+
+  test('o limite expira com a janela e não conta outra locação nem outro cliente', async () => {
+    for (let i = 0; i < 5; i++) { await inicia(); agoraNosEventos() }
+    vi.setSystemTime(new Date('2026-11-26T15:11:00Z'))
+    expect((await inicia()).documentoId).toBeTruthy()
+    const outros = m.tabelas.gestao_eventos!
+    for (let i = 0; i < 9; i++) outros.push({ id: `o${i}`, tenant_id: T, ator_user_id: PU, ator_nome: NOME_ATOR, acao: 'iniciarComprovante', alvo_tipo: 'locacao', alvo_id: OUTRA, quando: new Date().toISOString() })
+    for (let i = 0; i < 9; i++) outros.push({ id: `p${i}`, tenant_id: T, ator_user_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', ator_nome: 'Outro', acao: 'iniciarComprovante', alvo_tipo: 'locacao', alvo_id: ID, quando: new Date().toISOString() })
+    expect((await inicia()).documentoId).toBeTruthy()
+  })
+
+  test('descarte: a linha sai antes do objeto (o objeto do envio anterior some junto)', async () => {
+    const a = await inicia()
+    const caminhoA = `${T}/locacao/${ID}/${a.documentoId}/1`
+    m.objetos.set(caminhoA, PDF)
+    await inicia()
+    expect(m.objetos.has(caminhoA)).toBe(false)
+    const ordem = m.eventosStorage.filter((e) => e.op === 'remove').map((e) => e.caminho)
+    expect(ordem).toEqual([caminhoA])
   })
 
   test('recusado pela regra (cobrança paga) não descarta o envio em andamento', async () => {

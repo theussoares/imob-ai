@@ -204,9 +204,10 @@ async function descartarEnviosAnteriores(ctx: CtxPortal, locacaoId: string): Pro
   const ids = await doBanco('listar_pendentes', ctx, () => listarPendentesDoAutor(ctx.db, tenantId, locacaoId, nomeDoAtor(ctx)))
   for (const documentoId of ids) {
     await doBanco('descartar_anterior', ctx, async () => {
+      // Linha primeiro, objeto só se a linha saiu (o envio pode ter sido confirmado no meio).
+      if (!(await descartarPendente(ctx.db, tenantId, documentoId))) return
       const { error } = await ctx.db.storage.from(BUCKET_GESTAO_DOCS).remove([caminhoDoDocumento({ tenantId, alvoTipo: 'locacao', alvoId: locacaoId, documentoId, versao: 1 })])
       if (error) logError('portal.arquivos.remover_anterior', { tenant: tenantId, documentoId, reason: errMessage(error) })
-      await descartarPendente(ctx.db, tenantId, documentoId)
     })
   }
 }
@@ -227,6 +228,23 @@ export async function iniciarComprovante(ctx: CtxPortal, locacaoId: string, b: C
   conferirComprovante(ctx, l, b.cobrancaId, { documentoId: 'pendente', nome: envio.nome, valor: 1, data: hojeDe(agora()) })
 
   const tenantId = ctx.tenant.id
+  // O descarte abaixo cobre as LINHAS, não os objetos: cada URL de upload vale 2 h (o `createSignedUploadUrl`
+  // desta versão do SDK não aceita `expiresIn`), então quem chama o passo 1 em laço e só depois sobe os
+  // arquivos deixaria objetos de 15 MB sem linha e sem ninguém que os alcance. O teto é por janela e conta o
+  // evento `iniciarComprovante` (não as linhas, que o descarte apaga), por cliente e locação. Expira sozinho,
+  // então não trava o cliente de boa-fé que só tenta de novo.
+  await assertSubmitRateLimit(ctx.db, {
+    table: 'gestao_eventos',
+    tenantId,
+    column: 'ator_user_id',
+    value: ctx.portalUserId,
+    where: { acao: 'iniciarComprovante', alvo_id: l.id },
+    timeColumn: 'quando',
+    windowMs: 10 * 60_000,
+    max: 5,
+    message: 'Muitos envios iniciados em pouco tempo. Aguarde alguns minutos e tente de novo.',
+  })
+  await auditar(ctx, 'iniciarComprovante', l.id)
   await descartarEnviosAnteriores(ctx, l.id)
   const documentoId = await doBanco('criar_pendente', ctx, () =>
     criarDocumentoPendente(ctx.db, tenantId, {
@@ -308,9 +326,11 @@ async function auditar(ctx: CtxPortal, acao: string, alvoId: string, alvoTipo: '
 async function compensarEnvio(ctx: CtxPortal, documentoId: string, caminho: string): Promise<void> {
   const tenantId = ctx.tenant.id
   try {
+    // Linha primeiro: se ela não sai (banco fora, ou o painel já conferiu), o objeto fica, e nunca sobra um
+    // documento visível ao painel sem arquivo.
+    if (!(await descartarEnviado(ctx.db, tenantId, documentoId, nomeDoAtor(ctx)))) return
     const { error } = await ctx.db.storage.from(BUCKET_GESTAO_DOCS).remove([caminho])
     if (error) logError('portal.arquivos.compensar_objeto', { tenant: tenantId, documentoId, reason: errMessage(error) })
-    await descartarEnviado(ctx.db, tenantId, documentoId, nomeDoAtor(ctx))
   } catch (e) {
     logError('portal.arquivos.compensar', { tenant: tenantId, documentoId, reason: errMessage(e) })
   }
@@ -353,8 +373,9 @@ export async function confirmarComprovante(ctx: CtxPortal, locacaoId: string, b:
   const veredito = inspecionarBytes(new Uint8Array(await blob.slice(0, 16).arrayBuffer()), blob.size)
   if (!veredito.ok) {
     await doBanco('remover_objeto', ctx, async () => {
-      await bucket.remove([caminho])
-      await descartarPendente(ctx.db, tenantId, doc.id)
+      if (!(await descartarPendente(ctx.db, tenantId, doc.id))) return
+      const { error: erroRemocao } = await bucket.remove([caminho])
+      if (erroRemocao) logError('portal.arquivos.remover_invalido', { tenant: tenantId, documentoId: doc.id, reason: errMessage(erroRemocao) })
     })
     throw recusa(veredito.erro)
   }

@@ -206,16 +206,21 @@ export async function criarDocumentoPendente(
   return (data as { id: string }).id
 }
 
-/** Remove a linha de um envio que nunca virou documento (versão 0). Nunca toca em documento confirmado. */
-export async function descartarPendente(db: SupabaseClient, tenantId: string, id: string): Promise<void> {
-  const { error } = await db
+/**
+ * Remove a linha de um envio que nunca virou documento (versão 0). Nunca toca em documento confirmado.
+ * Devolve se a linha saiu: quem apaga também o objeto do Storage só o faz depois de saber que a linha foi.
+ */
+export async function descartarPendente(db: SupabaseClient, tenantId: string, id: string): Promise<boolean> {
+  const { data, error } = await db
     .from('gestao_documentos')
     .delete()
     .eq('tenant_id', tenantId)
     .eq('id', id)
     .eq('estado', 'pendente')
     .eq('versao', 0)
+    .select('id')
   if (error) throw error
+  return (data ?? []).length > 0
 }
 
 /**
@@ -242,8 +247,8 @@ export async function listarPendentesDoAutor(db: SupabaseClient, tenantId: strin
  * Desfaz a confirmação de um envio cuja gravação na locação não aconteceu. Só apaga o que ainda é o primeiro
  * envio, do mesmo autor e não conferido: se o painel já mexeu no documento, ele fica.
  */
-export async function descartarEnviado(db: SupabaseClient, tenantId: string, id: string, enviadoPor: string): Promise<void> {
-  const { error } = await db
+export async function descartarEnviado(db: SupabaseClient, tenantId: string, id: string, enviadoPor: string): Promise<boolean> {
+  const { data, error } = await db
     .from('gestao_documentos')
     .delete()
     .eq('tenant_id', tenantId)
@@ -251,7 +256,9 @@ export async function descartarEnviado(db: SupabaseClient, tenantId: string, id:
     .eq('enviado_por', enviadoPor)
     .eq('estado', 'enviado')
     .eq('versao', 1)
+    .select('id')
   if (error) throw error
+  return (data ?? []).length > 0
 }
 
 /**
