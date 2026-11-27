@@ -3,6 +3,7 @@ import { brl } from '../../domain/acoes-processo'
 import { devidoDaCobranca, ENCARGOS_PADRAO, ROTULO_SITUACAO_COBRANCA, type ContextoRecebimento, type DadosRecebimentoForm, type EncargosConfig, type SituacaoCobranca } from '../../domain/cobranca'
 import { hojeISO } from '../../domain/avisos-locacao'
 import { agoraBrasilData } from '../../domain/periodo'
+import { visaoDaCobranca } from '../../domain/visao-cobranca'
 import { comprovantesPendentes, selosDaCobranca, type SeloCobranca } from '../../domain/selos-cobranca'
 import type { Cobranca, ComprovanteCliente } from '../../domain/types'
 
@@ -20,6 +21,8 @@ const props = defineProps<{
    * Separado de `podeEditar`: são permissões distintas na matriz, e o servidor repete a checagem de cada uma.
    */
   podeCobrar?: boolean
+  /** `valores`: sem ele a lista é recortada (sem repasse nem comprovante do pagamento), igual ao servidor. */
+  veValores?: boolean
   anexarBoleto?: (cobrancaId: string, arquivo: File, linhaDigitavel: string) => Promise<string | null>
   aceitarComprovante?: (cobrancaId: string, comprovanteId: string, d: DadosRecebimentoForm) => Promise<string | null>
   recusarComprovante?: (cobrancaId: string, comprovanteId: string, motivo: string) => Promise<string | null>
@@ -27,6 +30,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ gerar: [competencia: string] }>()
 
+const lista = computed(() => props.cobrancas.map((c) => visaoDaCobranca(c, props.veValores ?? false)))
 const competencia = ref(hojeISO(agoraBrasilData()).slice(0, 7))
 // O dia no fuso do painel, a mesma base do Financeiro: é isso que faz as duas telas concordarem.
 const hoje = computed(() => hojeISO(agoraBrasilData()))
@@ -121,7 +125,7 @@ const botao =
 
 <template>
   <section class="[display:grid] gap-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4" aria-labelledby="cobrancas-titulo">
-    <h2 id="cobrancas-titulo" class="m-0 text-[length:var(--fs-body)] font-bold">Cobranças e repasses</h2>
+    <h2 id="cobrancas-titulo" class="m-0 text-[length:var(--fs-body)] font-bold">{{ veValores ? 'Cobranças e repasses' : 'Cobranças' }}</h2>
     <form v-if="podeEditar" class="flex flex-wrap items-end gap-2" @submit.prevent="emit('gerar', competencia)">
       <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
         Competência
@@ -129,9 +133,9 @@ const botao =
       </label>
       <button type="submit" class="min-h-11 cursor-pointer rounded-[10px] bg-[var(--gestao-amarelo)] px-4 font-bold text-[var(--brand)] hover:opacity-90" data-testid="gerar-cobranca">Gerar cobrança</button>
     </form>
-    <p v-if="!cobrancas.length" class="m-0 text-[var(--ink-soft)]">Nenhuma cobrança gerada.</p>
+    <p v-if="!lista.length" class="m-0 text-[var(--ink-soft)]">Nenhuma cobrança gerada.</p>
     <ul v-else class="m-0 flex list-none flex-col gap-2 p-0" data-testid="cobrancas">
-      <li v-for="c in cobrancas" :key="c.id" class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-3 py-2" :class="emAtraso(c) ? 'border-[#b91c1c]' : 'border-[var(--line)]'" :data-testid="`cobranca-${c.competencia}`" :data-situacao="dev(c).situacao">
+      <li v-for="c in lista" :key="c.id" :id="`cb-${c.competencia}`" class="scroll-mt-24 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-3 py-2" :class="emAtraso(c) ? 'border-[#b91c1c]' : 'border-[var(--line)]'" :data-testid="`cobranca-${c.competencia}`" :data-situacao="dev(c).situacao">
         <div class="min-w-0 flex-1">
           <strong class="block">{{ c.competencia }} · {{ brl(c.valor) }}</strong>
           <small class="whitespace-nowrap text-[var(--ink-soft)]">Vence em {{ dia(c.vencimento) }}</small>

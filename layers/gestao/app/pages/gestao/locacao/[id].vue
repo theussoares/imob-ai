@@ -318,12 +318,13 @@ const btn =
         <GestaoLocacaoVistoria v-else-if="etapaVista === 6" :key="locacao.updated" titulo="Vistoria de entrada" :vistoria="locacao.vistoriaEntrada" :pode-editar="podeEditar" :demo="demo" @salvar="salvarVistoria('entrada', $event)" />
 
         <template v-else-if="etapaVista === 7">
-          <p v-if="!podeVerContrato" class="m-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 text-[var(--ink-soft)]" data-testid="etapa-sem-valores">
+          <p v-if="!podeVerContrato && !caps?.cobrancasAluguel" class="m-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 text-[var(--ink-soft)]" data-testid="etapa-sem-valores">
             Esta etapa é do jurídico e financeiro. Ela está {{ locacao.concluidas[6] ? 'concluída' : 'pendente' }}.
           </p>
           <template v-else>
+            <!-- Análise e contrato trazem valor e taxa: quem só cobra o aluguel (`cobrancasAluguel`) não os recebe do servidor. -->
             <GestaoAnaliseFinanceira
-              v-if="locacao.analiseFin"
+              v-if="podeVerContrato && locacao.analiseFin"
               :analise="locacao.analiseFin"
               :pode-enviar="podeEditarContrato"
               :pode-analisar="podeValores"
@@ -332,10 +333,11 @@ const btn =
               @aprovar="analisar('aprovarAnaliseFinanceira', {}, 'Financeiro aprovado.')"
               @devolver="(motivo) => analisar('devolverAnaliseFinanceira', { motivo }, 'Financeiro devolvido ao corretor.')"
             />
-            <GestaoLocacaoContrato :key="locacao.updated" :contrato="locacao.contrato" :pode-editar="podeEditarContrato" @salvar="salvarContrato" />
+            <GestaoLocacaoContrato v-if="podeVerContrato" :key="locacao.updated" :contrato="locacao.contrato" :pode-editar="podeEditarContrato" @salvar="salvarContrato" />
             <GestaoLocacaoCobrancas
-              v-if="caps?.valores"
+              v-if="caps?.valores || caps?.cobrancasAluguel"
               :cobrancas="locacao.cobrancas"
+              :ve-valores="!!caps?.valores"
               :pode-editar="podeValores && !!locacao.contrato"
               :encargos="encargosDaConfig(store.config.value)"
               :registrar="registrarRecebimento"
