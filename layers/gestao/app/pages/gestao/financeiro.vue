@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { brl } from '../../../domain/acoes-processo'
-import { ROTULO_REPASSE, ROTULO_SITUACAO, type RespostaFinanceiro } from '../../../domain/financeiro'
+import { ROTULO_REPASSE, ROTULO_SITUACAO, respostaCompleta, type RespostaFinanceiro, type RespostaFinanceiroCobrancas } from '../../../domain/financeiro'
 
-// Rota estática: vence `[secao].vue`. A guarda do middleware já barra quem não tem `valores`.
+// Rota estática: vence `[secao].vue`. A guarda do middleware (`menuVisivel`) deixa entrar quem tem `valores` ou `cobrancasAluguel`; o segundo vê só a fila.
 definePageMeta({ layout: 'gestao', middleware: 'gestao' })
 useHead({ title: 'Financeiro · Gestão' })
 
@@ -13,11 +13,15 @@ await store.carregar(false, ['base'])
 const competencia = ref('')
 
 // Totais do servidor (`http`) ou calculados aqui (`mock`): ver `store.lerFinanceiro`. A tela só guarda a resposta.
-const resumo = ref<RespostaFinanceiro | null>(await store.lerFinanceiro('').catch(() => null))
-const vendas = computed(() => resumo.value!.vendas)
-const locacoes = computed(() => resumo.value!.locacoes)
-const competencias = computed(() => resumo.value!.competencias)
-const pendencias = computed(() => resumo.value!.pendencias)
+// Quem tem só `cobrancasAluguel` recebe `{ fila, truncado }`: `completo` é o único caminho para
+// `vendas`/`locacoes`, e fica `null` nesse perfil em vez de a tela ler campo que não veio.
+const resumo = ref<RespostaFinanceiro | RespostaFinanceiroCobrancas | null>(await store.lerFinanceiro('').catch(() => null))
+const completo = computed(() => (resumo.value && respostaCompleta(resumo.value) ? resumo.value : null))
+// Só lidos dentro de `v-if="completo"`.
+const vendas = computed(() => completo.value!.vendas)
+const locacoes = computed(() => completo.value!.locacoes)
+const competencias = computed(() => completo.value!.competencias)
+const pendencias = computed(() => completo.value!.pendencias)
 
 let seq = 0
 async function atualizar() {
@@ -65,7 +69,7 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
   <section class="[display:grid] gap-6">
     <header>
       <h1 class="m-0 text-[length:var(--fs-title)] leading-tight font-bold">Financeiro</h1>
-      <p class="mt-1 text-[var(--ink-soft)]">Comissões das vendas e aluguéis, taxas e repasses das locações.</p>
+      <p class="mt-1 text-[var(--ink-soft)]">{{ completo ? 'Comissões das vendas e aluguéis, taxas e repasses das locações.' : 'Cobranças de aluguel que pedem ação da imobiliária.' }}</p>
     </header>
 
     <div v-if="!resumo" role="alert" class="[display:grid] justify-items-start gap-3 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-5">
@@ -75,9 +79,12 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
 
     <template v-else>
     <p v-if="resumo.truncado" role="status" class="m-0 rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] p-3 text-[var(--ink-soft)]" data-testid="aviso-truncado">
-      Há mais de 5000 contratos de cada tipo: os totais cobrem só os mais recentes.
+      Há mais de 5000 contratos de cada tipo: {{ completo ? 'os totais cobrem' : 'a fila cobre' }} só os mais recentes.
     </p>
 
+    <GestaoFilaCobrancas :fila="resumo.fila" />
+
+    <template v-if="completo">
     <GestaoFinanceiroPendencias :pendencias="pendencias" :pode-editar="podeValores" :registrar="registrar" />
 
     <div role="tablist" aria-label="Seções do financeiro" class="flex gap-1 border-b border-[var(--line)]">
@@ -189,6 +196,7 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
         </table>
       </div>
     </section>
+    </template>
     </template>
   </section>
 </template>

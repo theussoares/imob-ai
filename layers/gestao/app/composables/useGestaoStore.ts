@@ -16,7 +16,7 @@ import { hojeISO } from '../../domain/avisos-locacao'
 import { agoraBrasilData } from '../../domain/periodo'
 import { resumoDashboard, type ResumoDashboard } from '../../domain/dashboard'
 import { filaCobrancas } from '../../domain/fila-cobrancas'
-import { competenciasDisponiveis, pendenciasFinanceiras, type RespostaFinanceiro, resumoLocacoes, resumoVendas } from '../../domain/financeiro'
+import { competenciasDisponiveis, pendenciasFinanceiras, type RespostaFinanceiro, type RespostaFinanceiroCobrancas, resumoLocacoes, resumoVendas } from '../../domain/financeiro'
 import { filtrarLocacoes } from '../../domain/filtro-locacao'
 import { filtrarProcessos } from '../../domain/filtro'
 import { contarPorStatus, paginar, type PaginaComContagens } from '../../domain/paginacao'
@@ -351,10 +351,13 @@ export function useGestaoStore() {
    * `http`: o servidor soma sobre todos os contratos do escopo (a lista do store só guarda os 200 mais
    * recentes, e somar nela subestimaria). `mock`: tudo está em memória; as mesmas funções de domínio.
    */
-  async function lerFinanceiro(competencia: string): Promise<RespostaFinanceiro> {
+  async function lerFinanceiro(competencia: string): Promise<RespostaFinanceiro | RespostaFinanceiroCobrancas> {
     if (api) return (repo as HttpGestaoRepository).financeiro(competencia)
     const h = hojeISO(agoraBrasilData())
     const l = locacoesVisiveis.value
+    // Igual ao servidor: quem não tem `valores` (só `cobrancasAluguel`) recebe a fila e nada mais,
+    // para a demonstração não mostrar uma tela que o perfil real nunca teria.
+    if (!caps()?.valores) return { fila: filaCobrancas(l), truncado: false }
     const enc = encargosDaConfig(config.value)
     return {
       vendas: resumoVendas(visiveis.value),

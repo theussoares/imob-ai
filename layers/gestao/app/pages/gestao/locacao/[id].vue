@@ -2,6 +2,7 @@
 import { avisosLocacao, hojeISO } from '../../../../domain/avisos-locacao'
 import { agoraBrasilData } from '../../../../domain/periodo'
 import { encargosDaConfig } from '../../../../domain/configuracoes'
+import { ancoraDaCobranca, competenciaDoHash } from '../../../../domain/fila-cobrancas'
 import { validarArquivo } from '../../../../domain/documentos'
 import { pendenciasEtapaLocacao, requisitosDaEtapaLocacao } from '../../../../domain/locacao-requisitos'
 import { ETAPAS_LOCACAO, locacaoFinal, TOTAL_ETAPAS_LOCACAO } from '../../../../domain/locacao-status'
@@ -29,6 +30,24 @@ const caps = computed(() => store.caps(null))
 const final = computed(() => (locacao.value ? locacaoFinal(locacao.value.status) : false))
 const docs = computed(() => store.documentos.value.filter((d) => d.processoId === locacao.value?.id && !d.apagado))
 const etapaVista = ref(locacao.value?.etapa ?? 1)
+
+/**
+ * Link da fila do Financeiro (`#cb-AAAA-MM`): a lista de cobranças só existe na etapa 7, e sem isto
+ * o link caía na etapa atual (quase sempre a 8) sem a cobrança na página. Só vale para quem vê a
+ * lista (a mesma condição do `v-if` da etapa 7); sem ela, o hash é ignorado e a página não pula.
+ * O scroll espera o render da etapa: o elemento só existe depois do `nextTick`.
+ */
+async function irParaCobrancaDoHash() {
+  const l = locacao.value
+  if (!l || !(caps.value?.valores || caps.value?.cobrancasAluguel)) return
+  const competencia = competenciaDoHash(route.hash, l.cobrancas)
+  if (!competencia) return
+  etapaVista.value = 7
+  await nextTick()
+  document.getElementById(ancoraDaCobranca(competencia))?.scrollIntoView({ block: 'center' })
+}
+onMounted(irParaCobrancaDoHash)
+watch(() => route.hash, irParaCobrancaDoHash)
 
 const podeEditar = computed(() => !final.value && !!caps.value?.editar)
 const podeValores = computed(() => !final.value && !!caps.value?.valores)

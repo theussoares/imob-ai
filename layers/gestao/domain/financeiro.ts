@@ -201,3 +201,11 @@ export interface RespostaFinanceiro {
  * `Partial<RespostaFinanceiro>`, para a tela não ler `vendas` ou `locacoes` achando que existem.
  */
 export type RespostaFinanceiroCobrancas = { fila: FilaCobrancas; truncado: boolean }
+
+/**
+ * Discriminador da união que o servidor devolve. `vendas` só existe na resposta completa, e é a
+ * chave que o ramo de quem só cobra nunca calcula. O guarda afirma o tipo COMPLETO (e não o
+ * estreito): `RespostaFinanceiro` também serve como `RespostaFinanceiroCobrancas`, então o ramo
+ * negativo de um guarda «só fila» estreitaria para `never`.
+ */
+export const respostaCompleta = (r: RespostaFinanceiro | RespostaFinanceiroCobrancas): r is RespostaFinanceiro => 'vendas' in r
