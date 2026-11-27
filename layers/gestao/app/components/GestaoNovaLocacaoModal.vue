@@ -20,6 +20,17 @@ const corretorId = ref('')
 const erro = ref('')
 const erros = ref<Partial<Record<CampoNovaLocacao, string>>>({})
 const tentou = ref(false)
+// «Contrato já vigente»: cadastra o que já corria antes do sistema. Só com `criar` E `valores` — o contrato nasce
+// Ativa, sem a análise financeira, e o servidor recusa quem só tem uma das duas.
+const podeVigente = computed(() => !!store.caps()?.criar && !!store.caps()?.valores)
+const vigente = ref(false)
+const pLocador = ref<Pessoa>(pessoaVazia())
+const pLocatario = ref<Pessoa>(pessoaVazia())
+const contrato = ref<ContratoLocacao>({ valor: 0, diaVencimento: 10, inicio: '', fim: '', reajuste: 'IGP-M', taxaPct: 0 })
+const garantiaTipo = ref<TipoGarantia | ''>('')
+const garantiaDetalhe = ref('')
+const fiadores = ref<Pessoa[]>([])
+// Declarados antes de `form` e do `watch` abaixo: ambos leem estes refs, e `const` em `<script setup>` fica na zona morta até a declaração.
 const form = () => ({
   imovelId: imovelId.value,
   locador: vigente.value ? pLocador.value.nome : locador.value,
@@ -34,16 +45,6 @@ watch([imovelId, locador, locatario, corretorId, () => pLocador.value.nome, () =
 const aria = (c: CampoNovaLocacao) => ({ id: `nl-${c}`, 'aria-invalid': (erros.value[c] ? 'true' : undefined) as 'true' | undefined, 'aria-describedby': erros.value[c] ? `nl-e-${c}` : undefined })
 const enviando = ref(false)
 
-// «Contrato já vigente»: cadastra o que já corria antes do sistema. Só com `criar` E `valores` — o contrato nasce
-// Ativa, sem a análise financeira, e o servidor recusa quem só tem uma das duas.
-const podeVigente = computed(() => !!store.caps()?.criar && !!store.caps()?.valores)
-const vigente = ref(false)
-const pLocador = ref<Pessoa>(pessoaVazia())
-const pLocatario = ref<Pessoa>(pessoaVazia())
-const contrato = ref<ContratoLocacao>({ valor: 0, diaVencimento: 10, inicio: '', fim: '', reajuste: 'IGP-M', taxaPct: 0 })
-const garantiaTipo = ref<TipoGarantia | ''>('')
-const garantiaDetalhe = ref('')
-const fiadores = ref<Pessoa[]>([])
 // Escolher «Fiador» sem nenhum cadastrado abre já um bloco em branco (mesmo comportamento da garantia da locação).
 watch(garantiaTipo, (t) => {
   if (t === 'Fiador' && !fiadores.value.length) fiadores.value = [pessoaVazia()]
