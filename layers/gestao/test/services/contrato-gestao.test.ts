@@ -83,6 +83,23 @@ describe.each(fabricas)('GestaoRepository — $nome', ({ criar }) => {
     expect(de_novo.ok && de_novo.locacao!.garantia?.tipo).toBe('Seguro-fiança')
   })
 
+  it('abre contrato já vigente: Ativa, etapa 8, 2 a 6 dispensadas; erro de contrato volta como frase', async () => {
+    const { repo } = criar()
+    const dados = await repo.carregar()
+    const base = {
+      locador: { nome: 'Ana', cpf: '' },
+      locatario: { nome: 'Bruno', cpf: '' },
+      imovelId: 'im-101',
+      imovel: 'Apto 3',
+      corretorId: dados.corretores[0]!.id,
+      contrato: { valor: 2500, diaVencimento: 10, inicio: '2025-03-01', fim: '2027-03-01', reajuste: 'IGP-M' as const, taxaPct: 10 },
+    }
+    const r = await repo.abrirLocacaoVigente(base)
+    expect(r.ok && r.locacao).toMatchObject({ status: 'Ativa', etapa: 8, dispensadas: [2, 3, 4, 5, 6] })
+    const ruim = await repo.abrirLocacaoVigente({ ...base, contrato: { ...base.contrato, valor: 0 } })
+    expect(!ruim.ok && ruim.erro).toBe('Informe o valor do aluguel.')
+  })
+
   it('documento: envia, confere, apaga, restaura e baixa', async () => {
     const { repo } = criar()
     const dados = await repo.carregar()

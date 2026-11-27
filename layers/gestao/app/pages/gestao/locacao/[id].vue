@@ -263,7 +263,7 @@ const btn =
       Documentos da locação →
     </NuxtLink>
 
-    <GestaoStepper :nomes="ETAPAS_LOCACAO" :vista="etapaVista" :atual="locacao.etapa" :concluidas="locacao.concluidas" @ir="etapaVista = $event" />
+    <GestaoStepper :nomes="ETAPAS_LOCACAO" :vista="etapaVista" :atual="locacao.etapa" :concluidas="locacao.concluidas" :dispensadas="locacao.dispensadas" @ir="etapaVista = $event" />
 
     <div class="[display:grid] gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
       <div class="flex min-w-0 flex-col gap-3">

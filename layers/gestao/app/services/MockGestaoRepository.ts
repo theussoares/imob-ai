@@ -3,7 +3,7 @@ import { encargosDaConfig } from '../../domain/configuracoes'
 import { agora as agoraDominio, type Ator, type Estado, type NovoProcesso, type Resultado as ResultadoDominio } from '../../domain/acoes'
 import { arquivarProcesso, restaurarProcesso, salvarAbertura, salvarAnotacoes, salvarObservacao } from '../../domain/acoes-ciclo'
 import * as loc from '../../domain/acoes-locacao'
-import type { NovaLocacao } from '../../domain/acoes-locacao'
+import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import { aprovarAnaliseFinanceira, devolverAnaliseFinanceira, enviarAnaliseFinanceira } from '../../domain/acoes-analise'
 import { marcarAdiantamentoPago, marcarMatriculaMae, registrarAdiantamento, removerAdiantamento, salvarConferenciaFinal, salvarFinanceiro, salvarImovel, salvarPessoa } from '../../domain/acoes-processo'
 import { configuracoesPadrao, type ConfiguracoesGestao } from '../../domain/configuracoes'
@@ -142,6 +142,13 @@ export class MockGestaoRepository implements GestaoRepository {
   async abrirLocacao(dados: NovaLocacao): Promise<Resultado<Mudanca>> {
     const d = this.armazem.ler()
     const r = loc.abrirLocacao(this.estado(d), dados, this.ator(), this.agora())
+    if (!r.ok) return r
+    return this.guardar(d, r, r.estado.locacoes[0]!.id)
+  }
+
+  async abrirLocacaoVigente(dados: NovaLocacaoVigente): Promise<Resultado<Mudanca>> {
+    const d = this.armazem.ler()
+    const r = loc.abrirLocacaoVigente(this.estado(d), dados, this.ator(), this.agora())
     if (!r.ok) return r
     return this.guardar(d, r, r.estado.locacoes[0]!.id)
   }

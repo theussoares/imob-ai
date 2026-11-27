@@ -1,5 +1,5 @@
 import type { NovoProcesso } from '../../domain/acoes'
-import type { NovaLocacao } from '../../domain/acoes-locacao'
+import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import type { ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
 import type { CategoriaDocumento, Corretor, Documento, Locacao, MatrizPermissoes, Processo } from '../../domain/types'
@@ -56,6 +56,8 @@ export interface GestaoRepository {
   carregar(): Promise<DadosGestao>
   abrirVenda(dados: NovoProcesso): Promise<Resultado<Mudanca>>
   abrirLocacao(dados: NovaLocacao): Promise<Resultado<Mudanca>>
+  /** Contrato que já corria antes do sistema: nasce Ativa, com as etapas 2 a 6 dispensadas. */
+  abrirLocacaoVigente(dados: NovaLocacaoVigente): Promise<Resultado<Mudanca>>
   executar(tipo: TipoAlvo, id: string, acao: string, dados?: unknown): Promise<Resultado<Mudanca>>
   /** Relê um agregado (depois de um 409). */
   recarregar(tipo: TipoAlvo, id: string): Promise<Resultado<Mudanca>>

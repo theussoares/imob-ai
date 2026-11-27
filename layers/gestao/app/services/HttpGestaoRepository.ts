@@ -1,5 +1,5 @@
 import type { NovoProcesso } from '../../domain/acoes'
-import type { NovaLocacao } from '../../domain/acoes-locacao'
+import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import { configuracoesPadrao, type ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
 import type { CategoriaDocumento, Corretor, Documento, Locacao, MatrizPermissoes, Perfil, Processo } from '../../domain/types'
@@ -216,6 +216,11 @@ export class HttpGestaoRepository implements GestaoRepository {
   abrirLocacao(d: NovaLocacao): Promise<Resultado<Mudanca>> {
     const corpo = { locador: d.locador, locatario: d.locatario, imovelId: d.imovelId, imovel: d.imovel, corretorId: d.corretorId }
     return this.tentar(async () => ({ locacao: this.guardarLocacao(await this.api.post<RespostaLocacao>('/api/gestao/locacoes', corpo)) }))
+  }
+
+  abrirLocacaoVigente(d: NovaLocacaoVigente): Promise<Resultado<Mudanca>> {
+    const corpo = { locador: d.locador, locatario: d.locatario, imovelId: d.imovelId, imovel: d.imovel, corretorId: d.corretorId, contrato: d.contrato, ...(d.garantia && { garantia: d.garantia }) }
+    return this.tentar(async () => ({ locacao: this.guardarLocacao(await this.api.post<RespostaLocacao>('/api/gestao/locacoes/vigente', corpo)) }))
   }
 
   executar(tipo: TipoAlvo, id: string, acao: string, dados: unknown = {}): Promise<Resultado<Mudanca>> {

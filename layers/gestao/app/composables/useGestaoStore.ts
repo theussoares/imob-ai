@@ -1,6 +1,6 @@
 import { ESCOPOS_TODOS, type EscopoCarga } from '../services/GestaoRepository'
 import { agora, type Estado, type NovoProcesso } from '../../domain/acoes'
-import type { NovaLocacao } from '../../domain/acoes-locacao'
+import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import { configuracoesPadrao, encargosDaConfig, type ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
 import { type FiltroListaDocumentos, paginarDocumentos, type PaginaDocumentos, validarArquivo } from '../../domain/documentos'
@@ -278,6 +278,17 @@ export function useGestaoStore() {
   // Quem não tem `valores` abre com o financeiro em rascunho (em `http` o servidor decide; aqui vale para o mock).
   const abrirProcesso = async (dados: NovoProcesso) => comAplicar(await repo.abrirVenda({ ...dados, comAnaliseFin: !caps()?.valores }))
   const abrirLocacao = async (dados: NovaLocacao) => comAplicar(await repo.abrirLocacao({ ...dados, comAnaliseFin: !caps()?.valores }))
+
+  /**
+   * Só quem tem `criar` E `valores` (o servidor exige as duas: o contrato nasce Ativa, sem passar pela análise
+   * financeira). A checagem aqui vale para o mock, que não tem servidor para recusar; em `http` o servidor repete.
+   */
+  async function abrirLocacaoVigente(dados: NovaLocacaoVigente): Promise<{ ok: true; id: string } | { ok: false; erro: string }> {
+    const c = caps()
+    if (!c?.criar || !c.valores) return { ok: false, erro: 'Você não tem permissão para cadastrar contrato já vigente.' }
+    const r = comAplicar(await repo.abrirLocacaoVigente(dados))
+    return r.ok ? { ok: true, id: r.locacao!.id } : { ok: false, erro: r.erro }
+  }
 
   function comAplicar<T extends Resultado<Mudanca>>(r: T): T {
     if (r.ok) aplicarMudanca(r)
@@ -649,6 +660,7 @@ export function useGestaoStore() {
     paginaDeLocacoes,
     abrirProcesso,
     abrirLocacao,
+    abrirLocacaoVigente,
     carregarDocumentos,
     carregarDocumentosDaPagina,
     enviandoDocumentos,
