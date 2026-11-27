@@ -1,7 +1,6 @@
 import type { LocacaoPortal, PapelPortal, ResumoLocacaoPortal } from '~~/shared/models/portal-gestao'
+import { chaveLocacao, detalheDaChave, escolherLocacao, respostaVale } from '~~/shared/utils/portal-selecao'
 import { classificarFalha, MENSAGEM_DE_FALHA } from '~~/shared/utils/session-error'
-
-const PAPEIS: readonly PapelPortal[] = ['inquilino', 'proprietario', 'fiador']
 
 function unico(v: unknown): string {
   return String(Array.isArray(v) ? v[0] : (v ?? '')).trim()
@@ -32,7 +31,7 @@ export function usePortalLocacao() {
   const router = useRouter()
 
   const lista = useState<ResumoLocacaoPortal[]>('portal-locacoes', () => [])
-  const detalhe = useState<LocacaoPortal | null>('portal-locacao-detalhe', () => null)
+  const detalheBruto = useState<LocacaoPortal | null>('portal-locacao-detalhe', () => null)
   const pendente = useState('portal-locacao-pendente', () => false)
   /** A lista já respondeu ao menos uma vez: separa «ainda carregando» de «nenhum contrato disponível». */
   const carregada = useState('portal-locacoes-carregada', () => false)
@@ -40,22 +39,16 @@ export function usePortalLocacao() {
   const indisponivel = useState('portal-locacao-indisponivel', () => false)
   const erro = useState('portal-locacao-erro', () => '')
 
-  const selecionada = computed<ResumoLocacaoPortal | null>(() => {
-    if (!lista.value.length) return null
-    const id = unico(route.query.l)
-    const papel = unico(route.query.p)
-    const pedida = PAPEIS.includes(papel as PapelPortal)
-      ? lista.value.find((l) => l.id === id && l.papel === papel)
-      : lista.value.find((l) => l.id === id)
-    // Sem query válida: a primeira não encerrada. Só há encerradas (cliente de contrato que acabou, dentro
-    // dos 90 dias de acesso): abre a primeira mesmo assim, que é o que ele veio consultar.
-    return pedida ?? lista.value.find((l) => !l.encerrada) ?? lista.value[0] ?? null
-  })
+  const selecionada = computed<ResumoLocacaoPortal | null>(() =>
+    escolherLocacao(lista.value, unico(route.query.l), unico(route.query.p)),
+  )
+  // O que a tela lê é só o detalhe da chave selecionada (ver `detalheDaChave`); o bruto fica interno.
+  const detalhe = computed(() => detalheDaChave(detalheBruto.value, chaveLocacao(selecionada.value)))
 
   async function carregarDetalhe(): Promise<void> {
     const sel = selecionada.value
     if (!sel) {
-      detalhe.value = null
+      detalheBruto.value = null
       indisponivel.value = false
       pendente.value = false
       return
@@ -73,10 +66,10 @@ export function usePortalLocacao() {
           query: { papel: sel.papel },
         })
         // Troca de locação no meio da chamada: a resposta velha não pode sobrescrever a nova.
-        if (minha === sequencia) detalhe.value = d
+        if (minha === sequencia && respostaVale(chave, chaveLocacao(selecionada.value))) detalheBruto.value = d
       } catch (e) {
-        if (minha !== sequencia) return
-        detalhe.value = null
+        if (minha !== sequencia || !respostaVale(chave, chaveLocacao(selecionada.value))) return
+        detalheBruto.value = null
         const tipo = classificarFalha(e)
         if (tipo === 'nao_encontrado') indisponivel.value = true
         // Sessão caída já tem o aviso do layout (`usePortalSessionExpired`); repetir aqui seria ruído.
@@ -126,7 +119,7 @@ export function usePortalLocacao() {
     sequencia++
     emVoo = null
     lista.value = []
-    detalhe.value = null
+    detalheBruto.value = null
     pendente.value = false
     carregada.value = false
     indisponivel.value = false
