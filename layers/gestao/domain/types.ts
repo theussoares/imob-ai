@@ -191,6 +191,11 @@ export interface Documento {
    * Ausente = documento avulso, enviado pela tela de documentos.
    */
   requisito?: string
+  /**
+   * A Área do Cliente mostra o arquivo? Só vale para locação (ver `visivelPorPadrao`). Opcional porque
+   * documento de venda e dado antigo do localStorage não têm a chave: ausente é o mesmo que oculto.
+   */
+  visivelCliente?: boolean
   /** preenchido quando foi para a lixeira */
   apagado: { quem: string; quando: string } | null
 }

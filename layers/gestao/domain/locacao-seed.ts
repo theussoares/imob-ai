@@ -1,5 +1,6 @@
 // `.ts` explícito: o mock (mocker-nuxt) carrega este arquivo em Node puro.
 import { hojeISO, somarDias } from './avisos-locacao.ts'
+import { visivelPorPadrao } from './documentos.ts'
 import { requisitoPorChave } from './requisitos.ts'
 import { requisitosDaEtapaLocacao } from './locacao-requisitos.ts'
 import type { Cobranca, Documento, Locacao, Pessoa } from './types'
@@ -136,6 +137,7 @@ function arquivosDaEtapa(l: string, etapas: number[], enviadoPor: string): Docum
     versoes: 1,
     enviadoPor,
     requisito: r.chave,
+    visivelCliente: visivelPorPadrao({ alvoTipo: 'locacao', categoria: r.categoria, requisito: r.chave }),
     apagado: null,
   }))
 }

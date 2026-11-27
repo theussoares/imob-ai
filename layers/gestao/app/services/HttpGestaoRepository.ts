@@ -328,6 +328,11 @@ export class HttpGestaoRepository implements GestaoRepository {
     return this.sobre(doc, 'restaurar')
   }
 
+  alterarVisibilidadeDocumento(doc: Documento, visivel: boolean): Promise<Resultado<Mudanca>> {
+    // O servidor devolve o documento já com `visivelCliente`; não mexe em processo, então não há o que reler.
+    return this.tentar(async () => ({ documento: await this.api.post<Documento>(`/api/gestao/documentos/${encodeURIComponent(doc.id)}/visibilidade`, { visivel }) }))
+  }
+
   baixarDocumento(doc: Documento): Promise<Resultado<{ url: string | null }>> {
     return this.tentar(async () => ({ url: (await this.api.get<{ url: string }>(`/api/gestao/documentos/${doc.id}/download`)).url }))
   }

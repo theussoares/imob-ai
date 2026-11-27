@@ -4,6 +4,7 @@ import { agora as agoraDominio, type Ator, type Estado, type NovoProcesso, type 
 import { arquivarProcesso, restaurarProcesso, salvarAbertura, salvarAnotacoes, salvarObservacao } from '../../domain/acoes-ciclo'
 import * as loc from '../../domain/acoes-locacao'
 import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
+import * as cliente from '../../domain/acoes-cobranca-cliente'
 import { aprovarAnaliseFinanceira, devolverAnaliseFinanceira, enviarAnaliseFinanceira } from '../../domain/acoes-analise'
 import { marcarAdiantamentoPago, marcarMatriculaMae, registrarAdiantamento, removerAdiantamento, salvarConferenciaFinal, salvarFinanceiro, salvarImovel, salvarPessoa } from '../../domain/acoes-processo'
 import { configuracoesPadrao, type ConfiguracoesGestao } from '../../domain/configuracoes'
@@ -67,6 +68,10 @@ const LOCACAO: Record<string, Fn> = {
   registrarPagamento: (e, id, d, a) => loc.registrarPagamento(e, id, d.cobrancaId, { valor: d.valor, data: d.data, forma: d.forma, comprovante: d.comprovante }, a),
   registrarRepasse: (e, id, d, a) => loc.registrarRepasse(e, id, d.cobrancaId, { valor: d.valor, data: d.data, forma: d.forma, comprovante: d.comprovante }, a),
   anexarComprovante: (e, id, d, a) => loc.anexarComprovante(e, id, d.cobrancaId, d, a),
+  // Boleto e conferência do comprovante do cliente: mesmas funções do servidor (`acoes-cobranca-cliente`).
+  anexarBoleto: (e, id, d, a) => cliente.anexarBoleto(e, id, d.cobrancaId, d, a),
+  aceitarComprovanteCliente: (e, id, d, a) => cliente.aceitarComprovanteCliente(e, id, d.cobrancaId, d, a),
+  recusarComprovanteCliente: (e, id, d, a) => cliente.recusarComprovanteCliente(e, id, d.cobrancaId, d, a),
   concluirEtapaLocacao: (e, id, d, a) => loc.concluirEtapaLocacao(e, id, d.etapa, a),
   renovarLocacao: (e, id, _d, a) => loc.renovarLocacao(e, id, a),
   encerrarLocacao: (e, id, _d, a) => loc.encerrarLocacao(e, id, a),
@@ -195,6 +200,9 @@ export class MockGestaoRepository implements GestaoRepository {
   }
   async apagarDocumento(doc: Documento) {
     return this.sobreDocumento(doc, (e) => acoes.apagarDocumento(e, doc.id, this.ator(), this.agora()))
+  }
+  async alterarVisibilidadeDocumento(doc: Documento, visivel: boolean) {
+    return this.sobreDocumento(doc, (e) => loc.definirVisibilidadeDocumento(e, doc.id, visivel))
   }
   async restaurarDocumento(doc: Documento) {
     return this.sobreDocumento(doc, (e) => acoes.restaurarDocumento(e, doc.id))

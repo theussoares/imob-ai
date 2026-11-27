@@ -69,6 +69,8 @@ export interface GestaoRepository {
   conferirDocumento(doc: Documento): Promise<Resultado<Mudanca>>
   apagarDocumento(doc: Documento): Promise<Resultado<Mudanca>>
   restaurarDocumento(doc: Documento): Promise<Resultado<Mudanca>>
+  /** Liga/desliga o documento da locação na Área do Cliente. */
+  alterarVisibilidadeDocumento(doc: Documento, visivel: boolean): Promise<Resultado<Mudanca>>
   /** `http`: URL assinada de 60 s. `mock`: sem URL (o demo não tem arquivo). */
   baixarDocumento(doc: Documento): Promise<Resultado<{ url: string | null }>>
 

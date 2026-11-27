@@ -1,4 +1,4 @@
-import { lerPagina, paginar } from './paginacao'
+import { lerPagina, paginar } from './paginacao.ts'
 import type { CategoriaDocumento, Documento, EstadoDocumento, Processo, StatusVenda } from './types'
 
 /**

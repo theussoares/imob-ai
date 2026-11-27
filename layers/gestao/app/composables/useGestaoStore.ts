@@ -435,6 +435,30 @@ export function useGestaoStore() {
     const r = await enviarDocumento(tipo, id, { name: arquivo.name, size: arquivo.size, file: arquivo }, { categoria: 'financeiro' })
     return r.ok ? { ok: true, nome: arquivo.name } : { ok: false, erro: r.erro }
   }
+  /**
+   * Sobe o arquivo do boleto como documento financeiro da locação e devolve o id: o servidor monta o
+   * boleto da cobrança a partir do documento (nome e existência vêm do banco), nunca de um nome
+   * digitado. Se a ação falhar depois do envio, o arquivo fica em Documentos como financeiro avulso;
+   * o custo é um órfão visível e apagável, em troca de não ter de desfazer upload no Storage.
+   */
+  const subirBoleto = async (locacaoId: string, arquivo: File): Promise<{ ok: true; documentoId: string; nome: string } | { ok: false; erro: string }> => {
+    const erro = validarArquivo(arquivo.name, arquivo.size)
+    if (erro) return { ok: false, erro }
+    const r = await enviarDocumento('locacao', locacaoId, { name: arquivo.name, size: arquivo.size, file: arquivo }, { categoria: 'financeiro' })
+    if (!r.ok) return { ok: false, erro: r.erro }
+    return r.documento ? { ok: true, documentoId: r.documento.id, nome: r.documento.nome } : { ok: false, erro: 'Não foi possível confirmar o envio do boleto.' }
+  }
+  /** Anexa (ou substitui) o boleto de uma cobrança. `nome` segue junto só para o mock; o servidor o ignora. */
+  const anexarBoleto = async (locacaoId: string, cobrancaId: string, arquivo: File, linhaDigitavel?: string): Promise<Resultado<Mudanca>> => {
+    const up = await subirBoleto(locacaoId, arquivo)
+    if (!up.ok) return up
+    return executar('locacao', locacaoId, 'anexarBoleto', { cobrancaId, documentoId: up.documentoId, nome: up.nome, ...(linhaDigitavel?.trim() && { linhaDigitavel: linhaDigitavel.trim() }) })
+  }
+  const aceitarComprovanteCliente = (locacaoId: string, cobrancaId: string, d: { comprovanteId: string; valor: number; data: string; forma: string }) =>
+    executar('locacao', locacaoId, 'aceitarComprovanteCliente', { cobrancaId, ...d })
+  const recusarComprovanteCliente = (locacaoId: string, cobrancaId: string, d: { comprovanteId: string; motivo: string }) =>
+    executar('locacao', locacaoId, 'recusarComprovanteCliente', { cobrancaId, ...d })
+  const alterarVisibilidadeDocumento = async (doc: Documento, visivel: boolean) => comAplicar(await repo.alterarVisibilidadeDocumento(doc, visivel))
   const novaVersaoDocumento = (doc: Documento, arquivo: ArquivoGestao) =>
     comEnvio(async () => comAplicar(await repo.novaVersaoDocumento(doc, tipoDoAlvo(doc.processoId), arquivo)))
   const conferirDocumento = async (doc: Documento) => comAplicar(await repo.conferirDocumento(doc))
@@ -666,6 +690,11 @@ export function useGestaoStore() {
     enviandoDocumentos,
     enviarDocumento,
     subirComprovante,
+    subirBoleto,
+    anexarBoleto,
+    aceitarComprovanteCliente,
+    recusarComprovanteCliente,
+    alterarVisibilidadeDocumento,
     novaVersaoDocumento,
     conferirDocumento,
     apagarDocumento,

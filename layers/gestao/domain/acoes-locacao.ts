@@ -2,6 +2,7 @@ import { agora, type Ator, type Estado, type Resultado } from './acoes.ts'
 import { aprovarAnalise, bloqueioFinalizacao, devolverAnalise, enviarAnalise } from './analise-financeira.ts'
 import { pendenciasEtapaLocacao } from './locacao-requisitos.ts'
 import { locacaoFinal, statusPorEtapa, TOTAL_ETAPAS_LOCACAO } from './locacao-status.ts'
+import { visivelPorPadrao } from './documentos.ts'
 import { requisitoPorChave } from './requisitos.ts'
 import { aplicarPagamento, totalPago, validarPagamento, type DadosPagamento } from './cobranca.ts'
 import type { CategoriaDocumento, Cobranca, ContratoLocacao, Documento, GarantiaLocacao, Locacao, Pessoa, Vistoria } from './types'
@@ -449,9 +450,22 @@ export function enviarDocumentoLocacao(
     tamanho: dados.tamanho,
     versoes: 1,
     enviadoPor: ator.nome,
+    // Mesma regra do servidor: o mock não pode mostrar ao cliente o que o servidor esconderia.
+    visivelCliente: visivelPorPadrao({ alvoTipo: 'locacao', categoria: req?.categoria ?? dados.categoria, requisito: req?.chave ?? null }),
     apagado: null,
   }
   return { ok: true, estado: { ...r.estado, documentos: [documento, ...r.estado.documentos] } }
+}
+
+/**
+ * Liga ou desliga o documento na Área do Cliente. Só documento de locação: o de venda não tem
+ * cliente a quem mostrar (mesma frase que o servidor devolve em 422).
+ */
+export function definirVisibilidadeDocumento(estado: Estado, docId: string, visivel: boolean): Resultado {
+  const doc = estado.documentos.find((d) => d.id === docId && !d.apagado)
+  if (!doc) return { ok: false, erro: 'Documento não encontrado.' }
+  if (!estado.locacoes.some((l) => l.id === doc.processoId)) return { ok: false, erro: 'Só documentos de locação aparecem na Área do Cliente.' }
+  return { ok: true, estado: { ...estado, documentos: estado.documentos.map((d) => (d.id === docId ? { ...d, visivelCliente: visivel } : d)) } }
 }
 
 /** Análise dos dados financeiros do contrato (mesma máquina de estados da venda; ver `analise-financeira.ts`). */

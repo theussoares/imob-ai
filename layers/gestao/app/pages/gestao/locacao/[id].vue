@@ -7,7 +7,7 @@ import { pendenciasEtapaLocacao, requisitosDaEtapaLocacao } from '../../../../do
 import { ETAPAS_LOCACAO, locacaoFinal, TOTAL_ETAPAS_LOCACAO } from '../../../../domain/locacao-status'
 import type { Requisito } from '../../../../domain/requisitos'
 import type { AcessoPortal, PessoaRefPortal } from '../../../../domain/portal-acesso'
-import type { ContratoLocacao, Documento, Pessoa, Vistoria } from '../../../../domain/types'
+import type { ComprovanteCliente, ContratoLocacao, Documento, Pessoa, Vistoria } from '../../../../domain/types'
 import type { ArquivoGestao as ArquivoEscolhido } from '../../../services/GestaoRepository'
 
 definePageMeta({ layout: 'gestao', middleware: 'gestao' })
@@ -32,6 +32,8 @@ const etapaVista = ref(locacao.value?.etapa ?? 1)
 
 const podeEditar = computed(() => !final.value && !!caps.value?.editar)
 const podeValores = computed(() => !final.value && !!caps.value?.valores)
+// Boleto e conferência de comprovante: permissão própria (`cobrancasAluguel`), que o jurídico e financeiro tem sem ver comissão.
+const podeCobrar = computed(() => !final.value && !!caps.value?.cobrancasAluguel && !!locacao.value?.contrato)
 // Contrato (valor e taxa): `valores`, ou o corretor da locação (`financeiroLivre`) até enviar para análise.
 const capsDaLocacao = computed(() => store.caps(locacao.value))
 const podeVerContrato = computed(() => !!capsDaLocacao.value?.verFinanceiro)
@@ -171,6 +173,38 @@ async function anexarComprovante(cobrancaId: string, d: { alvo: 'pagamento' | 'r
   else toast.error(r.erro)
 }
 
+/** Cada ação devolve a frase de erro (o modal a mostra e fica aberto) ou `null` quando deu certo. */
+async function anexarBoleto(cobrancaId: string, arquivo: File, linhaDigitavel: string): Promise<string | null> {
+  const r = await store.anexarBoleto(id(), cobrancaId, arquivo, linhaDigitavel)
+  if (!r.ok) return r.erro
+  toast.success('Boleto anexado.')
+  return null
+}
+
+async function aceitarComprovante(cobrancaId: string, comprovanteId: string, d: { valor: number; data: string; forma: string }): Promise<string | null> {
+  const r = await store.aceitarComprovanteCliente(id(), cobrancaId, { comprovanteId, valor: d.valor, data: d.data, forma: d.forma })
+  if (!r.ok) return r.erro
+  toast.success('Comprovante aceito e pagamento registrado.')
+  return null
+}
+
+async function recusarComprovante(cobrancaId: string, comprovanteId: string, motivo: string): Promise<string | null> {
+  const r = await store.recusarComprovanteCliente(id(), cobrancaId, { comprovanteId, motivo })
+  if (!r.ok) return r.erro
+  toast.success('Comprovante recusado. O cliente verá o motivo.')
+  return null
+}
+
+/** `mock`: sem Storage, só avisa. `http`: URL assinada de 60 s, pedida na hora (o servidor audita). */
+async function verComprovante(cc: ComprovanteCliente) {
+  if (!store.http) return void toast.success('Demonstração: arquivo de exemplo')
+  const doc = docs.value.find((d) => d.id === cc.documentoId)
+  if (!doc) return void toast.error('Arquivo não encontrado. Recarregue a página.')
+  const r = await store.baixarDocumento(doc)
+  if (!r.ok) return void toast.error(r.erro)
+  if (r.url) window.open(r.url, '_blank', 'noopener')
+}
+
 async function enviarArquivo(r: Requisito, arq: ArquivoEscolhido) {
   const erro = validarArquivo(arq.name, arq.size)
   if (erro) return void toast.error(erro)
@@ -306,6 +340,11 @@ const btn =
               :encargos="encargosDaConfig(store.config.value)"
               :registrar="registrarRecebimento"
               :anexar="anexarComprovante"
+              :pode-cobrar="podeCobrar"
+              :anexar-boleto="anexarBoleto"
+              :aceitar-comprovante="aceitarComprovante"
+              :recusar-comprovante="recusarComprovante"
+              :ver-comprovante="verComprovante"
               @gerar="(c) => executar('gerarCobranca', { competencia: c }, 'Cobrança gerada.')"
             />
           </template>
