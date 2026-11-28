@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { basename, join, relative } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
 /**
@@ -100,28 +100,108 @@ function declaracoes(fonte: string): Declaracao[] {
 }
 
 /**
- * Tudo o que assina URL, abre upload, grava ou lê dado da locação/documento
- * por id. Quem chega aqui sem ter passado pelo vínculo entrega a locação de
- * outro cliente: com a service_role não há RLS para recusar.
+ * O que NÃO conta como efeito: módulos puros (forma de id, regra de domínio,
+ * mapper, formato de arquivo, log) e tipos. Todo o resto que um util do portal
+ * importa, ou que o Nitro auto-importa de `server/utils`, conta.
+ *
+ * A direção da lista é de propósito. A versão anterior listava os SETE nomes
+ * que assinam ou gravam (`createSignedUrl(`, `gravarLocacao(`…) e tudo o que
+ * ela não conhecia (`createSignedUrls(`, `storage.download(`, um helper do
+ * painel como `urlDeDownload`) passava a ser "seguro" por esquecimento, mesmo
+ * vindo ANTES do vínculo. Aqui a lista fechada é a dos inocentes: função nova
+ * que fala com banco ou Storage cai no teste por padrão, e entrar nesta lista
+ * é um ato consciente que aparece na revisão.
  */
-const PRIMITIVAS = [
-  'createSignedUrl(',
-  'createSignedUploadUrl(',
-  'gravarLocacao(',
-  'criarDocumentoPendente(',
-  'confirmarVersao(',
-  'obterDocumento(',
-  'buscarLocacao(',
+const MODULOS_NEUTROS = [
+  '~~/shared/',
+  '~~/layers/gestao/domain/',
+  '~~/server/mappers/',
+  '~~/server/utils/gestao-documento-regras',
+  '~~/server/utils/log',
+  '@supabase/',
+  'h3',
+  'vue',
 ]
+/** Os dois nomes de `portal-gestao` que um util pode usar sem que isso seja efeito: a conferência em si e a frase do 404. */
+const NOMES_NEUTROS = ['exigirVinculo', 'MSG_LOCACAO_NAO_ENCONTRADA']
+
+const moduloNeutro = (m: string) => MODULOS_NEUTROS.some((p) => (p.endsWith('/') ? m.startsWith(p) : m === p))
+
+interface Importacao {
+  modulo: string
+  /** Nomes locais trazidos (com `as`, o alias), sem os `type`. */
+  locais: string[]
+}
+
+/** `import type` e membros `type X` ficam de fora: tipo não executa nada. */
+function importacoes(fonte: string): Importacao[] {
+  const saida: Importacao[] = []
+  for (const m of fonte.matchAll(/import\s+(type\s+)?([^'";]+?)\s+from\s+['"]([^'"]+)['"]/g)) {
+    if (m[1]) continue
+    const clausula = m[2]!
+    const locais: string[] = []
+    const chaves = clausula.match(/\{([\s\S]*)\}/)
+    for (const parte of (chaves?.[1] ?? '').split(',')) {
+      const t = parte.trim()
+      if (!t || /^type\s/.test(t)) continue
+      locais.push(t.split(/\s+as\s+/).at(-1)!.trim())
+    }
+    const resto = clausula.replace(/\{[\s\S]*\}/, '').replace(/,/g, ' ').trim()
+    const ns = resto.match(/\*\s+as\s+(\w+)/)
+    if (ns) locais.push(ns[1]!)
+    else if (resto) locais.push(resto)
+    saida.push({ modulo: m[3]!, locais })
+  }
+  return saida
+}
+
+/** Tudo o que `server/utils/**` exporta: o Nitro auto-importa, então o nome vale sem `import`. */
+function exportadosDeUtils(): Map<string, string> {
+  const mapa = new Map<string, string>()
+  for (const caminho of arquivosTs(UTILS)) {
+    for (const m of codigo(caminho).matchAll(/^export (?:async )?(?:function|const|let|class) (\w+)/gm)) {
+      mapa.set(m[1]!, caminho)
+    }
+  }
+  return mapa
+}
+
+/** Nomes que, usados, são efeito: importados de módulo não neutro ou auto-importados de outro util não neutro. */
+function nomesComEfeito(caminho: string, proprias: Declaracao[]): Set<string> {
+  const nomes = new Set<string>()
+  for (const imp of importacoes(codigo(caminho))) {
+    if (moduloNeutro(imp.modulo)) continue
+    for (const l of imp.locais) if (!NOMES_NEUTROS.includes(l)) nomes.add(l)
+  }
+  const meus = new Set(proprias.map((d) => d.nome))
+  for (const [nome, arquivo] of exportadosDeUtils()) {
+    if (arquivo === caminho || meus.has(nome) || NOMES_NEUTROS.includes(nome)) continue
+    if (moduloNeutro(`~~/server/utils/${basename(arquivo, '.ts')}`)) continue
+    nomes.add(nome)
+  }
+  return nomes
+}
+
+/**
+ * O client do banco e o Storage, pelo nome que for: `ctx.db`, `const { db } = ctx`,
+ * `ctx['db']`. Depender do nome da variável do contexto deixaria `c.db` passar.
+ */
+const EFEITO_DIRETO = /\bdb\b|\bstorage\b|createSigned|serviceSupabase|\[['"](?:db|storage)['"]\]/
 
 /** As formas de conferir o vínculo; `comVinculo`/`comoInquilino` embrulham `exigirVinculo` (testado abaixo). */
 const CONFERE_VINCULO = /\b(?:exigirVinculo|comVinculo|comoInquilino)\(/
 
-/** Posição do primeiro efeito sensível: primitiva direta, ou chamada a função do mesmo arquivo que chega a uma. */
-function primeiroEfeito(decl: Declaracao, sensiveis: Set<string>): number {
+/**
+ * Posição do primeiro efeito: acesso direto a client/Storage, uso de nome com
+ * efeito (import ou auto-import), ou chamada a função do mesmo arquivo que
+ * chega a um deles.
+ */
+function primeiroEfeito(decl: Declaracao, sensiveis: Set<string>, efeitos: Set<string>): number {
   const posicoes: number[] = []
-  for (const p of PRIMITIVAS) {
-    const i = decl.texto.indexOf(p)
+  const direto = decl.texto.search(EFEITO_DIRETO)
+  if (direto !== -1) posicoes.push(direto)
+  for (const nome of efeitos) {
+    const i = decl.texto.search(new RegExp(`\\b${nome}\\b`))
     if (i !== -1) posicoes.push(i)
   }
   for (const outra of sensiveis) {
@@ -134,14 +214,14 @@ function primeiroEfeito(decl: Declaracao, sensiveis: Set<string>): number {
 }
 
 /** Fecho transitivo: quem chama (dentro do arquivo) uma função sensível também é sensível. */
-function sensiveisDe(todas: Declaracao[]): Set<string> {
+function sensiveisDe(todas: Declaracao[], efeitos: Set<string>): Set<string> {
   const sensiveis = new Set<string>()
   let mudou = true
   while (mudou) {
     mudou = false
     for (const d of todas) {
       if (sensiveis.has(d.nome) || CONFERE_VINCULO.test(`${d.nome}(`)) continue
-      if (primeiroEfeito(d, sensiveis) !== -1) {
+      if (primeiroEfeito(d, sensiveis, efeitos) !== -1) {
         sensiveis.add(d.nome)
         mudou = true
       }
@@ -244,13 +324,79 @@ describe('endpoints do portal', () => {
   test('o handler não toca Storage, service role nem gravação: isso mora nos utils, atrás do vínculo', () => {
     // A service_role entra por `ctx.db`, montado em `contextoPortal`. Um handler
     // que assinasse ou gravasse por conta própria estaria fora do alcance do
-    // teste de ordem abaixo, que lê os utils.
+    // teste de ordem abaixo, que lê os utils. O client é procurado pelo NOME DA
+    // PROPRIEDADE (`db`, `storage`), não por `ctx.db`: com a variável chamada
+    // `c`, `c.db` passava.
     for (const caminho of autenticados) {
       const fonte = codigo(caminho)
-      for (const proibido of ['serviceSupabase', '.storage', 'createSignedUrl', 'createSignedUploadUrl', 'gravarLocacao', 'ctx.db', '.from(', '.eq(']) {
+      expect(fonte, `${rel(caminho)} toca o client do banco ou o Storage`).not.toMatch(EFEITO_DIRETO)
+      for (const proibido of ['gravarLocacao', '.from(', '.eq(']) {
         expect(fonte, `${rel(caminho)} usa ${proibido} direto no handler`).not.toContain(proibido)
       }
     }
+  })
+
+  /**
+   * O que um handler do portal pode importar. `~~/server/mappers/gestao-locacao`
+   * só pelas duas conferências de forma de id, que não tocam banco.
+   *
+   * Alternativa descartada: exigir que o handler "chame pelo menos uma entrada".
+   * Uma entrada chamada vira álibi: `detalhe(ctx, id, …)` seguido de um util
+   * novo que assina pelo `documentoId` do corpo passava verde, e o proprietário
+   * da locação A baixava o extrato da B. A regra é a inversa: tudo o que o
+   * handler chama de `server/` é uma entrada que confere o vínculo, ou uma das
+   * poucas funções sem dado de locação.
+   */
+  const MODULOS_DO_HANDLER = [
+    '~~/server/utils/portal-gestao',
+    '~~/server/utils/portal-arquivos',
+    '~~/server/mappers/gestao-locacao',
+  ]
+  const FORMA_DE_ID = ['ehIdDeLocacao', 'ehUuid']
+  const nomesPermitidos = (caminho: string) => [
+    'contextoPortal',
+    'corpoDe',
+    'MSG_LOCACAO_NAO_ENCONTRADA',
+    ...(caminho.includes('[id]') ? entradas().map((d) => d.nome) : ['minhasLocacoes']),
+  ]
+
+  test('o handler só importa os módulos do portal, nunca um repository nem um util novo', () => {
+    for (const caminho of autenticados) {
+      for (const imp of importacoes(codigo(caminho))) {
+        expect(imp.modulo, `${rel(caminho)} importa repository: leitura e gravação moram atrás do vínculo`).not.toContain('/repositories/')
+        expect(MODULOS_DO_HANDLER, `${rel(caminho)} importa ${imp.modulo}, fora da lista de módulos do portal`).toContain(imp.modulo)
+        const permitidos = imp.modulo.includes('/mappers/') ? FORMA_DE_ID : nomesPermitidos(caminho)
+        for (const nome of imp.locais) {
+          expect(permitidos, `${rel(caminho)} importa ${nome} de ${imp.modulo}: não é entrada que confere o vínculo`).toContain(nome)
+        }
+      }
+    }
+  })
+
+  test('o handler não usa util auto-importado que não seja entrada', () => {
+    // O Nitro auto-importa `server/utils/**`: um util novo vale no handler sem
+    // `import`, e o teste de imports acima não o veria.
+    for (const caminho of autenticados) {
+      const fonte = codigo(caminho)
+      const permitidos = nomesPermitidos(caminho)
+      for (const nome of exportadosDeUtils().keys()) {
+        if (permitidos.includes(nome) || FORMA_DE_ID.includes(nome)) continue
+        expect(fonte, `${rel(caminho)} usa ${nome} (server/utils), que não é entrada que confere o vínculo`).not.toMatch(new RegExp(`\\b${nome}\\b`))
+      }
+    }
+  })
+
+  test('os utils lidos pelo teste de ordem são os que os handlers importam', () => {
+    // Util novo importado por um handler tem de entrar no teste de ordem: igualar
+    // os dois conjuntos faz a lista fixa acompanhar o que os handlers usam, em
+    // vez de ficar velha em silêncio.
+    const importados = new Set<string>()
+    for (const caminho of autenticados) {
+      for (const imp of importacoes(codigo(caminho))) {
+        if (imp.modulo.startsWith('~~/server/utils/')) importados.add(join(UTILS, `${imp.modulo.slice('~~/server/utils/'.length)}.ts`))
+      }
+    }
+    expect([...importados].sort()).toEqual([...ARQUIVOS_UTILS].sort())
   })
 
   test('service role entra por um lugar só: contextoPortal', () => {
@@ -318,10 +464,11 @@ describe('o vínculo vem antes de assinar, subir ou gravar', () => {
   test('todo exportado que dá acesso a dado confere o vínculo ANTES do primeiro efeito', () => {
     for (const caminho of ARQUIVOS_UTILS) {
       const todas = declaracoes(codigo(caminho))
-      const sensiveis = sensiveisDe(todas)
+      const efeitos = nomesComEfeito(caminho, todas)
+      const sensiveis = sensiveisDe(todas, efeitos)
       for (const d of todas.filter((x) => x.exportada && !NAO_E_ENTRADA.includes(x.nome))) {
         const iVinculo = d.texto.search(CONFERE_VINCULO)
-        const iEfeito = primeiroEfeito(d, sensiveis)
+        const iEfeito = primeiroEfeito(d, sensiveis, efeitos)
         expect(iVinculo, `${rel(caminho)}: ${d.nome} não confere o vínculo`).toBeGreaterThan(-1)
         // Ordem importa: conferir depois de assinar é não conferir.
         if (iEfeito !== -1) {
@@ -334,8 +481,9 @@ describe('o vínculo vem antes de assinar, subir ou gravar', () => {
   test('o teste enxerga as entradas que existem hoje', () => {
     // Um parser que parasse de reconhecer as funções passaria o teste acima
     // vazio, e o vazio é exatamente o estado em que ninguém confere nada.
-    const todas = declaracoes(codigo(join(UTILS, 'portal-arquivos.ts')))
-    const sensiveis = sensiveisDe(todas)
+    const arquivo = join(UTILS, 'portal-arquivos.ts')
+    const todas = declaracoes(codigo(arquivo))
+    const sensiveis = sensiveisDe(todas, nomesComEfeito(arquivo, todas))
     for (const nome of ['urlDoBoleto', 'urlDoDocumento', 'urlDoComprovante', 'iniciarComprovante', 'confirmarComprovante', 'pedirSegundaViaPortal']) {
       expect(todas.some((d) => d.nome === nome && d.exportada), `${nome} não encontrado em portal-arquivos.ts`).toBe(true)
       expect(sensiveis.has(nome), `${nome} deixou de ser lido como função que assina ou grava`).toBe(true)
