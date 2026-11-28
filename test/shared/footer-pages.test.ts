@@ -122,7 +122,6 @@ describe('política de privacidade: publicação e indexação', () => {
       'area-cliente/documentos.vue',
       'area-cliente/solicitacoes.vue',
       'area-cliente/ajuda.vue',
-      'area-cliente/contratos/[id].vue',
     ]) {
       const f = readFileSync(join(process.cwd(), 'app', 'pages', rel), 'utf8')
       expect(/noindex/.test(f), `${rel} sem noindex`).toBe(true)

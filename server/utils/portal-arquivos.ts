@@ -37,9 +37,11 @@ import { exigirVinculo, MSG_LOCACAO_NAO_ENCONTRADA, recortarLocacao, type CtxPor
  * comprovante e segunda via são do INQUILINO (o papel é fixo no código, não vem do pedido); só o documento
  * liberado pelo painel serve a qualquer papel.
  *
- * Alternativa descartada: assinar a URL com o token do cliente, como o portal antigo faz com `portal-docs`.
- * As tabelas do gestão não têm policy de portal por decisão da 0065, então a segunda barreira não existe
- * aqui; as conferências deste arquivo são a barreira, e `test/server/portal-acoes.test.ts` as exercita.
+ * Alternativa descartada: assinar a URL com o token do cliente, como o portal antigo fazia com `portal-docs`.
+ * As tabelas do gestão não têm policy de portal por decisão da 0065 e o bucket `gestao-docs` não tem policy
+ * nenhuma (0061), então a segunda barreira não existe aqui; as conferências deste arquivo são a barreira,
+ * `test/server/portal-acoes.test.ts` as exercita e `test/server/portal-payload-guardrail.test.ts` prende a
+ * ordem (vínculo antes de assinar, subir ou gravar).
  */
 
 type Corpo = Record<string, unknown>

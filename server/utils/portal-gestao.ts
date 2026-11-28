@@ -34,7 +34,7 @@ export interface CtxPortal {
   tenant: Tenant
   portalUserId: string
   nome: string
-  /** O tenant tem o /gestao contratado? Sem isto o portal segue no caminho antigo (contratos de `/api/portal/contratos`). */
+  /** O tenant tem o /gestao contratado? Sem isto não há locação para mostrar: a lista vem vazia e o resto é 404. */
   temGestao: boolean
 }
 

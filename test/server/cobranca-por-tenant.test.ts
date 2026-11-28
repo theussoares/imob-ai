@@ -30,10 +30,6 @@ describe('cobrança segue o recurso', () => {
     expect(fonte('server', 'api', 'admin', 'contracts', 'locacao.post.ts')).toMatch(/if \(body\.repasse\) await exigirCobranca/)
   })
 
-  test('o portal não mostra boleto de imobiliária sem o recurso', () => {
-    expect(fonte('server', 'api', 'portal', 'contratos', '[id]', 'cobrancas.get.ts')).toMatch(/if \(!\(await cobrancaAtiva\(tenant\.id\)\)\) return \[\]/)
-  })
-
   test('o painel esconde cobranças, repasse, pendências e a conta do Asaas', () => {
     const ficha = fonte('app', 'pages', 'admin', 'contratos', '[id].vue')
     expect(ficha).toMatch(/<AdminContratoCobrancas v-if="temCobranca"/)
