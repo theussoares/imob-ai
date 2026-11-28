@@ -42,8 +42,11 @@ function reais(valor: number): string {
 }
 
 export function mensagemSegundaVia(d: DadosSegundaVia): string {
+  // Sem nome (a leitura do cadastro falhou), a frase só perde o «Sou Fulano,»: cair no e-mail poria dado
+  // pessoal no WhatsApp, e travar o pedido por causa do nome seria pior que mandá-lo sem.
+  const quem = d.nome.trim() ? `Sou ${d.nome.trim()}, inquilino(a)` : 'Sou inquilino(a)'
   return (
-    `Olá! Sou ${d.nome}, inquilino(a) do imóvel ${d.imovel} (locação ${d.codigo}). ` +
+    `Olá! ${quem} do imóvel ${d.imovel} (locação ${d.codigo}). ` +
     `Peço a segunda via do boleto de ${mesAno(d.competencia)}, vencido em ${dataBr(d.vencimento)}. ` +
     `Valor atualizado hoje: ${reais(d.valorAtualizado)}. Obrigado(a)!`
   )

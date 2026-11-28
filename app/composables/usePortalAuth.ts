@@ -75,6 +75,34 @@ export async function portalAccessDenial(tenantId: string): Promise<PortalAccess
   return null
 }
 
+/**
+ * Nome do cliente, da PRÓPRIA linha de `portal_users` (a policy `portal_users_read` só deixa o cliente ler a
+ * dele), para o «Olá, Maria» e para a mensagem de segunda via. Lido aqui, e não posto no payload da locação:
+ * o nome é da pessoa, não da locação, e o recorte por papel (`portal-locacao.mapper.ts`) não precisa de mais
+ * um campo para guardar. `null` enquanto não leu ou se a leitura falhou: a tela segue sem o nome (a mensagem
+ * de segunda via tem frase própria para isso) e nunca cai no e-mail.
+ */
+export function usePortalNome() {
+  const nome = useState<string | null>('portal-nome', () => null)
+
+  async function carregar(tenantId: string | undefined): Promise<void> {
+    if (!import.meta.client || nome.value || !tenantId) return
+    try {
+      const sb = await getPortalSupabase()
+      const { data: sessao } = await sb.auth.getSession()
+      const uid = sessao.session?.user?.id
+      if (!uid) return
+      const { data } = await sb.from('portal_users').select('name').eq('tenant_id', tenantId).eq('user_id', uid).maybeSingle()
+      const lido = typeof data?.name === 'string' ? data.name.trim() : ''
+      if (lido) nome.value = lido
+    } catch {
+      // Sem nome a tela funciona igual; a falha de verdade (sessão, rede) aparece na próxima chamada à API.
+    }
+  }
+
+  return { nome, carregar }
+}
+
 export function usePortalAuth() {
   const user = usePortalUser()
 
@@ -104,6 +132,8 @@ export function usePortalAuth() {
     // sem nenhuma pista do motivo.
     await sb.auth.signOut({ scope: 'local' })
     user.value = null
+    // O próximo a entrar no mesmo aparelho não pode ser cumprimentado pelo nome de quem saiu.
+    usePortalNome().nome.value = null
   }
 
   async function accessToken(): Promise<string | null> {

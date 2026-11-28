@@ -162,12 +162,15 @@ watch(
       <!--
         O aviso de sessão caída fica FORA do slot: ele precisa aparecer em
         qualquer tela do portal, e some junto com a sessão que o causou.
+        O de erro só aparece com o detalhe na tela (uma recarga que falhou
+        depois de um envio): sem detalhe, a própria página mostra «Não foi
+        possível carregar» com o botão, e dois «Tentar de novo» confundiam.
       -->
       <div v-if="expired" class="portal-aviso" role="alert">
         <span>Sua sessão expirou. Entre novamente para continuar.</span>
         <button type="button" @click="reconnect">Entrar de novo</button>
       </div>
-      <div v-else-if="erro" class="portal-aviso" role="alert">
+      <div v-else-if="erro && detalhe" class="portal-aviso" role="alert">
         <span>{{ erro }}</span>
         <button type="button" @click="recarregar">Tentar de novo</button>
       </div>

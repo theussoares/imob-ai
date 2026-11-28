@@ -26,6 +26,15 @@ describe('mensagemSegundaVia', () => {
     expect(mensagemSegundaVia({ ...dados, valorAtualizado: 2450 })).toContain('R$ 2.450,00.')
     expect(mensagemSegundaVia(dados)).not.toContain(' ')
   })
+
+  // O portal lê o nome da própria linha de `portal_users`; se a leitura falhar, o pedido não pode travar nem
+  // cair no e-mail (que é dado pessoal e não vai na mensagem). A frase só perde o «Sou Fulano,».
+  test('sem nome, a mensagem se apresenta só como inquilino(a)', () => {
+    expect(mensagemSegundaVia({ ...dados, nome: '  ' })).toBe(
+      'Olá! Sou inquilino(a) do imóvel Rua das Acácias, 120, apto 42 (locação L-2026-0001). ' +
+        'Peço a segunda via do boleto de 10/2026, vencido em 10/10/2026. Valor atualizado hoje: R$ 1.531,50. Obrigado(a)!',
+    )
+  })
 })
 
 describe('linkSegundaVia', () => {

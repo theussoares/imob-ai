@@ -35,6 +35,11 @@ export function usePortalLocacao() {
   const pendente = useState('portal-locacao-pendente', () => false)
   /** A lista já respondeu ao menos uma vez: separa «ainda carregando» de «nenhum contrato disponível». */
   const carregada = useState('portal-locacoes-carregada', () => false)
+  /**
+   * A última busca da lista falhou. `carregada` vira true mesmo na falha (a lista «respondeu»), e sem isto a
+   * tela não separava «a lista veio vazia» (sem a flag `gestao`: nenhum contrato) de «a lista não veio» (rede).
+   */
+  const falhaLista = useState('portal-locacoes-falha', () => false)
   /** O servidor respondeu 404 ao detalhe: o vínculo caiu ou a locação saiu do alcance do cliente. */
   const indisponivel = useState('portal-locacao-indisponivel', () => false)
   const erro = useState('portal-locacao-erro', () => '')
@@ -91,7 +96,9 @@ export function usePortalLocacao() {
     erro.value = ''
     try {
       lista.value = await portalFetch<ResumoLocacaoPortal[]>('/api/portal/locacoes')
+      falhaLista.value = false
     } catch (e) {
+      falhaLista.value = true
       const tipo = classificarFalha(e)
       if (tipo !== 'sessao') erro.value = MENSAGEM_DE_FALHA[tipo]
       pendente.value = false
@@ -103,6 +110,15 @@ export function usePortalLocacao() {
     // chamada que já estava no ar com o dado de antes.
     emVoo = null
     await carregarDetalhe()
+  }
+
+  /**
+   * Põe no lugar o detalhe que uma ação devolveu (o `confirmar` do comprovante devolve a locação já no recorte
+   * do inquilino), sem outra ida ao servidor. Só se for da chave selecionada: a pessoa pode ter trocado de papel
+   * enquanto o envio subia, e o recorte do inquilino não pode aparecer sob o rótulo de outro papel.
+   */
+  function substituirDetalhe(d: LocacaoPortal) {
+    if (respostaVale(chaveLocacao(d), chaveLocacao(selecionada.value))) detalheBruto.value = d
   }
 
   /** Troca de locação e de papel pela URL e carrega o detalhe. */
@@ -122,9 +138,10 @@ export function usePortalLocacao() {
     detalheBruto.value = null
     pendente.value = false
     carregada.value = false
+    falhaLista.value = false
     indisponivel.value = false
     erro.value = ''
   }
 
-  return { lista, selecionada, detalhe, trocar, recarregar, carregarDetalhe, limpar, pendente, carregada, indisponivel, erro }
+  return { lista, selecionada, detalhe, trocar, recarregar, carregarDetalhe, substituirDetalhe, limpar, pendente, carregada, falhaLista, indisponivel, erro }
 }
