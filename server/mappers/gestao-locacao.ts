@@ -139,6 +139,8 @@ export const locacaoSchema = z.object({
   dispensadas: z.array(z.number().int().min(2).max(6)).max(5).optional(),
   encerradaEm: iso.optional(),
   expurgadaEm: iso.optional(),
+  // Teto: 600 cobranças × (1 boleto + MAX_COMPROVANTES_CLIENTE). A lista é do cron, nunca de quem edita.
+  expurgoDocumentos: z.array(z.string().uuid()).max(600 * 21).optional(),
   arquivado: z.boolean(),
 })
 

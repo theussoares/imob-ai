@@ -68,6 +68,20 @@ describe('0065 — vínculos do portal com a locação do gestão', () => {
     expect(SQL).toMatch(/on public\.gestao_locacoes \(tenant_id, encerrada_em\) where encerrada_em is not null/)
   })
 
+  // Sem o backfill, locação encerrada antes da coluna fica com `encerrada_em` null até ser regravada, e o cron
+  // de retenção — que filtra pela coluna — nunca revoga o acesso nem expurga os dados dela.
+  test('backfill de encerrada_em a partir de dados, idempotente e sem derrubar a migration por data fora do formato', () => {
+    const backfill = SQL.match(/update public\.gestao_locacoes set encerrada_em = [^;]*;/)?.[0] ?? ''
+    expect(backfill).toMatch(/where[^;]*encerrada_em is null/)
+    expect(SQL).toMatch(/select [^;]*dados->>'encerradaEm'[^;]* from public\.gestao_locacoes where encerrada_em is null/)
+    // Só converte o que casa com aaaa-mm-dd; o resto fica null em vez de abortar a migration inteira.
+    expect(SQL).toMatch(/dados->>'encerradaEm' ~ '\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$'/)
+    // E data no formato mas impossível (31/02) também não aborta.
+    expect(SQL).toMatch(/exception when (datetime_field_overflow|invalid_datetime_format)/)
+    // Depois de criar a coluna, senão o update não tem onde escrever.
+    expect(SQL.indexOf('add column if not exists encerrada_em')).toBeLessThan(SQL.indexOf(backfill))
+  })
+
   test('rollback existe e desfaz tabela e colunas', () => {
     const rb = readFileSync(join(DIR, 'rollback', '0065_rollback.sql'), 'utf8')
     expect(rb).toMatch(/drop table if exists public\.gestao_portal_vinculos/)

@@ -365,6 +365,13 @@ export interface Locacao {
   encerradaEm?: string
   /** ISO yyyy-mm-dd: dia em que os dados pessoais foram expurgados após o prazo de guarda. */
   expurgadaEm?: string
+  /**
+   * Documentos (boleto, comprovante do cliente) que o expurgo já tirou da locação e ainda vai apagar. Existe
+   * só entre a primeira gravação do expurgo e a última: presente = dados do cliente já tirados, limpeza dos
+   * arquivos em curso. Guarda os ids porque, depois da primeira gravação, a locação já não aponta para eles —
+   * sem esta lista, uma limpeza que falhasse no meio não teria como ser retomada.
+   */
+  expurgoDocumentos?: string[]
   arquivado: boolean
 }
 

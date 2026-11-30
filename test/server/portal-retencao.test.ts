@@ -138,7 +138,10 @@ describe('expurgo, 5 anos depois do encerramento', () => {
 
   function cenario(extra: { locacoes?: ReturnType<typeof linhaLoc>[]; documentos?: ReturnType<typeof documento>[] } = {}) {
     const financeiro = documento(E, { categoria: 'financeiro', versao: 2, storage_path: caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000f001', 2), id: 'dddddddd-dddd-4ddd-8ddd-00000000f001' })
+    // Comprovante que o cliente enviou e o painel depois mandou para a lixeira: continua sendo do cliente.
     const naLixeira = documento(E, { categoria: 'financeiro', apagado_em: '2022-01-01T10:00:00Z', apagado_por: 'Paulo', id: 'dddddddd-dddd-4ddd-8ddd-00000000f002' })
+    // Comprovante de repasse que o PAINEL subiu: também `financeiro`, mas é livro da imobiliária e fica.
+    const repassePainel = documento(E, { categoria: 'financeiro', nome: 'repasse-out-2021.pdf', id: 'dddddddd-dddd-4ddd-8ddd-00000000f003' })
     const contrato = documento(E, { categoria: 'locacao', nome: 'contrato.pdf', visivel_cliente: true, id: 'dddddddd-dddd-4ddd-8ddd-00000000c001' })
     const pendente = documento(E, { categoria: 'financeiro', estado: 'pendente', versao: 0, storage_path: null, enviado_por: 'Bruno (Área do Cliente)', id: 'dddddddd-dddd-4ddd-8ddd-00000000a001' })
     const pendenteDoPainel = documento(E, { categoria: 'pessoas', estado: 'pendente', versao: 0, storage_path: null, id: 'dddddddd-dddd-4ddd-8ddd-00000000a002' })
@@ -150,21 +153,22 @@ describe('expurgo, 5 anos depois do encerramento', () => {
         id: 'c-2021-10', competencia: '2021-10', valor: 2500, vencimento: '2021-10-10',
         boleto: { documentoId: financeiro.id, nome: 'boleto.pdf', anexadoEm: '01/10/2021 10:00', anexadoPor: 'Paulo' },
         segundaVia: { pedidoEm: '05/10/2021 10:00', pedidoPor: 'Bruno' },
+        comprovantesCliente: [{ id: 'cc1', documentoId: naLixeira.id, nome: 'comp.pdf', valor: 2500, data: '2021-10-09', enviadoEm: '09/10/2021 10:00', enviadoPor: 'Bruno', estado: 'recusado' }],
       }],
     })
     const m = memoriaSupabase({
       gestao_locacoes: [linhaLoc(l), linhaLoc(locacao(OUTRA)), ...(extra.locacoes ?? [])],
-      gestao_documentos: [financeiro, naLixeira, contrato, pendente, pendenteDoPainel, daOutra, ...(extra.documentos ?? [])],
+      gestao_documentos: [financeiro, naLixeira, repassePainel, contrato, pendente, pendenteDoPainel, daOutra, ...(extra.documentos ?? [])],
       gestao_portal_vinculos: [],
     })
     const ORFA = 'dddddddd-dddd-4ddd-8ddd-00000000e001'
     for (const c of [
-      caminho(E, financeiro.id, 1), caminho(E, financeiro.id, 2), caminho(E, naLixeira.id), caminho(E, contrato.id),
+      caminho(E, financeiro.id, 1), caminho(E, financeiro.id, 2), caminho(E, naLixeira.id), caminho(E, repassePainel.id), caminho(E, contrato.id),
       caminho(E, pendente.id), caminho(E, pendenteDoPainel.id), caminho(E, ORFA), caminho(E, ORFA, 2), caminho(OUTRA, daOutra.id),
       // Mesmo número de locação na pasta de outra imobiliária: o expurgo de T não lista nem apaga nada fora de `T/`.
       caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000e002', 1, T2),
     ]) m.objetos.set(c, pdf())
-    return { m, ids: { financeiro: financeiro.id, naLixeira: naLixeira.id, contrato: contrato.id, pendente: pendente.id, pendenteDoPainel: pendenteDoPainel.id, daOutra: daOutra.id, ORFA } }
+    return { m, ids: { financeiro: financeiro.id, naLixeira: naLixeira.id, repassePainel: repassePainel.id, contrato: contrato.id, pendente: pendente.id, pendenteDoPainel: pendenteDoPainel.id, daOutra: daOutra.id, ORFA } }
   }
 
   const gravada = (m: ReturnType<typeof memoriaSupabase>, id: string, tenant = T) =>
@@ -175,7 +179,9 @@ describe('expurgo, 5 anos depois do encerramento', () => {
     const r = await aplicarRetencaoPortal(m.db, AGORA)
     expect(r.locacoesExpurgadas).toBe(1)
     const linha = gravada(m, E)
-    expect(linha.versao).toBe(4)
+    // Duas gravações: tira os dados (3→4), apaga os arquivos, conclui (4→5).
+    expect(linha.versao).toBe(5)
+    expect(linha.dados).not.toHaveProperty('expurgoDocumentos')
     const dados = linha.dados as Locacao
     expect(dados.expurgadaEm).toBe('2026-11-30')
     expect(dados.cobrancas[0]).not.toHaveProperty('boleto')
@@ -185,18 +191,74 @@ describe('expurgo, 5 anos depois do encerramento', () => {
     expect(dados.hist[0]!.quando).toBe('30/11/2026 11:00')
   })
 
-  test('documentos financeiros (inclusive na lixeira) e envios nunca confirmados saem da tabela; o contrato fica', async () => {
+  test('boleto e comprovante do cliente (inclusive na lixeira) e envios nunca confirmados saem da tabela; contrato e repasse do painel ficam', async () => {
     const { m, ids } = cenario()
     await aplicarRetencaoPortal(m.db, AGORA)
     const restantes = m.tabelas.gestao_documentos!.map((d) => d.id).sort()
-    expect(restantes).toEqual([ids.contrato, ids.daOutra].sort())
+    expect(restantes).toEqual([ids.contrato, ids.repassePainel, ids.daOutra].sort())
   })
 
-  test('do bucket saem todas as versões dos apagados e as pastas órfãs; contrato, outra locação e outra imobiliária ficam', async () => {
+  test('o comprovante de repasse que o painel subiu sobrevive, linha e arquivo, mesmo sendo financeiro', async () => {
+    const { m, ids } = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect(m.tabelas.gestao_documentos!.find((d) => d.id === ids.repassePainel)).toMatchObject({ categoria: 'financeiro' })
+    expect(m.objetos.has(caminho(E, ids.repassePainel))).toBe(true)
+  })
+
+  test('o remove do Storage falha na 1ª execução: a locação fica na fila e a 2ª apaga os arquivos', async () => {
+    const { m, ids } = cenario()
+    const fromOriginal = m.db.storage.from
+    let falhas = 1
+    m.db.storage.from = (b: string) => {
+      const bucket = fromOriginal(b)
+      return { ...bucket, remove: async (c: string[]) => (falhas-- > 0 ? { data: null, error: new Error('Storage fora do ar') } : bucket.remove(c)) }
+    }
+
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(0)
+    const meio = gravada(m, E).dados as Locacao
+    expect(meio.expurgadaEm).toBeUndefined()
+    expect(meio.cobrancas[0]).not.toHaveProperty('boleto')
+    expect(meio.expurgoDocumentos!.sort()).toEqual([ids.financeiro, ids.naLixeira].sort())
+    expect(m.objetos.has(caminho(E, ids.financeiro, 2))).toBe(true)
+
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    const fim = gravada(m, E).dados as Locacao
+    expect(fim.expurgadaEm).toBe('2026-11-30')
+    expect(fim).not.toHaveProperty('expurgoDocumentos')
+    expect(fim.hist.filter((h) => h.acao === MSG_EXPURGO)).toHaveLength(1)
+    // 3→4 na 1ª (tirou os dados), 4→5 na 2ª (só concluiu): a retomada não regrava a primeira fase.
+    expect(gravada(m, E).versao).toBe(5)
+    expect([...m.objetos.keys()].sort()).toEqual([
+      caminho(E, ids.repassePainel), caminho(E, ids.contrato), caminho(OUTRA, ids.daOutra), caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000e002', 1, T2),
+    ].sort())
+  })
+
+  test('o delete das linhas falha na 1ª execução: a 2ª apaga pelos ids anotados, que a locação já não aponta', async () => {
+    const { m, ids } = cenario()
+    const fromDb = m.db.from
+    let falhas = 1
+    m.db.from = (t: string) => {
+      const chain = fromDb(t)
+      if (t !== 'gestao_documentos') return chain
+      const del = chain.delete
+      chain.delete = () => {
+        if (falhas-- > 0) throw new Error('timeout')
+        return del()
+      }
+      return chain
+    }
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect(m.tabelas.gestao_documentos!.some((d) => d.id === ids.financeiro)).toBe(true)
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    expect(m.tabelas.gestao_documentos!.map((d) => d.id).sort()).toEqual([ids.contrato, ids.repassePainel, ids.daOutra].sort())
+  })
+
+  test('do bucket saem todas as versões dos apagados e as pastas órfãs; contrato, repasse do painel, outra locação e outra imobiliária ficam', async () => {
     const { m, ids } = cenario()
     await aplicarRetencaoPortal(m.db, AGORA)
     expect([...m.objetos.keys()].sort()).toEqual([
       caminho(E, ids.contrato),
+      caminho(E, ids.repassePainel),
       caminho(OUTRA, ids.daOutra),
       caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000e002', 1, T2),
     ].sort())

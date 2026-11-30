@@ -53,26 +53,53 @@ function semDadosDoCliente({ boleto: _b, comprovantesCliente: _c, segundaVia: _s
 }
 
 /**
- * A locação depois do prazo de guarda, sem o que identifica o cliente além do contrato. Pura: o cron grava o
- * resultado com concorrência otimista e só então apaga os arquivos (a linha que deixa de apontar para o
- * arquivo vem antes do arquivo, como no resto do gestão).
+ * Ids dos documentos que o portal pendurou na locação: o boleto anexado a cada cobrança e os comprovantes que o
+ * cliente enviou. É por estas referências — e não pela categoria `financeiro` — que o expurgo escolhe o que
+ * apagar: o comprovante de pagamento ou de repasse que o próprio painel subiu também é `financeiro`, é livro da
+ * imobiliária e fica. Apagar a mais seria irreversível; guardar a mais só pede ajuste no texto da política.
+ */
+export function documentosDoCliente(l: Locacao): string[] {
+  const ids = l.cobrancas.flatMap((c) => [...(c.boleto ? [c.boleto.documentoId] : []), ...(c.comprovantesCliente ?? []).map((x) => x.documentoId)])
+  return [...new Set(ids)]
+}
+
+/**
+ * Primeira gravação do expurgo: a locação sem o que identifica o cliente além do contrato, AINDA SEM
+ * `expurgadaEm`, com os documentos a apagar em `expurgoDocumentos`. `expurgadaEm` só vem depois que linhas e
+ * arquivos saíram (`concluirExpurgo`): marcar antes tiraria a locação da fila do cron, e uma limpeza que caísse
+ * no meio (Storage fora do ar, tempo da função esgotado) deixaria os PDFs para sempre.
+ *
+ * Idempotente, para a retomada: rodar de novo não muda nada — a entrada do histórico só entra na primeira vez
+ * (`expurgoDocumentos` ausente) e a lista de ids é somada, nunca trocada.
  *
  * Fiador fica só com o nome — o CPF vira texto vazio porque `Pessoa` exige o campo — para o histórico e o
  * contrato continuarem dizendo QUEM garantiu, sem guardar como achá-lo. Locador e locatário não mudam: são
  * as partes do contrato, que a imobiliária guarda por conta própria.
  *
- * `quando` é o rótulo `dd/mm/aaaa hh:mm` do histórico; sem ele, vai só o dia, em vez de uma hora inventada.
+ * `quando` é o rótulo `dd/mm/aaaa hh:mm` do histórico.
+ */
+export function tirarDadosDoCliente(l: Locacao, quando: string): Locacao {
+  const primeiraVez = l.expurgoDocumentos === undefined
+  return {
+    ...l,
+    ...(l.garantia?.fiadores && { garantia: { ...l.garantia, fiadores: l.garantia.fiadores.map((f) => ({ nome: f.nome, cpf: '' })) } }),
+    cobrancas: l.cobrancas.map(semDadosDoCliente),
+    expurgoDocumentos: [...new Set([...(l.expurgoDocumentos ?? []), ...documentosDoCliente(l)])],
+    hist: primeiraVez ? [{ acao: MSG_EXPURGO, quem: AUTOR_EXPURGO, quando }, ...l.hist] : l.hist,
+  }
+}
+
+/** Última gravação: com os arquivos apagados, a lista de pendências sai e `expurgadaEm` tira a locação da fila. */
+export function concluirExpurgo(l: Locacao, hoje: string): Locacao {
+  const { expurgoDocumentos: _feito, ...resto } = l
+  return { ...resto, expurgadaEm: hoje }
+}
+
+/**
+ * A locação depois do prazo de guarda, de uma vez (as duas gravações do cron numa só). Pura. Sem `quando`, o
+ * histórico leva só o dia, em vez de uma hora inventada.
  */
 export function expurgarDadosDoCliente(l: Locacao, hoje: string, quando?: string): Locacao {
   const [ano, mes, dia] = hoje.split('-')
-  const garantia = l.garantia?.fiadores
-    ? { ...l.garantia, fiadores: l.garantia.fiadores.map((f) => ({ nome: f.nome, cpf: '' })) }
-    : l.garantia
-  return {
-    ...l,
-    ...(garantia && { garantia }),
-    cobrancas: l.cobrancas.map(semDadosDoCliente),
-    expurgadaEm: hoje,
-    hist: [{ acao: MSG_EXPURGO, quem: AUTOR_EXPURGO, quando: quando ?? `${dia}/${mes}/${ano}` }, ...l.hist],
-  }
+  return concluirExpurgo(tirarDadosDoCliente(l, quando ?? `${dia}/${mes}/${ano}`), hoje)
 }

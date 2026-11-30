@@ -377,29 +377,30 @@ export async function listarVisiveisAoCliente(db: SupabaseClient, tenantId: stri
   return ((data ?? []) as unknown as GestaoDocumentoRow[]).map(toDocumentoGestao)
 }
 
+/** Ids por `in(...)`: o filtro vai na URL do PostgREST, e 100 uuids ainda cabem folgados nela. */
+const BLOCO_IDS = 100
+
 /**
- * Expurgo do prazo de guarda (cron de retenção): apaga desta locação os documentos `financeiro` — boleto,
- * comprovante do cliente e o que o painel subiu como financeiro, dentro ou fora da lixeira — e todo envio
- * que ficou `pendente`, de qualquer categoria: nunca virou documento e não aparece em lista nenhuma, então
- * ninguém o apagaria. Os demais (contrato, vistoria, pessoas) são o arquivo da imobiliária e ficam.
+ * Expurgo do prazo de guarda (cron de retenção): apaga desta locação os documentos `ids` — os que a locação
+ * apontava como boleto ou comprovante do cliente (`documentosDoCliente`), dentro ou fora da lixeira — e todo
+ * envio que ficou `pendente`, de qualquer categoria: nunca virou documento e não aparece em lista nenhuma,
+ * então ninguém o apagaria. A categoria não entra: comprovante de pagamento ou de repasse que o painel subiu
+ * também é `financeiro`, e é da imobiliária.
  *
- * Só as linhas: os objetos saem depois, por quem chama, a partir da pasta da locação no bucket.
+ * Só as linhas: os objetos saem depois, por quem chama, a partir da pasta da locação no bucket. Idempotente:
+ * rodar de novo com os mesmos ids não apaga mais nada.
  */
-export async function apagarDocumentosDoExpurgo(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<number> {
+export async function apagarDocumentosDoExpurgo(db: SupabaseClient, tenantId: string, locacaoId: string, ids: string[]): Promise<number> {
+  const daLocacao = () => db.from('gestao_documentos').delete().eq('tenant_id', tenantId).eq('alvo_tipo', 'locacao').eq('alvo_id', locacaoId)
   let total = 0
-  for (const [coluna, valor] of [['categoria', 'financeiro'], ['estado', 'pendente']] as const) {
-    const { data, error } = await db
-      .from('gestao_documentos')
-      .delete()
-      .eq('tenant_id', tenantId)
-      .eq('alvo_tipo', 'locacao')
-      .eq('alvo_id', locacaoId)
-      .eq(coluna, valor)
-      .select('id')
+  for (let i = 0; i < ids.length; i += BLOCO_IDS) {
+    const { data, error } = await daLocacao().in('id', ids.slice(i, i + BLOCO_IDS)).select('id')
     if (error) throw error
     total += (data ?? []).length
   }
-  return total
+  const { data, error } = await daLocacao().eq('estado', 'pendente').select('id')
+  if (error) throw error
+  return total + (data ?? []).length
 }
 
 /**

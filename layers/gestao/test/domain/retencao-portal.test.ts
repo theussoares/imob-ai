@@ -2,6 +2,9 @@ import { describe, expect, test } from 'vitest'
 import {
   MSG_EXPURGO,
   acessoPortalEncerrado,
+  concluirExpurgo,
+  documentosDoCliente,
+  tirarDadosDoCliente,
   corteAcessoPortal,
   corteRetencaoPortal,
   expurgarDadosDoCliente,
@@ -142,6 +145,56 @@ describe('expurgarDadosDoCliente', () => {
     const l = expurgarDadosDoCliente({ ...locacaoBase(), encerradaEm: '2021-01-01' }, '2026-11-30')
     expect(l.garantia).toBeUndefined()
     expect(l.cobrancas).toEqual([])
+    expect(l.expurgadaEm).toBe('2026-11-30')
+  })
+})
+
+/**
+ * O cron grava em duas vezes para a limpeza dos arquivos poder ser retomada: primeiro tira os dados e anota os
+ * documentos a apagar, só no fim marca `expurgadaEm`. A ameaça é a retomada duplicar o histórico ou esquecer
+ * um documento que a primeira passada já desligou da locação.
+ */
+describe('expurgo em duas gravações', () => {
+  const comDocs = (): Locacao => ({
+    ...locacaoBase(),
+    status: 'Encerrada',
+    encerradaEm: '2021-11-01',
+    cobrancas: [
+      {
+        id: 'c1', competencia: '2021-10', valor: 2500, vencimento: '2021-10-10',
+        boleto: { documentoId: DOC, nome: 'boleto.pdf', anexadoEm: '01/10/2021 10:00', anexadoPor: 'Paulo' },
+        comprovantesCliente: [
+          { id: 'cc1', documentoId: DOC2, nome: 'comp.pdf', valor: 2500, data: '2021-10-09', enviadoEm: '09/10/2021 10:00', enviadoPor: 'Bruno', estado: 'recusado' },
+        ],
+      },
+      // Mesmo arquivo de boleto em duas cobranças: um id só na lista.
+      { id: 'c2', competencia: '2021-11', valor: 2500, vencimento: '2021-11-10', boleto: { documentoId: DOC, nome: 'boleto.pdf', anexadoEm: '01/11/2021 10:00', anexadoPor: 'Paulo' } },
+    ],
+    hist: [],
+  })
+
+  test('documentosDoCliente: boleto e comprovantes do cliente, sem repetição; recebimento do painel não entra', () => {
+    expect(documentosDoCliente(comDocs())).toEqual([DOC, DOC2])
+    expect(documentosDoCliente(locacaoBase())).toEqual([])
+  })
+
+  test('a primeira gravação tira os dados e anota os documentos, ainda sem expurgadaEm', () => {
+    const l = tirarDadosDoCliente(comDocs(), '30/11/2026 11:00')
+    expect(l.expurgadaEm).toBeUndefined()
+    expect(l.expurgoDocumentos).toEqual([DOC, DOC2])
+    expect(l.cobrancas.every((c) => !c.boleto && !c.comprovantesCliente)).toBe(true)
+    expect(l.hist).toEqual([{ acao: MSG_EXPURGO, quem: 'Rotina de retenção', quando: '30/11/2026 11:00' }])
+  })
+
+  test('retomar não duplica o histórico nem perde os ids que a locação já não aponta', () => {
+    const uma = tirarDadosDoCliente(comDocs(), '30/11/2026 11:00')
+    const duas = tirarDadosDoCliente(uma, '01/12/2026 11:00')
+    expect(duas).toEqual(uma)
+  })
+
+  test('concluir tira a lista de pendências e marca o dia', () => {
+    const l = concluirExpurgo(tirarDadosDoCliente(comDocs(), '30/11/2026 11:00'), '2026-11-30')
+    expect(l).not.toHaveProperty('expurgoDocumentos')
     expect(l.expurgadaEm).toBe('2026-11-30')
   })
 })

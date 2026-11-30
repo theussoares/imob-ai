@@ -32,8 +32,9 @@
 --
 -- `encerrada_em` vira coluna (e não fica só em `dados`) porque o cron de
 -- retenção filtra por ela: o índice parcial só carrega as locações encerradas,
--- que são poucas perto do total. Esta migration só cria a coluna; quem a
--- preenche é o mapper, ao gravar a locação.
+-- que são poucas perto do total. Daqui em diante quem a preenche é o mapper, ao
+-- gravar a locação; as que já existem são preenchidas pelo backfill logo abaixo
+-- do `add column`.
 --
 -- `visivel_cliente` nasce `false`: documento interno (RG de terceiro, laudo)
 -- não aparece no portal por esquecimento; a equipe marca o que libera.
@@ -74,6 +75,39 @@ alter table public.gestao_documentos
 
 alter table public.gestao_locacoes
   add column if not exists encerrada_em date;
+
+-- Backfill de `encerrada_em` a partir de `dados->>'encerradaEm'`. Sem ele, a
+-- locação encerrada antes desta coluna existir fica com `encerrada_em` null até
+-- alguém regravá-la, e o cron de retenção, que filtra pela coluna, nunca revoga
+-- o acesso do cliente nem expurga os dados dela — a política prometeria um prazo
+-- que nada cumpre, sem nenhum aviso.
+--
+-- Linha a linha, e não um `update ... ::date` único: `dados` é jsonb e uma linha
+-- antiga pode não ter passado pelo schema do mapper. Um valor fora do formato
+-- (não casa com o regex) ou impossível (`2021-02-31`, que casa) abortaria a
+-- migration inteira; aqui ele fica null e a locação simplesmente fica fora do
+-- cron, como já estava. `where encerrada_em is null`: rodar de novo não mexe no
+-- que o mapper já gravou. Não toca em `versao`: é espelho de um campo que já
+-- estava em `dados`, e mudar a versão faria o painel aberto ver um conflito
+-- que não existe.
+do $$
+declare
+  r record;
+begin
+  for r in
+    select tenant_id, id, dados->>'encerradaEm' as encerrada
+      from public.gestao_locacoes
+     where encerrada_em is null
+       and dados->>'encerradaEm' ~ '^\d{4}-\d{2}-\d{2}$'
+  loop
+    begin
+      update public.gestao_locacoes set encerrada_em = r.encerrada::date
+       where tenant_id = r.tenant_id and id = r.id and encerrada_em is null;
+    exception when datetime_field_overflow or invalid_datetime_format then
+      null;
+    end;
+  end loop;
+end $$;
 
 create index if not exists gestao_locacoes_encerrada_idx
   on public.gestao_locacoes (tenant_id, encerrada_em) where encerrada_em is not null;

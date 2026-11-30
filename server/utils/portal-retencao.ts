@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hojeISO } from '~~/layers/gestao/domain/avisos-locacao'
 import { agoraNoFuso, rotuloQuando } from '~~/layers/gestao/domain/fuso'
-import { corteAcessoPortal, corteRetencaoPortal, expurgarDadosDoCliente } from '~~/layers/gestao/domain/retencao-portal'
+import { concluirExpurgo, corteAcessoPortal, corteRetencaoPortal, tirarDadosDoCliente } from '~~/layers/gestao/domain/retencao-portal'
+import type { Locacao } from '~~/layers/gestao/domain/types'
 import { ehIdDeLocacao, ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
 import { apagarDocumentosDoExpurgo, idsDosDocumentosDaLocacao } from '~~/server/repositories/gestao-documento.repository'
 import { encerradasAntesDe, gravarLocacao, locacoesParaExpurgo } from '~~/server/repositories/gestao-locacao.repository'
@@ -75,30 +76,43 @@ function pastaDaLocacao(tenantId: string, locacaoId: string): string {
   return `${tenantId}/locacao/${locacaoId}`
 }
 
+/** Precisa da primeira gravação? Primeira vez, ou algo do cliente reapareceu entre uma tentativa e outra. */
+const temDadosParaTirar = (l: Locacao, quando: string): boolean =>
+  l.expurgoDocumentos === undefined || JSON.stringify(tirarDadosDoCliente(l, quando)) !== JSON.stringify(l)
+
 /**
- * Uma locação. A ordem segue a regra do gestão — quem aponta sai antes do apontado:
- *   1. lista a pasta da locação no bucket ANTES de ler as linhas: documento criado durante o expurgo não
+ * Uma locação, em duas gravações para a limpeza ser retomável. A ordem segue a regra do gestão — quem aponta
+ * sai antes do apontado:
+ *   1. lista a pasta da locação no bucket ANTES de mexer nas linhas: documento criado durante o expurgo não
  *      aparece nesta lista e, portanto, não é apagado;
- *   2. grava a locação sem as referências (concorrência otimista; conflito = pula, nada apagado, a próxima
- *      execução tenta de novo);
- *   3. apaga as linhas dos documentos financeiros e pendentes;
+ *   2. grava a locação sem os dados do cliente e com os documentos a apagar em `expurgoDocumentos`, ainda SEM
+ *      `expurgadaEm` (concorrência otimista; conflito = pula, nada apagado). Numa retomada já foi feita e não
+ *      se repete;
+ *   3. apaga as linhas desses documentos e dos envios pendentes;
  *   4. apaga do bucket toda pasta de documento que não tem mais linha — as que acabaram de sair e as órfãs
- *      antigas (envio abandonado, compensação que falhou), com todas as versões.
- * Se 3 ou 4 falharem, sobra arquivo sem referência na locação: recuperável à mão. O contrário (locação
- * apontando para documento que já não existe) não seria.
+ *      antigas (envio abandonado, compensação que falhou), com todas as versões;
+ *   5. só então grava `expurgadaEm`, que tira a locação da fila.
+ * Se 3, 4 ou 5 falharem — Storage fora do ar, tempo da função esgotado no meio do lote —, a locação continua
+ * na fila e a próxima execução retoma de 3, pelos ids anotados (a locação já não aponta para eles). Marcar
+ * `expurgadaEm` junto com 2 deixaria os PDFs para sempre, sem nada que fizesse alguém voltar a eles.
  */
 async function expurgarUma(db: Db, tenantId: string, item: LocacaoVersionada, hoje: string, quando: string): Promise<boolean> {
-  const l = item.locacao
+  let l = item.locacao
+  let versao = item.versao
   const pasta = pastaDaLocacao(tenantId, l.id)
   const pastasDeDocumento = (await listar(db, pasta)).filter((p) => p.id === null && ehUuid(p.name)).map((p) => p.name)
 
-  const r = await gravarLocacao(db, tenantId, expurgarDadosDoCliente(l, hoje, quando), item.versao)
-  if (r === 'conflito') {
-    logWarn('portal.retencao_conflito', { tenant: tenantId, locacaoId: l.id })
-    return false
+  if (temDadosParaTirar(l, quando)) {
+    const semDados = tirarDadosDoCliente(l, quando)
+    if ((await gravarLocacao(db, tenantId, semDados, versao)) === 'conflito') {
+      logWarn('portal.retencao_conflito', { tenant: tenantId, locacaoId: l.id })
+      return false
+    }
+    l = semDados
+    versao++
   }
 
-  await apagarDocumentosDoExpurgo(db, tenantId, l.id)
+  await apagarDocumentosDoExpurgo(db, tenantId, l.id, l.expurgoDocumentos ?? [])
   const vivos = new Set(await idsDosDocumentosDaLocacao(db, tenantId, l.id))
   const caminhos: string[] = []
   for (const doc of pastasDeDocumento) {
@@ -109,6 +123,12 @@ async function expurgarUma(db: Db, tenantId: string, item: LocacaoVersionada, ho
   for (let i = 0; i < caminhos.length; i += BLOCO_LISTA) {
     const { error } = await db.storage.from(BUCKET_GESTAO_DOCS).remove(caminhos.slice(i, i + BLOCO_LISTA))
     if (error) throw error
+  }
+
+  if ((await gravarLocacao(db, tenantId, concluirExpurgo(l, hoje), versao)) === 'conflito') {
+    // Linhas e arquivos já saíram; falta só a marca. Fica na fila e a próxima execução conclui.
+    logWarn('portal.retencao_conflito', { tenant: tenantId, locacaoId: l.id })
+    return false
   }
   return true
 }
@@ -122,7 +142,7 @@ async function expurgarVencidas(db: Db, agora: Date): Promise<number> {
   const quando = rotuloQuando(agora.toISOString())
   let expurgadas = 0
   for (const { tenantId, item } of await locacoesParaExpurgo(db, corteRetencaoPortal(agora), LOTE_RETENCAO)) {
-    // A busca já filtra pelo jsonb; esta conferência é a segunda trava contra apagar duas vezes.
+    // A busca já filtra pelo jsonb; esta conferência é a segunda trava contra mexer numa já concluída.
     if (item.locacao.expurgadaEm) continue
     try {
       if (await expurgarUma(db, tenantId, item, hoje, quando)) expurgadas++
