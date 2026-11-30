@@ -168,8 +168,10 @@ useHead(() => ({
         envia um comprovante ou pede uma segunda via, guardamos quem fez, o quê
         e quando. Guardamos também a data da sua primeira entrada na Área do
         Cliente, para que {{ nome }} saiba que o seu acesso está funcionando.
-        Não guardamos o endereço de internet (IP) de quem baixa ou envia
-        arquivos.
+        Desde que a Área do Cliente passou a usar o sistema de gestão, não
+        guardamos o endereço de internet (IP) de quem baixa ou envia arquivos.
+        Os downloads feitos antes dessa mudança guardaram o endereço no registro
+        de acessos, e esses registros antigos continuam guardados.
       </li>
     </ul>
 
@@ -196,6 +198,12 @@ useHead(() => ({
       comprovantes de pagamento são só de quem aluga, e o extrato de repasse é
       só do proprietário: o proprietário não vê os comprovantes do inquilino,
       e o inquilino não vê o repasse do proprietário.
+    </p>
+    <p>
+      Há um dado do pagamento que sai de quem aluga: o proprietário vê, mês a
+      mês, se o aluguel está pago, em aberto ou em atraso, sem multa nem juros; e
+      o fiador vê se o contrato está em dia e, se não estiver, quantos meses e
+      qual valor total estão em atraso.
     </p>
     <p>
       O sistema confere, a cada pedido, se você tem vínculo com a locação e com
@@ -268,7 +276,11 @@ useHead(() => ({
         <b>Resend:</b> envio de e-mails, nos Estados Unidos: o aviso de contato
         que {{ nome }} recebe e, na Área do Cliente, o acesso liberado, a
         redefinição de senha e os avisos de boleto e comprovante. Recebe o
-        endereço de e-mail e o nome de quem vai receber.
+        endereço de e-mail de quem vai receber e o conteúdo da mensagem: no aviso
+        de contato, o nome, o telefone e a mensagem de quem pediu contato; na
+        Área do Cliente, o primeiro nome do cliente, o mês e o vencimento da
+        cobrança e, quando um comprovante é recusado, o motivo escrito por
+        {{ nome }}.
       </li>
       <li>
         <b>Cloudflare (Turnstile):</b> verificação “não sou um robô” na tela de
@@ -342,20 +354,23 @@ useHead(() => ({
       </li>
       <li>
         <b>O que você enviou e o que foi cobrado:</b> o boleto anexado (inclusive
-        os substituídos por segunda via), os comprovantes que você enviou, os
-        pedidos de segunda via e os envios que nunca foram confirmados são
-        apagados {{ PORTAL_RETENCAO_ANOS }} anos depois do encerramento da
-        locação, cada um com o registro e o arquivo. Os dados do fiador ficam
-        reduzidos ao nome. A rotina roda uma vez por dia.
+        os substituídos por segunda via), os comprovantes que você enviou (o
+        arquivo e o detalhe de cada um: valor, data e motivo da recusa) e os
+        envios que nunca foram confirmados são apagados
+        {{ PORTAL_RETENCAO_ANOS }} anos depois do encerramento da locação. O
+        pedido de segunda via deixa de constar na cobrança. No contrato, os
+        dados do fiador ficam reduzidos ao nome. A rotina roda uma vez por dia.
       </li>
       <li>
         <b>O que continua depois disso:</b> {{ nome }} guarda o que é o registro
         do próprio negócio: o contrato e os dados das partes, os documentos que
         ela mesma subiu (como o comprovante de pagamento ou de repasse), o
         histórico da locação e o registro de cada pagamento, que inclui o nome do
-        arquivo do comprovante que você enviou, mas não o arquivo. O registro de
-        quem acessou cada documento também fica por mais tempo, porque é ele que
-        permite responder quem acessou o quê.
+        arquivo do comprovante que você enviou, mas não o arquivo. O histórico
+        guarda linhas como “pediu a segunda via do boleto” e “enviou o
+        comprovante”, com o seu nome e a data. O registro de quem acessou cada
+        documento também fica por mais tempo, porque é ele que permite responder
+        quem acessou o quê.
       </li>
       <li>
         <b>Seu cadastro</b> (nome, e-mail, CPF ou CNPJ e telefone) não é apagado

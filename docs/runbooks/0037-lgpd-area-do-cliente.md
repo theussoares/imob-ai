@@ -80,14 +80,17 @@ Implementação em `server/utils/portal-retencao.ts` e `layers/gestao/domain/ret
 - **`PORTAL_ACESSO_DIAS_APOS_FIM` = 90 dias** depois do encerramento: a leitura
   deixa de mostrar a locação e o cron apaga o vínculo.
 - **`PORTAL_RETENCAO_ANOS` = 5 anos** depois do encerramento, o expurgo apaga o
-  boleto anexado (inclusive os de segunda via), os comprovantes do cliente, os
-  pedidos de segunda via e os envios nunca confirmados — linha e arquivo, com
-  todas as versões — e reduz o fiador ao nome.
+  boleto anexado (inclusive os substituídos por segunda via), os comprovantes do
+  cliente e os envios nunca confirmados — linha de documento e arquivo, com todas
+  as versões. Tira da cobrança os campos `boleto`, `comprovantesCliente` (com
+  valor, data e motivo) e `segundaVia`, e, no contrato, reduz o fiador ao nome.
 - **O que sobra:** os documentos financeiros que a própria imobiliária subiu
   (comprovante de pagamento ou de repasse), o registro do pagamento (que guarda o
   **nome do arquivo** do comprovante do cliente, não o arquivo), o histórico da
-  locação, o contrato e as partes. A trilha (`gestao_eventos`) não entra no
-  expurgo.
+  locação, o contrato e as partes. **O histórico (`hist`) não é tocado:** ele
+  guarda «Pediu a segunda via do boleto de MM/AAAA» e «Enviou o comprovante de
+  MM/AAAA», com o nome do cliente («Fulano (Área do Cliente)») e a data. A trilha
+  (`gestao_eventos`) também não entra no expurgo.
 - O **cadastro** (`portal_users`: nome, e-mail, CPF/CNPJ, telefone) **não** é
   apagado pelo cron: só o vínculo. Fica até a imobiliária remover o cliente ou o
   titular pedir.
@@ -161,12 +164,16 @@ O que o cliente final precisa saber, e que o sistema de fato faz:
 3. **Para quê:** dar acesso aos documentos da locação.
 4. **Quem mais vê:** documento marcado como visível vai a todos os papéis da
    locação; boleto e comprovantes só ao inquilino; extrato de repasse só ao
-   proprietário. Inquilino não vê extrato de repasse; proprietário não vê
+   proprietário. **Adimplência do inquilino sai para os outros dois papéis**
+   (`portal-locacao.mapper.ts`): o proprietário vê a `situacao` de cada mês
+   (paga, aberta ou atrasada, sem multa e juros), e o fiador vê `emDia`,
+   `mesesEmAtraso` e `valorEmAtraso`. Inquilino não vê extrato de repasse; proprietário não vê
    comprovante de pagamento. Vale dizer isso explicitamente — é uma garantia, e
    é contraintuitiva.
 5. **Registro de acesso:** todo download, envio de comprovante e pedido de
-   segunda via é registrado com quem, o quê e quando. **Sem IP** (desde que o
-   portal passou a ler o gestão, nenhum caminho grava IP).
+   segunda via é registrado com quem, o quê e quando. **Sem IP desde que o
+   portal passou a ler o gestão** (nenhum caminho grava IP); os downloads do
+   portal antigo guardaram o IP e a política diz isso (ver "Preocupações").
 6. **Por quanto tempo:** 90 dias de acesso depois do fim da locação; 5 anos para
    o boleto, o comprovante e os dados do fiador; ver "Prazos aplicados".
 7. **Como exercer direitos:** pela imobiliária, que é a controladora.
@@ -187,9 +194,14 @@ O que o cliente final precisa saber, e que o sistema de fato faz:
 - **Os 5 anos** esperam conferência com o jurídico da Olmi antes de a política
   ir ao ar (nota no topo).
 - **IP nas linhas antigas.** `portal_document_access` guarda IP em cada download
-  feito antes de o portal ler o gestão, e nada a expurga. A política já não
-  afirma que guarda IP, mas as linhas existem. Decidir com o jurídico: apagar o
-  IP dessas linhas (`update ... set ip = null`) ou manter pelo Marco Civil.
+  feito antes de o portal ler o gestão (consulta de leitura em 30/11: 12 linhas,
+  todas com IP, de 12/09 a 27/09), e nada a expurga. **Decisão do controlador:**
+  a política qualifica a frase («desde que a Área do Cliente passou a usar o
+  gestão, não guardamos o IP; os downloads anteriores guardaram o endereço»).
+  Apagar esses IPs (`update public.portal_document_access set ip = null`) é
+  **decisão do jurídico e escrita no banco de produção**: só com aprovação, e
+  nada foi rodado. Se for apagar, a frase da política perde a segunda metade no
+  mesmo PR.
 - **Cadastro do cliente** (`portal_users`) sem prazo automático depois que o
   acesso acaba. A política diz isso; se o jurídico quiser prazo, é cron novo.
 - **Arquivos fora das listas do expurgo.** O expurgo apaga pelo que a locação
