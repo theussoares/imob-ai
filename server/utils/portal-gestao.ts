@@ -6,6 +6,7 @@ import type { DocumentoPortal, ImovelPortal, LocacaoPortal, PapelPortal, ResumoL
 import { encargosDaConfig } from '~~/layers/gestao/domain/configuracoes'
 import { hojeISO } from '~~/layers/gestao/domain/avisos-locacao'
 import type { Locacao } from '~~/layers/gestao/domain/types'
+import { acessoPortalEncerrado } from '~~/layers/gestao/domain/retencao-portal'
 import { ehIdDeLocacao, ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
 import type { VinculoPortal } from '~~/server/mappers/gestao-portal-vinculo'
 import { paraPapel, resumoParaPortal } from '~~/server/mappers/portal-locacao.mapper'
@@ -74,7 +75,10 @@ export async function exigirVinculo(
   if (!vinculo) throw naoEncontrada()
   // Sem `escopo.corretorId`: o corretor é um filtro do painel, o cliente não tem corretor.
   const item = await buscarLocacao(ctx.db, ctx.tenant.id, vinculo.locacaoId)
-  if (!item) throw naoEncontrada()
+  // O corte de 90 dias vale já na leitura, e não só quando o cron apaga o vínculo: com o cron parado (falha,
+  // deploy, primeiro dia) o cliente continuaria entrando além do que a política promete. Mesmo 404 de
+  // locação inexistente — é para quem perdeu o acesso o que ela passou a ser.
+  if (!item || acessoPortalEncerrado(item.locacao.encerradaEm, new Date())) throw naoEncontrada()
   return { vinculo, item }
 }
 
@@ -87,11 +91,13 @@ export async function minhasLocacoes(ctx: CtxPortal): Promise<ResumoLocacaoPorta
   const porId = new Map((await buscarLocacoesPorIds(ctx.db, ctx.tenant.id, ids)).map((x) => [x.locacao.id, x.locacao]))
   // Vínculo cuja locação sumiu fica de fora, em vez de virar linha vazia.
   // Dois vínculos do mesmo cliente com a mesma locação e papel (`fiador:0` e `fiador:1`) são uma entrada só.
+  // Encerrada há mais de 90 dias some da lista pelo mesmo motivo de `exigirVinculo`: não depende do cron.
   const vistos = new Set<string>()
+  const agora = new Date()
   return vinculos.flatMap((v) => {
     const chave = `${v.locacaoId}|${v.papel}`
     const l = porId.get(v.locacaoId)
-    if (!l || vistos.has(chave)) return []
+    if (!l || vistos.has(chave) || acessoPortalEncerrado(l.encerradaEm, agora)) return []
     vistos.add(chave)
     return [resumoParaPortal(l, v.papel)]
   })

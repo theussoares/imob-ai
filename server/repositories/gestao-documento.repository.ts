@@ -376,3 +376,51 @@ export async function listarVisiveisAoCliente(db: SupabaseClient, tenantId: stri
   if (error) throw error
   return ((data ?? []) as unknown as GestaoDocumentoRow[]).map(toDocumentoGestao)
 }
+
+/**
+ * Expurgo do prazo de guarda (cron de retenção): apaga desta locação os documentos `financeiro` — boleto,
+ * comprovante do cliente e o que o painel subiu como financeiro, dentro ou fora da lixeira — e todo envio
+ * que ficou `pendente`, de qualquer categoria: nunca virou documento e não aparece em lista nenhuma, então
+ * ninguém o apagaria. Os demais (contrato, vistoria, pessoas) são o arquivo da imobiliária e ficam.
+ *
+ * Só as linhas: os objetos saem depois, por quem chama, a partir da pasta da locação no bucket.
+ */
+export async function apagarDocumentosDoExpurgo(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<number> {
+  let total = 0
+  for (const [coluna, valor] of [['categoria', 'financeiro'], ['estado', 'pendente']] as const) {
+    const { data, error } = await db
+      .from('gestao_documentos')
+      .delete()
+      .eq('tenant_id', tenantId)
+      .eq('alvo_tipo', 'locacao')
+      .eq('alvo_id', locacaoId)
+      .eq(coluna, valor)
+      .select('id')
+    if (error) throw error
+    total += (data ?? []).length
+  }
+  return total
+}
+
+/**
+ * Ids de TODOS os documentos desta locação que ainda têm linha (qualquer estado, lixeira inclusive). O
+ * expurgo só apaga do bucket a pasta de documento que não está aqui: por isso a lista não pode ser cortada
+ * em 1000 pelo PostgREST — uma pasta viva fora da lista seria apagada.
+ */
+export async function idsDosDocumentosDaLocacao(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<string[]> {
+  const ids: string[] = []
+  for (let de = 0; ; de += BLOCO_DOCS) {
+    const { data, error } = await db
+      .from('gestao_documentos')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .eq('alvo_tipo', 'locacao')
+      .eq('alvo_id', locacaoId)
+      .order('id', { ascending: true })
+      .range(de, de + BLOCO_DOCS - 1)
+    if (error) throw error
+    const bloco = (data ?? []) as { id: string }[]
+    ids.push(...bloco.map((r) => r.id))
+    if (bloco.length < BLOCO_DOCS) return ids
+  }
+}

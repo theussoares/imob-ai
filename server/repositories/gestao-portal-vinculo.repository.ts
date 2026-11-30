@@ -122,3 +122,34 @@ export async function listarClientesPorIds(db: Client, tenantId: string, ids: st
   if (error) falha(error, 'listar')
   return (data ?? []).map(toPortalUserModel)
 }
+
+/**
+ * Vínculos de TODOS os tenants, em ordem de id, depois de `depoisDe` (paginação por chave: o cron apaga
+ * enquanto lê, e `range` pularia linhas quando as anteriores somem). Só o cron de retenção chama: a tabela
+ * só guarda acesso vivo — o corte de 90 dias apaga o resto —, então percorrê-la inteira fica do tamanho da
+ * carteira ativa, e é o que permite conferir a locação de cada vínculo sem juntar as tabelas no PostgREST.
+ */
+export async function vinculosEmLote(
+  db: Client,
+  depoisDe: string | null,
+  limite: number,
+): Promise<{ id: string; tenantId: string; locacaoId: string }[]> {
+  let q = db.from('gestao_portal_vinculos').select('id, tenant_id, locacao_id')
+  if (depoisDe) q = q.gt('id', depoisDe)
+  const { data, error } = await q.order('id', { ascending: true }).limit(limite)
+  if (error) falha(error, 'listar')
+  return (data ?? []).map((r) => ({ id: r.id, tenantId: r.tenant_id, locacaoId: r.locacao_id }))
+}
+
+/** Apaga o acesso de todos os clientes a estas locações deste tenant. Devolve quantos vínculos saíram. */
+export async function removerVinculosDasLocacoes(db: Client, tenantId: string, locacaoIds: string[]): Promise<number> {
+  if (!locacaoIds.length) return 0
+  const { data, error } = await db
+    .from('gestao_portal_vinculos')
+    .delete()
+    .eq('tenant_id', tenantId)
+    .in('locacao_id', locacaoIds)
+    .select('id')
+  if (error) falha(error, 'revogar')
+  return data?.length ?? 0
+}
