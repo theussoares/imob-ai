@@ -31,12 +31,17 @@ export function anexarBoleto(
     const digitos = linha.digitos
     const r = naCobranca(l, cobrancaId, (c) => {
       if (c.pago) return MSG_PAGA
+      // O boleto trocado continua no bucket (e na tabela): apagá-lo aqui tiraria da imobiliária a prova de qual
+      // boleto o cliente recebeu, e a lixeira não serviria, porque a linha segue viva. Fica anotado para o
+      // expurgo do prazo de guarda (`documentosDoCliente`) achá-lo quando a locação completar 5 anos encerrada.
+      const anteriores = [...(c.boleto?.anteriores ?? []), ...(c.boleto && c.boleto.documentoId !== d.documentoId ? [c.boleto.documentoId] : [])]
       const boleto = {
         documentoId: d.documentoId,
         nome: d.nome.trim(),
         ...(digitos ? { linhaDigitavel: digitos } : {}),
         anexadoEm: quando,
         anexadoPor: ator.nome,
+        ...(anteriores.length ? { anteriores: [...new Set(anteriores)] } : {}),
       }
       // Anexar atende o pedido aberto: sem isso o cliente continuaria vendo «pedido enviado» com o boleto novo na mão.
       const { segundaVia: _atendido, ...resto } = c

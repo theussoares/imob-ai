@@ -53,13 +53,18 @@ function semDadosDoCliente({ boleto: _b, comprovantesCliente: _c, segundaVia: _s
 }
 
 /**
- * Ids dos documentos que o portal pendurou na locação: o boleto anexado a cada cobrança e os comprovantes que o
- * cliente enviou. É por estas referências — e não pela categoria `financeiro` — que o expurgo escolhe o que
+ * Ids dos documentos que o portal pendurou na locação: o boleto anexado a cada cobrança (e os que ele substituiu,
+ * em `boleto.anteriores`) e os comprovantes que o cliente enviou. É por estas referências — e não pela categoria `financeiro` — que o expurgo escolhe o que
  * apagar: o comprovante de pagamento ou de repasse que o próprio painel subiu também é `financeiro`, é livro da
  * imobiliária e fica. Apagar a mais seria irreversível; guardar a mais só pede ajuste no texto da política.
  */
 export function documentosDoCliente(l: Locacao): string[] {
-  const ids = l.cobrancas.flatMap((c) => [...(c.boleto ? [c.boleto.documentoId] : []), ...(c.comprovantesCliente ?? []).map((x) => x.documentoId)])
+  const ids = l.cobrancas.flatMap((c) => [
+    // Os substituídos primeiro: segunda via atendida é troca de boleto, e o arquivo antigo só é achado por aqui.
+    ...(c.boleto?.anteriores ?? []),
+    ...(c.boleto ? [c.boleto.documentoId] : []),
+    ...(c.comprovantesCliente ?? []).map((x) => x.documentoId),
+  ])
   return [...new Set(ids)]
 }
 

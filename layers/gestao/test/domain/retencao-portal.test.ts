@@ -197,4 +197,11 @@ describe('expurgo em duas gravações', () => {
     expect(l).not.toHaveProperty('expurgoDocumentos')
     expect(l.expurgadaEm).toBe('2026-11-30')
   })
+
+  test('documentosDoCliente inclui os boletos substituídos, que a cobrança já não aponta', () => {
+    const ANTIGO = '44444444-4444-4444-8444-444444444444'
+    const l = comDocs()
+    l.cobrancas[0]!.boleto!.anteriores = [ANTIGO]
+    expect(documentosDoCliente(l)).toEqual([ANTIGO, DOC, DOC2])
+  })
 })

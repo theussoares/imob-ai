@@ -15,6 +15,9 @@ import { contrato, DOC, locacaoBase, Q } from '../../layers/gestao/test/domain/f
  * O mapper monta cada objeto campo a campo; este teste procura o dado no JSON final, que é o que sai na rede.
  */
 
+// Id do boleto que a segunda via substituiu: é do expurgo, não do cliente. O recorte do boleto é allowlist
+// (`nome` e `linhaDigitavel`); o teste existe para que um `...c.boleto` futuro não o entregue.
+const BOLETO_ANTIGO = '55555555-5555-4555-8555-555555555555'
 const FIADOR: Pessoa = { nome: 'Carla Fiadora', cpf: '999.888.777-66', telefone: '(11) 95555-6666', email: 'carla@exemplo.com' }
 
 const cobVencida: Cobranca = {
@@ -22,7 +25,7 @@ const cobVencida: Cobranca = {
   competencia: '2026-10',
   valor: 2500,
   vencimento: '2026-10-10',
-  boleto: { documentoId: DOC, nome: 'boleto-outubro.pdf', linhaDigitavel: '23793381286000000003000000000000312340000250000', anexadoEm: '01/10/2026 09:00', anexadoPor: 'Paulo' },
+  boleto: { documentoId: DOC, nome: 'boleto-outubro.pdf', linhaDigitavel: '23793381286000000003000000000000312340000250000', anexadoEm: '01/10/2026 09:00', anexadoPor: 'Paulo', anteriores: [BOLETO_ANTIGO] },
   segundaVia: { pedidoEm: '15/11/2026 08:00', pedidoPor: 'Bruno Costa' },
   comprovantesCliente: [
     { id: 'cc-1', documentoId: DOC, nome: 'pix.png', valor: 2500, data: '2026-11-24', enviadoEm: Q, enviadoPor: 'Bruno Costa (Área do Cliente)', estado: 'pendente' },
@@ -75,6 +78,11 @@ describe('recorte da locação por papel', () => {
       expect(json(p)).not.toContain(v)
     }
     expect(json(p)).not.toMatch(/"quem"|"cpf"|"telefone"|"email"|"enviadoPor"|"decididoPor"|"documentoId"|"anexadoPor"|"pedidoPor"/)
+  })
+
+  test.each(['inquilino', 'proprietario', 'fiador'] as const)('%s não recebe os boletos substituídos', (p) => {
+    expect(json(p)).not.toContain(BOLETO_ANTIGO)
+    expect(json(p)).not.toMatch(/anteriores/)
   })
 
   test('inquilino nunca recebe taxa nem repasse', () => expect(json('inquilino')).not.toMatch(/taxa|repass/i))

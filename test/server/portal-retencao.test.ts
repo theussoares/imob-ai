@@ -140,6 +140,8 @@ describe('expurgo, 5 anos depois do encerramento', () => {
     const financeiro = documento(E, { categoria: 'financeiro', versao: 2, storage_path: caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000f001', 2), id: 'dddddddd-dddd-4ddd-8ddd-00000000f001' })
     // Comprovante que o cliente enviou e o painel depois mandou para a lixeira: continua sendo do cliente.
     const naLixeira = documento(E, { categoria: 'financeiro', apagado_em: '2022-01-01T10:00:00Z', apagado_por: 'Paulo', id: 'dddddddd-dddd-4ddd-8ddd-00000000f002' })
+    // Boleto que a segunda via substituiu: a cobrança só o guarda em `boleto.anteriores`.
+    const boletoAntigo = documento(E, { categoria: 'financeiro', nome: 'boleto-1a-via.pdf', id: 'dddddddd-dddd-4ddd-8ddd-00000000f004' })
     // Comprovante de repasse que o PAINEL subiu: também `financeiro`, mas é livro da imobiliária e fica.
     const repassePainel = documento(E, { categoria: 'financeiro', nome: 'repasse-out-2021.pdf', id: 'dddddddd-dddd-4ddd-8ddd-00000000f003' })
     const contrato = documento(E, { categoria: 'locacao', nome: 'contrato.pdf', visivel_cliente: true, id: 'dddddddd-dddd-4ddd-8ddd-00000000c001' })
@@ -151,24 +153,24 @@ describe('expurgo, 5 anos depois do encerramento', () => {
       garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'Carla Dias', cpf: '999.888.777-66', email: 'carla@exemplo.com' }] },
       cobrancas: [{
         id: 'c-2021-10', competencia: '2021-10', valor: 2500, vencimento: '2021-10-10',
-        boleto: { documentoId: financeiro.id, nome: 'boleto.pdf', anexadoEm: '01/10/2021 10:00', anexadoPor: 'Paulo' },
+        boleto: { documentoId: financeiro.id, nome: 'boleto.pdf', anexadoEm: '01/10/2021 10:00', anexadoPor: 'Paulo', anteriores: [boletoAntigo.id] },
         segundaVia: { pedidoEm: '05/10/2021 10:00', pedidoPor: 'Bruno' },
         comprovantesCliente: [{ id: 'cc1', documentoId: naLixeira.id, nome: 'comp.pdf', valor: 2500, data: '2021-10-09', enviadoEm: '09/10/2021 10:00', enviadoPor: 'Bruno', estado: 'recusado' }],
       }],
     })
     const m = memoriaSupabase({
       gestao_locacoes: [linhaLoc(l), linhaLoc(locacao(OUTRA)), ...(extra.locacoes ?? [])],
-      gestao_documentos: [financeiro, naLixeira, repassePainel, contrato, pendente, pendenteDoPainel, daOutra, ...(extra.documentos ?? [])],
+      gestao_documentos: [financeiro, boletoAntigo, naLixeira, repassePainel, contrato, pendente, pendenteDoPainel, daOutra, ...(extra.documentos ?? [])],
       gestao_portal_vinculos: [],
     })
     const ORFA = 'dddddddd-dddd-4ddd-8ddd-00000000e001'
     for (const c of [
-      caminho(E, financeiro.id, 1), caminho(E, financeiro.id, 2), caminho(E, naLixeira.id), caminho(E, repassePainel.id), caminho(E, contrato.id),
+      caminho(E, financeiro.id, 1), caminho(E, financeiro.id, 2), caminho(E, boletoAntigo.id), caminho(E, naLixeira.id), caminho(E, repassePainel.id), caminho(E, contrato.id),
       caminho(E, pendente.id), caminho(E, pendenteDoPainel.id), caminho(E, ORFA), caminho(E, ORFA, 2), caminho(OUTRA, daOutra.id),
       // Mesmo número de locação na pasta de outra imobiliária: o expurgo de T não lista nem apaga nada fora de `T/`.
       caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000e002', 1, T2),
     ]) m.objetos.set(c, pdf())
-    return { m, ids: { financeiro: financeiro.id, naLixeira: naLixeira.id, repassePainel: repassePainel.id, contrato: contrato.id, pendente: pendente.id, pendenteDoPainel: pendenteDoPainel.id, daOutra: daOutra.id, ORFA } }
+    return { m, ids: { financeiro: financeiro.id, boletoAntigo: boletoAntigo.id, naLixeira: naLixeira.id, repassePainel: repassePainel.id, contrato: contrato.id, pendente: pendente.id, pendenteDoPainel: pendenteDoPainel.id, daOutra: daOutra.id, ORFA } }
   }
 
   const gravada = (m: ReturnType<typeof memoriaSupabase>, id: string, tenant = T) =>
@@ -198,6 +200,13 @@ describe('expurgo, 5 anos depois do encerramento', () => {
     expect(restantes).toEqual([ids.contrato, ids.repassePainel, ids.daOutra].sort())
   })
 
+  test('o boleto que a segunda via substituiu some no expurgo, linha e arquivo', async () => {
+    const { m, ids } = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect(m.tabelas.gestao_documentos!.some((d) => d.id === ids.boletoAntigo)).toBe(false)
+    expect(m.objetos.has(caminho(E, ids.boletoAntigo))).toBe(false)
+  })
+
   test('o comprovante de repasse que o painel subiu sobrevive, linha e arquivo, mesmo sendo financeiro', async () => {
     const { m, ids } = cenario()
     await aplicarRetencaoPortal(m.db, AGORA)
@@ -218,7 +227,7 @@ describe('expurgo, 5 anos depois do encerramento', () => {
     const meio = gravada(m, E).dados as Locacao
     expect(meio.expurgadaEm).toBeUndefined()
     expect(meio.cobrancas[0]).not.toHaveProperty('boleto')
-    expect(meio.expurgoDocumentos!.sort()).toEqual([ids.financeiro, ids.naLixeira].sort())
+    expect(meio.expurgoDocumentos!.sort()).toEqual([ids.financeiro, ids.boletoAntigo, ids.naLixeira].sort())
     expect(m.objetos.has(caminho(E, ids.financeiro, 2))).toBe(true)
 
     expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)

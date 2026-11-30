@@ -287,6 +287,12 @@ export interface BoletoCobranca {
   /** rótulo `dd/mm/aaaa hh:mm`, como o `hist` */
   anexadoEm: string
   anexadoPor: string
+  /**
+   * Ids dos boletos que este substituiu, do mais antigo ao mais recente. O arquivo antigo não é apagado na troca
+   * — a imobiliária pode precisar mostrar qual boleto o cliente tinha na mão —, então só esta lista permite ao
+   * expurgo do prazo de guarda achá-lo. Fica só no painel: o recorte do portal lista os campos do boleto um a um.
+   */
+  anteriores?: string[]
 }
 
 /** Pedido do cliente por novo boleto, enquanto o painel não atende. */

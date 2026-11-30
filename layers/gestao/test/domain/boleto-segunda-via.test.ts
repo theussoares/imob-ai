@@ -31,6 +31,25 @@ describe('boleto e segunda via', () => {
     expect(r.ok && cob(r, 'cb-2026-10').segundaVia).toBeUndefined()
     expect(r.ok && r.estado.locacoes[0]!.hist[0]!.acao).toBe('Substituiu o boleto de 2026-10 (atendeu o pedido de segunda via)')
   })
+  // O expurgo do prazo de guarda acha o boleto pelas referências da locação: o substituído que não fosse
+  // anotado ficaria no bucket para sempre, com nome e CPF do pagador. Toda segunda via atendida é uma troca.
+  test('substituir guarda o id do boleto anterior, e trocar de novo acumula', () => {
+    const DOC3 = '33333333-3333-4333-8333-333333333333'
+    const primeiro = anexarBoleto(comCobranca(), ID, 'cb-2026-12', { documentoId: DOC, nome: 'a.pdf' }, ator, Q)
+    if (!primeiro.ok) throw new Error(primeiro.erro)
+    expect(cob(primeiro).boleto).not.toHaveProperty('anteriores')
+    const segundo = anexarBoleto(primeiro.estado, ID, 'cb-2026-12', { documentoId: DOC2, nome: 'b.pdf' }, ator, Q)
+    if (!segundo.ok) throw new Error(segundo.erro)
+    expect(cob(segundo).boleto!.anteriores).toEqual([DOC])
+    const terceiro = anexarBoleto(segundo.estado, ID, 'cb-2026-12', { documentoId: DOC3, nome: 'c.pdf' }, ator, Q)
+    if (!terceiro.ok) throw new Error(terceiro.erro)
+    expect(cob(terceiro).boleto).toMatchObject({ documentoId: DOC3, anteriores: [DOC, DOC2] })
+  })
+  test('anexar de novo o MESMO arquivo não o anota como anterior (ele continua sendo o atual)', () => {
+    // `comBoleto` já tem o boleto `DOC`.
+    const r = anexarBoleto(comBoleto(), ID, 'cb-2026-12', { documentoId: DOC, nome: 'mesmo.pdf' }, ator, Q)
+    expect(r.ok && cob(r).boleto).not.toHaveProperty('anteriores')
+  })
   test('substituir sem pedido aberto não cita segunda via', () => {
     const r = anexarBoleto(comBoleto(), ID, 'cb-2026-12', { documentoId: DOC2, nome: 'novo.pdf' }, ator, Q)
     expect(r.ok && r.estado.locacoes[0]!.hist[0]!.acao).toBe('Substituiu o boleto de 2026-12')
