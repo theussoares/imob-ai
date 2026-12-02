@@ -67,7 +67,7 @@ const sessaoDe = (ctx: ContextoImoveis): Sessao => ({
   corretorId: ctx.membro.brokerId || null })
 
 /**
- * Até 0066 todo perfil via o cadastro, e as leituras não perguntavam nada. O vistoriador não vê (ver
+ * Até 0067 todo perfil via o cadastro, e as leituras não perguntavam nada. O vistoriador não vê (ver
  * `permissoesImovel`); a recusa vem antes do banco e é 403, não 404: ela não depende do id, então não confirma
  * que ele exista.
  */

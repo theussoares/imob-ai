@@ -48,7 +48,7 @@
 -- Aplicar é decisão do dono do projeto (supabase/migrations/README.md).
 -- Requer Postgres 15+ (`on delete set null (coluna)`); o Supabase roda 17.
 --
--- Idempotente: seguro rodar de novo. Rollback: rollback/0066_rollback.sql.
+-- Idempotente: seguro rodar de novo. Rollback: rollback/0067_rollback.sql.
 
 -- ---------------------------------------------------------------------------
 -- 1. Perfil `vistoriador` no painel

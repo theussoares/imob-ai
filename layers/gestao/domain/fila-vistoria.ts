@@ -100,7 +100,7 @@ export function aplicarResposta(e: EstadoFila, enviado: ItemFila, r: Resposta, a
   const motivo: MotivoRetencao | undefined = r.motivo ?? (atual.tipo === 'laudo' && r.status === 409 ? 'conflito' : undefined)
   if (motivo) return { estado: { fila: sem, retidos: [...e.retidos, { item: atual, motivo, em: agora }] }, aviso: motivo }
 
-  // Rede, 5xx (inclusive o 500 da corrida com o trigger da 0066, que na tentativa seguinte vira 409 com
+  // Rede, 5xx (inclusive o 500 da corrida com o trigger da 0067, que na tentativa seguinte vira 409 com
   // motivo) e 4xx sem motivo, como «o arquivo não chegou ao Storage»: tenta de novo, cada vez mais devagar.
   const reagendado = { ...atual, tentativas: atual.tentativas + 1, proximaEm: agora + atraso(atual.tentativas) }
   return { estado: { ...e, fila: e.fila.map((i) => (i === atual ? reagendado : i)) } }

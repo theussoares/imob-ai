@@ -5,7 +5,7 @@
 -- a vistoria, as fotos, a contestação e o histórico `PORTAL_RETENCAO_ANOS`
 -- (5) anos depois do encerramento da locação. O cron (server/utils/
 -- portal-retencao.ts) apaga as quatro tabelas, mas o trigger append-only da
--- 0066 recusa todo DELETE em eventos que não venha do cascade de `tenants`.
+-- 0067 recusa todo DELETE em eventos que não venha do cascade de `tenants`.
 -- Sem esta exceção o expurgo falharia na primeira locação com vistoria, em
 -- produção, todo dia — os testes usam fakeSupabase e não veem trigger.
 --

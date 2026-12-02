@@ -318,7 +318,7 @@ export interface AdendoVistoria {
 }
 
 /**
- * Vistoria como o servidor a guarda (`gestao_vistorias`, 0066). O ciclo (estado, vistoriador, prazos) é o de
+ * Vistoria como o servidor a guarda (`gestao_vistorias`, 0067). O ciclo (estado, vistoriador, prazos) é o de
  * `vistoria-estados`, e não uma cópia: as transições recebem e devolvem exatamente estes campos.
  */
 export type VistoriaModulo = CicloVistoria & {
@@ -334,7 +334,7 @@ export type VistoriaModulo = CicloVistoria & {
   criadaEm: string
 }
 
-/** Quem subiu o arquivo: membro do painel ou inquilino pela Área do Cliente. Sempre um dos dois (check da 0066). */
+/** Quem subiu o arquivo: membro do painel ou inquilino pela Área do Cliente. Sempre um dos dois (check da 0067). */
 export type RemetenteMidia = { tipo: 'membro'; id: string } | { tipo: 'portal_user'; id: string }
 
 export interface MidiaVistoria {

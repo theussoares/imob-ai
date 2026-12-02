@@ -169,10 +169,10 @@ it('valores de opção não têm acento', () => {
 - [ ] **Step 4:** `pnpm test` inteiro → PASS (testes antigos de matriz com 4 colunas precisam de ajuste, não de remoção).
 - [ ] **Step 5:** `git commit -m "feat(gestao): perfil vistoriador e permissões de vistoria"`
 
-### Task 5: Migration 0066
+### Task 5: Migration 0067
 
 **Files:**
-- Create: `supabase/migrations/0066_gestao_vistorias.sql` (usar o agente `migration-author`)
+- Create: `supabase/migrations/0067_gestao_vistorias.sql` (usar o agente `migration-author`)
 - Create: `test/server/gestao-vistorias-migration.test.ts`
 
 Conteúdo, nesta ordem: check de `gestao_members.perfil` com `'vistoriador'` (drop/add idempotente); constraint de `tenant_features.feature` com `'vistorias'` mantendo **todos** os valores atuais (lição da 0056); `gestao_vistorias` (`tenant_id`, `id uuid`, `locacao_id text`, `tipo`, `estado` com check dos 8 valores, `vistoriador_member_id uuid` FK composta para `gestao_members (tenant_id, id)`, `origem_id`, `entrada_id`, `publicada_em`, `email_enviado_em`, `prazo_ate`, `laudo jsonb`, `adendos jsonb default '[]'`, `versao int`, `created_by`, timestamps; índices `(tenant_id, locacao_id)`, `(tenant_id, vistoriador_member_id)`, `(tenant_id, estado)`); `gestao_vistoria_midias` (`id uuid` **sem default**, vindo do aparelho; `alvo_tipo` in `item|adendo|contestacao|ocorrencia`; `alvo_id`; `tipo` in `foto|video`; `storage_path`; `mime`; `tamanho`; `sha256 text`; `capturada_em`; `recebida_em`; `enviado_por_member`/`enviado_por_portal_user`; `confirmada boolean`); `gestao_vistoria_eventos` (append-only); `gestao_vistoria_ocorrencias`; bucket `gestao-vistorias` (privado, mimes da Global Constraints, `file_size_limit` = o menor entre 100 MB e o limite global do projeto: **conferir no painel do Supabase antes** e escrever o valor medido no comentário). RLS sem policy + `revoke all` em todas.
@@ -184,7 +184,7 @@ Conteúdo, nesta ordem: check de `gestao_members.perfil` com `'vistoriador'` (dr
   - o bucket é `public = false` e a lista de mimes é exatamente a da spec;
   - `gestao_vistoria_midias.id` não tem `default`.
 - [ ] **Step 2:** → FAIL. **Step 3:** escrever a migration, com comentário de porquê no topo. **Step 4:** → PASS, e `test/server/gestao-migration-guardrail.test.ts` também.
-- [ ] **Step 5:** `git commit -m "feat(db): 0066 vistorias, perfil vistoriador e bucket privado"`
+- [ ] **Step 5:** `git commit -m "feat(db): 0067 vistorias, perfil vistoriador e bucket privado"`
 
 ### Task 6: Entitlement, mapper e repository
 

@@ -430,7 +430,7 @@ useHead(() => ({
       <!--
         Decisão da spec 2026-12-02-vistorias: o mesmo PORTAL_RETENCAO_ANOS, pelo mesmo expurgo
         (`expurgarVistorias` em server/utils/portal-retencao.ts: arquivos do bucket `gestao-vistorias` e as
-        quatro tabelas). O histórico só sai porque a migration 0067 abre o trigger append-only para locação
+        quatro tabelas). O histórico só sai porque a migration 0068 abre o trigger append-only para locação
         vencida: sem ela aplicada, o cron falha nessa locação e esta frase deixa de ser verdade.
       -->
       <li>

@@ -638,7 +638,7 @@ async function ocorrenciasParaGestao(ctx: CtxVistorias, ocs: OcorrenciaVistoria[
     criadaEm: o.criadaEm,
     vistoEm: o.vistoEm,
     vistoPorNome: o.vistoPor ? (membros.get(o.vistoPor) ?? null) : null,
-    // Só as do próprio autor: o check da 0066 não amarra o remetente ao relato, e a foto de outro cliente com o
+    // Só as do próprio autor: o check da 0067 não amarra o remetente ao relato, e a foto de outro cliente com o
     // mesmo `alvo_id` não é prova dele.
     midias: midias
       .filter((m) => m.alvoId === o.id && m.confirmada && m.enviadoPor.tipo === 'portal_user' && m.enviadoPor.id === o.portalUserId)

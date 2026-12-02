@@ -135,7 +135,7 @@ export function gestaoAtiva(tenantId: string): Promise<boolean> {
 }
 
 /**
- * O módulo de vistorias está valendo para esta imobiliária? Flag própria (0066) e não `gestao`: a Olmi já tem
+ * O módulo de vistorias está valendo para esta imobiliária? Flag própria (0067) e não `gestao`: a Olmi já tem
  * `gestao` ligada em produção, e develop e produção dividem o banco; reusar mostraria o módulo pela metade a
  * ela enquanto é construído. Ligado só na demo até o módulo ficar pronto.
  */

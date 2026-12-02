@@ -111,7 +111,7 @@ Implementação em `server/utils/portal-retencao.ts` e `layers/gestao/domain/ret
   arquivos do bucket `gestao-vistorias` (a pasta de cada vistoria e de cada
   problema relatado, inteira, inclusive envio abandonado) e depois as linhas das
   quatro tabelas. ⚠️ O DELETE em `gestao_vistoria_eventos` depende da migration
-  **0067**, que abre o trigger append-only só para locação encerrada há mais de
+  **0068**, que abre o trigger append-only só para locação encerrada há mais de
   5 anos. Sem ela aplicada, o cron loga `portal.retencao_locacao_falhou` em toda
   locação vencida com vistoria, e ela fica na fila com as fotos além do prazo.
 - O **cadastro** (`portal_users`: nome, e-mail, CPF/CNPJ, telefone) **não** é

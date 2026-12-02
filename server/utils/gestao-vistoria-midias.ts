@@ -16,7 +16,7 @@ import { carregarOcorrenciaDaSessao, carregarVistoriaDaSessao, foiVistoriador, g
 import { errMessage, logError } from '~~/server/utils/log'
 
 /**
- * Fotos e vídeos da vistoria, do aparelho ao bucket privado `gestao-vistorias` (0066). Três passos:
+ * Fotos e vídeos da vistoria, do aparelho ao bucket privado `gestao-vistorias` (0067). Três passos:
  * `iniciarMidia` reserva a linha e devolve a URL de upload; o aparelho sobe direto ao Storage; `confirmarMidia`
  * abre o objeto, confere o formato pelos bytes e grava o hash. A leitura é sempre por URL assinada de 60 s.
  *
@@ -24,13 +24,13 @@ import { errMessage, logError } from '~~/server/utils/log'
  * ouvir uma resposta, então reservar e confirmar são idempotentes pelo id. A alternativa (id do servidor)
  * obrigaria o aparelho a guardar o mapeamento e duplicaria foto toda vez que a resposta se perdesse na rede.
  *
- * O caminho no bucket é do servidor (`<tenant>/<vistoria>/<midia>.<ext>`), nunca do corpo: o check da 0066
+ * O caminho no bucket é do servidor (`<tenant>/<vistoria>/<midia>.<ext>`), nunca do corpo: o check da 0067
  * exige o prefixo do tenant, e o servidor é quem sabe qual é.
  */
 
 export const BUCKET_GESTAO_VISTORIAS = 'gestao-vistorias'
 
-/** Espelho de `allowed_mime_types` do bucket na 0066: um mime fora daqui o Storage recusaria no upload. */
+/** Espelho de `allowed_mime_types` do bucket na 0067: um mime fora daqui o Storage recusaria no upload. */
 export const MIMES = {
   'image/jpeg': { tipo: 'foto', ext: 'jpg' },
   'image/webp': { tipo: 'foto', ext: 'webp' },

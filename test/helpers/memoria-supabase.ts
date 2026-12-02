@@ -103,7 +103,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         data = conflito!.ignorar ? [] : [existente]
       } else if (op === 'insert' || op === 'upsert') {
         const agora = new Date((relogio += 1000)).toISOString()
-        // `criado_em` só onde a 0066 tem esse default: nas outras tabelas a coluna não existe, e testes conferem o
+        // `criado_em` só onde a 0067 tem esse default: nas outras tabelas a coluna não existe, e testes conferem o
         // conjunto exato de colunas gravadas (ex.: `gestao_eventos` em portal-acoes.test.ts).
         const criadoEm = TABELAS_COM_CRIADO_EM.includes(table) ? { criado_em: agora } : {}
         const linha = { id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...criadoEm, ...novo }

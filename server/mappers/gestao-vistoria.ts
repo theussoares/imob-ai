@@ -11,7 +11,7 @@ import type { CicloVistoria } from '~~/layers/gestao/domain/vistoria-estados'
 import { OPCOES_ESTADO, OPCOES_MATERIAL, OPCOES_PINTURA, type OpcaoVistoria } from '~~/layers/gestao/domain/vistoria-modelo'
 
 /**
- * Vistoria do módulo <-> linhas de `gestao_vistorias` e vizinhas (0066).
+ * Vistoria do módulo <-> linhas de `gestao_vistorias` e vizinhas (0067).
  *
  * O laudo é jsonb sem schema no banco e chega inteiro do aparelho do vistoriador, que pode estar
  * numa versão velha do app ou com a fila corrompida. O Zod roda na escrita e na leitura: na escrita
@@ -203,7 +203,7 @@ const alvoMidia = z.enum(['item', 'adendo', 'contestacao', 'ocorrencia'])
 const tipoMidia = z.enum(['foto', 'video'])
 
 export function toMidia(row: GestaoVistoriaMidiaRow): MidiaVistoria {
-  // O banco garante exatamente um remetente (check da 0066); sem nenhum, a linha está corrompida.
+  // O banco garante exatamente um remetente (check da 0067); sem nenhum, a linha está corrompida.
   const enviadoPor = row.enviado_por_member
     ? ({ tipo: 'membro', id: row.enviado_por_member } as const)
     : row.enviado_por_portal_user

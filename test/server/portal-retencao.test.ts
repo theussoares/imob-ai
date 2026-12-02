@@ -522,8 +522,8 @@ describe('vistorias no expurgo, pelo mesmo prazo', () => {
     // `PORTAL_RETENCAO_ANOS`: se um mudar sem o outro, ou o expurgo trava (N maior) ou o banco deixa apagar a
     // prova antes do prazo que a política promete (N menor).
     const dir = join(process.cwd(), 'supabase/migrations')
-    const arquivo = readdirSync(dir).find((f) => /^0067_.*\.sql$/.test(f))
-    expect(arquivo, 'migration 0067 não encontrada').toBeTruthy()
+    const arquivo = readdirSync(dir).find((f) => /^0068_.*\.sql$/.test(f))
+    expect(arquivo, 'migration 0068 não encontrada').toBeTruthy()
     const sql = readFileSync(join(dir, arquivo!), 'utf8')
     expect(sql).toContain('gestao_vistoria_eventos_append_only')
     const anos = [...sql.matchAll(/interval '(\d+) years'/g)].map((x) => Number(x[1]))

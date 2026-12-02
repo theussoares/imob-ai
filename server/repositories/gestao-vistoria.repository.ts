@@ -25,7 +25,7 @@ import {
 } from '~~/server/mappers/gestao-vistoria'
 
 /**
- * `gestao_vistorias`, `gestao_vistoria_midias`, `gestao_vistoria_eventos` e `gestao_vistoria_ocorrencias` (0066).
+ * `gestao_vistorias`, `gestao_vistoria_midias`, `gestao_vistoria_eventos` e `gestao_vistoria_ocorrencias` (0067).
  *
  * Client sem o tipo `Database`: `shared/types/database.types.ts` é gerado do banco e estas tabelas só passam a
  * existir nele depois que a migration for aplicada. O Zod do mapper faz o papel do tipo.
@@ -366,7 +366,7 @@ export async function idsParaExpurgo(db: SupabaseClient, tenantId: string, locac
  * As quatro tabelas da locação, quem aponta antes do apontado: eventos e mídias apontam para a vistoria, e a
  * vistoria aponta para outra da mesma locação (`origem_id`, `entrada_id`) — por isso as vistorias saem num delete
  * só, onde a FK é conferida no fim do comando. O DELETE de eventos só passa pelo trigger append-only por causa da
- * exceção da 0067, que confere no banco que a locação venceu o prazo.
+ * exceção da 0068, que confere no banco que a locação venceu o prazo.
  */
 export async function apagarVistoriasDaLocacao(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<void> {
   for (const tabela of ['gestao_vistoria_eventos', 'gestao_vistoria_midias', 'gestao_vistorias', 'gestao_vistoria_ocorrencias']) {

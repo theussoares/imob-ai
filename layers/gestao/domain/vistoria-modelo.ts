@@ -285,7 +285,7 @@ export function linhasDosAdendos(original: LaudoVistoria, adendos: readonly Aden
  * `Infinity`) é recusada: deixar passar seria aceitar o vídeo de 10 minutos que a regra existe para barrar.
  */
 export const VIDEO_MAX_SEGUNDOS = 60
-/** Espelho do `file_size_limit` do bucket (0066) e de `TAMANHO_MAX_MIDIA` no servidor: barrar aqui evita levar à fila o que o servidor vai recusar. */
+/** Espelho do `file_size_limit` do bucket (0067) e de `TAMANHO_MAX_MIDIA` no servidor: barrar aqui evita levar à fila o que o servidor vai recusar. */
 export const MIDIA_MAX_BYTES = 50 * 1024 * 1024
 export const duracaoVideoOk = (segundos: number): boolean => Number.isFinite(segundos) && segundos >= 0 && segundos <= VIDEO_MAX_SEGUNDOS
 

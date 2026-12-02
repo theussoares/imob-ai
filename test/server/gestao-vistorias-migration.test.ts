@@ -3,11 +3,11 @@ import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
 /**
- * 0066: vistorias. Laudo, fotos de dentro de casa habitada e a prova de quem viu o quê — só a service
+ * 0067: vistorias. Laudo, fotos de dentro de casa habitada e a prova de quem viu o quê — só a service
  * role chega nestas tabelas e no bucket. Lido como texto, no padrão de `gestao-locacoes-migration`;
- * o `gestao-migration-guardrail` já varre RLS e revoke de toda `gestao_*`, aqui ficam as regras da 0066.
+ * o `gestao-migration-guardrail` já varre RLS e revoke de toda `gestao_*`, aqui ficam as regras da 0067.
  */
-const sql = readFileSync(join(process.cwd(), 'supabase', 'migrations', '0066_gestao_vistorias.sql'), 'utf8')
+const sql = readFileSync(join(process.cwd(), 'supabase', 'migrations', '0067_gestao_vistorias.sql'), 'utf8')
 const semComentario = sql.replace(/--.*$/gm, '')
 const comandos = semComentario
   .replace(/\$\$[\s\S]*?\$\$/g, '$$')
@@ -17,7 +17,7 @@ const tabela = (nome: string) => comandos.find((c) => c.startsWith(`create table
 
 const TABELAS = ['gestao_vistorias', 'gestao_vistoria_midias', 'gestao_vistoria_eventos', 'gestao_vistoria_ocorrencias']
 
-describe('migration 0066_gestao_vistorias', () => {
+describe('migration 0067_gestao_vistorias', () => {
   test('cria as quatro tabelas', () => {
     for (const t of TABELAS) expect(tabela(t), t).toBeDefined()
   })
@@ -82,7 +82,7 @@ describe('migration 0066_gestao_vistorias', () => {
   })
 
   test('rollback roda numa transação explícita: falhar no bucket não pode deixar as tabelas da prova apagadas', () => {
-    const rb = readFileSync(join(process.cwd(), 'supabase', 'migrations', 'rollback', '0066_rollback.sql'), 'utf8').replace(/--.*$/gm, '').trim().toLowerCase()
+    const rb = readFileSync(join(process.cwd(), 'supabase', 'migrations', 'rollback', '0067_rollback.sql'), 'utf8').replace(/--.*$/gm, '').trim().toLowerCase()
     expect(rb.startsWith('begin;')).toBe(true)
     expect(rb.endsWith('commit;')).toBe(true)
   })
