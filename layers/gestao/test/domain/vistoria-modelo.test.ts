@@ -1,0 +1,122 @@
+import { describe, expect, it } from 'vitest'
+import {
+  AMBIENTES_PADRAO,
+  OPCOES_ESTADO,
+  OPCOES_MATERIAL,
+  OPCOES_PINTURA,
+  laudoPadrao,
+  novoAmbiente,
+  numeracao,
+} from '../../domain/vistoria-modelo'
+import type { LaudoVistoria } from '../../domain/types'
+
+/** Gerador de id previsível: o modelo nunca inventa id sozinho, porque no campo ele vem do aparelho. */
+function contador(prefixo = 'id') {
+  let n = 0
+  return () => `${prefixo}${++n}`
+}
+
+describe('lista padrão de ambientes', () => {
+  it('segue a da Olmi, na ordem', () => {
+    expect(AMBIENTES_PADRAO.map((a) => a.nome)).toEqual([
+      'Sala',
+      'Cozinha',
+      'Banheiro',
+      'Corredor',
+      'Dormitório 1',
+      'Dormitório 2',
+      'Área de serviço / Quintal',
+      'Frente do imóvel',
+      'Medidores',
+    ])
+  })
+
+  it('medidores usam leitura, não material', () => {
+    const m = AMBIENTES_PADRAO.find((a) => a.nome === 'Medidores')!
+    expect(m.itens.map((i) => i.nome)).toEqual(['Água', 'Energia', 'Gás'])
+    expect(m.itens.every((i) => i.campos.includes('leitura') && !i.campos.includes('material'))).toBe(true)
+  })
+
+  it('chaves entregues é quantidade na frente do imóvel', () => {
+    const frente = AMBIENTES_PADRAO.find((a) => a.nome === 'Frente do imóvel')!
+    const chaves = frente.itens.find((i) => i.nome === 'Chaves entregues')!
+    expect(chaves.campos).toEqual(['quantidade'])
+  })
+
+  it('luminária e interruptores só têm estado e cor, sem material nem pintura', () => {
+    for (const a of AMBIENTES_PADRAO) {
+      for (const i of a.itens.filter((i) => /^Luminária|^Interruptores/.test(i.nome))) {
+        expect([...i.campos].sort()).toEqual(['cor', 'estado'])
+      }
+    }
+  })
+
+  it('todo item fora dos medidores e das chaves tem estado', () => {
+    // Sem estado o item não entra na comparação de saída, que é onde a vistoria vale dinheiro.
+    for (const a of AMBIENTES_PADRAO.filter((a) => a.nome !== 'Medidores')) {
+      for (const i of a.itens.filter((i) => i.nome !== 'Chaves entregues')) expect(i.campos).toContain('estado')
+    }
+  })
+})
+
+describe('laudo padrão e ambiente novo', () => {
+  it('laudo padrão tem os ambientes da lista, com id novo em cada ambiente e item e observação vazia', () => {
+    const laudo = laudoPadrao(contador())
+    expect(laudo.ambientes.map((a) => a.nome)).toEqual(AMBIENTES_PADRAO.map((a) => a.nome))
+    const ids = laudo.ambientes.flatMap((a) => [a.id, ...a.itens.map((i) => i.id)])
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(laudo.ambientes.flatMap((a) => a.itens).every((i) => i.observacao === '')).toBe(true)
+  })
+
+  it('laudo padrão não compartilha array com a lista padrão', () => {
+    const laudo = laudoPadrao(contador())
+    laudo.ambientes[0]!.itens[0]!.campos.push('leitura')
+    expect(AMBIENTES_PADRAO[0]!.itens[0]!.campos).not.toContain('leitura')
+  })
+
+  it('ambiente com nome da lista padrão nasce com os itens dela; nome livre nasce vazio', () => {
+    const gerar = contador()
+    expect(novoAmbiente('Dormitório 1', gerar).itens.length).toBeGreaterThan(0)
+    const livre = novoAmbiente('Escritório', gerar)
+    expect(livre.nome).toBe('Escritório')
+    expect(livre.itens).toEqual([])
+  })
+})
+
+describe('numeração', () => {
+  it('deriva da ordem e acompanha a remoção de um ambiente', () => {
+    const laudo: LaudoVistoria = {
+      ambientes: [
+        { id: 'sala', nome: 'Sala', itens: [{ id: 'porta', nome: 'Porta', campos: ['estado'], observacao: '' }] },
+        {
+          id: 'coz',
+          nome: 'Cozinha',
+          itens: [
+            { id: 'piso', nome: 'Piso', campos: ['estado'], observacao: '' },
+            { id: 'pia', nome: 'Pia', campos: ['estado'], observacao: '' },
+          ],
+        },
+      ],
+    }
+    const antes = numeracao(laudo)
+    expect(antes.get('sala')).toBe('1')
+    expect(antes.get('porta')).toBe('1.1')
+    expect(antes.get('coz')).toBe('2')
+    expect(antes.get('pia')).toBe('2.2')
+
+    const depois = numeracao({ ambientes: laudo.ambientes.slice(1) })
+    expect(depois.get('coz')).toBe('1')
+    expect(depois.get('piso')).toBe('1.1')
+    expect(depois.has('sala')).toBe(false)
+  })
+})
+
+describe('opções de escolha', () => {
+  it('valores não têm acento', () => {
+    for (const o of [...OPCOES_MATERIAL, ...OPCOES_PINTURA, ...OPCOES_ESTADO]) expect(o.valor).toMatch(/^[a-z_]+$/)
+  })
+
+  it('estado traz a escala da spec, do novo ao que não funciona', () => {
+    expect(OPCOES_ESTADO.map((o) => o.rotulo)).toEqual(['Novo', 'Bom', 'Regular', 'Ruim', 'Não funciona'])
+  })
+})

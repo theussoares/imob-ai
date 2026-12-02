@@ -242,6 +242,52 @@ export interface Vistoria {
   observacao: string
 }
 
+// ---- Vistorias (módulo, spec 2026-12-02) ------------------------------------
+// `Vistoria` acima é o legado da etapa 6 (só nomes de foto, no jsonb da locação). O módulo tem tabela
+// própria: o vistoriador grava sem tocar a linha da locação, que guarda valores e dados das partes.
+
+export type TipoVistoria = 'entrada' | 'saida'
+
+export type EstadoVistoria =
+  | 'rascunho'
+  | 'em_revisao'
+  | 'devolvida'
+  | 'publicada'
+  | 'aceita'
+  | 'contestada'
+  | 'aprovada_por_decurso'
+  | 'substituida'
+
+/** Campo que um item do laudo usa. Cada item diz os seus: luminária não tem material, medidor só tem leitura. */
+export type CampoItem = 'material' | 'pintura' | 'cor' | 'estado' | 'leitura' | 'quantidade'
+
+export interface ItemVistoria {
+  /** Gerado no aparelho e estável: mídia, contestação e comparação de saída apontam para ele. */
+  id: string
+  nome: string
+  campos: CampoItem[]
+  /** Só na saída: o item da entrada de onde este veio, para a comparação lado a lado. */
+  refEntradaId?: string
+  material?: string
+  pintura?: string
+  cor?: string
+  estado?: string
+  leitura?: number
+  quantidade?: number
+  observacao: string
+}
+
+export interface AmbienteVistoria {
+  id: string
+  nome: string
+  itens: ItemVistoria[]
+}
+
+/** Ordem = posição no array; a numeração «1.1» deriva dela e nunca é guardada. */
+export interface LaudoVistoria {
+  ambientes: AmbienteVistoria[]
+}
+
 export interface ContratoLocacao {
   valor: number
   /** 1..28: dia 29 a 31 não existe em todo mês. */
