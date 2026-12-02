@@ -4,6 +4,8 @@ import type { HeroImagePosition, Tenant, TenantSettingsInput } from '~~/shared/m
 import { sanitizeFooterLinks } from '~~/shared/utils/footer-links'
 import { sanitizeFooterPageOverrides } from '~~/shared/utils/footer-pages'
 import { sanitizeAboutContent } from '~~/shared/utils/about-content'
+import { sanitizeSeoPages } from '~~/shared/utils/seo-pages'
+import { sanitizeGoogleBusinessUrl, sanitizeOpeningHours } from '~~/shared/utils/opening-hours'
 
 type TenantRow = Database['public']['Tables']['tenants']['Row']
 type TenantUpdate = Database['public']['Tables']['tenants']['Update']
@@ -32,6 +34,7 @@ export const TENANT_PUBLIC_COLUMNS = [
   'latitude', 'longitude',
   'brand_primary', 'brand_accent', 'whatsapp_button_color', 'logo_url', 'favicon_url',
   'alternate_names', 'footer_text', 'footer_links', 'footer_pages', 'about_content',
+  'seo_pages', 'opening_hours', 'google_business_url',
 ] as const satisfies readonly (keyof TenantRow)[]
 
 export type TenantPublicRow = Pick<TenantRow, (typeof TENANT_PUBLIC_COLUMNS)[number]>
@@ -88,6 +91,11 @@ export function toTenantModel(row: TenantPublicRow): Tenant {
     // Mesma razão do footerLinks: saneia também na leitura, para uma linha
     // gravada antes do saneador existir (ou por SQL direto) não quebrar a página.
     aboutContent: sanitizeAboutContent(row.about_content),
+    // As três vão inteiras para o HTML e são jsonb/texto sem CHECK: saneia na
+    // leitura, como as de cima.
+    seoPages: sanitizeSeoPages(row.seo_pages),
+    openingHours: sanitizeOpeningHours(row.opening_hours),
+    googleBusinessUrl: sanitizeGoogleBusinessUrl(row.google_business_url),
     active: row.active,
   }
 }

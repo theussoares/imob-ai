@@ -15,8 +15,9 @@ import {
 } from "~~/shared/utils/category";
 import { qualifyingNeighborhoods } from "~~/shared/utils/neighborhood";
 import { realEstateAgentJsonLd } from "~~/shared/utils/tenant-jsonld";
-import { hubPath } from "~~/shared/utils/hub-local";
 import { loteDoCatalogo } from "~~/shared/utils/catalog-lote";
+import { resolveSeoText } from "~~/shared/utils/seo-pages";
+import { homeSeoPadrao } from "~~/shared/utils/seo-padrao";
 import {
   CATALOG_QUERY_KEYS,
   catalogFiltersFromQuery,
@@ -136,15 +137,7 @@ const catLinks = computed(() => {
       href: `/imoveis/${categorySlug(c)}`,
       label: `${categoryLabel(c)}${tenant.value?.city ? " em " + tenant.value.city : ""}`,
     }));
-  // O hub local vai primeiro: é a página que responde "imobiliária em <cidade>",
-  // e sem link daqui ela existiria sem que ninguém, nem o rastreador, chegasse
-  // a ela. Some sozinho para o tenant sem cidade (não há hub).
-  const hub = hubPath(tenant.value?.city);
-  return [
-    ...(hub ? [{ href: hub, label: `Imobiliária em ${tenant.value!.city!.trim()}` }] : []),
-    ...pretensoes,
-    ...tipos,
-  ];
+  return [...pretensoes, ...tipos];
 });
 
 // Bairros com inventário suficiente viram link aqui, pelo mesmo motivo das
@@ -162,10 +155,50 @@ function scrollToResults() {
   resultsEl.value?.scrollIntoView({ behavior: "smooth" });
 }
 
+// Sem texto próprio e sem cidade, o título e a descrição saem como sempre
+// saíram (heroTitle e o fallback do app.vue); com cidade, o padrão passa a ser
+// o do hub local, para a home também responder "imobiliária em <cidade>".
+const homeSeoCidade = computed(() =>
+  homeSeoPadrao(
+    { name: tenant.value?.name || "Imóveis", city: tenant.value?.city ?? null, state: tenant.value?.state ?? null },
+    list.value.length,
+  ),
+);
+const homeSeo = computed(() =>
+  resolveSeoText(
+    tenant.value?.seoPages?.home,
+    homeSeoCidade.value ?? {
+      title: tenant.value?.heroTitle || "Imóveis à venda e para alugar",
+      description:
+        tenant.value?.heroSubtitle ||
+        "Casas, apartamentos e terrenos à venda e para alugar. Fale direto com o corretor.",
+    },
+    list.value.length,
+  ),
+);
+
+// Título próprio já vem completo: o `titleTemplate` do app.vue acrescentaria a
+// marca de novo. `'%s'` no nível da página sobrepõe o do app (unhead resolve
+// pelo mais específico); `undefined` deixa o do app valer.
+useHead(() => ({ titleTemplate: homeSeo.value.titleProprio ? "%s" : undefined }));
+
+// O `titleTemplate` do app.vue não se aplica ao og:title, então a marca entra à
+// mão, como nas listagens (` · <marca>`). Só o título próprio do tenant vai
+// como foi escrito: ele já decide se leva marca. Sem cidade o título padrão
+// segue o texto legado "<marca> · Imóveis à venda e para alugar".
 useSeoMeta({
-  title: () => tenant.value?.heroTitle || "Imóveis à venda e para alugar",
+  title: () => homeSeo.value.title,
+  description: () => homeSeo.value.description,
   ogTitle: () =>
-    `${tenant.value?.name || "Imóveis"} · Imóveis à venda e para alugar`,
+    homeSeo.value.titleProprio
+      ? homeSeo.value.title
+      : homeSeoCidade.value
+        ? `${homeSeo.value.title}${tenant.value?.name ? " · " + tenant.value.name : ""}`
+        : `${tenant.value?.name || "Imóveis"} · Imóveis à venda e para alugar`,
+  ogDescription: () =>
+    homeSeoCidade.value || tenant.value?.seoPages?.home?.description
+      ? homeSeo.value.description
+      : tenant.value?.heroSubtitle || "Encontre o imóvel certo e fale direto com o corretor.",
 });
 
 // O app.vue já define um card padrão para toda página, mas ali a versão (`?v=`)
@@ -213,7 +246,7 @@ useHead(() => ({
           <PropertySearch :filters="filters" @search="scrollToResults" />
         </div>
     <HomeDestaques v-if="filters.purpose === 'venda'" :properties="list" purpose="venda" />
-    <LazyHomeDestaques v-if="filters.purpose === 'aluguel'"ßß :properties="list" purpose="aluguel" />
+    <LazyHomeDestaques v-if="filters.purpose === 'aluguel'" :properties="list" purpose="aluguel" />
 
     <div ref="resultsEl" class="wrap">
       <div class="res-head">
@@ -304,6 +337,9 @@ useHead(() => ({
           />
         </div>
       </div>
+      <!-- Fora da cadeia v-if/v-else-if acima: ali o botão e o estado vazio são
+           alternativos, e os links dependem só de haver ocultos. -->
+      <CatalogoLinksRestantes :itens="lote.ocultos" />
 
       <!--
         Depois da lista, e como links de TEXTO: antes eram duas fileiras de

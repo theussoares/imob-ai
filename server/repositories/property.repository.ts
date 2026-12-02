@@ -1,12 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~~/shared/types/database.types'
-import type { Property, PropertyCard, PropertyInput, PropertyStatus } from '~~/shared/models/property'
+import type { Property, PropertyCard, PropertyEncerrado, PropertyInput, PropertyStatus } from '~~/shared/models/property'
 import type { Broker, PublicBroker } from '~~/shared/models/broker'
 import type { ImovelPortal } from '~~/shared/models/portal-gestao'
 import {
   toPropertyModel,
   toPropertyAdminModel,
   toPropertyCardModel,
+  toPropertyEncerrado,
   toPropertyRow,
   type PublicPropertyRow,
   type PropertyImageFields,
@@ -279,6 +280,47 @@ export async function getPropertyByCodeWithCaptador(
   if (!broker_id) return model
 
   return { ...model, capturedBy: await fetchPublicCaptador(client, tenantId, broker_id) }
+}
+
+/**
+ * Imóvel vendido, alugado ou em rascunho, para a página que responde 410.
+ *
+ * Lista de colunas à mão (nada de `select('*')`): a leitura é pública e pela
+ * service_role, então só a lista barra `location`, `owner_*` e afins.
+ * `referencia` é de uso interno do endpoint (escolher semelhantes): `price`
+ * não pode ir para a resposta, e quem chama não deve espalhá-la no payload.
+ */
+export async function getPropertyEncerradoByCode(
+  client: Client,
+  tenantId: string,
+  code: string,
+): Promise<{
+  imovel: PropertyEncerrado
+  referencia: Pick<PropertyCard, 'code' | 'purpose' | 'type' | 'neighborhood' | 'price'>
+} | null> {
+  // `%` e `_` são curingas no ilike: sem escapar, /casa-3-quartos-centro/% casaria com tudo.
+  const safeCode = code.replace(/[\\%_]/g, '\\$&')
+  const { data, error } = await client
+    .from('properties')
+    .select('code, status, purpose, type, bedrooms, neighborhood, city, price')
+    .eq('tenant_id', tenantId)
+    .in('status', ['sold', 'rented', 'draft'])
+    .ilike('code', safeCode)
+    .limit(1)
+  if (error) throw error
+  const row = data?.[0]
+  if (!row) return null
+  const imovel = toPropertyEncerrado(row)
+  return {
+    imovel,
+    referencia: {
+      code: row.code,
+      purpose: row.purpose,
+      type: row.type,
+      neighborhood: imovel.neighborhood,
+      price: Number(row.price),
+    },
+  }
 }
 
 /**

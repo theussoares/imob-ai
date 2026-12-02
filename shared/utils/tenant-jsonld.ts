@@ -1,4 +1,5 @@
 import type { Tenant } from '~~/shared/models/tenant'
+import type { DiaDaSemana } from '~~/shared/utils/opening-hours'
 import { googleMapsLink, hasStructuredAddress, tenantCoordinates } from '~~/shared/utils/address'
 
 type CamposDaImobiliaria = Pick<
@@ -18,7 +19,21 @@ type CamposDaImobiliaria = Pick<
   | 'addressZip'
   | 'latitude'
   | 'longitude'
+  | 'openingHours'
+  | 'googleBusinessUrl'
 >
+
+// O schema.org pede a URL completa do dia (`https://schema.org/Monday`); a
+// sigla de duas letras do cadastro não é o que o vocabulário documenta.
+const DIA_SCHEMA: Record<DiaDaSemana, string> = {
+  Mo: 'https://schema.org/Monday',
+  Tu: 'https://schema.org/Tuesday',
+  We: 'https://schema.org/Wednesday',
+  Th: 'https://schema.org/Thursday',
+  Fr: 'https://schema.org/Friday',
+  Sa: 'https://schema.org/Saturday',
+  Su: 'https://schema.org/Sunday',
+}
 
 /**
  * A imobiliária como `RealEstateAgent` do schema.org.
@@ -34,7 +49,9 @@ type CamposDaImobiliaria = Pick<
  */
 export function realEstateAgentJsonLd(t: CamposDaImobiliaria, origin: string) {
   const coords = tenantCoordinates(t)
-  const sameAs = [t.instagram].filter(Boolean) as string[]
+  // Perfil do Google depois do Instagram: é o que liga a entidade do site ao
+  // cartão da empresa no buscador.
+  const sameAs = [t.instagram, t.googleBusinessUrl].filter(Boolean) as string[]
   return {
     '@type': 'RealEstateAgent',
     '@id': origin,
@@ -74,6 +91,14 @@ export function realEstateAgentJsonLd(t: CamposDaImobiliaria, origin: string) {
     // Só com coordenadas ou endereço estruturado: link de mapa para "Três Lagoas"
     // apontaria para o centro da cidade, não para a imobiliária.
     hasMap: coords || hasStructuredAddress(t) ? (googleMapsLink(t) ?? undefined) : undefined,
+    openingHoursSpecification: t.openingHours?.length
+      ? t.openingHours.map((h) => ({
+          '@type': 'OpeningHoursSpecification',
+          dayOfWeek: h.days.map((d) => DIA_SCHEMA[d]),
+          opens: h.opens,
+          closes: h.closes,
+        }))
+      : undefined,
     geo: coords ? { '@type': 'GeoCoordinates', latitude: coords.lat, longitude: coords.lng } : undefined,
   }
 }

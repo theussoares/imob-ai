@@ -3,9 +3,9 @@ import { buildLlmsTxt } from '~~/server/utils/markdown'
 import type { Tenant } from '~~/shared/models/tenant'
 
 /**
- * O hub só ajuda se o rastreador o encontra: sitemap e llms.txt precisam
- * listá-lo — e só quando a rota responde 200. URL no sitemap que dá 404 é
- * pedir indexação do que não existe.
+ * A página /imobiliaria-<cidade> saiu (301 para a home): sitemap e llms.txt não
+ * podem mais listá-la. URL que redireciona no sitemap é pedir indexação do que
+ * não vai ser indexado.
  */
 
 afterEach(() => {
@@ -28,24 +28,15 @@ async function sitemap(city: string | null) {
 }
 
 describe('sitemap', () => {
-  test('com cidade: o hub entra, no caminho que a rota aceita', async () => {
-    expect(await sitemap('Três Lagoas')).toContain('<loc>https://olmi.com.br/imobiliaria-tres-lagoas</loc>')
-  })
-
-  test('sem cidade: não há hub, então nada de URL que dá 404', async () => {
-    expect(await sitemap(null)).not.toContain('imobiliaria-')
-    expect(await sitemap('  ')).not.toContain('imobiliaria-')
+  test('com cidade, a página da cidade não entra', async () => {
+    expect(await sitemap('Três Lagoas')).not.toContain('imobiliaria-')
   })
 })
 
 describe('llms.txt', () => {
   const tenant = { name: 'OLMI', city: 'Três Lagoas', state: 'MS', heroSubtitle: null, tagline: null } as unknown as Tenant
 
-  test('lista o hub entre os recursos', () => {
-    expect(buildLlmsTxt(tenant, [], 'https://olmi.com.br')).toContain('(https://olmi.com.br/imobiliaria-tres-lagoas)')
-  })
-
-  test('sem cidade, não lista', () => {
-    expect(buildLlmsTxt({ ...tenant, city: null } as unknown as Tenant, [], 'https://x.com')).not.toContain('imobiliaria-')
+  test('com cidade, não lista a página da cidade', () => {
+    expect(buildLlmsTxt(tenant, [], 'https://olmi.com.br')).not.toContain('imobiliaria-')
   })
 })

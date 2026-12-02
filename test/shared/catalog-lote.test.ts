@@ -90,4 +90,18 @@ describe('loteDoCatalogo', () => {
     // não ficou em 10.
     for (const colunas of [1, 2, 3]) expect(CARDS_POR_LOTE % colunas).toBe(0)
   })
+
+  test('ocultos são os itens fora do lote, na mesma ordem', () => {
+    // O Search Console acusou 18 páginas "detectadas, mas não indexadas": só os
+    // visíveis viravam <a>, e o resto só existia no payload. Quem renderiza os
+    // links dos ocultos depende desta ordem e desta contagem.
+    const r = loteDoCatalogo(lista(30), 1)
+    expect(r.ocultos).toHaveLength(18)
+    expect(r.ocultos[0]).toBe(CARDS_POR_LOTE)
+    expect([...r.visiveis, ...r.ocultos]).toEqual(lista(30))
+  })
+
+  test('ocultos fica vazio quando o lote já cobre a lista', () => {
+    expect(loteDoCatalogo(lista(30), 3).ocultos).toEqual([])
+  })
 })

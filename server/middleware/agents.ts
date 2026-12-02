@@ -42,7 +42,7 @@ export default defineEventHandler(async (event) => {
   if (isProperty) {
     const code = decodeURIComponent(path.slice(path.lastIndexOf('/') + 1))
     const property = list.find((p) => p.code.toLowerCase() === code.toLowerCase())
-    if (!property) return // deixa o fluxo normal responder (404)
+    if (!property) return // deixa o fluxo normal responder (404, ou 410 se o imóvel foi vendido, alugado ou é rascunho)
     md = propertyMarkdown(tenant, property, origin)
   } else {
     md = tenantCatalogMarkdown(tenant, list, origin)

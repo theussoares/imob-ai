@@ -1,42 +1,12 @@
-import { slugify } from './property-url'
-
 /**
- * Hub local: /imobiliaria-<cidade>, a página que responde "imobiliária em
- * <cidade>" (plano de SEO local, 08/10).
+ * Textos de "Imobiliária em <cidade>" que a home usa como título e descrição
+ * padrão (`seo-padrao.ts`).
  *
- * A URL sai de `tenant.city`, nunca de um texto fixo: a plataforma serve várias
- * imobiliárias, e a de outra cidade ganha o próprio hub sem mexer em código.
- *
- * `city` é texto livre digitado no cadastro, então o segmento vem de `slugify`
- * (o mesmo normalizador da URL do imóvel): "Três Lagoas", "Tres Lagoas " e "TRÊS
- * LAGOAS" dão o mesmo `tres-lagoas`. Sem cidade não há hub — e a rota responde
- * 404 em vez de publicar uma página "Imobiliária em " sem lugar nenhum.
+ * A página própria /imobiliaria-<cidade> saiu: ela e a home disputavam a mesma
+ * busca no Google e a home rendia mais, então a URL virou 301 para `/`. Os
+ * helpers ficaram porque o termo continua valendo, agora no title da home; o
+ * caminho, o slug e a checagem de rota foram embora com a página.
  */
-
-export const HUB_PREFIXO = 'imobiliaria-'
-
-/** Segmento da cidade, ou `null` quando o tenant não tem cidade utilizável. */
-export function hubCidadeSlug(city: string | null | undefined): string | null {
-  const slug = slugify(city || '')
-  return slug || null
-}
-
-/** Caminho do hub, ou `null` quando o tenant não tem cidade. */
-export function hubPath(city: string | null | undefined): string | null {
-  const slug = hubCidadeSlug(city)
-  return slug ? `/${HUB_PREFIXO}${slug}` : null
-}
-
-/**
- * O parâmetro da rota é o hub deste tenant?
- *
- * Só a cidade DELE vale: `/imobiliaria-qualquer-coisa` não pode responder 200
- * com a mesma página, senão cada URL inventada vira conteúdo duplicado indexável.
- */
-export function hubCorresponde(city: string | null | undefined, parametro: string): boolean {
-  const slug = hubCidadeSlug(city)
-  return !!slug && slug === parametro
-}
 
 /**
  * A marca, sem o complemento de SEO que muita imobiliária já põe no nome: o da

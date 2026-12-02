@@ -11,6 +11,8 @@ import {
 import { loteDoCatalogo } from '~~/shared/utils/catalog-lote'
 import { seekingTypeFor } from '~~/shared/models/lead'
 import { allNeighborhoods } from '~~/shared/utils/neighborhood'
+import { resolveSeoText } from '~~/shared/utils/seo-pages'
+import { listagemSeoTitulo } from '~~/shared/utils/seo-padrao'
 
 const route = useRoute()
 const tenant = useTenant()
@@ -99,12 +101,30 @@ const neighborhoods = computed(() => allNeighborhoods(inCategory.value))
 
 const canonical = `${url.origin}/imoveis/${slug}`
 
+// Padrão: título com cidade/UF (a busca local) e a descrição de sempre; o
+// `heading` segue sendo o H1 e o texto das trilhas.
+const seo = computed(() =>
+  resolveSeoText(
+    tenant.value?.seoPages?.[slug],
+    {
+      title: listagemSeoTitulo(categoryLabel(category), tenant.value?.city ?? null, tenant.value?.state ?? null),
+      description:
+        `${heading.value}: ${inCategory.value.length} ${inCategory.value.length === 1 ? 'opção' : 'opções'} disponíveis` +
+        `${tenant.value?.name ? ' na ' + tenant.value.name : ''}. Veja fotos, valores e fale direto com o corretor.`,
+      h1: heading.value,
+    },
+    inCategory.value.length,
+  ),
+)
+
+// Título próprio já vem completo: sem isto o titleTemplate do app.vue repetiria a marca.
+useHead(() => ({ titleTemplate: seo.value.titleProprio ? '%s' : undefined }))
+
 useSeoMeta({
-  title: () => heading.value,
-  description: () =>
-    `${heading.value}: ${inCategory.value.length} ${inCategory.value.length === 1 ? 'opção' : 'opções'} disponíveis` +
-    `${tenant.value?.name ? ' na ' + tenant.value.name : ''}. Veja fotos, valores e fale direto com o corretor.`,
-  ogTitle: () => `${heading.value}${tenant.value?.name ? ' · ' + tenant.value.name : ''}`,
+  title: () => seo.value.title,
+  description: () => seo.value.description,
+  ogTitle: () =>
+    `${seo.value.title}${!seo.value.titleProprio && tenant.value?.name ? ' · ' + tenant.value.name : ''}`,
   ogType: 'website',
 })
 
@@ -166,8 +186,11 @@ useHead(() => ({
         <span aria-current="page">{{ heading }}</span>
       </nav>
 
-      <h1>{{ heading }}</h1>
-      <p class="cat-intro">
+      <h1>{{ seo.h1 }}</h1>
+      <template v-if="seo.intro.length">
+        <p v-for="(par, i) in seo.intro" :key="i" class="cat-intro">{{ par }}</p>
+      </template>
+      <p v-else class="cat-intro">
         {{ inCategory.length }}
         {{ inCategory.length === 1 ? 'imóvel disponível' : 'imóveis disponíveis' }}
         <template v-if="tenant?.name">na {{ tenant.name }}</template
@@ -249,6 +272,7 @@ useHead(() => ({
             Mostrando {{ lote.visiveis.length }} de {{ filtered.length }}
           </p>
         </div>
+        <CatalogoLinksRestantes :itens="lote.ocultos" />
       </template>
       <div v-else class="cat-vazio">
         <p>

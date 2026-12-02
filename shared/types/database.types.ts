@@ -1842,6 +1842,7 @@ export type Database = {
           footer_links: Json
           footer_pages: Json
           footer_text: string | null
+          google_business_url: string | null
           header_style: string
           hero_cta_href: string | null
           hero_cta_label: string | null
@@ -1856,8 +1857,10 @@ export type Database = {
           logo_url: string | null
           longitude: number | null
           name: string
+          opening_hours: Json
           phone: string | null
           portal_enabled: boolean
+          seo_pages: Json
           site_theme: string
           slug: string
           state: string | null
@@ -1889,6 +1892,7 @@ export type Database = {
           footer_links?: Json
           footer_pages?: Json
           footer_text?: string | null
+          google_business_url?: string | null
           header_style?: string
           hero_cta_href?: string | null
           hero_cta_label?: string | null
@@ -1903,8 +1907,10 @@ export type Database = {
           logo_url?: string | null
           longitude?: number | null
           name: string
+          opening_hours?: Json
           phone?: string | null
           portal_enabled?: boolean
+          seo_pages?: Json
           site_theme?: string
           slug: string
           state?: string | null
@@ -1936,6 +1942,7 @@ export type Database = {
           footer_links?: Json
           footer_pages?: Json
           footer_text?: string | null
+          google_business_url?: string | null
           header_style?: string
           hero_cta_href?: string | null
           hero_cta_label?: string | null
@@ -1950,8 +1957,10 @@ export type Database = {
           logo_url?: string | null
           longitude?: number | null
           name?: string
+          opening_hours?: Json
           phone?: string | null
           portal_enabled?: boolean
+          seo_pages?: Json
           site_theme?: string
           slug?: string
           state?: string | null

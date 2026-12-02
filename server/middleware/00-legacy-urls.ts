@@ -9,7 +9,9 @@ import { legacyRedirectFor } from '~~/server/utils/legacy-urls'
 export default defineEventHandler(async (event) => {
   if (event.method !== 'GET') return
   const path = (event.path || '').split('?')[0] || '/'
-  if (!path.startsWith('/imovel/') && path !== '/') return
+  const imovelLegado = path.startsWith('/imovel/')
+  const cidadeLegada = path.startsWith('/imobiliaria-')
+  if (!imovelLegado && !cidadeLegada && path !== '/') return
 
   // Sem tenant não há para onde redirecionar: domínio-raiz da plataforma ou
   // host desconhecido caem aqui. Comparar host com platformDomain (via
@@ -24,7 +26,7 @@ export default defineEventHandler(async (event) => {
   // A lista ativa do tenant já está cacheada — é o mesmo cache que o agents.ts
   // usa —, então resolver o código aqui não custa consulta extra.
   let lista: PropertyUrlFields[] = []
-  if (path.startsWith('/imovel/')) {
+  if (imovelLegado) {
     lista = await cached(tenantCacheKey(tenant.id, 'properties:active'), () =>
       listActiveProperties(publicSupabase(), tenant.id),
     )
