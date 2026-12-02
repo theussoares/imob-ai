@@ -6,6 +6,12 @@ import { configuracoesPadrao, encargosDaConfig } from '../domain/configuracoes.t
 import { documentosLocacaoSeed, locacoesSeed } from '../domain/locacao-seed.ts'
 import { paraPapel, resumoParaPortal } from '../../../server/mappers/portal-locacao.mapper.ts'
 import type { DocumentoPortal, LocacaoInquilino, LocacaoPortal, PapelPortal, ResumoLocacaoPortal } from '../../../shared/models/portal-gestao.ts'
+import type { MidiaVistoria } from '../domain/types.ts'
+import { vistoriasDoPortalDemo, type VistoriaSemeada } from '../domain/vistoria-demo.ts'
+import { transicionar, type AtorVistoria } from '../domain/vistoria-estados.ts'
+import { laudoVigente } from '../domain/vistoria-laudo.ts'
+import { resumoVistoriaParaPortal, vistoriaParaPortal } from '../../../server/mappers/portal-vistoria.mapper.ts'
+import { MAX_FOTOS_POR_ITEM, type OcorrenciaPortal, type ResumoVistoriaPortal, type VistoriaPortal } from '../../../shared/models/portal-vistoria.ts'
 
 /**
  * Dados da Área do Cliente em modo demonstração (`pnpm dev:gestao`), para ver as telas sem banco.
@@ -24,6 +30,8 @@ import type { DocumentoPortal, LocacaoInquilino, LocacaoPortal, PapelPortal, Res
 export const BASE_PORTAL_DEMO = '/api/gestao/portal-demo'
 /** Todo download da demonstração entrega o mesmo PDF: o que se valida é o caminho até ele, não o conteúdo. */
 export const URL_ARQUIVO_DEMO = `${BASE_PORTAL_DEMO}/arquivo.pdf`
+/** Toda foto de vistoria da demonstração: um `<img>` não abre o PDF acima, e a tela mostraria imagem quebrada. */
+export const URL_FOTO_DEMO = `${BASE_PORTAL_DEMO}/foto.svg`
 
 const ATIVA = 'L-2026-0001'
 const ENCERRADA = 'L-2026-0002'
@@ -145,6 +153,167 @@ export function comprovanteDemo(
   )
   return l ? (recortar(l, 'inquilino', hoje) as LocacaoInquilino) : null
 }
+
+// ---- Vistorias --------------------------------------------------------------------------------------------------
+
+/** Quem responde na demonstração. O id entra no recorte: a foto de contestação só volta para quem a enviou. */
+const PORTAL_USER = 'portal-demo'
+const INQUILINO: AtorVistoria = { tipo: 'inquilino', portalUserId: PORTAL_USER }
+
+/**
+ * As vistorias da locação ativa, recalculadas a cada pedido. Os ids saem de um contador e não de
+ * `crypto.randomUUID()`: sem estado no servidor, a lista e o detalhe são dois pedidos que precisam chegar ao
+ * mesmo id. E têm formato de uuid porque o servidor real recusa outro (`ehUuid`) antes de procurar.
+ */
+function semente(agora: Date): VistoriaSemeada[] {
+  const l = locacoes(hojeISO(agora)).find((x) => x.id === ATIVA)
+  if (!l) return []
+  let n = 0
+  const gerarId = () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`
+  return vistoriasDoPortalDemo(l, agora, gerarId, { id: 'demo-imobiliaria', nome: 'Imobiliária' })
+}
+
+/**
+ * Duas fotos de item na saída, que o seed do painel não tem (o laudo do demo é só texto). Sem elas, a galeria do
+ * laudo e o «ver foto» da comparação nunca apareceriam na demonstração.
+ */
+function fotosDoLaudo(r: VistoriaSemeada): MidiaVistoria[] {
+  if (r.vistoria.tipo !== 'saida') return []
+  const itens = r.vistoria.laudo.ambientes.flatMap((a) => a.itens).filter((i) => i.observacao)
+  return itens.slice(0, 2).map((i, k) => midiaDemo(`00000000-0000-4000-9000-${String(k + 1).padStart(12, '0')}`, r.vistoria, 'item', i.id, { tipo: 'membro', id: 'demo-imobiliaria' }))
+}
+
+function midiaDemo(id: string, v: VistoriaSemeada['vistoria'], alvoTipo: MidiaVistoria['alvoTipo'], alvoId: string, enviadoPor: MidiaVistoria['enviadoPor']): MidiaVistoria {
+  return {
+    id,
+    vistoriaId: v.id,
+    locacaoId: v.locacaoId,
+    alvoTipo,
+    alvoId,
+    tipo: 'foto',
+    storagePath: '',
+    mime: 'image/jpeg',
+    tamanho: 1,
+    sha256: null,
+    capturadaEm: v.publicadaEm,
+    recebidaEm: v.publicadaEm,
+    enviadoPor,
+    confirmada: true,
+  }
+}
+
+/** O vínculo do cliente, ou `null` (404). O papel aqui é o da query, como no servidor real. */
+const vinculo = (id: string, papel: unknown) => VINCULOS.find((v) => v.locacaoId === id && v.papel === papel) ?? null
+
+function montar(r: VistoriaSemeada, papel: 'inquilino' | 'proprietario', agora: Date, extras: MidiaVistoria[] = []): VistoriaPortal {
+  const v = r.vistoria
+  const entrada = v.tipo === 'saida' ? semente(agora).find((x) => x.vistoria.id === v.entradaId)?.vistoria : undefined
+  return vistoriaParaPortal(v, papel, {
+    endereco: locacoes(hojeISO(agora)).find((l) => l.id === v.locacaoId)?.imovel ?? '',
+    entrada: entrada ? laudoVigente(entrada.laudo, entrada.adendos) : undefined,
+    midias: [...fotosDoLaudo(r), ...extras],
+    eventos: r.eventos,
+    portalUserId: PORTAL_USER,
+    podeResponder: papel === 'inquilino' && transicionar(v, 'aceitar', INQUILINO, agora).ok,
+    agora,
+  })
+}
+
+/** Mesmo recorte de `listarVistoriasPortal`: fiador recebe lista vazia, e só o que foi publicado aparece. */
+export function vistoriasDemo(id: string, papel: unknown, agora = new Date()): ResumoVistoriaPortal[] | null {
+  const vin = vinculo(id, papel)
+  if (!vin) return null
+  if (vin.papel === 'fiador') return []
+  return semente(agora)
+    .map((r) => r.vistoria)
+    .filter((v) => v.locacaoId === id && v.publicadaEm)
+    .sort((a, b) => (b.publicadaEm ?? '').localeCompare(a.publicadaEm ?? ''))
+    .map((v) => resumoVistoriaParaPortal(v, agora))
+}
+
+function achar(id: string, papel: unknown, vistoriaId: string, agora: Date): { r: VistoriaSemeada; papel: 'inquilino' | 'proprietario' } | null {
+  const vin = vinculo(id, papel)
+  if (!vin || vin.papel === 'fiador') return null
+  const r = semente(agora).find((x) => x.vistoria.id === vistoriaId && x.vistoria.locacaoId === id && x.vistoria.publicadaEm)
+  return r ? { r, papel: vin.papel } : null
+}
+
+export function vistoriaDemo(id: string, papel: unknown, vistoriaId: string, agora = new Date()): VistoriaPortal | null {
+  const a = achar(id, papel, vistoriaId, agora)
+  return a ? montar(a.r, a.papel, agora) : null
+}
+
+/** A foto existe nesta vistoria (laudo da saída, ou o da entrada que ela compara)? */
+export function fotoDaVistoriaDemo(id: string, papel: unknown, vistoriaId: string, midiaId: string, agora = new Date()): boolean {
+  const a = achar(id, papel, vistoriaId, agora)
+  // A foto de contestação recém-enviada não está em lugar nenhum (sem estado): o id com formato de uuid basta.
+  return !!a && /^[0-9a-f-]{36}$/.test(midiaId)
+}
+
+export type RespostaDemo = { ok: true; vistoria: VistoriaPortal } | { ok: false; status: number; erro: string }
+
+const recusa = (erro: string, status = 422): RespostaDemo => ({ ok: false, status, erro })
+
+/**
+ * Aceite e contestação com a MESMA máquina de estados do servidor (`transicionar`) e as mesmas recusas de corpo
+ * da contestação. A resposta é a vistoria já respondida; recarregar volta ao seed, como o resto da demonstração.
+ * O que o servidor confere a mais na foto anexada (dono, alvo, confirmação) depende do banco e fica de fora:
+ * aqui ela entra como foto confirmada do próprio inquilino, para a tela mostrar a prova anexada.
+ */
+export function responderVistoriaDemo(id: string, vistoriaId: string, acao: 'aceitar' | 'contestar', corpo: unknown, agora = new Date()): RespostaDemo {
+  const a = achar(id, 'inquilino', vistoriaId, agora)
+  if (!a) return recusa('Locação não encontrada.', 404)
+  const t = transicionar(a.r.vistoria, acao, INQUILINO, agora)
+  if (!t.ok) return recusa(t.erro, t.status)
+  const r: VistoriaSemeada = { ...a.r, vistoria: { ...a.r.vistoria, ...t.ciclo }, eventos: [...a.r.eventos] }
+  const evento = (tipo: string, dados: Record<string, unknown> = {}) =>
+    r.eventos.push({ id: `demo-${tipo}`, vistoriaId, locacaoId: id, tipo, ator: { tipo: 'portal_user', id: PORTAL_USER, nome: 'Cliente da demonstração' }, dados, criadoEm: agora.toISOString() })
+  if (acao === 'aceitar') {
+    evento('aceita')
+    return { ok: true, vistoria: montar(r, 'inquilino', agora) }
+  }
+
+  const itens = (corpo as { itens?: unknown } | null)?.itens
+  if (!Array.isArray(itens) || !itens.length) return recusa('Escolha ao menos um item para contestar.')
+  const doLaudo = new Set(laudoVigente(r.vistoria.laudo, r.vistoria.adendos).ambientes.flatMap((x) => x.itens.map((i) => i.id)))
+  const lidos: { itemId: string; texto: string; midiaIds: string[] }[] = []
+  for (const i of itens as { itemId?: unknown; texto?: unknown; midiaIds?: unknown }[]) {
+    const texto = typeof i.texto === 'string' ? i.texto.trim() : ''
+    if (!texto) return recusa('Descreva o que você contesta em cada item.')
+    if (typeof i.itemId !== 'string' || !doLaudo.has(i.itemId)) return recusa('Um dos itens não está no laudo.')
+    const midiaIds = Array.isArray(i.midiaIds) ? i.midiaIds.filter((m): m is string => typeof m === 'string') : []
+    if (midiaIds.length > MAX_FOTOS_POR_ITEM) return recusa(`Até ${MAX_FOTOS_POR_ITEM} fotos por item.`)
+    lidos.push({ itemId: i.itemId, texto, midiaIds })
+  }
+  if (new Set(lidos.map((i) => i.itemId)).size !== lidos.length) return recusa('Cada item aparece uma vez só na contestação.')
+  evento('contestada', { itens: lidos })
+  const anexadas = lidos.flatMap((i) => i.midiaIds.map((m) => midiaDemo(m, r.vistoria, 'contestacao', i.itemId, { tipo: 'portal_user', id: PORTAL_USER })))
+  return { ok: true, vistoria: montar(r, 'inquilino', agora, anexadas) }
+}
+
+/** Problemas no imóvel: só do inquilino, como no servidor. Um relato antigo, já visto, para a lista não abrir vazia. */
+export function ocorrenciasDemo(id: string, agora = new Date()): OcorrenciaPortal[] | null {
+  if (!vinculo(id, 'inquilino')) return null
+  const dias = (n: number) => new Date(agora.getTime() - n * 24 * 60 * 60 * 1000).toISOString()
+  return [{ id: '00000000-0000-4000-a000-000000000001', texto: 'A descarga do banheiro fica correndo depois de dar descarga.', criadaEm: dias(20), vistaEm: dias(19), fotos: 1 }]
+}
+
+export function relatarOcorrenciaDemo(id: string, corpo: unknown, agora = new Date()): { ok: true; ocorrencia: OcorrenciaPortal } | { ok: false; status: number; erro: string } {
+  if (!vinculo(id, 'inquilino')) return { ok: false, status: 404, erro: 'Locação não encontrada.' }
+  const t = (corpo as { texto?: unknown } | null)?.texto
+  const texto = typeof t === 'string' ? t.trim() : ''
+  if (!texto) return { ok: false, status: 422, erro: 'Descreva o problema.' }
+  // O relato novo some ao recarregar a lista (sem estado): a tela mostra o aviso de enviado, e a lista volta ao seed.
+  return { ok: true, ocorrencia: { id: '00000000-0000-4000-a000-000000000002', texto, criadaEm: agora.toISOString(), vistaEm: null, fotos: 0 } }
+}
+
+/** Placeholder de foto: um SVG com o texto, para a tela não mostrar imagem quebrada nem foto de alguém. */
+export const FOTO_DEMO = [
+  '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">',
+  '<rect width="640" height="480" fill="#d9d6cf"/>',
+  '<text x="320" y="248" font-family="sans-serif" font-size="28" text-anchor="middle" fill="#55524c">Foto de demonstração</text>',
+  '</svg>',
+].join('')
 
 /** O menor PDF válido que um navegador abre: uma página com uma linha de texto. */
 export const PDF_DEMO = [

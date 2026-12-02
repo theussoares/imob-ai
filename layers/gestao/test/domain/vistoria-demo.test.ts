@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { locacoesSeed } from '../../domain/locacao-seed'
-import { vistoriasDoDemo } from '../../domain/vistoria-demo'
-import { estadoEfetivo } from '../../domain/vistoria-estados'
-import { laudoVigente } from '../../domain/vistoria-laudo'
+import { vistoriasDoDemo, vistoriasDoPortalDemo } from '../../domain/vistoria-demo'
+import { estadoEfetivo, eventosDoCiclo, transicionar } from '../../domain/vistoria-estados'
+import { compararLaudos, laudoVigente } from '../../domain/vistoria-laudo'
 import { contestacaoDoCiclo, inquilinoAbriu } from '../../domain/vistoria-respostas'
 import { progressoDoAmbiente } from '../../domain/vistoria-modelo'
 
@@ -66,5 +66,61 @@ describe('vistorias semeadas no demo', () => {
   it('sem locação em andamento não semeia nada', () => {
     const encerradas = locacoesSeed('2026-12-02').filter((l) => l.status === 'Encerrada')
     expect(vistoriasDoDemo(encerradas, agora, gerarId, membro)).toEqual([])
+  })
+})
+
+/**
+ * O cenário da Área do Cliente é outro: o cliente da demonstração só tem vínculo com a locação ativa, e as telas
+ * que nunca tinham sido vistas (aceite, contestação, «O laudo foi corrigido», comparação) pedem nela uma vistoria
+ * publicada de prazo aberto e uma entrada que já passou por adendo. Um rascunho não aparece no portal.
+ */
+describe('vistorias semeadas na Área do Cliente da demonstração', () => {
+  const ativa = () => locacoesSeed('2026-12-02').find((l) => l.status === 'Ativa')!
+  const portal = () => vistoriasDoPortalDemo(ativa(), agora, gerarId, membro)
+  const inquilino = { tipo: 'inquilino' as const, portalUserId: 'portal-demo' }
+
+  it('a entrada foi contestada, corrigida por adendo e aceita depois da correção', () => {
+    const e = portal().find((r) => r.vistoria.tipo === 'entrada')!
+    expect(estadoEfetivo(e.vistoria, agora)).toBe('aceita')
+    expect(e.vistoria.adendos).toHaveLength(1)
+    // O aceite é do ciclo do adendo: aceitar antes dele seria aceitar o laudo que o adendo corrigiu.
+    expect(eventosDoCiclo(e.eventos).map((x) => x.tipo)).toEqual(['email_enviado', 'aberta_pelo_inquilino', 'aceita'])
+    expect(e.eventos.some((x) => x.tipo === 'contestada')).toBe(true)
+  })
+
+  it('a saída está publicada, de prazo aberto, e o inquilino pode aceitar ou contestar', () => {
+    const vs = portal()
+    const e = vs.find((r) => r.vistoria.tipo === 'entrada')!
+    const s = vs.find((r) => r.vistoria.tipo === 'saida')!
+    expect(estadoEfetivo(s.vistoria, agora)).toBe('publicada')
+    expect(new Date(s.vistoria.prazoAte!).getTime()).toBeGreaterThan(agora.getTime())
+    expect(transicionar(s.vistoria, 'aceitar', inquilino, agora).ok).toBe(true)
+    expect(transicionar(s.vistoria, 'contestar', inquilino, agora).ok).toBe(true)
+    expect(s.vistoria.entradaId).toBe(e.vistoria.id)
+    for (const a of s.vistoria.laudo.ambientes) {
+      const p = progressoDoAmbiente(a)
+      expect(p.avaliados, a.nome).toBe(p.total)
+    }
+  })
+
+  it('a comparação da saída tem o que mostrar: itens iguais e itens que mudaram', () => {
+    const vs = portal()
+    const e = vs.find((r) => r.vistoria.tipo === 'entrada')!.vistoria
+    const s = vs.find((r) => r.vistoria.tipo === 'saida')!.vistoria
+    const tipos = compararLaudos(laudoVigente(e.laudo, e.adendos), s.laudo).flatMap((g) => g.itens.map((i) => i.tipo))
+    expect(tipos).toContain('igual')
+    expect(tipos.filter((t) => t === 'mudou').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('a saída parte do que a entrada registrou: só mudam os itens piorados de propósito', () => {
+    // Preencher a saída do zero «melhorava» sozinho o piso que a entrada deixou regular: a comparação mostrava ao
+    // inquilino um reparo que ninguém fez.
+    const vs = portal()
+    const e = vs.find((r) => r.vistoria.tipo === 'entrada')!.vistoria
+    const s = vs.find((r) => r.vistoria.tipo === 'saida')!.vistoria
+    const mudaram = compararLaudos(laudoVigente(e.laudo, e.adendos), s.laudo).flatMap((g) =>
+      g.itens.filter((i) => i.tipo === 'mudou').map((i) => `${g.ambiente}/${i.saida!.nome}`),
+    )
+    expect(mudaram).toEqual(['Sala/Parede', 'Cozinha/Torneira', 'Dormitório 1/Porta'])
   })
 })

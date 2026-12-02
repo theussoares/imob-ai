@@ -8,7 +8,10 @@
  * recusaria. As datas são relativas a `agora`, para o prazo de ciência da contestada não vencer sozinho entre o
  * dia em que o seed foi escrito e o da demonstração.
  *
- * Fonte única para o mock do painel e o do portal: os dois lados mostram a mesma vistoria.
+ * Dois cenários, sobre o mesmo domínio: o do painel (`vistoriasDoDemo`), que precisa de um rascunho para mostrar
+ * a tela de campo, e o da Área do Cliente (`vistoriasDoPortalDemo`), que precisa de uma vistoria publicada de
+ * prazo aberto na locação a que o cliente da demonstração tem vínculo. Um cenário só não serve aos dois: o
+ * rascunho não aparece no portal, e uma saída publicada no painel tiraria dele a tela de campo.
  */
 import { laudoSaidaDe, laudoVigente } from './vistoria-laudo'
 import { laudoPadrao } from './vistoria-modelo'
@@ -64,16 +67,10 @@ const atorDoEvento = (a: AtorVistoria, membro: { id: string; nome: string }, inq
   a.tipo === 'inquilino' ? { tipo: 'portal_user', id: a.portalUserId, nome: inquilino } : { tipo: 'membro', id: membro.id, nome: membro.nome }
 
 /**
- * Vistorias do demo sobre as locações em andamento. A primeira (a ativa, se houver) recebe a entrada aceita e
- * a saída em rascunho; a segunda, a entrada contestada e corrigida por adendo. Sem locação em andamento, nada:
- * vistoria em locação encerrada só serve de consulta, e o demo existe para mostrar o fluxo.
+ * Cria vistorias que só andam por `transicionar`. Os eventos são escritos à mão ao lado da transição, como o
+ * servidor faz (estado numa tabela, evento na outra), e por isso cada cenário os lista na ordem real.
  */
-export function vistoriasDoDemo(locacoes: Locacao[], agora: Date, gerarId: () => string, membro: { id: string; nome: string }): VistoriaSemeada[] {
-  const emAndamento = locacoes.filter((l) => !locacaoFinal(l.status) && !l.arquivado)
-  emAndamento.sort((a, b) => Number(b.status === 'Ativa') - Number(a.status === 'Ativa'))
-  const [principal, outra] = emAndamento
-  if (!principal) return []
-
+function semeador(agora: Date, gerarId: () => string, membro: { id: string; nome: string }) {
   const quando = (dias: number) => new Date(agora.getTime() - dias * DIA_MS)
   const gestao: AtorVistoria = { tipo: 'membro', id: membro.id, podeGerir: true, podePublicarDireto: true }
 
@@ -107,6 +104,62 @@ export function vistoriasDoDemo(locacoes: Locacao[], agora: Date, gerarId: () =>
     registrar('criada', criadaHaDias, gestao, { tipo })
     return { r, inquilino, registrar, transitar }
   }
+
+  return { nova, quando, gestao }
+}
+
+type Semeando = ReturnType<ReturnType<typeof semeador>['nova']>
+
+/**
+ * O inquilino contesta o chuveiro e o box; a imobiliária confere e corrige só o chuveiro por adendo, que volta
+ * ao inquilino com prazo novo. Um adendo que acolhe tudo esconderia que a correção é por item e pode recusar
+ * parte do que foi contestado.
+ */
+function contestarECorrigir(
+  c: Semeando,
+  dias: { contestadaHa: number; adendoHa: number },
+  quando: (dias: number) => Date,
+  gestao: AtorVistoria,
+  gerarId: () => string,
+): void {
+  const banheiro = c.r.vistoria.laudo.ambientes.find((a) => a.nome === 'Banheiro')!
+  const chuveiro = banheiro.itens.find((i) => i.nome === 'Chuveiro')!
+  const box = banheiro.itens.find((i) => i.nome === 'Box')!
+  c.transitar('contestar', dias.contestadaHa, c.inquilino)
+  c.registrar('contestada', dias.contestadaHa, c.inquilino, {
+    itens: [
+      { itemId: chuveiro.id, texto: 'O chuveiro não esquenta em nenhuma posição. Já estava assim quando recebi as chaves.', midiaIds: [] },
+      { itemId: box.id, texto: 'O vidro do box tem uma trinca no canto de baixo.', midiaIds: [] },
+    ],
+  })
+  c.transitar('publicarAdendo', dias.adendoHa, gestao)
+  c.r.vistoria = {
+    ...c.r.vistoria,
+    adendos: [
+      {
+        id: gerarId(),
+        numero: 1,
+        publicadoEm: quando(dias.adendoHa).toISOString(),
+        correcoes: [{ itemId: chuveiro.id, campos: { estado: 'nao_funciona' }, justificativa: 'Conferido no imóvel: a resistência está queimada. O laudo dizia «bom» por engano.' }],
+      },
+    ],
+  }
+  c.registrar('adendo_publicado', dias.adendoHa, gestao, { numero: 1 })
+  c.transitar('registrarEmail', dias.adendoHa, gestao)
+  c.registrar('email_enviado', dias.adendoHa, gestao, { prazoAte: c.r.vistoria.prazoAte })
+}
+
+/**
+ * Vistorias do demo sobre as locações em andamento. A primeira (a ativa, se houver) recebe a entrada aceita e
+ * a saída em rascunho; a segunda, a entrada contestada e corrigida por adendo. Sem locação em andamento, nada:
+ * vistoria em locação encerrada só serve de consulta, e o demo existe para mostrar o fluxo.
+ */
+export function vistoriasDoDemo(locacoes: Locacao[], agora: Date, gerarId: () => string, membro: { id: string; nome: string }): VistoriaSemeada[] {
+  const emAndamento = locacoes.filter((l) => !locacaoFinal(l.status) && !l.arquivado)
+  emAndamento.sort((a, b) => Number(b.status === 'Ativa') - Number(a.status === 'Ativa'))
+  const [principal, outra] = emAndamento
+  if (!principal) return []
+  const { nova, quando, gestao } = semeador(agora, gerarId, membro)
 
   const resultado: VistoriaSemeada[] = []
 
@@ -143,38 +196,64 @@ export function vistoriasDoDemo(locacoes: Locacao[], agora: Date, gerarId: () =>
   // Outra locação: a entrada contestada que a gestão respondeu com adendo. Volta ao inquilino com prazo novo.
   if (outra) {
     const c = nova(outra, 'entrada', laudoDeEntrada(gerarId), 5)
-    const banheiro = c.r.vistoria.laudo.ambientes.find((a) => a.nome === 'Banheiro')!
-    const chuveiro = banheiro.itens.find((i) => i.nome === 'Chuveiro')!
-    const box = banheiro.itens.find((i) => i.nome === 'Box')!
     c.transitar('publicar', 4, gestao)
     c.registrar('publicada', 4, gestao)
     c.transitar('registrarEmail', 4, gestao)
     c.registrar('email_enviado', 4, gestao, { prazoAte: c.r.vistoria.prazoAte })
     c.registrar('aberta_pelo_inquilino', 4, c.inquilino)
-    c.transitar('contestar', 3, c.inquilino)
-    c.registrar('contestada', 3, c.inquilino, {
-      itens: [
-        { itemId: chuveiro.id, texto: 'O chuveiro não esquenta em nenhuma posição. Já estava assim quando recebi as chaves.', midiaIds: [] },
-        { itemId: box.id, texto: 'O vidro do box tem uma trinca no canto de baixo.', midiaIds: [] },
-      ],
-    })
-    c.transitar('publicarAdendo', 1, gestao)
-    c.r.vistoria = {
-      ...c.r.vistoria,
-      adendos: [
-        {
-          id: gerarId(),
-          numero: 1,
-          publicadoEm: quando(1).toISOString(),
-          correcoes: [{ itemId: chuveiro.id, campos: { estado: 'nao_funciona' }, justificativa: 'Conferido no imóvel: a resistência está queimada. O laudo dizia «bom» por engano.' }],
-        },
-      ],
-    }
-    c.registrar('adendo_publicado', 1, gestao, { numero: 1 })
-    c.transitar('registrarEmail', 1, gestao)
-    c.registrar('email_enviado', 1, gestao, { prazoAte: c.r.vistoria.prazoAte })
+    contestarECorrigir(c, { contestadaHa: 3, adendoHa: 1 }, quando, gestao, gerarId)
     resultado.push(c.r)
   }
 
   return resultado
+}
+
+/**
+ * A locação do cliente da Área do Cliente em modo demonstração: a entrada que passou por contestação, adendo e
+ * aceite (a seção «O laudo foi corrigido»), e a saída publicada há dois dias, completa e com o prazo de ciência
+ * aberto (a comparação com a entrada e os botões de aceitar e contestar). O `gerarId` precisa ser determinístico
+ * no mock do portal, que não guarda estado: a lista e o detalhe são pedidos separados e têm de achar o mesmo id.
+ */
+export function vistoriasDoPortalDemo(locacao: Locacao, agora: Date, gerarId: () => string, membro: { id: string; nome: string }): VistoriaSemeada[] {
+  const { nova, quando, gestao } = semeador(agora, gerarId, membro)
+
+  const e = nova(locacao, 'entrada', laudoDeEntrada(gerarId), 62)
+  e.transitar('publicar', 61, gestao)
+  e.registrar('publicada', 61, gestao)
+  e.transitar('registrarEmail', 61, gestao)
+  e.registrar('email_enviado', 61, gestao, { prazoAte: e.r.vistoria.prazoAte })
+  e.registrar('aberta_pelo_inquilino', 60, e.inquilino)
+  contestarECorrigir(e, { contestadaHa: 59, adendoHa: 57 }, quando, gestao, gerarId)
+  e.registrar('aberta_pelo_inquilino', 56, e.inquilino)
+  e.transitar('aceitar', 56, e.inquilino)
+  e.registrar('aceita', 56, e.inquilino)
+
+  const vigente = laudoVigente(e.r.vistoria.laudo, e.r.vistoria.adendos)
+  const laudoSaida = laudoSaidaDe(vigente, gerarId)
+  // A saída parte do que a entrada registrou, já corrigido pelo adendo. Preenchê-la do zero com `preencher`
+  // «consertava» sozinho o piso regular da entrada, e a comparação mostrava ao inquilino um reparo inventado.
+  const naEntrada = new Map(vigente.ambientes.flatMap((a) => a.itens).map((i) => [i.id, i]))
+  const comoNaEntrada = (i: ItemVistoria): ItemVistoria => {
+    const ref = i.refEntradaId ? naEntrada.get(i.refEntradaId) : undefined
+    if (!ref) return preencher(i)
+    const { material, pintura, cor, estado, leitura, quantidade, observacao } = ref
+    return { ...i, material, pintura, cor, estado, leitura, quantidade, observacao }
+  }
+  // Saída de quem morou e cuidou: quase tudo igual, e três pioras que um inquilino de verdade discutiria.
+  const pioras: Record<string, Partial<ItemVistoria>> = {
+    'Sala/Parede': { estado: 'regular', pintura: 'desgastada', observacao: 'Marcas de móvel e furos de prego atrás do sofá.' },
+    'Cozinha/Torneira': { estado: 'ruim', observacao: 'Gotejando com o registro fechado.' },
+    'Dormitório 1/Porta': { estado: 'regular', observacao: 'Fechadura emperrando.' },
+  }
+  laudoSaida.ambientes = laudoSaida.ambientes.map((a) => ({
+    ...a,
+    itens: a.itens.map((i) => ({ ...comoNaEntrada(i), ...pioras[`${a.nome}/${i.nome}`] })),
+  }))
+  const s = nova(locacao, 'saida', laudoSaida, 3, e.r.vistoria.id)
+  s.transitar('publicar', 2, gestao)
+  s.registrar('publicada', 2, gestao)
+  s.transitar('registrarEmail', 2, gestao)
+  s.registrar('email_enviado', 2, gestao, { prazoAte: s.r.vistoria.prazoAte })
+
+  return [e.r, s.r]
 }
