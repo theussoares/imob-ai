@@ -1,10 +1,11 @@
 import type { Database } from '~~/shared/types/database.types'
 import type { MembroGestaoLista, Perfil, StatusMembro } from '~~/layers/gestao/domain/types'
 import type { MembroGestao } from '~~/server/utils/gestao-auth'
+import { ORDEM_PERFIS } from '~~/layers/gestao/domain/permissions'
 
 type Row = Database['public']['Tables']['gestao_members']['Row']
 
-const PERFIS: readonly Perfil[] = ['corretor', 'recepcao', 'juridico', 'dono']
+const PERFIS: readonly Perfil[] = ORDEM_PERFIS
 export const perfilValido = (v: unknown): v is Perfil => typeof v === 'string' && (PERFIS as string[]).includes(v)
 
 /**

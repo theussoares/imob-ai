@@ -26,9 +26,15 @@ export const PERFIS: Record<Perfil, { nome: string; usuario: string; corretorId:
     corretorId: null,
     descricao: 'Acesso total, incluindo usuários, permissões e configurações.',
   },
+  vistoriador: {
+    nome: 'Vistoriador',
+    usuario: 'Rafael Costa',
+    corretorId: null,
+    descricao: 'Preenche no celular só as vistorias atribuídas a ele. Não vê valores, documentos nem dados das partes.',
+  },
 }
 
-export const ORDEM_PERFIS: Perfil[] = ['corretor', 'recepcao', 'juridico', 'dono']
+export const ORDEM_PERFIS: Perfil[] = ['corretor', 'recepcao', 'juridico', 'dono', 'vistoriador']
 
 export function sessaoDoPerfil(perfil: Perfil): Sessao {
   const p = PERFIS[perfil]
@@ -36,6 +42,7 @@ export function sessaoDoPerfil(perfil: Perfil): Sessao {
 }
 
 export const DEFINICOES_PERMISSAO: { chave: PermChave; rotulo: string; estados: PermValor[] }[] = [
+  // `nao` só existe para o vistoriador (travado por `valorFixo`); a tela não oferece o chip a ninguém.
   { chave: 'verTodos', rotulo: 'Ver os processos de todos os corretores', estados: ['sim', 'proprio'] },
   { chave: 'criar', rotulo: 'Abrir processos', estados: ['sim', 'nao'] },
   { chave: 'editar', rotulo: 'Editar cadastros', estados: ['sim', 'proprio', 'nao'] },
@@ -51,13 +58,16 @@ export const DEFINICOES_PERMISSAO: { chave: PermChave; rotulo: string; estados: 
   { chave: 'auditoria', rotulo: 'Ver o histórico de alterações (auditoria)', estados: ['sim', 'nao'] },
   { chave: 'convidar', rotulo: 'Convidar usuários por e-mail', estados: ['sim', 'nao'] },
   { chave: 'admin', rotulo: 'Usuários, permissões e configurações', estados: ['sim', 'nao'] },
+  { chave: 'vistorias', rotulo: 'Vistorias: criar, atribuir, revisar, publicar e responder contestação', estados: ['sim', 'nao'] },
+  { chave: 'publicarVistoria', rotulo: 'Publicar vistoria sem passar pela revisão', estados: ['sim', 'nao'] },
 ]
 
-const linha = (corretor: PermValor, recepcao: PermValor, juridico: PermValor, dono: PermValor) => ({
+const linha = (corretor: PermValor, recepcao: PermValor, juridico: PermValor, dono: PermValor, vistoriador: PermValor = 'nao') => ({
   corretor,
   recepcao,
   juridico,
   dono,
+  vistoriador,
 })
 
 /** Matriz padrão do protótipo. Sempre devolve cópia: quem edita não suja o padrão. */
@@ -78,6 +88,9 @@ export function matrizPadrao(): MatrizPermissoes {
     auditoria: linha('nao', 'nao', 'sim', 'sim'),
     convidar: linha('nao', 'sim', 'sim', 'sim'),
     admin: linha('nao', 'nao', 'nao', 'sim'),
+    vistorias: linha('nao', 'sim', 'sim', 'sim'),
+    // Quem já revisa pode publicar direto; o vistoriador começa sem, e a imobiliária liga para quem confia.
+    publicarVistoria: linha('nao', 'sim', 'sim', 'sim'),
   }
 }
 
@@ -103,6 +116,10 @@ export interface Capacidades {
   auditoria: boolean
   convidar: boolean
   admin: boolean
+  /** Gere o módulo de vistorias (criar, atribuir, revisar, publicar, contestação, problema visto). */
+  vistorias: boolean
+  /** Publica sem a revisão da imobiliária. */
+  publicarVistoria: boolean
 }
 
 /**
@@ -138,6 +155,8 @@ export function capacidades(matriz: MatrizPermissoes, sessao: Sessao, processo: 
     auditoria: v('auditoria') === 'sim',
     convidar: v('convidar') === 'sim',
     admin: v('admin') === 'sim',
+    vistorias: v('vistorias') === 'sim',
+    publicarVistoria: v('publicarVistoria') === 'sim',
   }
 }
 
@@ -152,12 +171,14 @@ export type ChaveMenu =
   | 'auditoria'
   | 'usuarios'
   | 'config'
+  | 'vistorias'
 
 export const MENU: { chave: ChaveMenu; rotulo: string; rota: string; pronto: boolean }[] = [
   { chave: 'dashboard', rotulo: 'Dashboard', rota: '/gestao', pronto: true },
   { chave: 'imoveis', rotulo: 'Imóveis', rota: '/gestao/imoveis', pronto: true },
   { chave: 'vendas', rotulo: 'Contratos de venda', rota: '/gestao/vendas', pronto: true },
   { chave: 'locacao', rotulo: 'Contratos de locação', rota: '/gestao/locacao', pronto: true },
+  { chave: 'vistorias', rotulo: 'Vistorias', rota: '/gestao/vistorias', pronto: true },
   { chave: 'financeiro', rotulo: 'Financeiro', rota: '/gestao/financeiro', pronto: true },
   { chave: 'consulta', rotulo: 'Consulta cadastral', rota: '/gestao/consulta', pronto: true },
   { chave: 'arquivados', rotulo: 'Arquivados', rota: '/gestao/arquivados', pronto: true },
@@ -168,8 +189,13 @@ export const MENU: { chave: ChaveMenu; rotulo: string; rota: string; pronto: boo
 
 /** Item de menu visível para o perfil? Espelha `navOk` do protótipo. */
 export function menuVisivel(matriz: MatrizPermissoes, perfil: Perfil, chave: ChaveMenu): boolean {
+  // Antes do switch: o `default: true` abriria Dashboard, Imóveis e os contratos ao vistoriador, que no
+  // painel só tem a lista das vistorias dele. A lista se recorta por atribuição, não pela permissão `vistorias`.
+  if (perfil === 'vistoriador') return chave === 'vistorias'
   const v = (k: PermChave) => matriz[k]?.[perfil] === 'sim'
   switch (chave) {
+    case 'vistorias':
+      return v('vistorias')
     case 'financeiro':
       // Quem só cobra o aluguel precisa de porta de entrada, mas a tela esconde comissão e repasse de quem não tem `valores`.
       return v('valores') || v('cobrancasAluguel')
@@ -189,30 +215,50 @@ export function menuVisivel(matriz: MatrizPermissoes, perfil: Perfil, chave: Cha
   }
 }
 
-/** Matriz guardada antes de uma permissão existir: a chave que falta recebe o padrão, nunca `undefined`. */
-export const matrizComPadrao = (salva: Partial<MatrizPermissoes> | null | undefined): MatrizPermissoes => ({ ...matrizPadrao(), ...salva })
+/** Para onde a sessão vai ao entrar ou ao cair numa rota que não é dela. */
+export const rotaInicial = (perfil: Perfil): string => (perfil === 'vistoriador' ? '/gestao/vistorias' : '/gestao')
+
+/**
+ * Matriz guardada antes de uma permissão ou de um perfil existir: a chave ou a célula que falta recebe o
+ * padrão, nunca `undefined`. Por célula, e não por linha: a matriz salva com 4 perfis traria cada linha
+ * sem a coluna `vistoriador`, e um spread raso deixaria essa célula `undefined`.
+ */
+export function matrizComPadrao(salva: Partial<MatrizPermissoes> | null | undefined): MatrizPermissoes {
+  const m = matrizPadrao()
+  for (const chave of Object.keys(m) as PermChave[]) {
+    const linhaSalva = salva?.[chave]
+    if (linhaSalva) m[chave] = { ...m[chave], ...linhaSalva }
+  }
+  return m
+}
+
+/**
+ * «Só os próprios» exige ter um corretor: sem isto, perfil com `corretorId = null` (vistoriador, ou
+ * recepção com `verTodos = proprio`) casaria `null === null` com todo registro sem corretor.
+ */
+const doCorretor = (sessao: Sessao, corretorId: string | null | undefined) => sessao.corretorId !== null && corretorId === sessao.corretorId
 
 /** Processos que a sessão enxerga: corretor com `verTodos = proprio` só vê os seus. */
 export function processosVisiveis(matriz: MatrizPermissoes, sessao: Sessao, processos: Processo[]): Processo[] {
   const todos = matriz.verTodos?.[sessao.perfil] === 'sim'
-  return processos.filter((p) => !p.arquivado && (todos || p.corretorId === sessao.corretorId))
+  return processos.filter((p) => !p.arquivado && (todos || doCorretor(sessao, p.corretorId)))
 }
 
 /** Locações que a sessão enxerga: mesma regra dos processos de venda. */
 export function locacoesVisiveis(matriz: MatrizPermissoes, sessao: Sessao, locacoes: Locacao[]): Locacao[] {
   const todos = matriz.verTodos?.[sessao.perfil] === 'sim'
-  return locacoes.filter((l) => !l.arquivado && (todos || l.corretorId === sessao.corretorId))
+  return locacoes.filter((l) => !l.arquivado && (todos || doCorretor(sessao, l.corretorId)))
 }
 
 /** Arquivados da sessão (tela «Arquivados»): o mesmo escopo de `processosVisiveis`, só que os arquivados. */
 export function processosArquivados(matriz: MatrizPermissoes, sessao: Sessao, processos: Processo[]): Processo[] {
   const todos = matriz.verTodos?.[sessao.perfil] === 'sim'
-  return processos.filter((p) => p.arquivado && (todos || p.corretorId === sessao.corretorId))
+  return processos.filter((p) => p.arquivado && (todos || doCorretor(sessao, p.corretorId)))
 }
 
 export function locacoesArquivadas(matriz: MatrizPermissoes, sessao: Sessao, locacoes: Locacao[]): Locacao[] {
   const todos = matriz.verTodos?.[sessao.perfil] === 'sim'
-  return locacoes.filter((l) => l.arquivado && (todos || l.corretorId === sessao.corretorId))
+  return locacoes.filter((l) => l.arquivado && (todos || doCorretor(sessao, l.corretorId)))
 }
 
 /**
@@ -221,6 +267,13 @@ export function locacoesArquivadas(matriz: MatrizPermissoes, sessao: Sessao, loc
  * outro administrador. A trava mora aqui, e não só na tela, para o backend herdá-la.
  */
 export const PERMISSOES_FIXAS_DO_DONO: PermChave[] = ['admin', 'convidar']
+
+/**
+ * Chaves que a matriz pode mudar para o vistoriador; todas as outras ficam travadas em `nao`. `vistorias` fica
+ * de fora de propósito: é a permissão de GERIR (atribuir, revisar, publicar dos outros). Ligada para ele, o
+ * servidor o trataria como gestor e serviria as vistorias do tenant inteiro a um terceiro.
+ */
+const CHAVES_DO_VISTORIADOR: PermChave[] = ['publicarVistoria']
 
 export const ROTULO_VALOR: Record<PermValor, string> = { sim: 'Sim', proprio: 'Só os próprios', nao: 'Não' }
 
@@ -232,6 +285,10 @@ export const ROTULO_VALOR: Record<PermValor, string> = { sim: 'Sim', proprio: 'S
  */
 export function valorFixo(chave: PermChave, perfil: Perfil): PermValor | null {
   if (perfil === 'dono') return PERMISSOES_FIXAS_DO_DONO.includes(chave) ? 'sim' : null
+  // O vistoriador vê só as vistorias atribuídas a ele, e esse recorte é do perfil. Se a matriz pudesse dar
+  // `verTodos` ou `valores` a ele, todo endpoint que só olha a matriz serviria locações inteiras a um
+  // terceiro contratado. Só `publicarVistoria` segue configurável.
+  if (perfil === 'vistoriador') return CHAVES_DO_VISTORIADOR.includes(chave) ? null : 'nao'
   return chave === 'admin' ? 'nao' : null
 }
 
@@ -243,9 +300,13 @@ export type ResultadoMatriz = { ok: true; matriz: MatrizPermissoes } | { ok: fal
 export function alterarPermissao(matriz: MatrizPermissoes, chave: PermChave, perfil: Perfil, valor: PermValor): ResultadoMatriz {
   const def = DEFINICOES_PERMISSAO.find((d) => d.chave === chave)
   if (!def) return { ok: false, erro: 'Permissão desconhecida.' }
-  if (!def.estados.includes(valor)) return { ok: false, erro: `«${def.rotulo}» não aceita «${ROTULO_VALOR[valor]}».` }
   const fixo = valorFixo(chave, perfil)
+  // A trava vem antes dos estados: `verTodos = nao` do vistoriador não está entre os estados da chave,
+  // e a matriz inteira reenviada pela tela precisa passar com ele.
+  if (fixo && valor === fixo) return { ok: true, matriz: { ...matriz, [chave]: { ...matriz[chave], [perfil]: valor } } }
+  if (!def.estados.includes(valor)) return { ok: false, erro: `«${def.rotulo}» não aceita «${ROTULO_VALOR[valor]}».` }
   if (fixo && valor !== fixo) {
+    if (perfil === 'vistoriador') return { ok: false, erro: 'O vistoriador só vê as vistorias atribuídas a ele; esta permissão não vale para o perfil.' }
     return {
       ok: false,
       erro:

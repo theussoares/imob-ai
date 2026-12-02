@@ -3,7 +3,11 @@
  * importam daqui. Nomes de domínio em português, como no protótipo.
  */
 
-export type Perfil = 'corretor' | 'recepcao' | 'juridico' | 'dono'
+/**
+ * `vistoriador` (spec 2026-12-02) só preenche as vistorias atribuídas a ele: não tem corretor nem
+ * processos, e todas as chaves antigas da matriz ficam travadas em `nao` para ele (`valorFixo`).
+ */
+export type Perfil = 'corretor' | 'recepcao' | 'juridico' | 'dono' | 'vistoriador'
 
 export type PermValor = 'sim' | 'proprio' | 'nao'
 
@@ -23,6 +27,8 @@ export type PermChave =
   | 'auditoria'
   | 'convidar'
   | 'admin'
+  | 'vistorias'
+  | 'publicarVistoria'
 
 export type MatrizPermissoes = Record<PermChave, Record<Perfil, PermValor>>
 

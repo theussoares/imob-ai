@@ -1,5 +1,5 @@
 import type { Perfil } from '~~/layers/gestao/domain/types'
-import { DEFINICOES_PERMISSAO, alterarPermissao, matrizPadrao, type ResultadoMatriz } from '~~/layers/gestao/domain/permissions'
+import { DEFINICOES_PERMISSAO, ORDEM_PERFIS, alterarPermissao, matrizPadrao, type ResultadoMatriz } from '~~/layers/gestao/domain/permissions'
 import { validarConfiguracoes, type ResultadoConfig } from '~~/layers/gestao/domain/configuracoes'
 import { ehUuid } from '~~/shared/utils/uuid'
 
@@ -47,7 +47,7 @@ export function regraRemoverMembro(o: { ator: { userId: string; perfil: Perfil }
 
 // --- Payloads das telas de usuários, permissões e configurações ---------------
 
-const PERFIS: readonly Perfil[] = ['corretor', 'recepcao', 'juridico', 'dono']
+const PERFIS: readonly Perfil[] = ORDEM_PERFIS
 const objeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /**
@@ -64,6 +64,8 @@ export function validarMatrizPedido(v: unknown): ResultadoMatriz {
       const valor = objeto(linha) ? linha[perfil] : undefined
       // Aba aberta antes desta permissão existir manda a matriz sem ela: fica o padrão, não vira erro.
       if (valor === undefined && def.chave === 'financeiroLivre' && !objeto(linha)) continue
+      // Idem para a coluna `vistoriador` e as chaves de vistoria, que chegaram depois: fica o padrão (que trava o vistoriador).
+      if (valor === undefined && (perfil === 'vistoriador' || def.chave === 'vistorias' || def.chave === 'publicarVistoria')) continue
       if (valor !== 'sim' && valor !== 'proprio' && valor !== 'nao') {
         return { ok: false, erro: `Falta o valor de «${def.rotulo}» para ${perfil}.` }
       }

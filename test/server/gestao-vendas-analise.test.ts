@@ -196,7 +196,7 @@ describe('matriz já gravada antes da permissão existir', () => {
     const salva = matrizPadrao() as Record<string, unknown>
     delete salva.financeiroLivre
     const m = matrizDoBanco(salva)
-    expect(m.financeiroLivre).toEqual({ corretor: 'proprio', recepcao: 'nao', juridico: 'sim', dono: 'sim' })
+    expect(m.financeiroLivre).toEqual({ corretor: 'proprio', recepcao: 'nao', juridico: 'sim', dono: 'sim', vistoriador: 'nao' })
   })
 
   test('o Dono pode tirar `financeiroLivre` do corretor: aí ele nem vê o financeiro', async () => {

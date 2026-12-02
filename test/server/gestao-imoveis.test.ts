@@ -9,6 +9,7 @@ import {
   definirDestaqueImovel,
   excluirImovel,
   listarImoveis,
+  listarImoveisPagina,
   moverFotoImovel,
   mudarStatus,
   obterImovel,
@@ -16,6 +17,7 @@ import {
   removerFotoImovel,
   type ContextoImoveis,
 } from '~~/server/utils/gestao-imoveis'
+import { FILTRO_LISTA_IMOVEIS_VAZIO } from '~~/layers/gestao/domain/imoveis-lista'
 import { fakeSupabase, hadEq, touched } from '../helpers/fake-supabase'
 
 /**
@@ -134,6 +136,30 @@ describe('listar', () => {
     expect(json).not.toContain('u-secreto')
     expect(json).not.toContain('67999990000')
     for (const k of ['updatedBy', 'broker', 'tenantId']) expect(i).not.toHaveProperty(k)
+  })
+})
+
+describe('vistoriador: nenhum acesso ao cadastro de imóveis', () => {
+  // Vistoriador costuma ser terceiro. O cadastro traz nome e telefone do proprietário e a localização exata, e
+  // editar aqui publica no site na hora (invalidarCache). O menu esconde a tela, mas o menu não protege a API:
+  // a recusa tem de vir antes de qualquer leitura do banco.
+  const resultados = { properties: { data: [row()], error: null }, brokers: { data: [corretorB], error: null } }
+
+  test('listar, paginar e abrir por id dão 403 sem consultar properties', async () => {
+    const { ctx, calls } = montar('vistoriador', resultados)
+    expect(await status(listarImoveis(ctx))).toBe(403)
+    expect(await status(listarImoveisPagina(ctx, FILTRO_LISTA_IMOVEIS_VAZIO))).toBe(403)
+    expect(await status(obterImovel(ctx, IMOVEL_A))).toBe(403)
+    expect(touched(calls, 'properties')).toBe(false)
+  })
+
+  test('editar, mudar status, destacar e mexer em foto dão 403 e não limpam o cache do site', async () => {
+    const { ctx, estado } = montar('vistoriador', resultados)
+    expect(await status(atualizarImovel(ctx, IMOVEL_A, corpo()))).toBe(403)
+    expect(await status(mudarStatus(ctx, IMOVEL_A, 'draft'))).toBe(403)
+    expect(await status(definirDestaqueImovel(ctx, IMOVEL_A, true))).toBe(403)
+    expect(await status(removerFotoImovel(ctx, IMOVEL_A, FOTO_1))).toBe(403)
+    expect(estado.cache).toBe(0)
   })
 })
 

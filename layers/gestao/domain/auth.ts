@@ -272,7 +272,7 @@ export function statusConvite(c: Convite, agora: number): StatusConvite {
   return 'pendente'
 }
 
-const PERFIS_VALIDOS: Perfil[] = ['corretor', 'recepcao', 'juridico', 'dono']
+const PERFIS_VALIDOS: Perfil[] = ['corretor', 'recepcao', 'juridico', 'dono', 'vistoriador']
 
 export function criarConvite(
   estado: EstadoAuth,
