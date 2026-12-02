@@ -102,6 +102,8 @@ export async function avisarPublicacao(ctx: ContextoGestao, vistoria: VistoriaMo
           prazoAte: rotuloQuando(prazoDe(agora.toISOString())),
           // A página é da Fase 3 (Área do Cliente); o link já nasce no endereço definitivo.
           link: `${origem}/area-cliente/vistorias/${v.id}`,
+          // Com adendo, o prazo que este e-mail abre é sobre a correção mais recente (reenvio incluído).
+          ...(v.adendos.length ? { adendo: Math.max(...v.adendos.map((a) => a.numero)) } : {}),
         })
         let algum = false
         for (const p of para) {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { linhaDoItem, numeracao } from '~~/layers/gestao/domain/vistoria-modelo'
+import { linhaDoItem, linhasDosAdendos, numeracao } from '~~/layers/gestao/domain/vistoria-modelo'
 import type { ItemVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { MAX_FOTOS_POR_ITEM, type MidiaVistoriaPortal, type VistoriaPortal } from '~~/shared/models/portal-vistoria'
 import { classificarFalha } from '~~/shared/utils/session-error'
@@ -69,6 +69,8 @@ const numeros = computed(() => (v.value ? numeracao(v.value.laudo) : new Map<str
 const ordemDosItens = computed(() => v.value?.laudo.ambientes.flatMap((a) => a.itens.map((i) => i.id)) ?? [])
 const original = computed(() => new Map(v.value?.original.ambientes.flatMap((a) => a.itens.map((i) => [i.id, i])) ?? []))
 const entrada = computed(() => new Map(v.value?.entrada?.ambientes.flatMap((a) => a.itens.map((i) => [i.id, i])) ?? []))
+// O «corrigido» marca onde; esta lista diz por quê, com as palavras que a imobiliária usou no adendo.
+const adendos = computed(() => (v.value ? linhasDosAdendos(v.value.original, v.value.adendos) : []))
 const corrigido = (i: ItemVigente) => Object.keys(i.origem).length > 0
 const linhaOriginal = (id: string) => {
   const o = original.value.get(id)
@@ -292,6 +294,20 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
             </template>
           </li>
         </ul>
+      </section>
+
+      <section v-if="adendos.length" class="vi-bloco" aria-labelledby="vi-adendos" data-testid="vistoria-adendos">
+        <h2 id="vi-adendos">O laudo foi corrigido</h2>
+        <div v-for="ad in adendos" :key="ad.numero">
+          <p class="vi-meta">Adendo {{ ad.numero }}, de {{ dataCurta(ad.publicadoEm) }}</p>
+          <ul class="vi-itens">
+            <li v-for="(i, n) in ad.itens" :key="n" class="vi-item">
+              <b>{{ i.item }}</b>
+              <p class="vi-texto">Passou a {{ i.mudancas }}.</p>
+              <p class="vi-meta">Por quê: {{ i.justificativa }}</p>
+            </li>
+          </ul>
+        </div>
       </section>
 
       <section v-for="a in v.laudo.ambientes" :key="a.id" class="vi-bloco" :aria-labelledby="`amb-${a.id}`">

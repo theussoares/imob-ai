@@ -31,6 +31,7 @@ export type AcaoVistoria =
   | 'contestar'
   | 'decurso'
   | 'substituir'
+  | 'publicarAdendo'
 
 /**
  * Quem age. `sistema` é o cron do decurso: ele não é membro nem inquilino, e fingir que é um dos dois
@@ -81,6 +82,21 @@ export function desfechoDe(
   if (efetivo !== 'aceita') return null
   const ev = eventos.filter((e) => e.tipo === 'aceita').at(-1)
   return ev ? { tipo: 'aceite', em: ev.criadoEm } : null
+}
+
+/**
+ * Os eventos do ciclo de ciência que vale agora: os posteriores ao último `adendo_publicado` (todos, sem adendo).
+ * A contestação que o adendo respondeu e a abertura do laudo antes da correção são história, não a resposta ao
+ * laudo de hoje: sem este corte, o portal diria «você contestou» sobre o laudo corrigido, o reenvio de uma
+ * contestação nova acharia o evento da antiga e daria 409, e a abertura antiga passaria por ciência do adendo.
+ * Pela posição na lista, que vem por `criado_em` crescente do banco.
+ */
+export function eventosDoCiclo<E extends { tipo: string }>(eventos: readonly E[]): E[] {
+  let ultimo = -1
+  eventos.forEach((e, i) => {
+    if (e.tipo === 'adendo_publicado') ultimo = i
+  })
+  return eventos.slice(ultimo + 1)
 }
 
 const ehVistoriadorAtribuido = (c: CicloVistoria, a: AtorVistoria) => a.tipo === 'membro' && c.vistoriadorId !== null && a.id === c.vistoriadorId
@@ -171,6 +187,14 @@ const TRANSICOES: Record<EstadoVistoria, Partial<Record<AcaoVistoria, Regra>>> =
   },
   contestada: {
     substituir: { negado: (_c, a) => (gere(a) ? null : MSG_SO_GESTAO), efeito: para('substituida') },
+    // O adendo reabre a ciência sobre o laudo corrigido: volta a `publicada`, e só o e-mail do adendo abre o prazo
+    // novo (`registrarEmail`). Ficar em `contestada` com o adendo pendurado, a outra forma que a spec admite,
+    // obrigaria aceite, contestação e decurso a conhecerem um segundo estado de «aguardando o inquilino». A
+    // `publicadaEm` não muda: é a data do laudo original, e o adendo leva a sua.
+    publicarAdendo: {
+      negado: (_c, a) => (gere(a) ? null : MSG_SO_GESTAO),
+      efeito: (c) => ({ ...c, estado: 'publicada', emailEnviadoEm: null, prazoAte: null }),
+    },
   },
   aceita: {},
   aprovada_por_decurso: {},

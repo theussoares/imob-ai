@@ -2,7 +2,7 @@
 import { rotuloQuando } from '~~/layers/gestao/domain/fuso'
 import type { EstadoVistoria, TipoVistoria } from '~~/layers/gestao/domain/types'
 import type { LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
-import { linhaDoItem, numeracao } from '~~/layers/gestao/domain/vistoria-modelo'
+import { linhaDoItem, numeracao, type LinhasDeAdendo } from '~~/layers/gestao/domain/vistoria-modelo'
 import { ROTULO_ESTADO_VISTORIA } from '~~/layers/gestao/domain/vistoria-respostas'
 
 /**
@@ -37,6 +37,11 @@ const props = defineProps<{
   publicadaEm: string | null
   /** Aceite expresso do inquilino ou decurso do prazo, com a data em que aconteceu. */
   desfecho: { tipo: 'aceite' | 'decurso'; em: string } | null
+  /**
+   * O que cada adendo mudou e por quê. A marca «(adendo N)» nos itens diz ONDE mudou; sem esta seção o papel não
+   * diria o motivo, e é o motivo que separa a correção legítima da troca silenciosa do laudo.
+   */
+  adendos?: LinhasDeAdendo[]
 }>()
 
 const numeros = computed(() => numeracao(props.laudo))
@@ -80,6 +85,18 @@ const temAdendo = computed(() => props.laudo.ambientes.some((a) => a.itens.some(
     <p v-if="temAdendo" class="mt-4 text-[13px] text-neutral-700">
       «(adendo N)» marca o campo corrigido depois da publicação; o adendo traz a justificativa e a data.
     </p>
+
+    <section v-if="adendos?.length" class="mt-5 break-inside-avoid-page" aria-labelledby="laudo-adendos" data-testid="laudo-impressao-adendos">
+      <h2 id="laudo-adendos" class="m-0 border-b border-neutral-400 text-[16px] font-bold uppercase">Adendos</h2>
+      <div v-for="ad in adendos" :key="ad.numero" class="mt-2 break-inside-avoid">
+        <p class="m-0 font-bold">Adendo {{ ad.numero }}, publicado em {{ rotuloQuando(ad.publicadoEm) }}</p>
+        <ul class="m-0 list-none p-0">
+          <li v-for="(i, n) in ad.itens" :key="n" class="py-0.5">
+            <span class="font-bold">{{ i.item }}:</span> passou a {{ i.mudancas }}. Justificativa: {{ i.justificativa }}
+          </li>
+        </ul>
+      </div>
+    </section>
 
     <section v-if="fotosOrdenadas.length" class="mt-6 break-before-page" aria-labelledby="laudo-fotos">
       <h2 id="laudo-fotos" class="m-0 border-b border-neutral-400 text-[16px] font-bold uppercase">Registro fotográfico</h2>

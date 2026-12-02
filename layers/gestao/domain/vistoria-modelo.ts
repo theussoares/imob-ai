@@ -6,7 +6,7 @@
  * imobiliária ficou fora desta entrega: o laudo guarda os campos que usou, então trocar a lista
  * depois não muda laudo já feito.
  */
-import type { AmbienteVistoria, CampoCorrigivel, CampoItem, ItemVistoria, LaudoVistoria } from './types'
+import type { AdendoVistoria, AmbienteVistoria, CampoCorrigivel, CampoItem, ItemVistoria, LaudoVistoria } from './types'
 import type { ItemVigente } from './vistoria-laudo'
 
 export interface OpcaoVistoria {
@@ -192,6 +192,38 @@ export function linhaDoItem(item: ItemVigente): string {
     .map((c) => `${c} - ${valorImpresso(c, item[c])}${marcaAdendo(item, c)}`)
   const obs = item.observacao.trim() ? `. Observações: ${item.observacao.trim()}${marcaAdendo(item, 'observacao')}` : ''
   return `${item.nome} : ${partes.join('; ')}${obs}`
+}
+
+export interface LinhasDeAdendo {
+  numero: number
+  publicadoEm: string
+  itens: { item: string; mudancas: string; justificativa: string }[]
+}
+
+/**
+ * Os adendos como o portal e o PDF os mostram: item («1.1 Porta»), o que mudou no formato do laudo impresso e a
+ * justificativa. A marca «(adendo N)» no campo diz QUE mudou; isto diz por quê, e é sobre isto que o inquilino
+ * dá a nova ciência. Numeração pelo laudo original (o adendo não cria item); correção de item que não existe
+ * (dado antigo) fica de fora, como em `laudoVigente`.
+ */
+export function linhasDosAdendos(original: LaudoVistoria, adendos: readonly AdendoVistoria[]): LinhasDeAdendo[] {
+  const nums = numeracao(original)
+  const itens = new Map(original.ambientes.flatMap((a) => a.itens).map((i) => [i.id, i]))
+  return [...adendos]
+    .sort((a, b) => a.numero - b.numero)
+    .map((a) => ({
+      numero: a.numero,
+      publicadoEm: a.publicadoEm,
+      itens: a.correcoes.flatMap((c) => {
+        const item = itens.get(c.itemId)
+        if (!item) return []
+        const mudancas = (Object.entries(c.campos) as [CampoCorrigivel, unknown][])
+          .filter(([, v]) => v !== undefined)
+          .map(([k, v]) => (k === 'observacao' ? `observações - ${String(v).trim()}` : `${k} - ${valorImpresso(k, v)}`))
+          .join('; ')
+        return [{ item: `${nums.get(item.id)} ${item.nome}`, mudancas, justificativa: c.justificativa }]
+      }),
+    }))
 }
 
 /**

@@ -19,8 +19,10 @@ export interface LaudoVigente {
 }
 
 export function laudoVigente(original: LaudoVistoria, adendos: AdendoVistoria[]): LaudoVigente {
+  // Cópia por JSON, não `structuredClone`: este domínio roda também na tela, onde o laudo chega como Proxy reativo
+  // do Vue, e o `structuredClone` recusa Proxy (DataCloneError). O laudo é JSON do jsonb: nada se perde.
   const vigente: LaudoVigente = {
-    ambientes: structuredClone(original).ambientes.map((a) => ({ ...a, itens: a.itens.map((i) => ({ ...i, origem: {} })) })),
+    ambientes: (JSON.parse(JSON.stringify(original)) as LaudoVistoria).ambientes.map((a) => ({ ...a, itens: a.itens.map((i) => ({ ...i, origem: {} })) })),
   }
   const porId = new Map(vigente.ambientes.flatMap((a) => a.itens).map((i) => [i.id, i]))
   // Ordem por `numero`, não pela posição no array: o jsonb não garante que o adendo 2 venha depois do 1.
@@ -38,6 +40,46 @@ export function laudoVigente(original: LaudoVistoria, adendos: AdendoVistoria[])
     }
   }
   return vigente
+}
+
+/**
+ * Por que um adendo não pode sair, ou `null`. O laudo é o ORIGINAL (o adendo não cria nem remove item, então os
+ * ids são os mesmos do vigente). Cada item uma vez, para a ordem de aplicação dentro do adendo não decidir o
+ * valor; ao menos um campo, senão a «correção» é só uma justificativa solta; e só os campos que o item mede,
+ * mais a observação: um adendo que desse «material» a uma luminária poria no PDF um campo que o laudo não tem.
+ */
+export function erroNasCorrecoes(laudo: LaudoVistoria, correcoes: readonly CorrecaoItem[]): string | null {
+  if (!correcoes.length) return 'Corrija ao menos um item.'
+  const itens = new Map(laudo.ambientes.flatMap((a) => a.itens).map((i) => [i.id, i]))
+  const vistos = new Set<string>()
+  for (const c of correcoes) {
+    const item = itens.get(c.itemId)
+    if (!item) return 'Um dos itens não está no laudo.'
+    if (vistos.has(c.itemId)) return 'Cada item aparece uma vez só no adendo.'
+    vistos.add(c.itemId)
+    const campos = (Object.keys(c.campos) as CampoCorrigivel[]).filter((k) => c.campos[k] !== undefined)
+    if (!campos.length) return `Diga o que muda em «${item.nome}».`
+    if (campos.some((k) => k !== 'observacao' && !item.campos.includes(k))) return `«${item.nome}» não tem um dos campos corrigidos.`
+  }
+  return null
+}
+
+/**
+ * Uma correção a partir do editor do adendo, onde campo em branco é «manter». Número usa a mesma faixa do
+ * salvar do laudo (leitura ≥ 0; quantidade inteira até 1000): fora dela o servidor recusaria o adendo inteiro
+ * por um campo, e a gestão perderia a justificativa já escrita.
+ */
+export function correcaoDoFormulario(item: ItemVistoria, valores: Partial<Record<CampoCorrigivel, string>>, justificativa: string): CorrecaoItem {
+  const campos: CorrecaoItem['campos'] = {}
+  for (const c of [...item.campos, 'observacao'] as CampoCorrigivel[]) {
+    const v = (valores[c] ?? '').trim()
+    if (!v) continue
+    if (c === 'leitura' || c === 'quantidade') {
+      const n = Number(v.replace(',', '.'))
+      if (Number.isFinite(n) && n >= 0 && (c === 'leitura' || (Number.isInteger(n) && n <= 1000))) campos[c] = n
+    } else (campos as Record<string, string>)[c] = v
+  }
+  return { itemId: item.id, campos, justificativa: justificativa.trim() }
 }
 
 /**

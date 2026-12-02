@@ -92,6 +92,18 @@ describe('avisarPublicacao', () => {
     expect(c.enviados[0]!.corpo.html).toContain(`https://imob.exemplo.test/area-cliente/vistorias/${VID}`)
   })
 
+  test('depois de um adendo, o e-mail diz que o laudo foi corrigido e qual adendo, com o prazo novo', async () => {
+    // O inquilino já respondeu ao laudo uma vez: «publicou a vistoria» de novo pareceria engano, e ele não saberia
+    // que o prazo que corre agora é sobre a correção.
+    const adendo = { id: gerarId(), numero: 2, publicadoEm: '2026-12-03T12:00:00.000Z', correcoes: [] }
+    const c = cenario({ vistoria: { adendos: [{ ...adendo, id: gerarId(), numero: 1 }, adendo] } })
+    expect(await avisarPublicacao(c.ctx, c.v, c.deps)).toEqual({ enviado: true })
+    const { assunto, texto } = c.enviados[0]!.corpo
+    expect(assunto).toMatch(/^Adendo 2 à vistoria de entrada: confira até /)
+    expect(texto).toContain('corrigiu a vistoria de entrada do imóvel Rua Exemplo, 100 (adendo 2)')
+    expect(texto).toContain('aceitar ou contestar até')
+  })
+
   test('provedor falha: não lança, prazo continua nulo, evento email_falhou', async () => {
     const c = cenario()
     c.deps.enviar = async () => { throw new Error('provedor fora') }

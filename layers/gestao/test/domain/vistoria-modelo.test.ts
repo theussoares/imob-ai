@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   diferencasLaudo,
+  linhasDosAdendos,
   duracaoVideoOk,
   AMBIENTES_PADRAO,
   OPCOES_ESTADO,
@@ -163,5 +164,27 @@ describe('diferença entre a cópia do aparelho e a do servidor', () => {
     local.ambientes.push({ id: 'a2', nome: 'Cozinha', itens: [] })
     expect(diferencasLaudo(local, base())).toEqual(['1.1 Piso', '2 Cozinha (só no aparelho)'])
     expect(diferencasLaudo(base(), local)).toEqual(['1.1 Piso', 'Cozinha (só no servidor)'])
+  })
+})
+
+describe('linhasDosAdendos: o que o inquilino lê antes da nova ciência', () => {
+  // O PDF e o portal marcam o campo corrigido com «(adendo N)», mas sem a justificativa o inquilino daria ciência a
+  // uma correção sem saber por quê, que é o motivo de o adendo existir à parte do laudo.
+  it('uma linha por item corrigido, com numeração do laudo, valor impresso e justificativa, em ordem de número', () => {
+    let n = 0
+    const laudo = laudoPadrao(() => `id-${++n}`)
+    const porta = laudo.ambientes[0]!.itens[0]!
+    const piso = laudo.ambientes[0]!.itens[1]!
+    const linhas = linhasDosAdendos(laudo, [
+      { id: 'a2', numero: 2, publicadoEm: '2026-12-06T10:00:00.000Z', correcoes: [{ itemId: piso.id, campos: { observacao: 'trinca perto da janela' }, justificativa: 'Vista na revisita.' }] },
+      { id: 'a1', numero: 1, publicadoEm: '2026-12-04T10:00:00.000Z', correcoes: [
+        { itemId: porta.id, campos: { estado: 'regular', pintura: 'desgastada' }, justificativa: 'Fotos do inquilino.' },
+        { itemId: 'sumiu', campos: { estado: 'ruim' }, justificativa: 'x' },
+      ] },
+    ])
+    expect(linhas).toEqual([
+      { numero: 1, publicadoEm: '2026-12-04T10:00:00.000Z', itens: [{ item: `1.1 ${porta.nome}`, mudancas: 'estado - regular; pintura - desgastada', justificativa: 'Fotos do inquilino.' }] },
+      { numero: 2, publicadoEm: '2026-12-06T10:00:00.000Z', itens: [{ item: `1.2 ${piso.nome}`, mudancas: 'observações - trinca perto da janela', justificativa: 'Vista na revisita.' }] },
+    ])
   })
 })

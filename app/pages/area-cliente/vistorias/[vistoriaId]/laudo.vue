@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FotoDoLaudo } from '~/components/VistoriaLaudoImpressao.vue'
+import { linhasDosAdendos } from '~~/layers/gestao/domain/vistoria-modelo'
 import type { VistoriaPortal } from '~~/shared/models/portal-vistoria'
 
 /**
@@ -76,6 +77,7 @@ const imprimir = () => window.print()
       :estado="v.estado"
       :publicada-em="v.publicadaEm"
       :desfecho="v.desfecho"
+      :adendos="linhasDosAdendos(v.original, v.adendos)"
     />
   </main>
 </template>

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { EventoVistoria, MidiaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
-import { desfechoDe, estadoEfetivo } from '~~/layers/gestao/domain/vistoria-estados'
+import { desfechoDe, estadoEfetivo, eventosDoCiclo } from '~~/layers/gestao/domain/vistoria-estados'
 import type { LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { laudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import type {
@@ -68,18 +68,29 @@ export function midiaParaPortal(m: MidiaVistoria): MidiaVistoriaPortal {
 /** Forma fechada dos `dados` da contestação: o que mais estiver no jsonb (hoje nada) não sai daqui. */
 const itensContestados = z.array(z.object({ itemId: z.string(), texto: z.string(), midiaIds: z.array(z.string()) }).strip())
 
-export function contestacaoDe(eventos: EventoVistoria[]): { enviadaEm: string; itens: ItemContestadoPortal[] } | null {
-  const ev = eventos.filter((e) => e.tipo === 'contestada').at(-1)
-  if (!ev) return null
+function lerContestacao(ev: EventoVistoria): { enviadaEm: string; itens: ItemContestadoPortal[] } {
   const lido = itensContestados.safeParse(ev.dados.itens)
   // Evento malformado não derruba a leitura do laudo: o inquilino vê que contestou, sem os itens.
   const itens = lido.success ? lido.data.map((i) => ({ itemId: i.itemId, texto: i.texto, midiaIds: [...i.midiaIds] })) : []
   return { enviadaEm: ev.criadoEm, itens }
 }
 
-/** Ids das fotos citadas na contestação enviada: o segundo caso de `midiaVisivelNoPortal`. */
+/**
+ * A contestação do ciclo atual. Depois de um adendo, a contestação que ele respondeu é história: mostrá-la como a
+ * resposta de agora diria «você contestou» sobre o laudo corrigido, que o inquilino ainda não respondeu.
+ */
+export function contestacaoDe(eventos: EventoVistoria[]): { enviadaEm: string; itens: ItemContestadoPortal[] } | null {
+  const ev = eventosDoCiclo(eventos).filter((e) => e.tipo === 'contestada').at(-1)
+  return ev ? lerContestacao(ev) : null
+}
+
+/**
+ * Ids das fotos citadas em QUALQUER contestação enviada, de todos os ciclos: o segundo caso de
+ * `midiaVisivelNoPortal`. A foto que o adendo usou como motivo continua sendo prova do lado locatário depois
+ * dele; recortar pelo ciclo a esconderia do coinquilino justo quando a correção a cita.
+ */
 export const midiasAnexadas = (eventos: EventoVistoria[]): Set<string> =>
-  new Set((contestacaoDe(eventos)?.itens ?? []).flatMap((i) => i.midiaIds))
+  new Set(eventos.filter((e) => e.tipo === 'contestada').flatMap((e) => lerContestacao(e).itens.flatMap((i) => i.midiaIds)))
 
 export function vistoriaParaPortal(v: VistoriaModulo, papel: PapelVistoriaPortal, x: ExtrasVistoriaPortal): VistoriaPortal {
   const anexadas = midiasAnexadas(x.eventos)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { compararLaudos, laudoSaidaDe, laudoVigente, type AdendoVistoria } from '../../domain/vistoria-laudo'
+import { reactive } from 'vue'
+import { compararLaudos, correcaoDoFormulario, laudoSaidaDe, laudoVigente, type AdendoVistoria } from '../../domain/vistoria-laudo'
 import type { LaudoVistoria } from '../../domain/types'
 
 function contador(prefixo = 'n') {
@@ -51,6 +52,13 @@ describe('laudoVigente', () => {
     expect(parede.origem.estado).toEqual({ adendo: 1, em: '2026-12-04T12:00:00.000Z' })
     expect(parede.origem.material).toBeUndefined()
     expect(original).toEqual(copia)
+  })
+
+  it('aceita o laudo reativo da tela (Proxy do Vue) sem DataCloneError', () => {
+    // `structuredClone` recusa Proxy. Visto no navegador: a tela do gestão com adendo, que passa o `ref` do laudo,
+    // caía em «Algo deu errado» (a Task 11 já tinha esbarrado nisso no mock e corrigido só lá).
+    const v = laudoVigente(reactive(entrada()), reactive([adendo(1, 'i23', { estado: 'regular' })]))
+    expect(itemVigente(v, 'i23').estado).toBe('regular')
   })
 
   it('item sem correção tem origem vazia', () => {
@@ -153,5 +161,24 @@ describe('compararLaudos', () => {
     const medidores = r.find((g) => g.ambiente === 'Medidores')!
     expect(medidores.itens).toHaveLength(1)
     expect(medidores.itens[0]!.tipo).toBe('removido')
+  })
+})
+
+describe('correcaoDoFormulario', () => {
+  // Campo em branco no editor do adendo quer dizer «manter»: mandar '' corrigiria o valor para vazio, e o PDF
+  // diria que o adendo apagou o estado da porta.
+  const item = { id: 'i1', nome: 'Porta', campos: ['estado', 'leitura', 'quantidade'] as const, observacao: '' }
+  it('leva só o que foi preenchido, com número onde o campo é número', () => {
+    expect(correcaoDoFormulario({ ...item, campos: [...item.campos] }, { estado: 'regular', leitura: '12,5', quantidade: '', observacao: '  ' }, ' Risco antigo. ')).toEqual({
+      itemId: 'i1',
+      campos: { estado: 'regular', leitura: 12.5 },
+      justificativa: 'Risco antigo.',
+    })
+  })
+  it('número fora da faixa do servidor some da correção, em vez de dar 422 no adendo inteiro', () => {
+    expect(correcaoDoFormulario({ ...item, campos: [...item.campos] }, { leitura: '-1', quantidade: '2.5' }, 'x').campos).toEqual({})
+  })
+  it('ignora campo que o item não tem, menos a observação', () => {
+    expect(correcaoDoFormulario({ ...item, campos: ['estado'] }, { pintura: 'nova', observacao: 'Trinca no batente.' }, 'x').campos).toEqual({ observacao: 'Trinca no batente.' })
   })
 })

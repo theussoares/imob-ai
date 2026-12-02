@@ -3,14 +3,14 @@ import { z } from 'zod'
 import { agora as agoraTexto } from '~~/layers/gestao/domain/acoes'
 import { marcarVistoriaPublicada } from '~~/layers/gestao/domain/acoes-locacao'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
-import type { EstadoVistoria, LaudoVistoria, Locacao, TipoVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
+import type { AdendoVistoria, CorrecaoItem, EstadoVistoria, LaudoVistoria, Locacao, TipoVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { estadoEfetivo, podeGravarLaudo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
-import { laudoSaidaDe, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
+import { erroNasCorrecoes, laudoSaidaDe, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { laudoPadrao } from '~~/layers/gestao/domain/vistoria-modelo'
 import { permissoesNaVistoria, type ResumoVistoria, type VistoriaDaGestao, type VistoriaDoVistoriador } from '~~/layers/gestao/domain/vistoria-respostas'
 import { ehIdDeLocacao, ehUuid } from '~~/server/mappers/gestao-locacao'
 import type { VistoriaVersionada } from '~~/server/mappers/gestao-vistoria'
-import { laudoSchema } from '~~/server/mappers/gestao-vistoria'
+import { correcaoSchema, laudoSchema, MAX_ADENDOS } from '~~/server/mappers/gestao-vistoria'
 import { registrarEvento as auditarNoPainel } from '~~/server/repositories/gestao-evento.repository'
 import { buscarLocacao, buscarLocacoesPorIds, gravarLocacao } from '~~/server/repositories/gestao-locacao.repository'
 import { buscarRegistroMembro, listarMembros } from '~~/server/repositories/gestao-member.repository'
@@ -350,6 +350,7 @@ const DADOS: Record<string, z.ZodTypeAny> = {
   devolver: z.object({ motivo: z.string().trim().min(1, 'Diga o que precisa ser refeito.').max(1000) }),
   publicar: z.object({}).passthrough(),
   reatribuir: z.object({ vistoriadorId: z.string() }),
+  publicarAdendo: z.object({ correcoes: z.array(correcaoSchema).max(200) }),
 }
 
 const TIPO_EVENTO: Record<string, string> = {
@@ -357,6 +358,7 @@ const TIPO_EVENTO: Record<string, string> = {
   devolver: 'devolvida',
   publicar: 'publicada',
   reatribuir: 'reatribuida',
+  publicarAdendo: 'adendo_publicado',
 }
 
 /**
@@ -438,9 +440,31 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     const r = transicionar(v, nome as AcaoVistoria, ator(ctx), agora)
     if (!r.ok) throw erro(r.status, r.erro)
     if (atual.versao !== c.data.versao) throw erro(409, MSG_VERSAO)
-    if (nome === 'publicar') await exigirInquilinoAtivo(ctx, v.locacaoId)
+    if (nome === 'publicarAdendo') {
+      const correcoes = dados.correcoes as CorrecaoItem[]
+      const problema = erroNasCorrecoes(v.laudo, correcoes)
+      if (problema) throw erro(422, problema)
+      // O mapper recusaria o 51º na gravação, e a recusa chegaria como 500.
+      if (v.adendos.length >= MAX_ADENDOS) throw erro(409, 'Esta vistoria chegou ao limite de adendos. Faça uma nova vistoria vinculada.')
+    }
+    // O adendo reabre o prazo de ciência, com a mesma exigência da publicação: sem inquilino com acesso ativo, o
+    // prazo novo correria para quem não consegue ler a correção.
+    if (nome === 'publicar' || nome === 'publicarAdendo') await exigirInquilinoAtivo(ctx, v.locacaoId)
     nova = { ...v, ...r.ciclo }
     if (nome === 'devolver') dadosEvento = { motivo: dados.motivo }
+    if (nome === 'publicarAdendo') {
+      // À parte do laudo, que fica como foi publicado: o vigente é original + adendos (`laudoVigente`). O número
+      // segue o maior gravado, e não o tamanho da lista, para um adendo malformado descartado não repetir número.
+      const adendo: AdendoVistoria = {
+        id: randomUUID(),
+        numero: Math.max(0, ...v.adendos.map((a) => a.numero)) + 1,
+        publicadoEm: agora.toISOString(),
+        correcoes: dados.correcoes as CorrecaoItem[],
+      }
+      nova = { ...nova, adendos: [...v.adendos, adendo] }
+      // Só o número: as correções moram na coluna `adendos`, e o evento é a prova de quem publicou e quando.
+      dadosEvento = { numero: adendo.numero }
+    }
   }
   if ((await gravarVistoria(ctx.db, ctx.membro.tenantId, nova, atual.versao)) === 'conflito') throw erro(409, MSG_VERSAO)
 
@@ -450,8 +474,14 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     devolver: `Devolveu a vistoria ${rotuloTipo(v.tipo)} ao vistoriador`,
     publicar: `Publicou a vistoria ${rotuloTipo(v.tipo)}`,
     reatribuir: `Reatribuiu a vistoria ${rotuloTipo(v.tipo)}`,
+    publicarAdendo: `Publicou o adendo ${String(dadosEvento.numero)} da vistoria ${rotuloTipo(v.tipo)}`,
   }
   await auditar(ctx, rotulo[nome]!, v.locacaoId)
+  if (nome === 'publicarAdendo') {
+    // A locação já aponta para esta vistoria desde a publicação; só o e-mail abre o prazo novo, como lá.
+    await avisarPublicacao(ctx, nova)
+    return obterParaSessao(ctx, id)
+  }
   if (nome === 'publicar') {
     await marcarNaLocacao(ctx, nova)
     // O e-mail abre o prazo e grava a vistoria de novo (versão + 1): a resposta sai relida. Falha de e-mail não

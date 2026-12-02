@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { rotuloQuando } from '../../../../../domain/fuso'
-import type { LaudoVistoria } from '../../../../../domain/types'
-import { numeracao } from '../../../../../domain/vistoria-modelo'
+import type { CorrecaoItem, LaudoVistoria } from '../../../../../domain/types'
+import { laudoVigente } from '../../../../../domain/vistoria-laudo'
+import { linhaDoItem, linhasDosAdendos, numeracao } from '../../../../../domain/vistoria-modelo'
 import {
+  contestacaoDoCiclo,
   ehVistoriaDaGestao,
   inquilinoAbriu,
   rotuloEvento,
@@ -84,6 +86,7 @@ const SUCESSO: Record<AcaoNaTela, string> = {
   enviarRevisao: 'Vistoria enviada para revisão.',
   devolver: 'Vistoria devolvida ao vistoriador.',
   publicar: 'Vistoria publicada.',
+  publicarAdendo: 'Adendo publicado. O inquilino recebe o laudo corrigido para nova ciência.',
   reenviarEmail: 'E-mail reenviado. O prazo começou a correr.',
   reatribuir: 'Vistoria reatribuída.',
 }
@@ -93,6 +96,7 @@ async function agir(acao: AcaoNaTela, dados?: Record<string, unknown>) {
   // Ação com laudo por salvar perderia a edição: o servidor só vê o laudo gravado.
   if (sujo.value) return void toast.error('Salve o laudo antes de continuar.')
   if (acao === 'publicar' && !confirm('Publicar envia o laudo ao inquilino e abre o prazo de ciência. Depois disso, só adendo muda o laudo. Publicar?')) return
+  if (acao === 'publicarAdendo' && !confirm('O adendo fica no laudo para sempre e o inquilino recebe o laudo corrigido com um novo prazo de ciência. Publicar o adendo?')) return
   ocupado.value = true
   try {
     const r = await store.vistorias.agir(vistoria.value.id, acao, vistoria.value.versao, dados)
@@ -102,7 +106,7 @@ async function agir(acao: AcaoNaTela, dados?: Record<string, unknown>) {
     motivo.value = ''
     toast.success(SUCESSO[acao])
     // Publicar pode ter falhado só no e-mail: a vistoria vale, mas o prazo não abriu. A gestão precisa saber.
-    if (acao === 'publicar' && ehVistoriaDaGestao(r.vistoria) && !r.vistoria.prazoAte) toast.error('O e-mail ao inquilino não saiu. Veja o histórico e reenvie.')
+    if ((acao === 'publicar' || acao === 'publicarAdendo') && ehVistoriaDaGestao(r.vistoria) && !r.vistoria.prazoAte) toast.error('O e-mail ao inquilino não saiu. Veja o histórico e reenvie.')
   } finally {
     ocupado.value = false
   }
@@ -117,6 +121,41 @@ function reatribuir() {
   if (!novoVistoriador.value || novoVistoriador.value === gestao.value?.vistoriadorId) return
   void agir('reatribuir', { vistoriadorId: novoVistoriador.value })
 }
+
+const publicarAdendo = (correcoes: CorrecaoItem[]) => agir('publicarAdendo', { correcoes })
+
+/**
+ * Com adendo, a tela mostra o laudo corrigido: é o que vale e o que o inquilino lê. O original continua no
+ * banco e no PDF (seção «Adendos» com o antes e o porquê); a tela não o edita mais, então mostrar o vigente
+ * não arrisca gravar o corrigido por cima do original.
+ */
+const vigente = computed(() => laudoVigente(laudo.value, gestao.value?.adendos ?? []))
+const laudoNaTela = computed<LaudoVistoria>(() => (gestao.value?.adendos.length ? vigente.value : laudo.value))
+const adendos = computed(() => (gestao.value ? linhasDosAdendos(laudo.value, gestao.value.adendos) : []))
+
+/** Contestação do ciclo atual, item a item, com o que o laudo diz ao lado: a gestão decide o adendo olhando os dois. */
+const contestacao = computed(() => {
+  const c = gestao.value && vistoria.value?.estado === 'contestada' ? contestacaoDoCiclo(gestao.value.eventos) : null
+  if (!c) return null
+  const itens = new Map(vigente.value.ambientes.flatMap((a) => a.itens).map((i) => [i.id, i]))
+  const porId = new Map(midias.value.map((m) => [m.id, m]))
+  return {
+    enviadaEm: c.enviadaEm,
+    itens: c.itens.map((ci) => {
+      const item = itens.get(ci.itemId)
+      return {
+        itemId: ci.itemId,
+        rotulo: item ? `${numeros.value.get(item.id)} ${item.nome}` : 'Item que não está mais no laudo',
+        // A linha do PDF sem o «Porta :» do começo, que o rótulo acima já diz.
+        noLaudo: item ? linhaDoItem(item).slice(item.nome.length + 3).replace(/^\. /, '') : '',
+        fotosDoItem: midias.value.filter((m) => m.alvoTipo === 'item' && m.alvoId === ci.itemId && m.confirmada),
+        texto: ci.texto,
+        fotosDoInquilino: ci.midiaIds.map((id) => porId.get(id)).filter((m): m is MidiaDaVistoria => !!m),
+      }
+    }),
+  }
+})
+const podeAdendo = computed(() => !!vistoria.value?.acoes.includes('publicarAdendo'))
 
 const atualizarLaudo = (l: LaudoVistoria) => {
   laudo.value = l
@@ -235,7 +274,52 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
         {{ ['rascunho', 'devolvida', 'em_revisao'].includes(vistoria.estado) ? 'Nada a fazer aqui agora: a vistoria está com outra pessoa.' : 'Laudo publicado: só muda por adendo.' }}
       </p>
 
-      <GestaoLaudoEditor :model-value="laudo" :editavel="vistoria.podeEditar" :entrada="vistoria.entradaVigente" :contagem-midias="contagem" @update:model-value="atualizarLaudo" />
+ <section v-if="contestacao" class="[display:grid] gap-3 rounded-[14px] border border-[var(--danger-line)] bg-[var(--paper)] p-4" aria-labelledby="vistoria-contestacao-titulo" data-testid="vistoria-contestacao">
+        <div>
+          <h2 id="vistoria-contestacao-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Contestação do inquilino</h2>
+          <p class="m-0 text-[var(--ink-soft)]">Enviada em {{ rotuloQuando(contestacao.enviadaEm) }}. Responda com um adendo ou, se o laudo precisa ser refeito, com uma nova vistoria vinculada.</p>
+        </div>
+        <p v-if="!contestacao.itens.length" class="m-0 text-[var(--ink-soft)]">A contestação chegou sem os itens. Veja o histórico.</p>
+        <article v-for="ci in contestacao.itens" :key="ci.itemId" class="[display:grid] gap-3 rounded-[10px] border border-[var(--line)] p-3 md:grid-cols-2" data-testid="vistoria-contestacao-item">
+          <h3 class="m-0 font-bold md:col-span-2">{{ ci.rotulo }}</h3>
+          <div class="[display:grid] content-start gap-1">
+            <p class="m-0 text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]">No laudo</p>
+            <p class="m-0">{{ ci.noLaudo || '—' }}</p>
+            <button v-for="m in ci.fotosDoItem" :key="m.id" type="button" class="w-fit cursor-pointer font-semibold text-[var(--brand)] underline" @click="abrirMidia(m)">
+              {{ m.tipo === 'video' ? 'Vídeo' : 'Foto' }} da vistoria{{ m.capturadaEm ? ` · ${rotuloQuando(m.capturadaEm)}` : '' }}
+            </button>
+          </div>
+          <div class="[display:grid] content-start gap-1">
+            <p class="m-0 text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]">O inquilino diz</p>
+            <p class="m-0 whitespace-pre-line">{{ ci.texto }}</p>
+            <button v-for="m in ci.fotosDoInquilino" :key="m.id" type="button" class="w-fit cursor-pointer font-semibold text-[var(--brand)] underline" @click="abrirMidia(m)">
+              Foto do inquilino{{ m.capturadaEm ? ` · ${rotuloQuando(m.capturadaEm)}` : '' }}
+            </button>
+          </div>
+        </article>
+      </section>
+
+      <GestaoAdendoEditor
+        v-if="podeAdendo && gestao"
+        :original="laudo"
+        :vigente="vigente"
+        :sugeridos="contestacao?.itens.map((i) => i.itemId) ?? []"
+        :ocupado="ocupado"
+        @publicar="publicarAdendo"
+      />
+
+      <section v-if="adendos.length" class="[display:grid] gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4" aria-labelledby="vistoria-adendos-titulo" data-testid="vistoria-adendos">
+        <h2 id="vistoria-adendos-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Adendos publicados</h2>
+        <p class="m-0 text-[var(--ink-soft)]">O laudo abaixo já está corrigido. O original fica guardado e sai no PDF.</p>
+        <div v-for="a in adendos" :key="a.numero" class="[display:grid] gap-1">
+          <h3 class="m-0 font-bold">Adendo {{ a.numero }} · {{ rotuloQuando(a.publicadoEm) }}</h3>
+          <ul class="m-0 [display:grid] gap-1 pl-5">
+            <li v-for="(i, n) in a.itens" :key="n"><strong>{{ i.item }}:</strong> {{ i.mudancas }}. <em>Por quê:</em> {{ i.justificativa }}</li>
+          </ul>
+        </div>
+      </section>
+
+      <GestaoLaudoEditor :model-value="laudoNaTela" :editavel="vistoria.podeEditar" :entrada="vistoria.entradaVigente" :contagem-midias="contagem" @update:model-value="atualizarLaudo" />
 
       <section class="[display:grid] gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4" aria-labelledby="vistoria-midias-titulo">
         <h2 id="vistoria-midias-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Fotos e vídeos</h2>

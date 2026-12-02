@@ -3,6 +3,7 @@ import {
   PRAZO_CIENCIA_DIAS,
   desfechoDe,
   estadoEfetivo,
+  eventosDoCiclo,
   podeGravarLaudo,
   prazoDe,
   transicionar,
@@ -158,6 +159,24 @@ describe('ciência do inquilino', () => {
     expect(negado.ok === false && negado.status).toBe(403)
   })
 
+  it('adendo: a contestada volta a publicada, com e-mail e prazo zerados e a data de publicação do laudo mantida', () => {
+    // O adendo reabre a ciência sobre o laudo corrigido: o prazo antigo (já respondido) não pode valer para ele,
+    // e só o e-mail do adendo abre o novo. A publicação do laudo original continua sendo a mesma.
+    const contestada = { ...publicada, estado: 'contestada' as const }
+    const r = transicionar(contestada, 'publicarAdendo', recepcao, AGORA)
+    expect(r).toEqual({ ok: true, ciclo: { ...contestada, estado: 'publicada', emailEnviadoEm: null, prazoAte: null } })
+  })
+
+  it('adendo só por quem gere, e só sobre contestada', () => {
+    const contestada = { ...publicada, estado: 'contestada' as const }
+    const negado = transicionar(contestada, 'publicarAdendo', vistoriadorConfiavel, AGORA)
+    expect(negado.ok === false && negado.status).toBe(403)
+    for (const estado of ['em_revisao', 'publicada', 'aceita', 'aprovada_por_decurso', 'substituida'] as const) {
+      const r = transicionar({ ...publicada, estado }, 'publicarAdendo', recepcao, AGORA)
+      expect(r.ok === false && r.status, estado).toBe(409)
+    }
+  })
+
   it('estados finais não aceitam mais nada', () => {
     for (const estado of ['aceita', 'aprovada_por_decurso', 'substituida'] as const) {
       const r = transicionar(ciclo({ estado, prazoAte: PRAZO }), 'contestar', inquilino, AGORA)
@@ -230,5 +249,27 @@ describe('podeGravarLaudo: um escritor por estado', () => {
     for (const estado of ['publicada', 'aceita', 'contestada', 'aprovada_por_decurso', 'substituida'] as const) {
       for (const ator of [vistoriador, recepcao, inquilino]) expect(podeGravarLaudo(ciclo({ estado }), ator)).toBe(false)
     }
+  })
+})
+
+describe('eventosDoCiclo: a ciência que vale agora', () => {
+  const ev = (tipo: string, criadoEm: string) => ({ tipo, criadoEm })
+  it('sem adendo, todos os eventos', () => {
+    const evs = [ev('publicada', '2026-12-02T10:00:00Z'), ev('contestada', '2026-12-03T10:00:00Z')]
+    expect(eventosDoCiclo(evs)).toEqual(evs)
+  })
+
+  it('com adendo, só os eventos depois do último adendo publicado', () => {
+    // A contestação respondida pelo adendo 1 não é a contestação de hoje: tratá-la como atual faria o portal mostrar
+    // «você contestou» sobre o laudo corrigido, e a abertura antiga passaria por ciência do adendo.
+    const evs = [
+      ev('contestada', '2026-12-03T10:00:00Z'),
+      ev('adendo_publicado', '2026-12-04T10:00:00Z'),
+      ev('aberta_pelo_inquilino', '2026-12-04T11:00:00Z'),
+      ev('contestada', '2026-12-05T10:00:00Z'),
+      ev('adendo_publicado', '2026-12-06T10:00:00Z'),
+      ev('email_enviado', '2026-12-06T10:00:01Z'),
+    ]
+    expect(eventosDoCiclo(evs)).toEqual([ev('email_enviado', '2026-12-06T10:00:01Z')])
   })
 })

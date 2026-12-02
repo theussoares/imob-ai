@@ -1,5 +1,5 @@
 import type { AdendoVistoria, EstadoVistoria, EventoVistoria, LaudoVistoria, MidiaVistoria, TipoVistoria } from './types'
-import { podeGravarLaudo, transicionar, type AtorVistoria, type CicloVistoria } from './vistoria-estados'
+import { eventosDoCiclo, podeGravarLaudo, transicionar, type AtorVistoria, type CicloVistoria } from './vistoria-estados'
 import type { LaudoVigente } from './vistoria-laudo'
 import { rotuloQuando } from './fuso'
 
@@ -10,7 +10,7 @@ import { rotuloQuando } from './fuso'
  */
 
 /** Ações que a tela oferece. `reenviarEmail` é o `registrarEmail` da máquina, pedido pela gestão. */
-export type AcaoNaTela = 'enviarRevisao' | 'devolver' | 'publicar' | 'reenviarEmail' | 'reatribuir'
+export type AcaoNaTela = 'enviarRevisao' | 'devolver' | 'publicar' | 'reenviarEmail' | 'reatribuir' | 'publicarAdendo'
 
 export interface PermissoesNaVistoria {
   podeEditar: boolean
@@ -100,6 +100,7 @@ export function permissoesNaVistoria(c: CicloVistoria, ator: AtorVistoria, agora
   if (pode('devolver')) acoes.push('devolver')
   if (pode('publicar')) acoes.push('publicar')
   if (pode('registrarEmail')) acoes.push('reenviarEmail')
+  if (pode('publicarAdendo')) acoes.push('publicarAdendo')
   if (ator.tipo === 'membro' && ator.podeGerir && EDITAVEIS.includes(c.estado)) acoes.push('reatribuir')
   return { podeEditar: podeGravarLaudo(c, ator), acoes }
 }
@@ -153,14 +154,41 @@ export function rotuloEvento(e: EventoVistoria): string {
     case 'aprovada_por_decurso':
       return 'Aprovada por decurso do prazo'
     case 'adendo_publicado':
-      return 'Adendo publicado'
+      return typeof e.dados.numero === 'number' ? `Adendo ${e.dados.numero} publicado` : 'Adendo publicado'
     default:
       return e.tipo.replace(/_/g, ' ')
   }
 }
 
-/** Primeira abertura do laudo pelo inquilino (spec: o /gestao mostra, para a imobiliária agir se ele não abriu). */
+/**
+ * Primeira abertura do laudo pelo inquilino (spec: o /gestao mostra, para a imobiliária agir se ele não abriu).
+ * Só no ciclo atual: depois de um adendo, quem abriu o laudo antes da correção ainda não viu o adendo.
+ */
 export function inquilinoAbriu(eventos: EventoVistoria[]): string | null {
-  const aberturas = eventos.filter((e) => e.tipo === 'aberta_pelo_inquilino').map((e) => e.criadoEm).sort()
+  const aberturas = eventosDoCiclo(eventos).filter((e) => e.tipo === 'aberta_pelo_inquilino').map((e) => e.criadoEm).sort()
   return aberturas[0] ?? null
+}
+
+export interface ItemContestado {
+  itemId: string
+  texto: string
+  midiaIds: string[]
+}
+
+const ehItemContestado = (x: unknown): x is ItemContestado => {
+  const i = x as Partial<ItemContestado> | null
+  return !!i && typeof i.itemId === 'string' && typeof i.texto === 'string' && Array.isArray(i.midiaIds) && i.midiaIds.every((m) => typeof m === 'string')
+}
+
+/**
+ * A contestação a que a gestão responde agora: a última do ciclo (`eventosDoCiclo`). Lida à mão, sem zod, porque
+ * o layer roda no navegador; um item fora da forma derruba a lista inteira, como no portal, em vez de mostrar
+ * meia contestação como se fosse inteira.
+ */
+export function contestacaoDoCiclo(eventos: EventoVistoria[]): { enviadaEm: string; itens: ItemContestado[] } | null {
+  const ev = eventosDoCiclo(eventos).filter((e) => e.tipo === 'contestada').at(-1)
+  if (!ev) return null
+  const bruto = ev.dados.itens
+  const itens = Array.isArray(bruto) && bruto.every(ehItemContestado) ? bruto.map((i) => ({ itemId: i.itemId, texto: i.texto, midiaIds: [...i.midiaIds] })) : []
+  return { enviadaEm: ev.criadoEm, itens }
 }

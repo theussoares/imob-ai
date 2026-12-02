@@ -2,6 +2,7 @@
 import type { FotoDoLaudo } from '~/components/VistoriaLaudoImpressao.vue'
 import { desfechoDe } from '../../../../../domain/vistoria-estados'
 import { laudoVigente, type LaudoVigente } from '../../../../../domain/vistoria-laudo'
+import { linhasDosAdendos } from '../../../../../domain/vistoria-modelo'
 import { ehVistoriaDaGestao, type VistoriaDaSessao } from '../../../../../domain/vistoria-respostas'
 
 // Sem o layout do gestão: menu e cabeçalho sairiam no PDF. A barra de cima some na impressão (`print:hidden`).
@@ -22,6 +23,7 @@ useHead({ title: 'Laudo de vistoria · Gestão' })
 
 const gestao = computed(() => (vistoria.value && ehVistoriaDaGestao(vistoria.value) ? vistoria.value : null))
 // A mesma regra da Área do Cliente (`desfechoDe` do domínio): decurso datado pelo prazo, aceite pelo evento.
+const adendos = computed(() => (gestao.value ? linhasDosAdendos(gestao.value.laudo, gestao.value.adendos) : []))
 const desfecho = computed(() => (gestao.value ? desfechoDe(gestao.value, gestao.value.eventos, new Date()) : null))
 
 onMounted(async () => {
@@ -83,6 +85,7 @@ const imprimir = () => window.print()
       :estado="vistoria.estado"
       :publicada-em="gestao?.publicadaEm ?? null"
       :desfecho="desfecho"
+      :adendos="adendos"
     />
     <p v-else class="mx-auto max-w-[800px] px-4 text-neutral-800" aria-busy="true">Carregando o laudo…</p>
   </main>

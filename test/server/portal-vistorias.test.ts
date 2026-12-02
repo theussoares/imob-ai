@@ -440,3 +440,67 @@ describe('URL da mídia', () => {
     expect(segundoItem(publicada)).not.toBe(primeiroItem(publicada))
   })
 })
+
+describe('depois do adendo: o ciclo de ciência recomeça', () => {
+  /**
+   * O adendo volta a vistoria a `publicada` (Task 20). O que pertence à rodada anterior (a contestação que o adendo
+   * respondeu, a abertura do laudo antes da correção) não pode passar por resposta ao laudo corrigido.
+   */
+  // Antes do relógio do banco em memória (17/11), que carimba os eventos gravados pelo serviço: a ordem é a do banco.
+  const T1 = '2026-11-10T10:00:00.000Z'
+  const T2 = '2026-11-11T10:00:00.000Z'
+  const T3 = '2026-11-12T10:00:00.000Z'
+  const ev = (tipo: string, criadoEm: string, o: Record<string, unknown> = {}) => ({
+    tenant_id: T, id: gerarId(), vistoria_id: publicada.id, locacao_id: LOC, tipo, ator_member_id: null, ator_portal_user_id: INQ,
+    ator_nome: 'Cliente Ficticio', dados: {}, criado_em: criadoEm, ...o,
+  })
+
+  beforeEach(() => {
+    const itemId = primeiroItem(publicada)
+    Object.assign(linhaDe(publicada.id), {
+      adendos: [{ id: gerarId(), numero: 1, publicadoEm: T3, correcoes: [{ itemId, campos: { observacao: 'riscos na folha' }, justificativa: 'Fotos do inquilino.' }] }],
+    })
+    m.tabelas.gestao_vistoria_midias!.push(
+      midia(midiaId(5), publicada, { alvo_tipo: 'contestacao', enviado_por_member: null, enviado_por_portal_user: INQ }),
+    )
+    m.tabelas.gestao_vistoria_eventos!.push(
+      ev('aberta_pelo_inquilino', T1),
+      ev('contestada', T2, { dados: { itens: [{ itemId, texto: 'A porta já estava riscada.', midiaIds: [midiaId(5)] }] } }),
+      ev('adendo_publicado', T3, { ator_member_id: VIST, ator_portal_user_id: null, ator_nome: 'Gestora', dados: { numero: 1 } }),
+    )
+  })
+
+  test('a abertura do laudo corrigido é registrada de novo', async () => {
+    await detalheVistoriaPortal(ctx(), LOC, 'inquilino', publicada.id)
+    expect(eventos('aberta_pelo_inquilino')).toHaveLength(2)
+  })
+
+  test('a contestação respondida não aparece como a resposta de agora, e o inquilino pode responder', async () => {
+    const r = await detalheVistoriaPortal(ctx(), LOC, 'inquilino', publicada.id)
+    expect(r).toMatchObject({ estado: 'publicada', podeResponder: true, contestacao: null })
+  })
+
+  test('a foto citada na contestação antiga continua visível ao coinquilino', async () => {
+    const r = await detalheVistoriaPortal(ctx(COINQ), LOC, 'inquilino', publicada.id)
+    expect(r.midias.map((x) => x.id)).toContain(midiaId(5))
+  })
+
+  test('nova contestação cujo evento falha: o reenvio grava o evento, sem confundir com a contestação antiga', async () => {
+    const from = m.db.from.bind(m.db)
+    let falhar = true
+    m.db.from = (tabela: string) => {
+      const c = from(tabela)
+      if (tabela !== 'gestao_vistoria_eventos') return c
+      const insert = c.insert.bind(c)
+      c.insert = (linha: { tipo?: string }) =>
+        falhar && linha.tipo === 'contestada' ? (Promise.resolve({ data: null, error: { message: 'timeout simulado' } }) as never) : insert(linha)
+      return c
+    }
+    const itens = [{ itemId: segundoItem(publicada), texto: 'O piso também.', midiaIds: [] }]
+    expect(await falha(contestarVistoria(ctx(), LOC, publicada.id, { itens }))).toMatchObject({ statusCode: 503 })
+    falhar = false
+    const r = await contestarVistoria(ctx(), LOC, publicada.id, { itens })
+    expect(r).toMatchObject({ estado: 'contestada', contestacao: { itens } })
+    expect(eventos('contestada')).toHaveLength(2)
+  })
+})

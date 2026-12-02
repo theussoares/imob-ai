@@ -52,11 +52,12 @@ const ambienteSchema = z.object({ id, nome: texto(120).min(1), itens: z.array(it
 
 export const laudoSchema = z.object({ ambientes: z.array(ambienteSchema).max(60) })
 
-const correcaoSchema = z.object({
+export const correcaoSchema = z.object({
   itemId: id,
   campos: itemSchema.pick({ material: true, pintura: true, cor: true, estado: true, leitura: true, quantidade: true, observacao: true }).partial(),
-  // Sem justificativa o adendo não diz por que o laudo travado mudou, que é o motivo de ele existir à parte.
-  justificativa: texto(2000).min(1),
+  // Sem justificativa o adendo não diz por que o laudo travado mudou, que é o motivo de ele existir à parte. Com
+  // `trim`: só espaços passariam no `min(1)` e o PDF mostraria uma correção sem motivo.
+  justificativa: z.string().trim().min(1, 'Diga por que cada item foi corrigido.').max(2000),
 })
 
 export const adendoSchema = z.object({
@@ -67,7 +68,8 @@ export const adendoSchema = z.object({
 })
 
 /** A coluna inteira é regravada a cada gravação; 50 adendos num laudo já é sinal de laudo a refazer. */
-const adendosSchema = z.array(adendoSchema).max(50)
+export const MAX_ADENDOS = 50
+const adendosSchema = z.array(adendoSchema).max(MAX_ADENDOS)
 
 const tipoVistoria = z.enum(['entrada', 'saida'])
 const estadoVistoria = z.enum(['rascunho', 'em_revisao', 'devolvida', 'publicada', 'aceita', 'contestada', 'aprovada_por_decurso', 'substituida'])

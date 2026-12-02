@@ -658,3 +658,126 @@ describe('botões que a resposta traz', () => {
     expect(await obterParaSessao(gestor(), v.id)).toMatchObject({ podeEditar: false, acoes: [] })
   })
 })
+
+describe('adendo', () => {
+  /**
+   * O adendo é a resposta da imobiliária à contestação: corrige campos de itens SEM tocar o laudo publicado, que é
+   * a prova do que foi entregue. A ameaça é o adendo virar edição do original (o «ver original» do portal passaria
+   * a mostrar o corrigido) ou sair sem nova ciência (o inquilino ficaria preso a uma correção que nunca leu).
+   */
+  const PUBLICADA_EM = '2026-12-02T10:00:00.000Z'
+  function contestada(o: Partial<VistoriaModulo> = {}) {
+    return vistoria({ estado: 'contestada', publicadaEm: PUBLICADA_EM, emailEnviadoEm: PUBLICADA_EM, prazoAte: '2026-12-07T10:00:00.000Z', ...o })
+  }
+  const cenario = (v: VistoriaModulo) =>
+    semear({ gestao_vistorias: [linhaVistoria(v)], portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()] })
+  const itemDe = (v: VistoriaModulo) => v.laudo.ambientes[0]!.itens.find((i) => i.campos.includes('estado'))!
+  const correcao = (v: VistoriaModulo, o: Record<string, unknown> = {}) => ({
+    itemId: itemDe(v).id,
+    campos: { estado: 'regular' },
+    justificativa: 'A foto da contestação mostra a mancha que o laudo não registrou.',
+    ...o,
+  })
+  const adendo = (v: VistoriaModulo, correcoes: unknown[], versao = 1, quem = gestor()) =>
+    agirNaVistoria(quem, v.id, { acao: 'publicarAdendo', versao, dados: { correcoes } })
+
+  beforeEach(() => {
+    aviso.chamadas = []
+    aviso.enviado = true
+  })
+
+  test('só em vistoria contestada: 409 em qualquer outro estado', async () => {
+    for (const estado of ['em_revisao', 'publicada', 'aceita', 'aprovada_por_decurso', 'substituida'] as const) {
+      const v = contestada({ estado })
+      cenario(v)
+      const e = await falha(adendo(v, [correcao(v)]))
+      expect(e?.statusCode, estado).toBe(409)
+      expect(linhaDe(v.id).adendos, estado).toEqual([])
+    }
+  })
+
+  test('vistoriador não publica adendo, nem o da vistoria que fez', async () => {
+    const v = contestada()
+    cenario(v)
+    // Ele enxerga a vistoria (é a dele), então a recusa é 403 da máquina de estados, e nada é gravado.
+    expect((await falha(adendo(v, [correcao(v)], 1, vist())))?.statusCode).toBe(403)
+    expect(linhaDe(v.id)).toMatchObject({ estado: 'contestada', adendos: [] })
+  })
+
+  test('não altera a coluna laudo: o adendo fica à parte e o vigente mostra a correção', async () => {
+    const v = contestada()
+    cenario(v)
+    const antes = structuredClone(linhaDe(v.id).laudo)
+    const r = await adendo(v, [correcao(v)])
+    expect(linhaDe(v.id).laudo).toEqual(antes)
+    expect(r.laudo).toEqual(antes)
+    const gravado = linhaDe(v.id).adendos as { numero: number; correcoes: { itemId: string; campos: unknown }[] }[]
+    expect(gravado).toEqual([expect.objectContaining({ numero: 1, correcoes: [expect.objectContaining({ itemId: itemDe(v).id, campos: { estado: 'regular' } })] })])
+    expect(itemDe(v).estado).not.toBe('regular')
+  })
+
+  test('numero é sequencial: o segundo adendo é o 2', async () => {
+    const v = contestada({
+      adendos: [{ id: gerarId(), numero: 1, publicadoEm: '2026-12-03T10:00:00.000Z', correcoes: [] }],
+    })
+    cenario(v)
+    await adendo(v, [correcao(v)])
+    expect((linhaDe(v.id).adendos as { numero: number }[]).map((a) => a.numero)).toEqual([1, 2])
+  })
+
+  test('reabre o ciclo: publicada, publicadoEm do adendo, e-mail ao inquilino e prazo novo só pelo e-mail', async () => {
+    const v = contestada()
+    cenario(v)
+    const antes = Date.now()
+    await adendo(v, [correcao(v)])
+    const l = linhaDe(v.id)
+    // A publicação do laudo continua a original; o adendo leva a data dele.
+    expect(l).toMatchObject({ estado: 'publicada', publicada_em: PUBLICADA_EM, email_enviado_em: null, prazo_ate: null, versao: 2 })
+    const publicadoEm = Date.parse((l.adendos as { publicadoEm: string }[])[0]!.publicadoEm)
+    expect(publicadoEm).toBeGreaterThanOrEqual(antes)
+    // O e-mail (mockado aqui; o real grava o prazo) é chamado com a vistoria já publicada de novo.
+    expect(aviso.chamadas).toEqual([{ id: v.id, estado: 'publicada' }])
+    expect(eventos('adendo_publicado')).toEqual([expect.objectContaining({ tenant_id: T, vistoria_id: v.id, ator_member_id: GESTOR, dados: { numero: 1 } })])
+    expect(auditoria()).toEqual([expect.objectContaining({ alvo_id: COM_CONTRATO })])
+  })
+
+  test('inquilino sem Área do Cliente ativa: 409, como na publicação (o prazo novo não teria quem cumprir)', async () => {
+    const v = contestada()
+    semear({ gestao_vistorias: [linhaVistoria(v)], portal_users: [clientePortal({ active: false })], gestao_portal_vinculos: [vinculoInquilino()] })
+    const e = await falha(adendo(v, [correcao(v)]))
+    expect(e).toMatchObject({ statusCode: 409 })
+    expect(linhaDe(v.id)).toMatchObject({ estado: 'contestada', adendos: [] })
+  })
+
+  test.each([
+    ['item fora do laudo', (v: VistoriaModulo) => [correcao(v, { itemId: 'item-que-nao-existe' })]],
+    ['item repetido', (v: VistoriaModulo) => [correcao(v), correcao(v)]],
+    ['nenhuma correção', () => []],
+    ['correção sem campo', (v: VistoriaModulo) => [correcao(v, { campos: {} })]],
+    ['sem justificativa', (v: VistoriaModulo) => [correcao(v, { justificativa: '  ' })]],
+    ['campo que o item não usa', (v: VistoriaModulo) => [correcao(v, { itemId: v.laudo.ambientes.flatMap((a) => a.itens).find((i) => !i.campos.includes('leitura'))!.id, campos: { leitura: 12 } })]],
+    ['valor fora da lista', (v: VistoriaModulo) => [correcao(v, { campos: { estado: 'otimo-demais' } })]],
+  ])('%s → 422 e nada gravado', async (_nome, correcoes) => {
+    const v = contestada()
+    cenario(v)
+    const e = await falha(adendo(v, correcoes(v)))
+    expect(e?.statusCode).toBe(422)
+    // A recusa tem de vir da validação do adendo, não de a ação não existir.
+    expect(e?.statusMessage).not.toBe('Ação desconhecida.')
+    expect(linhaDe(v.id)).toMatchObject({ estado: 'contestada', adendos: [], versao: 1 })
+    expect(aviso.chamadas).toEqual([])
+  })
+
+  test('versão velha: 409 e nada gravado', async () => {
+    const v = contestada()
+    cenario(v)
+    expect((await falha(adendo(v, [correcao(v)], 7)))?.statusCode).toBe(409)
+    expect(linhaDe(v.id).adendos).toEqual([])
+  })
+
+  test('a resposta da gestão traz a ação quando a vistoria está contestada', async () => {
+    const v = contestada()
+    cenario(v)
+    expect((await obterParaSessao(gestor(), v.id)).acoes).toContain('publicarAdendo')
+  })
+})

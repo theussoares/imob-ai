@@ -654,6 +654,8 @@ export interface DadosVistoriaPublicada {
   /** Já formatado no fuso da imobiliária («dd/mm/aaaa hh:mm»): o template não sabe de fuso. */
   prazoAte: string
   link: string
+  /** Número do adendo, quando o e-mail é o da correção que reabre a ciência; ausente na publicação do laudo. */
+  adendo?: number
 }
 
 /**
@@ -665,10 +667,18 @@ export interface DadosVistoriaPublicada {
  */
 export function emailVistoriaPublicada(d: DadosVistoriaPublicada): CorpoEmail {
   const qual = d.tipo === 'entrada' ? 'de entrada' : 'de saída'
+  // O adendo reabre o prazo sobre o laudo corrigido. «Publicou a vistoria» de novo pareceria engano a quem já
+  // respondeu, e esconderia que a ciência agora é sobre a correção.
+  const adendo = d.adendo !== undefined
+  const abertura = adendo ? `corrigiu a vistoria ${qual} do imóvel` : `publicou a vistoria ${qual} do imóvel`
+  const sufixo = adendo ? ` (adendo ${d.adendo})` : ''
+  const conferir = adendo
+    ? 'Confira o que mudou e por quê, item a item.'
+    : 'Confira as fotos e a descrição de cada cômodo.'
   const html = moldura(
     [
-      `<p style="margin:0 0 14px">A <b>${esc(d.imobiliaria)}</b> publicou a vistoria ${qual} do imóvel <b>${esc(d.imovel)}</b>.</p>`,
-      `<p style="margin:0 0 14px">Confira as fotos e a descrição de cada cômodo. Você pode aceitar ou contestar até <b>${esc(d.prazoAte)}</b>`,
+      `<p style="margin:0 0 14px">A <b>${esc(d.imobiliaria)}</b> ${abertura} <b>${esc(d.imovel)}</b>${sufixo}.</p>`,
+      `<p style="margin:0 0 14px">${conferir} Você pode aceitar ou contestar até <b>${esc(d.prazoAte)}</b>`,
       ' (horário de Mato Grosso do Sul). Sem resposta até lá, a vistoria é considerada aprovada.</p>',
       botao(d.link, 'Conferir a vistoria'),
       '<p style="margin:0;color:#6b7280;font-size:13px">',
@@ -679,9 +689,9 @@ export function emailVistoriaPublicada(d: DadosVistoriaPublicada): CorpoEmail {
       ' Se não reconhece este contato, responda a este e-mail.',
   )
   const texto = [
-    `A ${d.imobiliaria} publicou a vistoria ${qual} do imóvel ${d.imovel}.`,
+    `A ${d.imobiliaria} ${abertura} ${d.imovel}${sufixo}.`,
     '',
-    `Confira as fotos e a descrição de cada cômodo. Você pode aceitar ou contestar até ${d.prazoAte} (horário de Mato Grosso do Sul).`,
+    `${conferir} Você pode aceitar ou contestar até ${d.prazoAte} (horário de Mato Grosso do Sul).`,
     'Sem resposta até lá, a vistoria é considerada aprovada.',
     '',
     d.link,
@@ -689,7 +699,10 @@ export function emailVistoriaPublicada(d: DadosVistoriaPublicada): CorpoEmail {
     `Você recebeu este e-mail porque tem acesso à Área do Cliente da ${d.imobiliaria}.`,
     'Se não reconhece este contato, responda a este e-mail.',
   ].join('\n')
-  return { assunto: `Vistoria ${qual} publicada: confira até ${d.prazoAte.slice(0, 10)}`, html, texto }
+  const assunto = adendo
+    ? `Adendo ${d.adendo} à vistoria ${qual}: confira até ${d.prazoAte.slice(0, 10)}`
+    : `Vistoria ${qual} publicada: confira até ${d.prazoAte.slice(0, 10)}`
+  return { assunto, html, texto }
 }
 
 export interface DadosAvisoVistoriaImobiliaria {

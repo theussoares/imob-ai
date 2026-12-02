@@ -15,10 +15,10 @@ import { completarProcesso } from '../../domain/novo-processo'
 import { matrizPadrao } from '../../domain/permissions'
 import { CORRETORES, documentosSeedCompleto, processosSeed } from '../../domain/seed'
 import { locacoesSeed } from '../../domain/locacao-seed'
-import type { CategoriaDocumento, Documento, EstadoVistoria, EventoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, TipoVistoria, VistoriaModulo } from '../../domain/types'
+import type { CategoriaDocumento, CorrecaoItem, Documento, EstadoVistoria, EventoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, TipoVistoria, VistoriaModulo } from '../../domain/types'
 import { locacaoFinal } from '../../domain/locacao-status'
 import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vistoria-estados'
-import { laudoSaidaDe, laudoVigente } from '../../domain/vistoria-laudo'
+import { erroNasCorrecoes, laudoSaidaDe, laudoVigente } from '../../domain/vistoria-laudo'
 import { laudoPadrao } from '../../domain/vistoria-modelo'
 import { permissoesNaVistoria, type AcaoNaTela, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
@@ -128,7 +128,7 @@ const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
 const ENTRADA_VALIDA: EstadoVistoria[] = ['publicada', 'aceita', 'aprovada_por_decurso', 'contestada']
 const rotuloTipo = (t: TipoVistoria) => (t === 'entrada' ? 'de entrada' : 'de saída')
 const novoId = () => globalThis.crypto.randomUUID()
-const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', reatribuir: 'reatribuida' }
+const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida' }
 
 /**
  * O que o store fazia sozinho antes do backend: o domínio puro sobre dados guardados no
@@ -432,12 +432,33 @@ export class MockGestaoRepository implements GestaoRepository {
       const t = transicionar(v, acao === 'reenviarEmail' ? 'registrarEmail' : acao, this.atorVistoria(), agora)
       if (!t.ok) return { ok: false, erro: t.erro }
       if (a.r.versao !== versao) return { ok: false, erro: MSG_VERSAO_VISTORIA, conflito: true }
-      if (acao === 'publicar' && !(this.demo.inquilinoComAcesso?.(v.locacaoId) ?? false)) {
+      const correcoes = (Array.isArray(dados.correcoes) ? dados.correcoes : []) as CorrecaoItem[]
+      if (acao === 'publicarAdendo') {
+        // As mesmas recusas do servidor (o zod de lá cobre a justificativa vazia; `erroNasCorrecoes`, o resto).
+        if (correcoes.some((c) => !String(c?.justificativa ?? '').trim())) return { ok: false, erro: 'Diga por que cada item foi corrigido.' }
+        const erro = erroNasCorrecoes(v.laudo, correcoes)
+        if (erro) return { ok: false, erro }
+      }
+      if ((acao === 'publicar' || acao === 'publicarAdendo') && !(this.demo.inquilinoComAcesso?.(v.locacaoId) ?? false)) {
         return { ok: false, erro: 'O inquilino precisa ativar a Área do Cliente antes da publicação.' }
       }
       nova = { ...v, ...t.ciclo }
+      let dadosEvento: Record<string, unknown> = acao === 'devolver' ? { motivo } : {}
+      if (acao === 'publicarAdendo') {
+        const numero = Math.max(0, ...v.adendos.map((x) => x.numero)) + 1
+        nova = { ...nova, adendos: [...v.adendos, { id: novoId(), numero, publicadoEm: agora.toISOString(), correcoes: correcoes.map((c) => ({ ...c, justificativa: c.justificativa.trim() })) }] }
+        dadosEvento = { numero }
+      }
       if (acao === 'reenviarEmail') eventos.push(this.evento(nova, 'email_enviado', { prazoAte: nova.prazoAte }))
-      else eventos.push(this.evento(nova, TIPO_EVENTO[acao]!, acao === 'devolver' ? { motivo } : {}))
+      else eventos.push(this.evento(nova, TIPO_EVENTO[acao]!, dadosEvento))
+      if (acao === 'publicarAdendo') {
+        // Como no publicar: sem e-mail no demo, o prazo do novo ciclo abre na hora.
+        const e = transicionar(nova, 'registrarEmail', this.atorVistoria(), agora)
+        if (e.ok) {
+          nova = { ...nova, ...e.ciclo }
+          eventos.push(this.evento(nova, 'email_enviado', { prazoAte: nova.prazoAte }))
+        }
+      }
       if (acao === 'publicar') {
         // O demo não manda e-mail: o «provedor aceitou» é imediato, e o prazo abre junto, como no envio real.
         const e = transicionar(nova, 'registrarEmail', this.atorVistoria(), agora)

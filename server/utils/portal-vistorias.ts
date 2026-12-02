@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import type { MidiaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
-import { transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
+import { eventosDoCiclo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
 import { laudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
 import type { VinculoPortal } from '~~/server/mappers/gestao-portal-vinculo'
@@ -163,7 +163,8 @@ export async function detalheVistoriaPortal(ctx: CtxPortal, locacaoId: string, p
   const agora = new Date()
   if (c.papel === 'inquilino') {
     const eventos = await listarEventos(ctx.db, ctx.tenant.id, c.v.id)
-    const jaAbriu = eventos.some((e) => e.tipo === 'aberta_pelo_inquilino' && e.ator.tipo === 'portal_user' && e.ator.id === ctx.portalUserId)
+    // Por ciclo: depois de um adendo, abrir o laudo corrigido é ciência nova, e a abertura antiga não a prova.
+    const jaAbriu = eventosDoCiclo(eventos).some((e) => e.tipo === 'aberta_pelo_inquilino' && e.ator.tipo === 'portal_user' && e.ator.id === ctx.portalUserId)
     if (!jaAbriu) await eventoDoInquilino(ctx, c.v, 'aberta_pelo_inquilino')
   }
   return montar(ctx, c, agora)
@@ -233,7 +234,8 @@ export async function contestarVistoria(ctx: CtxPortal, locacaoId: string, visto
   const agora = new Date()
   // Reenvio da contestação cujo evento falhou. Vale para qualquer inquilino da locação (o estado não guarda quem
   // contestou), e o horário do evento mostra à imobiliária que ele chegou depois do estado.
-  const reenvio = c.v.estado === 'contestada' && !(await listarEventos(ctx.db, ctx.tenant.id, c.v.id)).some((e) => e.tipo === 'contestada')
+  // Só o ciclo atual conta: a contestação que um adendo já respondeu não é o evento desta.
+  const reenvio = c.v.estado === 'contestada' && !eventosDoCiclo(await listarEventos(ctx.db, ctx.tenant.id, c.v.id)).some((e) => e.tipo === 'contestada')
   if (!reenvio) {
     // O prazo antes da validação dos itens: depois do prazo, a resposta certa é «terminou», não «item inválido».
     const r = transicionar(c.v, 'contestar', atorInquilino(ctx), agora)

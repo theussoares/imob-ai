@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AtorVistoria, CicloVistoria } from '../../domain/vistoria-estados'
 import type { EventoVistoria } from '../../domain/types'
-import { ehVistoriaDaGestao, inquilinoAbriu, permissoesNaVistoria, rotuloEvento } from '../../domain/vistoria-respostas'
+import { contestacaoDoCiclo, ehVistoriaDaGestao, inquilinoAbriu, permissoesNaVistoria, rotuloEvento } from '../../domain/vistoria-respostas'
 
 /**
  * O que a tela oferece sai da MESMA máquina de estados que o servidor aplica. Botão calculado à parte
@@ -39,6 +39,12 @@ describe('permissoesNaVistoria', () => {
     expect(permissoesNaVistoria(ciclo('publicada', { publicadaEm: '2026-12-01T10:00:00Z' }), gestor, agora, false).acoes).toEqual(['reenviarEmail'])
     const comPrazo = ciclo('publicada', { publicadaEm: '2026-12-01T10:00:00Z', emailEnviadoEm: '2026-12-01T10:00:00Z', prazoAte: '2026-12-06T10:00:00Z' })
     expect(permissoesNaVistoria(comPrazo, gestor, agora, false)).toEqual({ podeEditar: false, acoes: [] })
+  })
+
+  it('contestada: a gestão publica adendo; o vistoriador não vê ação', () => {
+    const contestada = ciclo('contestada', { publicadaEm: '2026-12-01T10:00:00Z', emailEnviadoEm: '2026-12-01T10:00:00Z', prazoAte: '2026-12-06T10:00:00Z' })
+    expect(permissoesNaVistoria(contestada, gestor, agora, false).acoes).toContain('publicarAdendo')
+    expect(permissoesNaVistoria(contestada, vistoriador, agora, false)).toEqual({ podeEditar: false, acoes: [] })
   })
 
   it('locação encerrada ou arquivada trava tudo, como o servidor (409 antes da ação)', () => {
@@ -84,5 +90,30 @@ describe('inquilinoAbriu', () => {
   it('é a primeira abertura registrada, ou nulo', () => {
     expect(inquilinoAbriu([ev('publicada')])).toBeNull()
     expect(inquilinoAbriu([ev('aberta_pelo_inquilino', {}, '2026-12-03T10:00:00Z'), ev('aberta_pelo_inquilino', {}, '2026-12-04T10:00:00Z')])).toBe('2026-12-03T10:00:00Z')
+  })
+  it('depois de um adendo, só conta a abertura do laudo corrigido', () => {
+    // «O inquilino abriu?» é a prova da ciência do ciclo atual; a abertura do laudo antes da correção não prova
+    // que ele viu o adendo.
+    const antes = [ev('aberta_pelo_inquilino', {}, '2026-12-03T10:00:00Z'), ev('adendo_publicado', {}, '2026-12-04T10:00:00Z')]
+    expect(inquilinoAbriu(antes)).toBeNull()
+    expect(inquilinoAbriu([...antes, ev('aberta_pelo_inquilino', {}, '2026-12-05T10:00:00Z')])).toBe('2026-12-05T10:00:00Z')
+  })
+})
+
+describe('contestacaoDoCiclo', () => {
+  it('é a última contestação do ciclo, com os itens e as fotos citadas', () => {
+    const itens = [{ itemId: 'i1', texto: 'A porta já estava riscada.', midiaIds: ['m1'] }]
+    expect(contestacaoDoCiclo([ev('publicada'), ev('contestada', { itens }, '2026-12-03T10:00:00Z')])).toEqual({ enviadaEm: '2026-12-03T10:00:00Z', itens })
+  })
+  it('depois do adendo, a contestação que ele respondeu sai da tela', () => {
+    // Mostrá-la ao lado do laudo corrigido convidaria um segundo adendo sobre o que já foi respondido.
+    const antes = [ev('contestada', { itens: [{ itemId: 'i1', texto: 'x', midiaIds: [] }] }), ev('adendo_publicado', { numero: 1 })]
+    expect(contestacaoDoCiclo(antes)).toBeNull()
+  })
+  it('evento malformado vira contestação sem itens, sem derrubar a tela', () => {
+    // Mesma regra do portal (`lerContestacao`): o jsonb é do banco, não do tipo, e um campo errado não pode
+    // esconder que o inquilino contestou.
+    expect(contestacaoDoCiclo([ev('contestada', { itens: 'texto solto' }, '2026-12-03T10:00:00Z')])).toEqual({ enviadaEm: '2026-12-03T10:00:00Z', itens: [] })
+    expect(contestacaoDoCiclo([ev('contestada', { itens: [{ itemId: 'i1', texto: 7 }] }, '2026-12-03T10:00:00Z')])?.itens).toEqual([])
   })
 })
