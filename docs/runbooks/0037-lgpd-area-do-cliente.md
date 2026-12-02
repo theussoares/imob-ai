@@ -107,10 +107,13 @@ Implementação em `server/utils/portal-retencao.ts` e `layers/gestao/domain/ret
   (`gestao_eventos`) também não entra no expurgo.
 - **Vistorias** (laudo, mídias do vistoriador e do inquilino, eventos e
   ocorrências): a política já diz `PORTAL_RETENCAO_ANOS` depois do encerramento,
-  decisão da spec `2026-12-02-vistorias-design.md`. ⚠️ **O expurgo ainda não as
-  toca**: é a Task 23 do plano, e um `test.fails` em
-  `test/server/privacidade-guardrail.test.ts` deixa a frase marcada como não
-  cumprida até lá. A branch de vistorias não vai à main sem essa task.
+  decisão da spec `2026-12-02-vistorias-design.md`. O mesmo expurgo apaga os
+  arquivos do bucket `gestao-vistorias` (a pasta de cada vistoria e de cada
+  problema relatado, inteira, inclusive envio abandonado) e depois as linhas das
+  quatro tabelas. ⚠️ O DELETE em `gestao_vistoria_eventos` depende da migration
+  **0067**, que abre o trigger append-only só para locação encerrada há mais de
+  5 anos. Sem ela aplicada, o cron loga `portal.retencao_locacao_falhou` em toda
+  locação vencida com vistoria, e ela fica na fila com as fotos além do prazo.
 - O **cadastro** (`portal_users`: nome, e-mail, CPF/CNPJ, telefone) **não** é
   apagado pelo cron: só o vínculo. Fica até a imobiliária remover o cliente ou o
   titular pedir.

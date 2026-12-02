@@ -7,13 +7,16 @@ import { ehIdDeLocacao, ehUuid, type LocacaoVersionada } from '~~/server/mappers
 import { apagarDocumentosDoExpurgo, idsDosDocumentosDaLocacao } from '~~/server/repositories/gestao-documento.repository'
 import { encerradasAntesDe, gravarLocacao, locacoesParaExpurgo } from '~~/server/repositories/gestao-locacao.repository'
 import { removerVinculosDasLocacoes, vinculosEmLote } from '~~/server/repositories/gestao-portal-vinculo.repository'
+import { apagarVistoriasDaLocacao, idsParaExpurgo } from '~~/server/repositories/gestao-vistoria.repository'
 import { BUCKET_GESTAO_DOCS } from '~~/server/utils/gestao-documento-regras'
+import { BUCKET_GESTAO_VISTORIAS } from '~~/server/utils/gestao-vistoria-midias'
 
 /**
  * O prazo que a política de privacidade promete, cumprido pelo cron (`server/api/cron/leads-parados.get.ts`):
  *   - 90 dias depois do encerramento, o cliente perde a Área do Cliente (o vínculo é apagado);
  *   - 5 anos depois, a locação perde o que o portal trouxe para ela — boleto, comprovante do cliente, pedido
- *     de segunda via, CPF e contato do fiador — e os arquivos financeiros saem da tabela e do bucket.
+ *     de segunda via, CPF e contato do fiador — e os arquivos financeiros saem da tabela e do bucket; as
+ *     vistorias saem inteiras: laudo, fotos, contestação, histórico e problemas relatados.
  *
  * Não é handler do portal: roda sem cliente e sem tenant, com a service_role. As duas buscas que abrem cada
  * etapa são as únicas sem `tenant_id` (é o que um cron que serve todas as imobiliárias precisa); TODA escrita
@@ -55,8 +58,8 @@ async function revogarAcessos(db: Db, corte: string): Promise<number> {
 }
 
 /** Nomes de um nível da pasta, em blocos (o Storage pagina por `limit`/`offset`). */
-async function listar(db: Db, pasta: string): Promise<{ name: string; id: string | null }[]> {
-  const bucket = db.storage.from(BUCKET_GESTAO_DOCS)
+async function listar(db: Db, pasta: string, nomeBucket = BUCKET_GESTAO_DOCS): Promise<{ name: string; id: string | null }[]> {
+  const bucket = db.storage.from(nomeBucket)
   const itens: { name: string; id: string | null }[] = []
   for (let offset = 0; ; offset += BLOCO_LISTA) {
     const { data, error } = await bucket.list(pasta, { limit: BLOCO_LISTA, offset })
@@ -76,6 +79,32 @@ function pastaDaLocacao(tenantId: string, locacaoId: string): string {
   return `${tenantId}/locacao/${locacaoId}`
 }
 
+/**
+ * Vistorias da locação: arquivos primeiro, linhas depois. Os ids das linhas são o único caminho até as pastas
+ * (`<tenant>/<vistoria>/` e `<tenant>/ocorrencias/<relato>/`, montados como em `gestao-vistoria-midias.ts`); se
+ * as linhas saíssem antes e o Storage falhasse, a próxima execução não acharia mais as fotos de dentro da casa.
+ * Assim, uma falha do Storage deixa tudo de pé e a locação na fila, e a retomada recomeça daqui.
+ *
+ * A pasta é listada inteira, não só o que `gestao_vistoria_midias` aponta: o envio abandonado (arquivo subiu,
+ * linha nunca confirmada) também é foto de dentro da casa. Só arquivos — nada de subpasta — e os ids conferidos
+ * com `ehUuid` antes de montar o prefixo, pelo mesmo motivo de `pastaDaLocacao`: um id vazio apagaria o tenant.
+ */
+async function expurgarVistorias(db: Db, tenantId: string, locacaoId: string): Promise<void> {
+  const { vistorias, ocorrencias } = await idsParaExpurgo(db, tenantId, locacaoId)
+  if (!vistorias.length && !ocorrencias.length) return
+  if (!ehUuid(tenantId) || ![...vistorias, ...ocorrencias].every(ehUuid)) throw new Error('pasta da vistoria: id inválido')
+  const pastas = [...vistorias.map((v) => `${tenantId}/${v}`), ...ocorrencias.map((o) => `${tenantId}/ocorrencias/${o}`)]
+  const caminhos: string[] = []
+  for (const pasta of pastas) {
+    for (const a of await listar(db, pasta, BUCKET_GESTAO_VISTORIAS)) if (a.id !== null) caminhos.push(`${pasta}/${a.name}`)
+  }
+  for (let i = 0; i < caminhos.length; i += BLOCO_LISTA) {
+    const { error } = await db.storage.from(BUCKET_GESTAO_VISTORIAS).remove(caminhos.slice(i, i + BLOCO_LISTA))
+    if (error) throw error
+  }
+  await apagarVistoriasDaLocacao(db, tenantId, locacaoId)
+}
+
 /** Precisa da primeira gravação? Primeira vez, ou algo do cliente reapareceu entre uma tentativa e outra. */
 const temDadosParaTirar = (l: Locacao, quando: string): boolean =>
   l.expurgoDocumentos === undefined || JSON.stringify(tirarDadosDoCliente(l, quando)) !== JSON.stringify(l)
@@ -91,8 +120,9 @@ const temDadosParaTirar = (l: Locacao, quando: string): boolean =>
  *   3. apaga as linhas desses documentos e dos envios pendentes;
  *   4. apaga do bucket toda pasta de documento que não tem mais linha — as que acabaram de sair e as órfãs
  *      antigas (envio abandonado, compensação que falhou), com todas as versões;
- *   5. só então grava `expurgadaEm`, que tira a locação da fila.
- * Se 3, 4 ou 5 falharem — Storage fora do ar, tempo da função esgotado no meio do lote —, a locação continua
+ *   5. apaga as vistorias da locação, arquivos antes de linhas (`expurgarVistorias`);
+ *   6. só então grava `expurgadaEm`, que tira a locação da fila.
+ * Se 3 a 6 falharem — Storage fora do ar, tempo da função esgotado no meio do lote —, a locação continua
  * na fila e a próxima execução retoma de 3, pelos ids anotados (a locação já não aponta para eles). Marcar
  * `expurgadaEm` junto com 2 deixaria os PDFs para sempre, sem nada que fizesse alguém voltar a eles.
  */
@@ -124,6 +154,7 @@ async function expurgarUma(db: Db, tenantId: string, item: LocacaoVersionada, ho
     const { error } = await db.storage.from(BUCKET_GESTAO_DOCS).remove(caminhos.slice(i, i + BLOCO_LISTA))
     if (error) throw error
   }
+  await expurgarVistorias(db, tenantId, l.id)
 
   if ((await gravarLocacao(db, tenantId, concluirExpurgo(l, hoje), versao)) === 'conflito') {
     // Linhas e arquivos já saíram; falta só a marca. Fica na fila e a próxima execução conclui.

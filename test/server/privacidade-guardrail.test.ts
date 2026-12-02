@@ -209,17 +209,20 @@ describe('privacidade: o que a política afirma continua verdade', () => {
     }
   })
 
-  // A política promete apagar a vistoria em PORTAL_RETENCAO_ANOS (decisão da spec 2026-12-02-vistorias), mas o
-  // expurgo das vistorias é a Task 23 do plano, ainda não feita. `test.fails` deixa a promessa sem cumprir à
-  // vista em vez de escondê-la: quando o expurgo passar a tocar as tabelas, este teste cai («passou, e era para
-  // falhar»), e o certo é tirar o `.fails`. A branch não vai à main antes disso.
-  // Alternativa descartada: não escrever o prazo agora. A política sairia sem dizer quanto tempo a foto de
-  // dentro de casa fica guardada, que é a primeira pergunta de quem a envia.
-  test.fails('o expurgo da Área do Cliente apaga as vistorias que a política diz apagar', () => {
+  // A política promete apagar a vistoria em PORTAL_RETENCAO_ANOS (decisão da spec 2026-12-02-vistorias). O
+  // comportamento é provado em portal-retencao.test.ts; este teste guarda a ligação entre a promessa e o código:
+  // se alguém tirar a chamada do cron, ou uma das quatro tabelas da função que apaga, a política passa a mentir
+  // e o teste diz qual frase rever. Conferir os nomes direto em portal-retencao.ts foi descartado: as tabelas
+  // moram no repository, como todo acesso a dado (CLAUDE.md), e o teste viraria um convite a escrever SQL no cron.
+  test('o expurgo da Área do Cliente apaga as vistorias que a política diz apagar', () => {
     expect(semComentarios(ler(POLITICA))).toMatch(/<b>Vistorias:<\/b>[\s\S]*?\{\{ PORTAL_RETENCAO_ANOS \}\}/)
-    const expurgo = semComentarios(ler('server/utils/portal-retencao.ts'))
+    const cron = semComentarios(ler('server/utils/portal-retencao.ts'))
+    expect(cron, 'O expurgo não chama apagarVistoriasDaLocacao: a política promete apagar as vistorias.').toMatch(/await apagarVistoriasDaLocacao\(/)
+    expect(cron, 'O expurgo não remove os arquivos do bucket das vistorias.').toMatch(/storage\.from\(BUCKET_GESTAO_VISTORIAS\)\.remove\(/)
+    const repo = semComentarios(ler('server/repositories/gestao-vistoria.repository.ts'))
+    const corpo = repo.slice(repo.indexOf('export async function apagarVistoriasDaLocacao'))
     for (const tabela of ['gestao_vistorias', 'gestao_vistoria_midias', 'gestao_vistoria_eventos', 'gestao_vistoria_ocorrencias']) {
-      expect(expurgo, `O expurgo não toca ${tabela}.`).toContain(tabela)
+      expect(corpo.slice(0, corpo.indexOf('\n}\n') + 1), `O expurgo não apaga ${tabela}.`).toContain(`'${tabela}'`)
     }
   })
 

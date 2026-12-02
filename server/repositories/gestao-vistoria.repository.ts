@@ -347,3 +347,30 @@ export async function marcarOcorrenciaVista(db: SupabaseClient, tenantId: string
   if (error) falha(error, 'marcar o problema como visto')
   return (data ?? []).length ? 'ok' : 'nao_encontrada'
 }
+
+/**
+ * Pastas do bucket que o expurgo da Área do Cliente precisa varrer: uma por vistoria e uma por problema relatado
+ * da locação. Só os ids, e os dois antes de qualquer delete: são eles que levam aos arquivos, e se as linhas
+ * saíssem primeiro uma falha do Storage deixaria a foto sem ninguém que soubesse onde ela está.
+ */
+export async function idsParaExpurgo(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<{ vistorias: string[]; ocorrencias: string[] }> {
+  const ids = async (tabela: string) => {
+    const { data, error } = await db.from(tabela).select('id').eq('tenant_id', tenantId).eq('locacao_id', locacaoId)
+    if (error) falha(error, 'consultar')
+    return ((data ?? []) as { id: string }[]).map((r) => r.id)
+  }
+  return { vistorias: await ids('gestao_vistorias'), ocorrencias: await ids('gestao_vistoria_ocorrencias') }
+}
+
+/**
+ * As quatro tabelas da locação, quem aponta antes do apontado: eventos e mídias apontam para a vistoria, e a
+ * vistoria aponta para outra da mesma locação (`origem_id`, `entrada_id`) — por isso as vistorias saem num delete
+ * só, onde a FK é conferida no fim do comando. O DELETE de eventos só passa pelo trigger append-only por causa da
+ * exceção da 0067, que confere no banco que a locação venceu o prazo.
+ */
+export async function apagarVistoriasDaLocacao(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<void> {
+  for (const tabela of ['gestao_vistoria_eventos', 'gestao_vistoria_midias', 'gestao_vistorias', 'gestao_vistoria_ocorrencias']) {
+    const { error } = await db.from(tabela).delete().eq('tenant_id', tenantId).eq('locacao_id', locacaoId)
+    if (error) falha(error, 'apagar')
+  }
+}

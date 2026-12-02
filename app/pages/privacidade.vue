@@ -428,9 +428,10 @@ useHead(() => ({
         dados do fiador ficam reduzidos ao nome. A rotina roda uma vez por dia.
       </li>
       <!--
-        Decisão da spec 2026-12-02-vistorias: o mesmo PORTAL_RETENCAO_ANOS, pelo mesmo expurgo. O expurgo das
-        vistorias é a Task 23 do plano; até ela entrar, `test.fails` em privacidade-guardrail.test.ts marca a
-        frase abaixo como ainda não cumprida, e a branch não vai à main sem ela.
+        Decisão da spec 2026-12-02-vistorias: o mesmo PORTAL_RETENCAO_ANOS, pelo mesmo expurgo
+        (`expurgarVistorias` em server/utils/portal-retencao.ts: arquivos do bucket `gestao-vistorias` e as
+        quatro tabelas). O histórico só sai porque a migration 0067 abre o trigger append-only para locação
+        vencida: sem ela aplicada, o cron falha nessa locação e esta frase deixa de ser verdade.
       -->
       <li>
         <b>Vistorias:</b> o laudo, as fotos e vídeos do vistoriador, as fotos e

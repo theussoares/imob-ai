@@ -1,5 +1,9 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { MSG_EXPURGO } from '~~/layers/gestao/domain/retencao-portal'
+import { PORTAL_RETENCAO_ANOS } from '~~/shared/models/portal'
+import { FUSO_GESTAO } from '~~/layers/gestao/domain/fuso'
 import type { Locacao } from '~~/layers/gestao/domain/types'
 import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
 import { MSG_LOCACAO_NAO_ENCONTRADA, exigirVinculo, minhasLocacoes, type CtxPortal } from '~~/server/utils/portal-gestao'
@@ -398,5 +402,137 @@ describe('a leitura do portal já corta, antes de o cron rodar', () => {
     expect(e.statusCode).toBe(404)
     expect(e.statusMessage).toBe(MSG_LOCACAO_NAO_ENCONTRADA)
     expect((await exigirVinculo(ctx(), 'L-2026-0002', 'inquilino')).item.locacao.id).toBe('L-2026-0002')
+  })
+})
+
+describe('vistorias no expurgo, pelo mesmo prazo', () => {
+  // A política promete apagar o laudo, as fotos de dentro da casa, a contestação, o histórico e os problemas
+  // relatados `PORTAL_RETENCAO_ANOS` depois do encerramento. As ameaças:
+  //   - a foto de dentro de casa ficar além do prazo porque o expurgo só conhecia os documentos;
+  //   - apagar a vistoria de quem ainda está no prazo, ou a da outra imobiliária com o mesmo número de locação;
+  //   - perder o caminho dos arquivos: se as linhas saem antes do bucket e o Storage falha, ninguém mais acha
+  //     a pasta, e a foto fica para sempre;
+  //   - uma locação com o Storage fora do ar travar as outras.
+  const VENCIDA = 'L-2021-0001'
+  const NO_PRAZO = 'L-2021-0003'
+  const OUTRA_VENCIDA = 'L-2020-0005'
+
+  function cenarioVistorias() {
+    const tabelas = { gestao_vistorias: [] as Record<string, unknown>[], gestao_vistoria_midias: [] as Record<string, unknown>[], gestao_vistoria_eventos: [] as Record<string, unknown>[], gestao_vistoria_ocorrencias: [] as Record<string, unknown>[] }
+    const objetos: string[] = []
+    const prefixos = new Map<string, string[]>()
+    function comVistoria(locacaoId: string, tenant = T) {
+      const entrada = uuid()
+      const saida = uuid()
+      const oc = uuid()
+      tabelas.gestao_vistorias.push(
+        { tenant_id: tenant, id: entrada, locacao_id: locacaoId, tipo: 'entrada', estado: 'contestada', laudo: { ambientes: [] } },
+        { tenant_id: tenant, id: saida, locacao_id: locacaoId, tipo: 'saida', estado: 'publicada', entrada_id: entrada, laudo: { ambientes: [] } },
+      )
+      const midia = (vistoriaId: string | null, alvoTipo: string, alvoId: string, pasta: string) => {
+        const id = uuid()
+        const storage_path = `${pasta}/${id}.jpg`
+        tabelas.gestao_vistoria_midias.push({ tenant_id: tenant, id, locacao_id: locacaoId, vistoria_id: vistoriaId, alvo_tipo: alvoTipo, alvo_id: alvoId, storage_path, confirmada: true })
+        objetos.push(storage_path)
+      }
+      midia(entrada, 'item', 'i-1', `${tenant}/${entrada}`)
+      midia(entrada, 'contestacao', 'i-1', `${tenant}/${entrada}`)
+      midia(saida, 'item', 'i-1', `${tenant}/${saida}`)
+      midia(null, 'ocorrencia', oc, `${tenant}/ocorrencias/${oc}`)
+      // Envio abandonado: o arquivo subiu e a linha nunca foi confirmada nem existe mais. A pasta da vistoria é
+      // apagada inteira, não só o que as linhas apontam.
+      objetos.push(`${tenant}/${saida}/${uuid()}.jpg`)
+      tabelas.gestao_vistoria_eventos.push(
+        { tenant_id: tenant, id: uuid(), vistoria_id: entrada, locacao_id: locacaoId, tipo: 'contestada', dados: { itens: [{ texto: 'O piso já estava riscado.' }] } },
+        { tenant_id: tenant, id: uuid(), vistoria_id: null, locacao_id: locacaoId, tipo: 'ocorrencia_registrada', dados: { ocorrenciaId: oc } },
+      )
+      tabelas.gestao_vistoria_ocorrencias.push({ tenant_id: tenant, id: oc, locacao_id: locacaoId, texto: 'Goteira no banheiro.', portal_user_id: PU })
+      prefixos.set(`${tenant}:${locacaoId}`, [`${tenant}/${entrada}/`, `${tenant}/${saida}/`, `${tenant}/ocorrencias/${oc}/`])
+    }
+    comVistoria(VENCIDA)
+    comVistoria(NO_PRAZO)
+    comVistoria(OUTRA_VENCIDA)
+    // Mesmo número de locação na outra imobiliária, ainda em curso.
+    comVistoria(VENCIDA, T2)
+    const m = memoriaSupabase({
+      gestao_locacoes: [
+        linhaLoc(locacao(VENCIDA, { encerradaEm: ANOS_5_E_1_DIA })),
+        linhaLoc(locacao(NO_PRAZO, { encerradaEm: ANOS_5 })),
+        linhaLoc(locacao(OUTRA_VENCIDA, { encerradaEm: '2020-01-01' })),
+        linhaLoc(locacao(VENCIDA), T2),
+      ],
+      gestao_documentos: [],
+      gestao_portal_vinculos: [],
+      ...tabelas,
+    })
+    for (const c of objetos) m.objetos.set(c, new Blob(['jpg']))
+    const linhas = (tenant: string, locacaoId: string) =>
+      Object.keys(tabelas).flatMap((t) => (m.tabelas[t] ?? []).filter((r) => r.tenant_id === tenant && r.locacao_id === locacaoId).map(() => t))
+    const arquivos = (tenant: string, locacaoId: string) => [...m.objetos.keys()].filter((k) => prefixos.get(`${tenant}:${locacaoId}`)!.some((p) => k.startsWith(p)))
+    return { m, linhas, arquivos, prefixos }
+  }
+
+  test('vencida: vistorias, mídias, eventos e problemas relatados saem, linha e arquivo; no prazo e a da outra imobiliária ficam', async () => {
+    const { m, linhas, arquivos } = cenarioVistorias()
+    expect(linhas(T, VENCIDA)).toHaveLength(9)
+    expect(arquivos(T, VENCIDA)).toHaveLength(5)
+
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(2)
+
+    expect(linhas(T, VENCIDA)).toEqual([])
+    expect(arquivos(T, VENCIDA)).toEqual([])
+    expect(linhas(T, OUTRA_VENCIDA)).toEqual([])
+    expect(linhas(T, NO_PRAZO)).toHaveLength(9)
+    expect(arquivos(T, NO_PRAZO)).toHaveLength(5)
+    expect(linhas(T2, VENCIDA)).toHaveLength(9)
+    expect(arquivos(T2, VENCIDA)).toHaveLength(5)
+    // O cron roda sem tenant: cada delete nas tabelas de vistoria leva o da linha lida.
+    for (const c of m.consultas.filter((x) => x.op === 'delete' && x.table.startsWith('gestao_vistoria'))) {
+      expect(c.eq, `delete em ${c.table} sem tenant`).toHaveProperty('tenant_id', T)
+    }
+  })
+
+  test('o Storage falha numa locação: as linhas dela ficam para a próxima execução achar as pastas, e a outra segue', async () => {
+    const { m, linhas, arquivos, prefixos } = cenarioVistorias()
+    const daVencida = prefixos.get(`${T}:${VENCIDA}`)!
+    const fromOriginal = m.db.storage.from
+    let fora = true
+    m.db.storage.from = (b: string) => {
+      const bucket = fromOriginal(b)
+      return {
+        ...bucket,
+        remove: async (c: string[]) => (fora && c.some((x) => daVencida.some((p) => x.startsWith(p))) ? { data: null, error: new Error('Storage fora do ar') } : bucket.remove(c)),
+      }
+    }
+
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    expect(linhas(T, VENCIDA)).toHaveLength(9)
+    expect(arquivos(T, VENCIDA)).toHaveLength(5)
+    expect((m.tabelas.gestao_locacoes!.find((r) => r.id === VENCIDA && r.tenant_id === T)!.dados as Locacao).expurgadaEm).toBeUndefined()
+    expect(linhas(T, OUTRA_VENCIDA)).toEqual([])
+
+    fora = false
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    expect(linhas(T, VENCIDA)).toEqual([])
+    expect(arquivos(T, VENCIDA)).toEqual([])
+  })
+
+  test('a migration que abre os eventos ao expurgo usa o mesmo prazo da política', () => {
+    // O trigger append-only só deixa apagar evento de locação encerrada há mais de N anos. N mora no SQL e em
+    // `PORTAL_RETENCAO_ANOS`: se um mudar sem o outro, ou o expurgo trava (N maior) ou o banco deixa apagar a
+    // prova antes do prazo que a política promete (N menor).
+    const dir = join(process.cwd(), 'supabase/migrations')
+    const arquivo = readdirSync(dir).find((f) => /^0067_.*\.sql$/.test(f))
+    expect(arquivo, 'migration 0067 não encontrada').toBeTruthy()
+    const sql = readFileSync(join(dir, arquivo!), 'utf8')
+    expect(sql).toContain('gestao_vistoria_eventos_append_only')
+    const anos = [...sql.matchAll(/interval '(\d+) years'/g)].map((x) => Number(x[1]))
+    expect(anos.length).toBeGreaterThan(0)
+    expect(new Set(anos)).toEqual(new Set([PORTAL_RETENCAO_ANOS]))
+    // E o "hoje" no mesmo fuso de `corteRetencaoPortal`: com outro, o banco e o cron discordam do dia durante as
+    // horas de diferença, e a trava do banco fica um dia mais frouxa (ou o expurgo, um dia travado).
+    const fusos = [...sql.matchAll(/at time zone '([^']+)'/g)].map((x) => x[1])
+    expect(fusos.length).toBeGreaterThan(0)
+    expect(new Set(fusos)).toEqual(new Set([FUSO_GESTAO]))
   })
 })
