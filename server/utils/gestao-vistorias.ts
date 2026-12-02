@@ -71,13 +71,13 @@ const erro = (statusCode: number, statusMessage: string) => createError({ status
 const locacaoFechada = (l: Locacao) => locacaoFinal(l.status) || l.arquivado
 
 /** `vistoriador` fica de fora mesmo com a chave: `valorFixo` já trava em `nao`, isto é a segunda tranca. */
-const gere = (ctx: CtxVistorias) => ctx.membro.perfil !== 'vistoriador' && ctx.matriz.vistorias?.[ctx.membro.perfil] === 'sim'
+export const gereVistorias = (ctx: CtxVistorias) => ctx.membro.perfil !== 'vistoriador' && ctx.matriz.vistorias?.[ctx.membro.perfil] === 'sim'
 
 function ator(ctx: CtxVistorias): AtorVistoria {
   return {
     tipo: 'membro',
     id: ctx.membro.id,
-    podeGerir: gere(ctx),
+    podeGerir: gereVistorias(ctx),
     podePublicarDireto: ctx.matriz.publicarVistoria?.[ctx.membro.perfil] === 'sim',
   }
 }
@@ -136,15 +136,15 @@ export interface ResumoVistoria {
  * `verTodos = proprio` e a chave ligada não vê vistoria de locação alheia). Atribuído: só a dele. Fora disso,
  * 404 igual a id inexistente, para não confirmar que a vistoria existe.
  */
-async function carregar(ctx: CtxVistorias, id: string): Promise<VistoriaVersionada & { locacao: Locacao }> {
+export async function carregarVistoriaDaSessao(ctx: CtxVistorias, id: string): Promise<VistoriaVersionada & { locacao: Locacao }> {
   const t = ctx.membro.tenantId
   const achada = await buscarVistoria(ctx.db, t, id)
   if (!achada) throw naoEncontrada()
   const atribuida = achada.vistoria.vistoriadorId === ctx.membro.id
-  if (!gere(ctx) && !atribuida) throw naoEncontrada()
+  if (!gereVistorias(ctx) && !atribuida) throw naoEncontrada()
   // O escopo de corretor recorta a visão de gestão, não o trabalho atribuído: a recepção «só os meus» que se
   // atribuiu uma vistoria de locação alheia não pode ficar sem abri-la.
-  const loc = await buscarLocacao(ctx.db, t, achada.vistoria.locacaoId, gere(ctx) && !atribuida ? escopo(ctx) : {})
+  const loc = await buscarLocacao(ctx.db, t, achada.vistoria.locacaoId, gereVistorias(ctx) && !atribuida ? escopo(ctx) : {})
   if (!loc) throw naoEncontrada()
   return { ...achada, locacao: loc.locacao }
 }
@@ -174,7 +174,7 @@ async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: 
   const entrada = await entradaVigenteDe(ctx, v)
   if (entrada) base.entradaVigente = entrada
   const eventos = await listarEventos(ctx.db, ctx.membro.tenantId, v.id)
-  if (!gere(ctx)) {
+  if (!gereVistorias(ctx)) {
     // Só o motivo da última devolução: os outros eventos trazem nomes e o que o inquilino respondeu.
     if (v.estado === 'devolvida') {
       const motivo = eventos.filter((e) => e.tipo === 'devolvida').at(-1)?.dados.motivo
@@ -197,12 +197,12 @@ async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: 
 }
 
 export async function obterParaSessao(ctx: CtxVistorias, id: string): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
-  const c = await carregar(ctx, id)
+  const c = await carregarVistoriaDaSessao(ctx, id)
   // Publicada não volta a «publicar»: se a marca na locação falhou na hora (conflito duas vezes, banco fora),
   // é aqui que ela se refaz, na próxima vez que a gestão abrir. Só preenche a marca AUSENTE — uma que já
   // aponta para outra vistoria foi decisão de alguém e não é sobrescrita por leitura.
   const ref = c.vistoria.tipo === 'entrada' ? c.locacao.vistoriaEntradaPublicada : c.locacao.vistoriaSaidaPublicada
-  if (gere(ctx) && !ref && ENTRADA_VALIDA.includes(c.vistoria.estado) && c.vistoria.publicadaEm) await marcarNaLocacao(ctx, c.vistoria)
+  if (gereVistorias(ctx) && !ref && ENTRADA_VALIDA.includes(c.vistoria.estado) && c.vistoria.publicadaEm) await marcarNaLocacao(ctx, c.vistoria)
   return paraSessao(ctx, c)
 }
 
@@ -216,7 +216,7 @@ export async function listarParaSessao(ctx: CtxVistorias, filtro: unknown): Prom
   const f = filtroSchema.safeParse(filtro ?? {})
   if (!f.success) corpoInvalido(f.error)
   const t = ctx.membro.tenantId
-  const gestao = gere(ctx)
+  const gestao = gereVistorias(ctx)
   // O recorte do atribuído vai ao banco (`vistoriador_member_id = ele`), não a um filtro depois da leitura.
   const achadas = await listarVistorias(ctx.db, t, { ...f.data, ...(gestao ? {} : { vistoriadorId: ctx.membro.id }) })
   if (!achadas.length) return []
@@ -248,7 +248,7 @@ function podeSerVistoriador(ctx: CtxVistorias, perfil: string): boolean {
 
 /** Opções do seletor de vistoriador. Só id, nome e perfil: a lista de membros carrega e-mail. */
 export async function listarVistoriadores(ctx: CtxVistorias): Promise<{ id: string; nome: string; perfil: string }[]> {
-  if (!gere(ctx)) throw erro(403, MSG_SEM_GESTAO)
+  if (!gereVistorias(ctx)) throw erro(403, MSG_SEM_GESTAO)
   const membros = await listarMembros(ctx.db, ctx.membro.tenantId, Date.now())
   // Convite pendente ou expirado fica de fora: a vistoria pararia na mão de quem ainda não tem conta.
   return membros.filter((x) => x.status === 'ativo' && podeSerVistoriador(ctx, x.perfil)).map((x) => ({ id: x.id, nome: x.nome, perfil: x.perfil }))
@@ -303,7 +303,7 @@ async function entradaBase(ctx: CtxVistorias, locacaoId: string): Promise<Vistor
 
 export async function criarVistoria(ctx: CtxVistorias, corpo: unknown): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
   // 403 pela matriz antes do banco: não depende de a locação existir, então não revela nada.
-  if (!gere(ctx)) throw erro(403, MSG_SEM_GESTAO)
+  if (!gereVistorias(ctx)) throw erro(403, MSG_SEM_GESTAO)
   const c = criarSchema.safeParse(corpo)
   if (!c.success) corpoInvalido(c.error)
   const { locacaoId, tipo, vistoriadorId } = c.data
@@ -350,7 +350,7 @@ export async function gravarLaudo(ctx: CtxVistorias, id: string, laudo: unknown,
   const l = laudoSchema.safeParse(laudo)
   if (!l.success) corpoInvalido(l.error)
   if (typeof versao !== 'number' || !Number.isInteger(versao)) throw erro(422, 'Versão inválida.')
-  const c = await carregar(ctx, id)
+  const c = await carregarVistoriaDaSessao(ctx, id)
   const v = c.vistoria
   // Antes do «escritor certo»: publicada ninguém escreve, e a mensagem precisa dizer isso, não «sem permissão».
   if (!EDITAVEIS.includes(v.estado)) throw erro(409, MSG_PUBLICADA)
@@ -440,9 +440,9 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
   const d = DADOS[nome]!.safeParse(c.data.dados ?? {})
   if (!d.success) corpoInvalido(d.error)
   const dados = d.data as Record<string, unknown>
-  if (nome === 'reatribuir' && !gere(ctx)) throw erro(403, MSG_SEM_GESTAO)
+  if (nome === 'reatribuir' && !gereVistorias(ctx)) throw erro(403, MSG_SEM_GESTAO)
 
-  const atual = await carregar(ctx, id)
+  const atual = await carregarVistoriaDaSessao(ctx, id)
   const v = atual.vistoria
   // Depois do 404: só quem enxerga a vistoria fica sabendo do estado da locação. Publicar sobre contrato
   // encerrado abriria prazo de ciência para um inquilino que já saiu.
