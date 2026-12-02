@@ -4,6 +4,7 @@ import { matrizPadrao } from '~~/layers/gestao/domain/permissions'
 import type { Locacao, Perfil } from '~~/layers/gestao/domain/types'
 import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
 import { fakeSupabase, type RecordedCall } from '../helpers/fake-supabase'
+import { memoriaSupabase } from '../helpers/memoria-supabase'
 
 /**
  * Sem `vi.mock`: o serviço roda sobre a F1 (`exigirPermissao`, `registrarEvento`) e a F2
@@ -11,7 +12,7 @@ import { fakeSupabase, type RecordedCall } from '../helpers/fake-supabase'
  * branches separadas; um mock que repete o contrato esconde justamente a divergência
  * que a integração precisa pegar.
  */
-import { abrir, agir, ler, listar } from '~~/server/utils/gestao-locacao-servico'
+import { abrir, abrirVigente, agir, ler, listar } from '~~/server/utils/gestao-locacao-servico'
 
 const T = 'tenant-1'
 const BROKER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -265,5 +266,166 @@ describe('abrir', () => {
       gestao_locacoes: [{ data: [], error: null }, dup, { data: [], error: null }, dup, { data: [], error: null }, dup],
     })
     expect((await status(abrir(ruim.c, body))).statusCode).toBe(409)
+  })
+})
+
+
+/** Quem só confere o aluguel: tem `cobrancasAluguel`, não tem `valores` nem financeiro livre. */
+const soCobrancas = (c: unknown) => {
+  const m = (c as { matriz: Record<string, Record<string, string>> }).matriz
+  m.cobrancasAluguel!.recepcao = 'sim'
+  m.valores!.recepcao = 'nao'
+  m.financeiroLivre!.recepcao = 'nao'
+}
+
+const chavesDe = (v: unknown, acc = new Set<string>()): Set<string> => {
+  if (Array.isArray(v)) v.forEach((x) => chavesDe(x, acc))
+  else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) { acc.add(k); chavesDe(x, acc) }
+  return acc
+}
+
+describe('boleto, comprovante do cliente e contrato vigente', () => {
+  const corpo = (acao: string, dados: unknown, versao = 1) => ({ acao, dados, versao })
+  const LOC = 'L-2026-0001'
+  const DOC = '33333333-3333-4333-8333-333333333333'
+  const comAberta = (): Locacao => ({ ...ativa(), cobrancas: [{ id: 'cb-2026-11', competencia: '2026-11', valor: 3200, vencimento: '2026-11-10' }] })
+  const doc = (extra: Record<string, unknown> = {}) => ({
+    id: DOC, tenant_id: T, alvo_tipo: 'locacao', alvo_id: LOC, nome: 'boleto-novembro.pdf', categoria: 'financeiro', estado: 'enviado',
+    tamanho: 1000, versao: 1, mime: 'application/pdf', storage_path: 'segredo/caminho', enviado_por: 'Fulano', apagado_por: null, apagado_em: null,
+    created_at: '2026-11-17T10:00:00Z', updated_at: '2026-11-17T10:00:00Z', ...extra,
+  })
+  function mem(perfil: Perfil, docs: Record<string, unknown>[], l: Locacao = comAberta(), versao = 1) {
+    const m = memoriaSupabase({ gestao_locacoes: [linha(l, versao) as never], gestao_documentos: docs as never, gestao_eventos: [] })
+    const c = { membro: { id: 'm1', userId: 'u1', tenantId: T, nome: 'Fulano', perfil, brokerId: null }, tenant: { id: T }, sessao: { perfil, nome: 'Fulano', corretorId: null }, matriz: matrizPadrao(), db: m.db } as never
+    return { c, m }
+  }
+  const boleto = { cobrancaId: 'cb-2026-11', documentoId: DOC }
+
+  test('recepção e corretor não anexam boleto (403 sem tocar no banco); jurídico anexa', async () => {
+    for (const p of ['recepcao', 'corretor'] as const) {
+      const { c, m } = mem(p, [doc()])
+      expect((await status(agir(c, LOC, corpo('anexarBoleto', boleto)))).statusCode).toBe(403)
+      expect(m.consultas).toHaveLength(0)
+    }
+    const { c } = mem('juridico', [doc()])
+    const r = await agir(c, LOC, corpo('anexarBoleto', boleto))
+    expect((r.locacao as Locacao).cobrancas[0]!.boleto).toMatchObject({ documentoId: DOC, nome: 'boleto-novembro.pdf', anexadoPor: 'Fulano' })
+  })
+
+  test('quem só tem cobrancasAluguel anexa boleto e não recebe valor, taxa nem repasse na resposta', async () => {
+    const { c } = mem('recepcao', [doc()])
+    soCobrancas(c)
+    const r = await agir(c, LOC, corpo('anexarBoleto', boleto))
+    const cb = (r.locacao as Locacao).cobrancas[0]!
+    expect(cb.boleto?.documentoId).toBe(DOC)
+    expect(chavesDe(r.locacao).has('taxaPct')).toBe(false)
+  })
+
+  test.each([
+    ['de outra locação', { alvo_id: 'L-2026-0002' }],
+    ['de outro tenant', { tenant_id: 'tenant-2' }],
+    ['na lixeira', { apagado_em: '2026-11-18T10:00:00Z', apagado_por: 'X' }],
+    ['de outra categoria', { categoria: 'pessoas' }],
+    ['de venda', { alvo_tipo: 'venda' }],
+    ['ainda pendente (upload não confirmado)', { estado: 'pendente' }],
+  ])('documento %s: 422 e nada gravado', async (_n, extra) => {
+    const { c, m } = mem('juridico', [doc(extra)])
+    const e = await status(agir(c, LOC, corpo('anexarBoleto', boleto)))
+    expect(e).toMatchObject({ statusCode: 422, statusMessage: 'Envie o arquivo do boleto antes de anexar.' })
+    expect(m.consultas.some((q) => q.table === 'gestao_locacoes' && q.op === 'update')).toBe(false)
+  })
+
+  test('documento inexistente: 422; o nome gravado é o do banco mesmo se o corpo mandar outro', async () => {
+    const vazio = mem('juridico', [])
+    expect((await status(agir(vazio.c, LOC, corpo('anexarBoleto', boleto)))).statusCode).toBe(422)
+    const { c, m } = mem('juridico', [doc()])
+    const r = await agir(c, LOC, corpo('anexarBoleto', { ...boleto, nome: 'x.exe' }))
+    expect((r.locacao as Locacao).cobrancas[0]!.boleto!.nome).toBe('boleto-novembro.pdf')
+    // O documento é buscado com o tenant no where.
+    expect(m.consultas.filter((q) => q.table === 'gestao_documentos').every((q) => q.eq.tenant_id === T)).toBe(true)
+  })
+
+  test('aceitarComprovanteCliente com versão defasada: 409 com a frase de versão, sem gravar', async () => {
+    const { c, m } = mem('juridico', [], comAberta(), 5)
+    const e = await status(agir(c, LOC, corpo('aceitarComprovanteCliente', { cobrancaId: 'cb-2026-11', comprovanteId: 'cc-1', valor: 3200, data: '2026-11-09', forma: 'PIX' }, 4)))
+    expect(e).toMatchObject({ statusCode: 409, statusMessage: 'Esta locação foi alterada por outra pessoa. Recarregue.' })
+    expect(m.consultas.some((q) => q.table === 'gestao_locacoes' && q.op === 'update')).toBe(false)
+  })
+
+  test('aceitar comprovante lê as configurações (multa e juros) do tenant; recusar não', async () => {
+    const l = comAberta()
+    l.cobrancas[0] = { ...l.cobrancas[0]!, comprovantesCliente: [{ id: 'cc-1', documentoId: DOC, nome: 'pix.pdf', valor: 3200, data: '2026-11-09', enviadoEm: '17/11/2026 10:00', enviadoPor: 'Cliente', estado: 'pendente' }] }
+    const a = mem('juridico', [], l)
+    await agir(a.c, LOC, corpo('aceitarComprovanteCliente', { cobrancaId: 'cb-2026-11', comprovanteId: 'cc-1', valor: 3200, data: '2026-11-09', forma: 'PIX' })).catch(() => null)
+    expect(a.m.consultas.some((q) => q.table === 'gestao_settings')).toBe(true)
+    const r = mem('juridico', [], l)
+    const out = await agir(r.c, LOC, corpo('recusarComprovanteCliente', { cobrancaId: 'cb-2026-11', comprovanteId: 'cc-1', motivo: 'Valor não confere' }))
+    expect((out.locacao as Locacao).cobrancas[0]!.comprovantesCliente![0]!.estado).toBe('recusado')
+    expect(r.m.consultas.some((q) => q.table === 'gestao_settings')).toBe(false)
+  })
+
+  describe('resposta de quem só tem cobrancasAluguel', () => {
+    test('recebe as cobranças, mas o JSON não tem contrato.valor, contrato.taxaPct nem repasse', async () => {
+      const l = { ...ativa(), cobrancas: [{ ...ativa().cobrancas[0]!, boleto: { documentoId: DOC, nome: 'b.pdf', anexadoEm: '17/11/2026 10:00', anexadoPor: 'X' } }] }
+      const { c } = mem('recepcao', [], l)
+      soCobrancas(c)
+      const r = await ler(c, LOC)
+      const loc = r.locacao as unknown as { contrato: Record<string, unknown>; cobrancas: Record<string, unknown>[] }
+      expect(loc.cobrancas).toHaveLength(1)
+      expect(loc.cobrancas[0]).toHaveProperty('valor')
+      expect(loc.cobrancas[0]).toHaveProperty('boleto')
+      expect(loc.contrato).not.toHaveProperty('valor')
+      expect(loc.contrato).not.toHaveProperty('taxaPct')
+      const chaves = chavesDe(r.locacao)
+      expect(chaves.has('repasse')).toBe(false)
+      expect(chaves.has('taxaPct')).toBe(false)
+    })
+  })
+
+  describe('abrirVigente', () => {
+    const vigente = (extra: Record<string, unknown> = {}) => ({
+      locador: { nome: 'Ana', cpf: '' }, locatario: { nome: 'Bruno', cpf: '' }, imovelId: IMOVEL, imovel: 'Casa 1',
+      contrato: { valor: 3200, diaVencimento: 10, inicio: '2025-01-01', fim: '2027-01-01', reajuste: 'IGP-M', taxaPct: 8 }, ...extra,
+    })
+
+    test('sem «valores» (financeiro livre não basta): 403 sem tocar no banco', async () => {
+      const { c, calls } = ctx('recepcao', BROKER_A, {})
+      expect((await status(abrirVigente(c, vigente()))).statusCode).toBe(403)
+      expect(calls).toHaveLength(0)
+      const k = ctx('corretor', BROKER_A, {})
+      expect((await status(abrirVigente(k.c, vigente()))).statusCode).toBe(403)
+    })
+
+    test('com tudo: 201 no endpoint = locação Ativa, etapas dispensadas, tenant do servidor e evento', async () => {
+      const { c, calls } = ctx('dono', null, {
+        brokers: { data: { id: BROKER_A }, error: null },
+        properties: { data: { id: IMOVEL }, error: null },
+        gestao_locacoes: [{ data: [], error: null }, { data: null, error: null }],
+      })
+      const r = await abrirVigente(c, vigente({ corretorId: BROKER_A, tenantId: 'outro' }))
+      const l = r.locacao as Locacao
+      expect(l.status).toBe('Ativa')
+      expect(l.dispensadas).toEqual([2, 3, 4, 5, 6])
+      expect(l.corretorId).toBe(BROKER_A)
+      expect(calls.find((x) => x.method === 'insert' && x.table === 'gestao_locacoes')!.args[0]).toMatchObject({ tenant_id: T, versao: 1 })
+      expect(eventos(calls)).toEqual([expect.objectContaining({ acao: 'abrirLocacaoVigente', alvo_id: l.id })])
+    })
+
+    test('imóvel de outro tenant: 422 e nada inserido', async () => {
+      const { c, calls } = ctx('dono', null, { brokers: { data: { id: BROKER_A }, error: null }, properties: { data: null, error: null } })
+      expect((await status(abrirVigente(c, vigente({ corretorId: BROKER_A })))).statusCode).toBe(422)
+      expect(eqs(calls.filter((x) => x.table === 'properties'), 'tenant_id')).toEqual([T])
+      expect(calls.some((x) => x.method === 'insert')).toBe(false)
+    })
+
+    test('contrato inválido: 422 com a frase do domínio', async () => {
+      const { c } = ctx('dono', null, {
+        brokers: { data: { id: BROKER_A }, error: null },
+        properties: { data: { id: IMOVEL }, error: null },
+        gestao_locacoes: { data: [], error: null },
+      })
+      const e = await status(abrirVigente(c, vigente({ corretorId: BROKER_A, contrato: { valor: '', diaVencimento: 10, inicio: '2025-01-01', fim: '2027-01-01', reajuste: 'IPCA', taxaPct: 8 } })))
+      expect(e).toMatchObject({ statusCode: 422, statusMessage: 'Informe o valor do aluguel.' })
+    })
   })
 })

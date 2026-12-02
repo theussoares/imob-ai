@@ -151,6 +151,10 @@ export function criarServidorFalso(opts: { tokenValido?: string } = {}) {
       const r = await repo.abrirLocacao(corpo as never)
       return r.ok ? out(locacao(r.locacao!.id)) : comoErro(r)
     }
+    if (metodo === 'POST' && rota === 'locacoes/vigente') {
+      const r = await repo.abrirLocacaoVigente(corpo as never)
+      return r.ok ? out(locacao(r.locacao!.id)) : comoErro(r)
+    }
     m = /^locacoes\/([^/]+)(\/acoes)?$/.exec(rota)
     if (m && metodo === 'GET') return out(locacao(decodeURIComponent(m[1]!)))
     if (m && m[2] && metodo === 'POST') {

@@ -11,7 +11,16 @@ import type { FormaPagamentoCobranca } from '../../domain/types'
  * (o servidor nunca confia na tela). O valor sugerido é o que falta (com multa e juros, no pagamento)
  * e pode ser editado: pagamento menor que o devido fica como parcial.
  */
-const props = defineProps<{ enviar: (d: DadosRecebimentoForm, arquivo: File | null) => Promise<string | null> }>()
+const props = defineProps<{
+  enviar: (d: DadosRecebimentoForm, arquivo: File | null) => Promise<string | null>
+  /**
+   * Abre pré-preenchido com o que o cliente informou ao enviar o comprovante (aceitar). O arquivo já
+   * existe, então o campo de comprovante some; valor e data continuam editáveis: quem aceita
+   * confirma o que de fato entrou, e valor menor que o devido vira pagamento parcial.
+   * O pai atribui antes de chamar `abrir` e espera o `nextTick`: `abrir` lê a prop na hora.
+   */
+  inicial?: { valor: number; data: string; comprovante: string }
+}>()
 
 const dialog = ref<HTMLDialogElement | null>(null)
 const ctx = ref<ContextoRecebimento | null>(null)
@@ -29,10 +38,11 @@ const enviando = ref(false)
 function abrir(c: ContextoRecebimento) {
   ctx.value = c
   hoje.value = hojeISO(agoraBrasilData())
-  valor.value = c.sugerido
-  data.value = hoje.value
-  forma.value = ''
-  comprovante.value = ''
+  valor.value = props.inicial?.valor ?? c.sugerido
+  data.value = props.inicial?.data ?? hoje.value
+  // O cliente paga pelo portal anexando o comprovante de um PIX; a forma é só sugerida, quem aceita pode trocar.
+  forma.value = props.inicial ? 'PIX' : ''
+  comprovante.value = props.inicial?.comprovante ?? ''
   arquivo.value = null
   erros.value = {}
   erro.value = ''
@@ -104,7 +114,7 @@ const OBR = ' *'
     @click.self="fechar"
   >
     <form v-if="ctx" class="[display:grid] items-start gap-3 p-5" novalidate @submit.prevent="confirmar">
-      <h2 id="recebimento-titulo" class="m-0 text-[length:var(--fs-title-sm)] leading-snug font-bold">{{ ctx.modo === 'pagamento' ? 'Registrar pagamento' : 'Registrar repasse' }}</h2>
+      <h2 id="recebimento-titulo" class="m-0 text-[length:var(--fs-title-sm)] leading-snug font-bold">{{ inicial ? 'Aceitar comprovante do cliente' : ctx.modo === 'pagamento' ? 'Registrar pagamento' : 'Registrar repasse' }}</h2>
       <p class="m-0 text-[var(--ink-soft)]">{{ ctx.titulo }}</p>
       <dl v-if="ctx.resumo.length" class="m-0 [display:grid] gap-1 rounded-[10px] bg-[var(--surface)] px-3 py-2 text-[length:var(--fs-label)]" data-testid="recebimento-resumo">
         <div v-for="r in ctx.resumo" :key="r.rotulo" class="flex justify-between gap-3">
@@ -131,7 +141,10 @@ const OBR = ' *'
         </select>
         <span v-if="erros.forma" id="rc-e-forma" class="text-[length:var(--fs-caption)] font-semibold text-[var(--danger)]">{{ erros.forma }}</span>
       </label>
-      <label :class="rotulo">
+      <p v-if="inicial" class="m-0 text-[length:var(--fs-label)]" data-testid="rc-comprovante-cliente">
+        <span class="font-semibold">Comprovante do cliente:</span> {{ inicial.comprovante }}
+      </p>
+      <label v-else :class="rotulo">
         Comprovante (opcional)
         <input
           type="file"
@@ -140,7 +153,7 @@ const OBR = ' *'
           @change="escolherArquivo"
         />
       </label>
-      <p v-if="!comprovante" class="m-0 rounded-lg bg-[var(--brand-ghost)] px-3 py-2 text-[length:var(--fs-label)] font-semibold" data-testid="rc-aviso-sem-comprovante">
+      <p v-if="!comprovante && !inicial" class="m-0 rounded-lg bg-[var(--brand-ghost)] px-3 py-2 text-[length:var(--fs-label)] font-semibold" data-testid="rc-aviso-sem-comprovante">
         Sem comprovante: o registro fica marcado assim, e você pode anexá-lo depois.
       </p>
       <p class="m-0 text-[length:var(--fs-caption)] text-[var(--ink-soft)]"><span class="text-[var(--danger)]" aria-hidden="true">*</span> campo obrigatório</p>
@@ -151,7 +164,7 @@ const OBR = ' *'
       <div class="mt-1 flex justify-end gap-2">
         <button type="button" class="min-h-11 cursor-pointer rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-4 font-bold hover:bg-[var(--brand-ghost)]" @click="fechar">Cancelar</button>
         <button type="submit" :disabled="enviando" :aria-busy="enviando" class="min-h-11 cursor-pointer rounded-[10px] bg-[var(--gestao-amarelo)] px-4 font-bold text-[var(--brand)] hover:opacity-90 disabled:cursor-wait disabled:opacity-60" data-testid="rc-confirmar">
-          {{ enviando ? (arquivo ? 'Enviando…' : 'Registrando…') : 'Registrar' }}
+          {{ enviando ? (arquivo ? 'Enviando…' : 'Registrando…') : inicial ? 'Aceitar' : 'Registrar' }}
         </button>
       </div>
     </form>

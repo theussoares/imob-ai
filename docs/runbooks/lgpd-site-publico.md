@@ -37,6 +37,8 @@ Verificado no código e no banco em 25/09.
 | Verificação anti-robô no login do painel (/gestao) | IP e sinais do navegador de quem faz login (equipe da imobiliária; o visitante do site não passa por ela) | Cloudflare Turnstile (EUA), só com a site key configurada | conforme a Cloudflare; o servidor guarda só o resultado, nunca o token |
 | Erro técnico do servidor (`NUXT_SENTRY_DSN`) | nome do erro, rota sem query, imobiliária (slug), stack; **sem** IP, cabeçalhos, cookies, corpo, e-mail/CPF/CNPJ/telefone (`limparTexto` em `server/utils/sentry.ts`) | Sentry (EUA), só com a DSN configurada | conforme o projeto no Sentry (definir 30–90 dias nas configurações do projeto); só o servidor reporta |
 | Aviso de lead novo para a imobiliária | nome e telefone do lead | e-mail enviado pela Resend (EUA) | caixa de entrada da imobiliária |
+| Avisos da Área do Cliente (acesso liberado, redefinição de senha; ao inquilino, boleto anexado e comprovante aceito/recusado) | e-mail e primeiro nome do cliente; o aviso de recusa leva o motivo. Sem valor, CPF nem dado de outra parte | e-mail enviado pela Resend (EUA), com o remetente da imobiliária (`server/utils/portal-avisos.ts`, `email-templates.ts`) | caixa de entrada do cliente. Detalhe e prazos em `0037-lgpd-area-do-cliente.md` |
+| Sessão, tema e atividades vistas da Área do Cliente | token de sessão, preferência de tema, ids de atividades já vistas | `localStorage` do navegador (`imob-portal-auth`, `gestao_tema`, `portal_atividades_vistas`); **não é cookie** | até o cliente limpar o navegador |
 | Estatísticas de visita | URL visitada (sem query exceto `utm_*`), país, navegador, dispositivo; visitante identificado por hash do request que **zera todo dia** | Vercel Web Analytics e Speed Insights | conforme a Vercel |
 | Processamento de toda requisição | IP, user-agent, URL | funções da Vercel, região `gru1` (São Paulo) desde 25/09; antes `iad1` (EUA) | logs de runtime da Vercel, retenção curta do plano |
 
@@ -69,7 +71,9 @@ partida dele, não o ponto final.
 | Formulário de contato e "Quero vender" | **art. 7º, V** | O titular pede para ser contatado sobre um imóvel: é procedimento preliminar a um contrato (compra, venda, locação, intermediação) a pedido dele. Consentimento seria pior: revogável a qualquer momento, e revogado obriga a parar de responder |
 | E-mail de aviso à imobiliária | **art. 7º, V** | É o próprio atendimento do pedido |
 | Anti-abuso (hash de IP) | **art. 7º, IX** | Legítimo interesse em segurança do formulário. Passa no teste do art. 10: finalidade legítima e concreta (barrar envio em massa), necessidade (sem isso não há limite por origem), expectativa razoável do titular, dado pseudonimizado |
-| Clique no WhatsApp | **art. 7º, IX** | Legítimo interesse em saber de qual imóvel veio a conversa. Não identifica quem clicou; 90 dias de retenção |
+| Clique no WhatsApp | **art. 7º, IX** | Legítimo interesse em saber de qual imóvel veio a conversa. Não identifica quem clicou; 90 dias de retenção. **Só os botões do site público**: o link de segunda via da Área do Cliente é montado no aparelho do cliente e não passa por este registro |
+| Boleto, comprovante enviado pelo cliente, pedido de segunda via e dados do fiador (Área do Cliente) | **art. 7º, V** | Execução do contrato de locação: cobrar e provar o pagamento do aluguel e identificar quem garante o contrato. Guarda de 5 anos após o encerramento, depois apagados. **Conferir os 5 anos com o jurídico da Olmi antes de publicar.** Mapa completo em `0037-lgpd-area-do-cliente.md` |
+| Registro de quem fez o quê na Área do Cliente (`gestao_eventos`, sem IP) | **art. 7º, IX** | Legítimo interesse em saber quem acessou documento com dado pessoal. Sem IP, dado mínimo; não entra no expurgo |
 | Estatísticas de visita | **art. 7º, IX** | O Guia de Cookies da ANPD admite legítimo interesse para medição de audiência. Aqui nem há cookie |
 
 **Posição:** confirmadas. **Risco residual:** baixo. **Ação:** o art. 10, §2º
@@ -231,7 +235,8 @@ o visitante do site e com o cliente da Área do Cliente, e as pessoas aqui são
 outras — vendedor, comprador, locador e locatário de um negócio em andamento,
 cujos papéis a imobiliária junta no atendimento. Nenhuma frase da política
 passou a ser falsa: nada de cookie, de terceiro novo ou de campo em formulário
-público.
+público. (A **Área do Cliente** sobre o gestão, de 25/11, é outro caso: ela muda
+a política no mesmo PR, e o mapa está em `0037-lgpd-area-do-cliente.md`.)
 
 | Dado | Onde fica | Por quanto tempo | Quem acessa |
 |---|---|---|---|

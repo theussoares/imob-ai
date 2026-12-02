@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { situacaoEtapaLocacao } from '../../domain/locacao-status'
 import { ETAPAS_VENDA } from '../../domain/status'
 
 const props = defineProps<{
@@ -9,7 +10,10 @@ const props = defineProps<{
   /** etapa em que o processo está de fato */
   atual: number
   concluidas: boolean[]
+  /** etapas (1..8) que o contrato já vigente nunca vai cumprir aqui; só a locação tem */
+  dispensadas?: number[]
 }>()
+const situacao = (n: number) => situacaoEtapaLocacao(n, { concluidas: props.concluidas, dispensadas: props.dispensadas, atual: props.atual })
 const emit = defineEmits<{ ir: [etapa: number] }>()
 </script>
 
@@ -37,7 +41,7 @@ const emit = defineEmits<{ ir: [etapa: number] }>()
           @click="emit('ir', i + 1)"
         >
           <span class="text-[length:var(--fs-caption)] font-bold">
-            <span v-if="concluidas[i]" aria-hidden="true">✓ </span>Etapa {{ i + 1 }}
+            <span v-if="situacao(i + 1).feita" aria-hidden="true">✓ </span>Etapa {{ i + 1 }}
           </span>
           <span class="max-w-full text-[length:var(--fs-ui)] font-semibold leading-tight [overflow-wrap:normal] [word-break:normal] hyphens-none">{{ nome }}</span>
           <!-- Estado em texto: cor/ícone sozinhos não bastam (daltonismo, leitor de tela). -->
@@ -45,7 +49,10 @@ const emit = defineEmits<{ ir: [etapa: number] }>()
             class="text-[length:var(--fs-caption)]"
             :class="vista === i + 1 ? 'text-[var(--on-brand)] opacity-85' : 'text-[var(--ink-soft)]'"
           >
-            {{ concluidas[i] ? 'concluída' : i + 1 === atual ? 'em andamento' : 'pendente' }}
+            {{ situacao(i + 1).texto }}
+          </span>
+          <span v-if="situacao(i + 1).dica" class="text-[length:var(--fs-caption)]" :class="vista === i + 1 ? 'text-[var(--on-brand)] opacity-85' : 'text-[var(--ink-soft)]'" :data-testid="`etapa-${i + 1}-dica`">
+            {{ situacao(i + 1).dica }}
           </span>
         </button>
       </li>

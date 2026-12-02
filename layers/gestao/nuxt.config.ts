@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url'
+import type { Nuxt } from 'nuxt/schema'
 
 /**
  * Layer `gestao`: painel de contratos (venda hoje, locação depois).
@@ -24,14 +25,24 @@ const mockerServer = {
   allowProduction: false,
 }
 
+const mocksNoBundle = (_opcoes: unknown, nuxt: Nuxt) => {
+  nuxt.hook('nitro:config', (nitro) => {
+    nitro.alias ||= {}
+    nitro.alias['#mock-registry'] = fileURLToPath(new URL('./mocks/registro.ts', import.meta.url))
+  })
+}
+
 export default defineNuxtConfig({
   // Tema preto/amarelo/cinza do painel (layout e telas de acesso).
   css: [fileURLToPath(new URL('./app/assets/gestao-tema.css', import.meta.url))],
 
-  modules: comMocks ? ['mocker-nuxt'] : [],
+  // O segundo módulo vem DEPOIS do mocker de propósito: o hook dele roda depois do do mocker e troca o
+  // `#mock-registry` gerado pelo `mocks/registro.ts`, que o Nitro empacota (o porquê está lá).
+  modules: comMocks ? ['mocker-nuxt', mocksNoBundle] : [],
 
   // Chave do mocker-nuxt, só existe (e só é tipada) com o módulo registrado.
   ...(comMocks ? ({ mockerServer } as Record<string, unknown>) : {}),
+
 
   runtimeConfig: {
     // NUXT_MOCKER_SERVER_ENABLED=true liga os mocks (script `dev:gestao`). O README
@@ -49,6 +60,9 @@ export default defineNuxtConfig({
       // (`/api/gestao/**` de verdade). Padrão `mock` até a Olmi validar o backend; qualquer valor
       // que não seja `http` cai em `mock`. env NUXT_PUBLIC_GESTAO_BACKEND.
       gestaoBackend: 'mock',
+      // Área do Cliente em modo demonstração (`mocks/portal.mock.ts`). Segue o registro do mocker, no build;
+      // o app só o lê junto com `import.meta.dev` (ver `portalEmDemo`).
+      portalMock: comMocks,
     },
   },
 

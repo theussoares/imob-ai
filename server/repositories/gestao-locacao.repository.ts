@@ -136,6 +136,17 @@ export async function buscarLocacao(
 }
 
 /**
+ * As locações pelos ids, sem filtro de arquivadas nem de corretor: quem chama (a Área do Cliente) já
+ * chega com os ids vindos de vínculos do próprio cliente. Ids em lote evitam uma ida ao banco por locação.
+ */
+export async function buscarLocacoesPorIds(db: SupabaseClient, tenantId: string, ids: string[]): Promise<LocacaoVersionada[]> {
+  if (!ids.length) return []
+  const { data, error } = await db.from('gestao_locacoes').select(COLUNAS).eq('tenant_id', tenantId).in('id', ids)
+  if (error) falha(error, 'buscar')
+  return ((data ?? []) as GestaoLocacaoRow[]).map(toLocacaoModel)
+}
+
+/**
  * Maior id do ano, para numerar a próxima abertura (`L-AAAA-NNNN`). Ordena o texto:
  * correto enquanto o número tiver 4 dígitos; passando de 9999 locações num ano por
  * imobiliária isto precisa virar coluna numérica.
@@ -214,4 +225,49 @@ export async function locacoesAtivasDoImovel(db: SupabaseClient, tenantId: strin
     .neq('status', 'Encerrada')
   if (error) falha(error, 'consultar')
   return ((data ?? []) as GestaoLocacaoRow[]).map((r) => toLocacaoModel(r).locacao)
+}
+
+/**
+ * Das locações `ids` deste tenant, as encerradas ANTES de `corte` (ISO). Filtra pela coluna `encerrada_em`, e
+ * não pelo status ou por `arquivado`: arquivar é organização do painel, não muda o prazo do cliente. Sem
+ * `encerrada_em` a linha não casa com o `lt` (null não compara), então nunca há corte.
+ */
+export async function encerradasAntesDe(db: SupabaseClient, tenantId: string, ids: string[], corte: string): Promise<string[]> {
+  if (!ids.length) return []
+  const { data, error } = await db.from('gestao_locacoes').select('id').eq('tenant_id', tenantId).in('id', ids).lt('encerrada_em', corte)
+  if (error) falha(error, 'consultar')
+  return ((data ?? []) as { id: string }[]).map((r) => r.id)
+}
+
+/**
+ * Locações que passaram do prazo de guarda e ainda não foram expurgadas, de TODOS os tenants, as mais antigas
+ * primeiro. Só o cron de retenção chama (não há tenant no cron, como em `purgeStaleLeads`); cada escrita que
+ * vem depois usa o `tenantId` devolvido aqui, que é o da linha.
+ *
+ * O filtro em `dados->>expurgadaEm` é o que faz o lote andar: sem ele, as `limite` primeiras já expurgadas
+ * voltariam todo dia e a locação de número `limite + 1` nunca chegaria a ser lida.
+ *
+ * Linha que não passa no schema fica de fora (e no log), em vez de derrubar o lote inteiro.
+ */
+export async function locacoesParaExpurgo(
+  db: SupabaseClient,
+  corte: string,
+  limite: number,
+): Promise<{ tenantId: string; item: LocacaoVersionada }[]> {
+  const { data, error } = await db
+    .from('gestao_locacoes')
+    .select(COLUNAS)
+    .lt('encerrada_em', corte)
+    .is('dados->>expurgadaEm', null)
+    .order('encerrada_em', { ascending: true })
+    .limit(limite)
+  if (error) falha(error, 'consultar')
+  return ((data ?? []) as GestaoLocacaoRow[]).flatMap((row) => {
+    try {
+      return [{ tenantId: row.tenant_id, item: toLocacaoModel(row) }]
+    } catch (e) {
+      logError('gestao.locacao_ilegivel', { tenant: row.tenant_id, locacaoId: row.id, reason: errMessage(e) })
+      return []
+    }
+  })
 }

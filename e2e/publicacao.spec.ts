@@ -1,17 +1,17 @@
 import { expect, test } from '@playwright/test'
 import { apagarAmbiente, criarAmbiente, type Ambiente } from './support/tenant'
-import { entrarNoPainel } from './support/painel'
-import { entrarNoPortal } from './support/portal'
+import { service } from './support/supabase'
+import { apiDoPortal, entrarNoPortal } from './support/portal'
+import { DOCUMENTOS, LOCACAO_A } from './support/dados'
 
 /**
- * O único upload que passa pela interface, e o de maior aposta.
+ * A chave «visível ao cliente» do /gestao, vista do lado do portal: ligar faz o
+ * documento aparecer e ser baixável; desligar o tira das duas coisas.
  *
- * A imobiliária é quem CLASSIFICA o documento, e a classificação decide quem
- * enxerga. Por isso a consequência tem que estar visível no momento da escolha —
- * é a razão de `describeAudience` existir, e é o que este teste fixa.
- *
- * O contrato de administração é o caso em que errar a caixinha expõe a taxa de
- * administração, a conta bancária e o Pix pessoal do proprietário ao inquilino.
+ * A chave é trocada direto no banco, e não pelo painel: o login do /gestao pede
+ * o segundo fator por e-mail. O que se mede aqui é que o portal lê a chave a
+ * cada pedido — se alguém pôr cache no detalhe, o documento recém-escondido
+ * continua baixável, e é isso que este teste pega.
  */
 let amb: Ambiente
 
@@ -20,60 +20,40 @@ test.beforeAll(async () => {
 })
 
 test.afterAll(async () => {
-  // Guarda: se `criarAmbiente()` lançar no `beforeAll`, o Playwright roda o
-  // `afterAll` do mesmo jeito, e `amb` nunca foi atribuído. Sem o `if`, o
-  // `TypeError` de `amb.slug` undefined entra no relatório como uma SEGUNDA
-  // falha, na frente do erro de provisionamento — que é o real — escondendo-o.
+  // Guarda: se `criarAmbiente()` lançar no `beforeAll`, `amb` nunca foi atribuído.
   if (amb) await apagarAmbiente(amb.slug)
 })
 
-test('a tela diz quem vai ver antes de publicar, e o portal obedece', async ({ page }) => {
-  await entrarNoPainel(page, amb.slug, amb.membro)
-  await page.goto(`/admin/contratos/${amb.contratoId}?tenant=${amb.slug}`)
+async function marcar(docId: string, visivel: boolean) {
+  // `tenant_id` junto do `id`: é `service()`, sem RLS, num banco de clientes reais.
+  const { error } = await service()
+    .from('gestao_documentos')
+    .update({ visivel_cliente: visivel })
+    .eq('id', docId)
+    .eq('tenant_id', amb.tenantId)
+  if (error) throw new Error(`não troquei a chave de ${docId}: ${error.message}`)
+}
 
-  // O formulário de envio fica recolhido atrás deste botão desde o contrato
-  // em 4 etapas (84fe05f), que também trocou o id do título para `#dtit` e o
-  // botão final para "Enviar como rascunho"; o teste ficou para trás e
-  // esperava `#arq` até o timeout.
-  await page.getByRole('button', { name: 'Enviar documento' }).click()
-  await page.locator('#arq').setInputFiles('e2e/fixtures/documento.pdf')
-  await page.locator('#cat').selectOption('contrato_administracao')
-  await page.locator('#dtit').fill('Administração E2E')
-
-  // A frase, ANTES de enviar. Um rótulo que descreve a regra antiga é pior que
-  // rótulo nenhum, porque quem leu confiou.
-  await expect(page.locator('p.regra b')).toHaveText('Só o proprietário vê.')
-
-  await page.getByRole('button', { name: 'Enviar como rascunho' }).click()
-  await expect(page.getByText('Administração E2E')).toBeVisible()
-
-  // Nasce rascunho: publicar é ato separado.
-  const linha = page.locator('li', { hasText: 'Administração E2E' })
-  await expect(linha).toContainText('rascunho')
-  await linha.getByRole('button', { name: 'Publicar' }).click()
-  await expect(linha).not.toContainText('rascunho')
-})
-
-// Depende do teste anterior ter enviado E publicado "Administração E2E" —
-// `workers: 1`/`fullyParallel: false` garantem a ordem, e os dois dividirem o
-// mesmo documento é desenho aceitável, não acidente.
-//
-// O custo dessa dependência: se o teste acima abortar antes de publicar (por
-// exemplo, se a asserção da frase `p.regra b` falhar), o documento nunca é
-// criado, e a primeira asserção AQUI — a visibilidade do proprietário — falha
-// por ausência do documento, não por causa da audiência do inquilino. Quem vir
-// só este teste vermelho vai investigar a regra de audiência do inquilino
-// quando o problema real está no upload do teste anterior. Por isso: teste
-// anterior vermelho, olhar ele primeiro.
-test('publicado, o proprietário vê e o inquilino não', async ({ page }) => {
+test('ligar a chave libera o documento, desligar tira de novo', async ({ page }) => {
+  const nome = DOCUMENTOS.garantia.nome
+  const download = `/api/portal/locacoes/${LOCACAO_A}/documentos/${amb.documentos.garantia}?papel=proprietario`
   await entrarNoPortal(page, amb.slug, amb.proprietario)
-  await page.getByRole('link', { name: /Rua de Teste/ }).click()
-  await expect(page.getByText('Administração E2E')).toBeVisible()
 
-  await page.context().clearCookies()
-  await page.evaluate(() => localStorage.clear())
+  await page.goto('/area-cliente/documentos')
+  await expect(page.getByText(nome, { exact: true })).toHaveCount(0)
 
-  await entrarNoPortal(page, amb.slug, amb.inquilino)
-  await page.getByRole('link', { name: /Rua de Teste/ }).click()
-  await expect(page.getByText('Administração E2E')).toHaveCount(0)
+  await marcar(amb.documentos.garantia, true)
+  try {
+    await page.reload()
+    await expect(page.getByText(nome, { exact: true })).toBeVisible()
+    expect((await apiDoPortal(page, download, { method: 'POST' })).status).toBe(200)
+  } finally {
+    // No `finally`: se a asserção falhar, o ambiente não pode ficar com o
+    // documento pessoal do fiador liberado para quem for depurar.
+    await marcar(amb.documentos.garantia, false)
+  }
+
+  await page.reload()
+  await expect(page.getByText(nome, { exact: true })).toHaveCount(0)
+  expect((await apiDoPortal(page, download, { method: 'POST' })).status).toBe(404)
 })

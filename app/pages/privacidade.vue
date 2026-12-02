@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { canalDoTitular } from '~~/shared/utils/canal-titular'
 import { LEAD_RETENCAO_MESES } from '~~/shared/models/lead'
+import { PORTAL_ACESSO_DIAS_APOS_FIM, PORTAL_RETENCAO_ANOS } from '~~/shared/models/portal'
 /**
  * Política de privacidade do site da imobiliária: o site público e a Área do
  * Cliente.
@@ -82,9 +83,11 @@ useHead(() => ({
 
     <h3>Quando você clica para conversar pelo WhatsApp</h3>
     <p>
-      Registramos de qual imóvel partiu o clique e para qual número a conversa
+      Nos botões de WhatsApp das páginas do site, registramos de qual imóvel partiu o clique e para qual número a conversa
       foi, para que {{ nome }} saiba sobre o que você quer falar. O registro não
-      diz quem você é: não guardamos seu nome nem seu número.
+      diz quem você é: não guardamos seu nome nem seu número. Os links de
+      WhatsApp dentro da Área do Cliente não passam por esse registro; veja
+      “Segunda via do boleto pelo WhatsApp”, mais abaixo.
     </p>
 
     <h3>Proteção contra abuso</h3>
@@ -109,6 +112,14 @@ useHead(() => ({
       enviada a nenhum servidor.
     </p>
     <p>
+      A Área do Cliente <b>não grava cookie</b>. O que ela guarda fica na
+      memória do seu próprio navegador: a sua sessão (para você continuar
+      conectado), o tema claro ou escuro e quais atividades do sino você já
+      viu. A sessão é enviada ao servidor a cada pedido, para provar quem você
+      é; o tema e as atividades vistas ficam só no seu aparelho. Limpar os dados
+      do navegador apaga tudo isso.
+    </p>
+    <p>
       Medimos quantas pessoas visitam cada página sem cookies e sem um
       identificador que acompanhe você: a contagem usa um código que muda todo
       dia e não permite reconhecer você de um dia para o outro, nem em outros
@@ -126,42 +137,78 @@ useHead(() => ({
       <li><b>Seu cadastro:</b> nome, e-mail, CPF ou CNPJ e telefone.</li>
       <li>
         <b>Os documentos do seu contrato:</b> contrato de locação, laudo de
-        vistoria, comprovantes e demais arquivos que {{ nome }} publicar para
+        vistoria e demais arquivos que {{ nome }} marcar como visíveis para
         você.
       </li>
       <li>
-        <b>Seus boletos:</b> se você aluga e {{ nome }} emite a cobrança pelo
-        sistema, os boletos e Pix do aluguel, com vencimento, valor e se já
-        foram pagos.
+        <b>Seus boletos:</b> se você aluga, os boletos do aluguel, com
+        vencimento, valor e se já foram pagos. {{ nome }} anexa o arquivo do
+        boleto ou, quando cobra por um sistema de cobrança, emite o boleto e o
+        Pix por ele.
       </li>
       <li>
-        <b>Registro dos seus acessos:</b> cada vez que um documento é baixado,
-        guardamos quem baixou, quando e de qual endereço de internet. Guardamos
-        também a data da sua primeira entrada na Área do Cliente, para que
-        {{ nome }} saiba que o seu acesso está funcionando.
+        <b>Comprovantes de pagamento que você envia:</b> se você aluga, pode
+        enviar pela Área do Cliente o comprovante do aluguel que pagou. Guardamos
+        o arquivo (PDF ou imagem, que pode mostrar dados da sua conta bancária),
+        o valor e a data que você informou, e depois a decisão de {{ nome }}:
+        aceito, ou recusado com o motivo.
+      </li>
+      <li>
+        <b>Pedido de segunda via:</b> quando você pede a segunda via de um
+        boleto, guardamos no histórico da locação que o pedido foi feito, o seu
+        nome e a data.
+      </li>
+      <li>
+        <b>Se você é fiador:</b> {{ nome }} cadastra no contrato o seu nome, CPF
+        e, quando tem, telefone e e-mail. Se ela liberar o seu acesso, você tem
+        também um cadastro na Área do Cliente, como as outras partes.
+      </li>
+      <li>
+        <b>Registro dos seus acessos:</b> cada vez que você baixa um documento,
+        envia um comprovante ou pede uma segunda via, guardamos quem fez, o quê
+        e quando. Guardamos também a data da sua primeira entrada na Área do
+        Cliente, para que {{ nome }} saiba que o seu acesso está funcionando.
+        Desde que a Área do Cliente passou a usar o sistema de gestão, não
+        guardamos o endereço de internet (IP) de quem baixa ou envia arquivos.
+        Os downloads feitos antes dessa mudança guardaram o endereço no registro
+        de acessos, e esses registros antigos continuam guardados.
       </li>
     </ul>
 
     <h3>Para que usamos</h3>
     <p>
-      Para dar a você acesso aos documentos da sua locação, cobrar e registrar
-      o pagamento do aluguel, e manter registro de quem acessou o quê.
+      Para dar a você acesso à sua locação, cobrar e registrar o pagamento do
+      aluguel, conferir o comprovante que você enviou, avisar você por e-mail
+      do que mudou e manter registro de quem fez o quê.
     </p>
 
     <h3>Quem mais vê os seus documentos</h3>
     <!--
       Esta seção é a que mais importa dizer, porque é contraintuitiva: a pessoa
       supõe que "todo mundo do contrato vê tudo". Não vê, e essa é uma garantia
-      concreta do sistema, não uma promessa.
+      concreta do sistema, não uma promessa. A regra está em
+      server/utils/portal-arquivos.ts (documento visível = qualquer papel
+      vinculado à locação; boleto e comprovante = só o inquilino) e em
+      server/mappers/portal-locacao.mapper.ts (repasse = só o proprietário).
     -->
     <p>
-      <b>As outras partes do contrato não veem os documentos endereçados a
-      você.</b> Quem aluga não vê o extrato de repasse do proprietário, e o
-      proprietário não vê os seus comprovantes de pagamento.
+      <b>Cada pessoa vê só o que é do papel dela na locação.</b> O documento que
+      {{ nome }} marca como visível é entregue a todas as pessoas ligadas àquela
+      locação, seja quem aluga, o proprietário ou o fiador. Já o boleto e os
+      comprovantes de pagamento são só de quem aluga, e o extrato de repasse é
+      só do proprietário: o proprietário não vê os comprovantes do inquilino,
+      e o inquilino não vê o repasse do proprietário.
     </p>
     <p>
-      Cada documento é publicado por {{ nome }} para um público definido, e o
-      sistema só entrega o arquivo a quem está nesse público.
+      Há um dado do pagamento que sai de quem aluga: o proprietário vê, mês a
+      mês, se o aluguel está pago, em aberto ou em atraso, sem multa nem juros; e
+      o fiador vê se o contrato está em dia e, se não estiver, quantos meses e
+      qual valor total estão em atraso.
+    </p>
+    <p>
+      O sistema confere, a cada pedido, se você tem vínculo com a locação e com
+      aquele papel antes de entregar o arquivo. Ninguém vê CPF, telefone ou
+      e-mail das outras partes.
     </p>
 
     <h3>Como os documentos são guardados</h3>
@@ -169,6 +216,26 @@ useHead(() => ({
       Os arquivos ficam em armazenamento privado. Eles não têm endereço público:
       cada download gera um link temporário, válido por menos de um minuto, e
       criado só depois de conferirmos que você tem direito àquele documento.
+    </p>
+
+    <h3>Segunda via do boleto pelo WhatsApp</h3>
+    <p>
+      Ao pedir a segunda via, a Área do Cliente monta, no seu aparelho, um link
+      que abre o WhatsApp com a mensagem já escrita e o número de {{ nome }}.
+      <b>Nenhuma mensagem sai do nosso servidor</b>: você é quem envia, e a
+      conversa fica entre você e {{ nome }}, nas regras do próprio WhatsApp. A
+      mensagem leva o seu nome, o imóvel, o código da locação, o mês do boleto, o
+      vencimento e o valor atualizado. Não leva CPF, telefone nem e-mail.
+    </p>
+
+    <h3>Avisos por e-mail</h3>
+    <p>
+      Mandamos e-mail, pelo remetente de {{ nome }}, quando o acesso é liberado
+      para você e quando você pede para redefinir a senha. Quem aluga recebe
+      também um aviso quando um boleto é anexado e quando um comprovante enviado
+      é aceito ou recusado (neste caso, com o motivo). Os avisos não trazem
+      valores, CPF nem dados de outras partes: o detalhe fica na Área do
+      Cliente.
     </p>
 
     <h2>Com base em quê</h2>
@@ -186,8 +253,10 @@ useHead(() => ({
       </li>
       <li>
         <b>Área do Cliente:</b> para cumprir o contrato que você tem com
-        {{ nome }} (art. 7º, V) e manter o registro de quem acessou cada
-        documento (art. 7º, IX).
+        {{ nome }} (art. 7º, V). Isso vale para o boleto, para o comprovante
+        que você envia e para os dados do fiador. O registro de quem fez o quê
+        tem base no interesse legítimo de {{ nome }} em saber quem acessou os
+        documentos (art. 7º, IX).
       </li>
     </ul>
 
@@ -203,7 +272,16 @@ useHead(() => ({
         <b>Vercel:</b> hospedagem do site, com o processamento no Brasil, e
         estatísticas de visita, nos Estados Unidos.
       </li>
-      <li><b>Resend:</b> envio de e-mails, nos Estados Unidos.</li>
+      <li>
+        <b>Resend:</b> envio de e-mails, nos Estados Unidos: o aviso de contato
+        que {{ nome }} recebe e, na Área do Cliente, o acesso liberado, a
+        redefinição de senha e os avisos de boleto e comprovante. Recebe o
+        endereço de e-mail de quem vai receber e o conteúdo da mensagem: no aviso
+        de contato, o nome, o telefone e a mensagem de quem pediu contato; na
+        Área do Cliente, o primeiro nome do cliente, o mês e o vencimento da
+        cobrança e, quando um comprovante é recusado, o motivo escrito por
+        {{ nome }}.
+      </li>
       <li>
         <b>Cloudflare (Turnstile):</b> verificação “não sou um robô” na tela de
         login do painel interno de gestão, usada só pela equipe da imobiliária.
@@ -259,10 +337,46 @@ useHead(() => ({
         <b>Registros de clique no WhatsApp:</b> 90 dias. Depois disso são
         apagados automaticamente.
       </li>
+      <!--
+        Os dois prazos vêm de `shared/models/portal.ts`, as mesmas constantes que
+        o cron diário aplica (server/utils/portal-retencao.ts, chamado por
+        server/api/cron/leads-parados.get.ts). O que o expurgo apaga e o que
+        sobra é o de `documentosDoCliente` / `tirarDadosDoCliente`
+        (layers/gestao/domain/retencao-portal.ts): mudou lá, muda aqui. Os 5
+        anos pedem conferência com o jurídico da imobiliária antes de publicar
+        (docs/runbooks/0037-lgpd-area-do-cliente.md).
+      -->
       <li>
-        <b>Cadastro e documentos da Área do Cliente:</b> enquanto durar a
-        relação com {{ nome }}. O registro de acessos é mantido por mais tempo,
-        porque é ele que permite responder quem acessou cada documento.
+        <b>Acesso à Área do Cliente:</b> termina {{ PORTAL_ACESSO_DIAS_APOS_FIM }}
+        dias depois do encerramento da locação. Passado esse prazo, a locação
+        deixa de aparecer para você e o seu vínculo com ela é desfeito
+        automaticamente.
+      </li>
+      <li>
+        <b>O que você enviou e o que foi cobrado:</b> o boleto anexado (inclusive
+        os substituídos por segunda via), os comprovantes que você enviou (o
+        arquivo e o detalhe de cada um: valor, data e motivo da recusa) e os
+        envios que nunca foram confirmados são apagados
+        {{ PORTAL_RETENCAO_ANOS }} anos depois do encerramento da locação. O
+        pedido de segunda via deixa de constar na cobrança. No contrato, os
+        dados do fiador ficam reduzidos ao nome. A rotina roda uma vez por dia.
+      </li>
+      <li>
+        <b>O que continua depois disso:</b> {{ nome }} guarda o que é o registro
+        do próprio negócio: o contrato e os dados das partes, os documentos que
+        ela mesma subiu (como o comprovante de pagamento ou de repasse), o
+        histórico da locação e o registro de cada pagamento, que inclui o nome do
+        arquivo do comprovante que você enviou, mas não o arquivo. O histórico
+        guarda linhas como “pediu a segunda via do boleto” e “enviou o
+        comprovante”, com o seu nome e a data. O registro de quem acessou cada
+        documento também fica por mais tempo, porque é ele que permite responder
+        quem acessou o quê.
+      </li>
+      <li>
+        <b>Seu cadastro</b> (nome, e-mail, CPF ou CNPJ e telefone) não é apagado
+        automaticamente quando o acesso termina: fica enquanto durar a relação
+        com {{ nome }}. Você pode pedir a exclusão a qualquer momento, nos termos
+        abaixo.
       </li>
     </ul>
 

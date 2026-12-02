@@ -660,6 +660,47 @@ export type Database = {
           },
         ]
       }
+      gestao_portal_vinculos: {
+        Row: {
+          created_at: string
+          criado_por: string
+          id: string
+          locacao_id: string
+          papel: string
+          pessoa_ref: string
+          portal_user_id: string
+          tenant_id: string
+        }
+        Insert: {
+          created_at?: string
+          criado_por: string
+          id?: string
+          locacao_id: string
+          papel: string
+          pessoa_ref: string
+          portal_user_id: string
+          tenant_id: string
+        }
+        Update: {
+          created_at?: string
+          criado_por?: string
+          id?: string
+          locacao_id?: string
+          papel?: string
+          pessoa_ref?: string
+          portal_user_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "gestao_portal_vinculos_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       gestao_sessions: {
         Row: {
           session_id: string

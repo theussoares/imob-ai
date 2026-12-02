@@ -76,6 +76,10 @@ async function substituir(d: Documento, arquivo: File) {
   await avisar(await store.novaVersaoDocumento(d, { name: arquivo.name, size: arquivo.size, file: arquivo }), `Nova versão de «${d.nome}» enviada.`)
 }
 
+async function alterarVisibilidade(d: Documento, visivel: boolean) {
+  await avisar(await store.alterarVisibilidadeDocumento(d, visivel), visivel ? `«${d.nome}» liberado na Área do Cliente.` : `«${d.nome}» oculto da Área do Cliente.`)
+}
+
 async function conferir(d: Documento) {
   await avisar(await store.conferirDocumento(d), `«${d.nome}» conferido.`)
 }
@@ -309,6 +313,7 @@ const tab = (ativo: boolean) => [
           :pode-substituir="podeEnviar"
           :pode-conferir="podeConferir"
           :pode-apagar="podeApagar"
+          :pode-visibilidade="podeEnviar"
           @ver="abrirArquivo(d)"
           @baixar="abrirArquivo(d)"
           @substituir="substituir(d, $event)"
@@ -316,6 +321,7 @@ const tab = (ativo: boolean) => [
           @conferir="conferir(d)"
           @apagar="apagar(d)"
           @restaurar="restaurar(d)"
+          @visibilidade="alterarVisibilidade(d, $event)"
         />
       </ul>
       <p v-else class="rounded-xl border border-dashed border-[var(--line-2)] p-6 text-center text-[var(--ink-soft)]" data-testid="vazio">

@@ -10,6 +10,8 @@ const props = defineProps<{
   podeSubstituir: boolean
   podeConferir: boolean
   podeApagar: boolean
+  /** `enviarDocs`: liga/desliga o documento da locação na Área do Cliente. */
+  podeVisibilidade?: boolean
   /** Na lixeira o item mostra quem apagou e «Restaurar» no lugar das ações. */
   lixeira?: boolean
 }>()
@@ -22,6 +24,7 @@ const emit = defineEmits<{
   conferir: []
   apagar: []
   restaurar: []
+  visibilidade: [visivel: boolean]
 }>()
 
 const seletor = ref<HTMLInputElement | null>(null)
@@ -47,6 +50,21 @@ const TOM_ESTADO: Record<Documento['estado'], string> = {
   pendente: 'bg-[#fef3c7] text-[#78350f]',
   enviado: 'bg-[#dbeafe] text-[#1e3a8a]',
   conferido: 'bg-[#d1fae5] text-[#064e3b]',
+}
+
+// Só locação tem Área do Cliente (id `L-…`; venda é `V-…`). O documento de venda não mostra a chave:
+// ligá-la não teria efeito, e o servidor recusa com 422.
+// Financeiro (boleto, comprovante) também fica sem a chave: a Área do Cliente nunca lista essa categoria,
+// e o boleto chega ao cliente pela cobrança. O servidor recusa com 422.
+const deLocacao = computed(() => props.doc.processoId.startsWith('L-') && props.doc.categoria !== 'financeiro')
+
+function mudouVisibilidade(e: Event) {
+  const input = e.target as HTMLInputElement
+  const visivel = input.checked
+  // Volta ao valor guardado: se a chamada falhar, a prop não muda e a chave ficaria mostrando o que não vale.
+  // Em caso de sucesso a lista é relida e a prop nova a põe de volta.
+  input.checked = props.doc.visivelCliente === true
+  emit('visibilidade', visivel)
 }
 
 const ext = computed(() => extensao(props.doc.nome).toUpperCase() || 'ARQ')
@@ -92,6 +110,29 @@ const acao =
         </p>
       </div>
     </div>
+
+    <label
+      v-if="!lixeira && podeVisibilidade && deLocacao"
+      class="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-[10px] px-1 text-[length:var(--fs-label)] font-bold md:flex-none"
+      data-testid="visivel-cliente"
+    >
+      <input
+        type="checkbox"
+        role="switch"
+        class="size-5 cursor-pointer accent-[var(--brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]"
+        :checked="doc.visivelCliente === true"
+        :aria-label="`Visível ao cliente: ${doc.nome}`"
+        :aria-describedby="`visivel-quem-${doc.id}`"
+        @change="mudouVisibilidade"
+      />
+      Visível ao cliente
+      <!--
+        A chave vale para TODOS os clientes da locação, não para um papel (decisão de 02/12, spec
+        2026-12-02-portal-acesso-rapido). Quem liga precisa saber disso na hora: um contrato com o CPF de
+        todas as partes, liberado, chega também ao fiador.
+      -->
+      <span :id="`visivel-quem-${doc.id}`" class="font-normal text-[var(--ink-soft)]">· inquilino, proprietário e fiador</span>
+    </label>
 
     <div v-if="lixeira" class="[display:grid] grid-cols-2 gap-2 md:flex md:flex-none">
       <button type="button" :class="acao" data-testid="restaurar" @click="emit('restaurar')">Restaurar</button>

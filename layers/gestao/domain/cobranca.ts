@@ -66,6 +66,20 @@ export function situacaoCobranca(c: Cobranca, hoje: string): SituacaoCobranca {
   return diasEntre(hoje, c.vencimento) < 0 ? 'atrasada' : 'aberta'
 }
 
+/** O que o cliente vê: a situação da cobrança, ou «em conferência» enquanto o comprovante dele espera decisão. */
+export type SituacaoCliente = SituacaoCobranca | 'em-conferencia'
+
+/**
+ * Só para a Área do Cliente. `situacaoCobranca` NÃO muda com o comprovante: o Financeiro e os avisos
+ * seguem tratando a cobrança como devida até alguém conferir; senão um arquivo enviado sem checagem
+ * esconderia uma cobrança em atraso do painel.
+ */
+export function situacaoParaCliente(c: Cobranca, hoje: string): SituacaoCliente {
+  const s = situacaoCobranca(c, hoje)
+  if (s !== 'paga' && c.comprovantesCliente?.some((x) => x.estado === 'pendente')) return 'em-conferencia'
+  return s
+}
+
 export interface Devido {
   situacao: SituacaoCobranca
   valorOriginal: number
@@ -99,6 +113,18 @@ export interface DadosPagamento {
   data: string
   forma: FormaPagamentoCobranca
   comprovante?: string | null
+}
+
+/**
+ * Linha digitável do boleto, opcional. Colar com pontos e espaços é o normal: guardamos só os números.
+ * Preenchida e sem dígito ('abc') também é recusada: descartar em silêncio gravaria um boleto sem a linha
+ * que o usuário achou ter colado. Vazia é válida (`digitos` indefinido). Única regra, usada pela tela e pelo domínio.
+ */
+export const MSG_LINHA_DIGITAVEL = 'A linha digitável deve ter 47 ou 48 números.'
+export function validarLinhaDigitavel(linha: string | undefined | null): { ok: true; digitos?: string } | { ok: false; erro: string } {
+  if (!linha?.trim()) return { ok: true }
+  const digitos = linha.replace(/\D/g, '')
+  return digitos.length === 47 || digitos.length === 48 ? { ok: true, digitos } : { ok: false, erro: MSG_LINHA_DIGITAVEL }
 }
 
 /** Valida um pagamento/repasse. `hoje` ISO. Devolve a frase de erro ou `null`. */

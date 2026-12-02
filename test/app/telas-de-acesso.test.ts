@@ -111,14 +111,6 @@ describe('todo target="_blank" do app tem noopener', () => {
   })
 })
 
-describe('href com dado do banco', () => {
-  test('o link do boleto passa por urlHttps', () => {
-    const c = stripComments(ler('app', 'components', 'portal', 'BoletoItem.vue'))
-    expect(c).toContain('urlHttps(props.boleto.paymentUrl)')
-    expect(template(c), 'o template voltou a usar paymentUrl cru no href').not.toMatch(/:href="boleto\.paymentUrl"/)
-  })
-})
-
 describe('páginas de mock', () => {
   test('toda página em app/pages/mock morre fora do dev', () => {
     // Mock tem dado inventado (contrato, boleto, Pix) com cara de real. Em

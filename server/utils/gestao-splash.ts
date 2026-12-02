@@ -1,3 +1,5 @@
+import { SCRIPT_TEMA_GESTAO } from '~~/shared/tema-gestao'
+
 /**
  * Esqueleto exibido nas rotas /gestao enquanto o painel carrega.
  *
@@ -9,9 +11,9 @@
  * Alternativa descartada: `app.spaLoadingTemplate` do Nuxt — só vale com `ssr: false` global; com
  * `routeRules` por rota (o nosso caso) o template não é emitido.
  *
- * O tema (claro/escuro) é lido da mesma chave do localStorage que `useGestaoTema` usa; o tenant ainda não é conhecido, então as cores são neutras.
+ * O tema (claro/escuro) vem de `SCRIPT_TEMA_GESTAO`, a mesma chave do localStorage que `useGestaoTema` usa; o tenant ainda não é conhecido, então as cores são neutras.
  */
-export const GESTAO_SPLASH_HTML = `<script>try{var t=localStorage.getItem('gestao_tema');if(t==='escuro'||(t!=='claro'&&matchMedia('(prefers-color-scheme: dark)').matches))document.documentElement.classList.add('gestao-escuro')}catch(e){}</script><div class="gestao-splash" aria-hidden="true">
+export const GESTAO_SPLASH_HTML = `<script>${SCRIPT_TEMA_GESTAO}</script><div class="gestao-splash" aria-hidden="true">
   <div class="gs-intro"><div class="gs-logo"></div><div class="gs-pred"><i style="height:32px;animation-delay:.2s"></i><i style="height:50px;animation-delay:.45s"></i><i style="height:40px;animation-delay:1.45s"></i><i style="height:76px;animation-delay:.95s"></i><i style="height:46px;animation-delay:1.2s"></i><i style="height:62px;animation-delay:1.45s"></i></div></div>
   <p class="gs-falha">Não foi possível carregar o painel. <a href="">Tentar de novo</a></p>
   <style>

@@ -11,8 +11,12 @@ export interface ConsultaGravada {
 
 /**
  * Supabase em memória, só o que o repository de documentos usa: `eq`, `neq`, `not`,
- * `is`, `in`, `order`, `limit`, `range`, `select` (com projeção de colunas), `insert`,
- * `update`, `delete`, `maybeSingle`, `single`.
+ * `is`, `in`, `gt`, `gte`, `lt`, `lte`, `order`, `limit`, `range`, `select` (com projeção de
+ * colunas), `insert`, `update`, `delete`, `maybeSingle`, `single`, e `storage.list`.
+ *
+ * Filtro por caminho de jsonb (`dados->>campo`) também vale, como no PostgREST: o cron de
+ * retenção depende dele para não pegar de novo, todo dia, as locações já expurgadas — um fake
+ * que ignorasse o filtro deixaria esse defeito passar.
  *
  * Existe, além do `fakeSupabase` (que devolve respostas roteirizadas), porque
  * aqui o que se testa é ISOLAMENTO: o teste precisa que a query de verdade
@@ -25,6 +29,16 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
   const consultas: ConsultaGravada[] = []
   let relogio = Date.parse('2026-11-17T12:00:00Z')
 
+  /** Coluna, ou `coluna->>chave` de um jsonb (devolve texto ou null, como o operador do Postgres). */
+  const valor = (r: Row, c: string): unknown => {
+    if (!c.includes('->>')) return r[c]
+    const [col, chave] = c.split('->>') as [string, string]
+    const v = (r[col] as Row | null | undefined)?.[chave]
+    return v == null ? null : String(v)
+  }
+  /** Comparação de ordem do SQL: null nunca casa. */
+  const compara = (r: Row, c: string, ok: (a: string) => boolean) => valor(r, c) != null && ok(String(valor(r, c)))
+
   function from(table: string) {
     tabelas[table] ??= []
     const preds: ((r: Row) => boolean)[] = []
@@ -34,27 +48,35 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
     let patch: Row = {}
     let novo: Row | null = null
     let ordenar: string | null = null
+    let crescente = false
     let limite = Infinity
     let inicio = 0
     let unico: 'maybe' | 'single' | null = null
+    let contar = false
 
     const chain: Record<string, unknown> = {
-      select(c?: string) {
+      select(c?: string, opcoes?: { count?: string; head?: boolean }) {
+        if (opcoes?.count) contar = true
         colunas = !c || c.trim() === '*' ? null : c.split(',').map((x) => x.trim())
         return chain
       },
       insert(v: Row) { op = 'insert'; novo = v; return chain },
       update(v: Row) { op = 'update'; patch = v; return chain },
       delete() { op = 'delete'; return chain },
-      eq(c: string, v: unknown) { eq[c] = v; preds.push((r) => r[c] === v); return chain },
-      neq(c: string, v: unknown) { preds.push((r) => r[c] !== v); return chain },
+      eq(c: string, v: unknown) { eq[c] = v; preds.push((r) => valor(r, c) === v); return chain },
+      gt(c: string, v: unknown) { preds.push((r) => compara(r, c, (a) => a > String(v))); return chain },
+      gte(c: string, v: unknown) { preds.push((r) => String(r[c]) >= String(v)); return chain },
+      lt(c: string, v: unknown) { preds.push((r) => compara(r, c, (a) => a < String(v))); return chain },
+      lte(c: string, v: unknown) { preds.push((r) => compara(r, c, (a) => a <= String(v))); return chain },
+      neq(c: string, v: unknown) { preds.push((r) => valor(r, c) !== v); return chain },
       not(c: string, o: string, v: unknown) {
-        preds.push((r) => (o === 'is' ? r[c] !== v && !(v === null && r[c] == null) : r[c] !== v))
+        preds.push((r) => (o === 'is' ? valor(r, c) !== v && !(v === null && valor(r, c) == null) : valor(r, c) !== v))
         return chain
       },
-      is(c: string, v: unknown) { preds.push((r) => (v === null ? r[c] == null : r[c] === v)); return chain },
-      in(c: string, vs: unknown[]) { preds.push((r) => vs.includes(r[c])); return chain },
-      order(c: string) { ordenar = c; return chain },
+      is(c: string, v: unknown) { preds.push((r) => (v === null ? valor(r, c) == null : valor(r, c) === v)); return chain },
+      in(c: string, vs: unknown[]) { preds.push((r) => vs.includes(valor(r, c))); return chain },
+      // Decrescente salvo `ascending: true` explícito: era o único sentido antes, e os testes antigos contam com ele.
+      order(c: string, o?: { ascending?: boolean }) { ordenar = c; crescente = o?.ascending === true; return chain },
       limit(n: number) { limite = n; return chain },
       range(de: number, ate: number) { inicio = de; limite = ate - de + 1; return chain },
       maybeSingle() { unico = 'maybe'; return chain },
@@ -69,7 +91,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
       let error: unknown = null
       if (op === 'insert') {
         const agora = new Date((relogio += 1000)).toISOString()
-        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, ...novo }
+        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...novo }
         tabelas[table]!.push(linha)
         data = [linha]
       } else {
@@ -79,12 +101,16 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         else data = alvo
       }
       let lista = data as Row[]
-      if (ordenar) { const o = ordenar; lista = [...lista].sort((a, b) => String(b[o]).localeCompare(String(a[o]))) }
+      if (ordenar) {
+        const o = ordenar
+        lista = [...lista].sort((a, b) => (crescente ? String(a[o]).localeCompare(String(b[o])) : String(b[o]).localeCompare(String(a[o]))))
+      }
       lista = lista.slice(inicio, inicio + limite).map(proj)
       if (unico) {
         if (!lista.length && unico === 'single') { data = null; error = { code: 'PGRST116', message: 'sem linha' } }
         else data = lista[0] ?? null
       } else data = lista
+      if (contar) return Promise.resolve({ data: null, error, count: (data as Row[] | null)?.length ?? 0 }).then(ok, err)
       return Promise.resolve({ data, error }).then(ok, err)
     }
     return chain
@@ -102,6 +128,21 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         async download(caminho: string) {
           const b = objetos.get(caminho)
           return b ? { data: b, error: null } : { data: null, error: { message: 'Object not found' } }
+        },
+        /**
+         * Um nível, como o Storage: arquivo com `id`, "pasta" (prefixo de outros objetos) com `id: null`.
+         * Paginado por `limit`/`offset` para quem lê em blocos.
+         */
+        async list(prefixo: string, opcoes: { limit?: number; offset?: number } = {}) {
+          eventosStorage.push({ op: 'list', caminho: prefixo })
+          const nomes = new Map<string, { name: string; id: string | null }>()
+          for (const chave of objetos.keys()) {
+            if (!chave.startsWith(`${prefixo}/`)) continue
+            const resto = chave.slice(prefixo.length + 1).split('/')
+            if (!nomes.has(resto[0]!)) nomes.set(resto[0]!, { name: resto[0]!, id: resto.length > 1 ? null : `obj:${chave}` })
+          }
+          const de = opcoes.offset ?? 0
+          return { data: [...nomes.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(de, de + (opcoes.limit ?? 100)), error: null }
         },
         async remove(caminhos: string[]) {
           for (const c of caminhos) objetos.delete(c)

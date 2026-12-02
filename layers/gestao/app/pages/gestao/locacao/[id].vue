@@ -2,11 +2,13 @@
 import { avisosLocacao, hojeISO } from '../../../../domain/avisos-locacao'
 import { agoraBrasilData } from '../../../../domain/periodo'
 import { encargosDaConfig } from '../../../../domain/configuracoes'
+import { ancoraDaCobranca, competenciaDoHash } from '../../../../domain/fila-cobrancas'
 import { validarArquivo } from '../../../../domain/documentos'
 import { pendenciasEtapaLocacao, requisitosDaEtapaLocacao } from '../../../../domain/locacao-requisitos'
 import { ETAPAS_LOCACAO, locacaoFinal, TOTAL_ETAPAS_LOCACAO } from '../../../../domain/locacao-status'
 import type { Requisito } from '../../../../domain/requisitos'
-import type { ContratoLocacao, Documento, Pessoa, Vistoria } from '../../../../domain/types'
+import type { AcessoPortal, PessoaRefPortal } from '../../../../domain/portal-acesso'
+import type { ComprovanteCliente, ContratoLocacao, Documento, Pessoa, Vistoria } from '../../../../domain/types'
 import type { ArquivoGestao as ArquivoEscolhido } from '../../../services/GestaoRepository'
 
 definePageMeta({ layout: 'gestao', middleware: 'gestao' })
@@ -29,8 +31,28 @@ const final = computed(() => (locacao.value ? locacaoFinal(locacao.value.status)
 const docs = computed(() => store.documentos.value.filter((d) => d.processoId === locacao.value?.id && !d.apagado))
 const etapaVista = ref(locacao.value?.etapa ?? 1)
 
+/**
+ * Link da fila do Financeiro (`#cb-AAAA-MM`): a lista de cobranças só existe na etapa 7, e sem isto
+ * o link caía na etapa atual (quase sempre a 8) sem a cobrança na página. Só vale para quem vê a
+ * lista (a mesma condição do `v-if` da etapa 7); sem ela, o hash é ignorado e a página não pula.
+ * O scroll espera o render da etapa: o elemento só existe depois do `nextTick`.
+ */
+async function irParaCobrancaDoHash() {
+  const l = locacao.value
+  if (!l || !(caps.value?.valores || caps.value?.cobrancasAluguel)) return
+  const competencia = competenciaDoHash(route.hash, l.cobrancas)
+  if (!competencia) return
+  etapaVista.value = 7
+  await nextTick()
+  document.getElementById(ancoraDaCobranca(competencia))?.scrollIntoView({ block: 'center' })
+}
+onMounted(irParaCobrancaDoHash)
+watch(() => route.hash, irParaCobrancaDoHash)
+
 const podeEditar = computed(() => !final.value && !!caps.value?.editar)
 const podeValores = computed(() => !final.value && !!caps.value?.valores)
+// Boleto e conferência de comprovante: permissão própria (`cobrancasAluguel`), que o jurídico e financeiro tem sem ver comissão.
+const podeCobrar = computed(() => !final.value && !!caps.value?.cobrancasAluguel && !!locacao.value?.contrato)
 // Contrato (valor e taxa): `valores`, ou o corretor da locação (`financeiroLivre`) até enviar para análise.
 const capsDaLocacao = computed(() => store.caps(locacao.value))
 const podeVerContrato = computed(() => !!capsDaLocacao.value?.verFinanceiro)
@@ -62,6 +84,53 @@ async function executar(acao: string, dados: unknown, sucesso?: string): Promise
 
 const id = () => locacao.value!.id
 
+// --- Área do Cliente por pessoa ---------------------------------------------------------------
+// Só no cliente (`onMounted`): em http o token vive em memória do navegador, e uma chamada no SSR
+// iria sem ele, tomaria 401 e derrubaria a sessão.
+const portalOk = ref(false)
+const acessos = ref<AcessoPortal[]>([])
+const ocupadoPortal = ref(false)
+/** Liberou, mas o e-mail não saiu: não é erro (o acesso vale), então fica na tela até o operador ler. */
+const avisoPortal = ref('')
+
+async function carregarAcessos() {
+  if (!locacao.value || !caps.value?.convidar) return
+  if (!(await store.portalLigado())) return
+  const r = await store.acessosPortal(id())
+  if (!r.ok) return void toast.error(r.erro)
+  acessos.value = r.acessos
+  portalOk.value = true
+}
+onMounted(carregarAcessos)
+
+const acessoDe = (ref: PessoaRefPortal) => (portalOk.value ? acessos.value.find((a) => a.pessoaRef === ref && !(a.vinculoId && a.motivoBloqueio)) : undefined)
+const orfaos = computed(() => (portalOk.value ? acessos.value.filter((a) => a.vinculoId && a.motivoBloqueio) : []))
+
+async function comPortal(fazer: () => Promise<{ ok: true; acessos: AcessoPortal[]; emailEnviado?: boolean; motivoFalha?: string | null } | { ok: false; erro: string }>, sucesso: string) {
+  ocupadoPortal.value = true
+  avisoPortal.value = ''
+  const r = await fazer()
+  ocupadoPortal.value = false
+  if (!r.ok) return void toast.error(r.erro)
+  acessos.value = r.acessos
+  if (r.emailEnviado === false) avisoPortal.value = r.motivoFalha ?? 'O acesso foi liberado, mas o e-mail não foi enviado.'
+  else toast.success(sucesso)
+}
+
+const liberarAcesso = (ref: PessoaRefPortal) => comPortal(() => store.liberarAcessoPortal(id(), ref), 'Acesso liberado. O cliente recebeu um e-mail.')
+
+async function revogarAcesso(a: AcessoPortal) {
+  const quem = a.nome || a.email || 'esta pessoa'
+  const ok = await askConfirm({
+    title: `Revogar o acesso de ${quem}?`,
+    description: 'Ela deixa de ver esta locação na Área do Cliente. O cadastro na locação não muda, e o acesso pode ser liberado de novo.',
+    confirmLabel: 'Revogar acesso',
+    cancelLabel: 'Voltar',
+    danger: true,
+  })
+  if (ok && a.vinculoId) await comPortal(() => store.revogarAcessoPortal(id(), a.vinculoId!), 'Acesso revogado.')
+}
+
 /** O que a abertura da locação grava: só estes campos (o resto do agregado é do servidor). */
 const abertura = (l: { locador: Pessoa; locatario: Pessoa; imovelId: string; imovel: string; corretorId: string }) => ({
   locador: l.locador,
@@ -78,9 +147,14 @@ async function concluirEtapa() {
   }
 }
 
+/** Salvar pode mudar o e-mail ou a lista de fiadores: a lista de acessos é relida para a tela não mostrar a posição antiga. */
+async function salvarERecarregarAcessos(acao: string, dados: unknown, sucesso: string) {
+  if (await executar(acao, dados, sucesso)) await carregarAcessos()
+}
+
 function salvarPessoa(quem: 'locador' | 'locatario', pessoa: Pessoa) {
   const l = locacao.value!
-  void executar('salvarAberturaLocacao', abertura({ ...l, [quem]: pessoa }), 'Cadastro salvo.')
+  void salvarERecarregarAcessos('salvarAberturaLocacao', abertura({ ...l, [quem]: pessoa }), 'Cadastro salvo.')
 }
 
 function salvarVistoria(quando: 'entrada' | 'saida', v: Vistoria) {
@@ -116,6 +190,38 @@ async function anexarComprovante(cobrancaId: string, d: { alvo: 'pagamento' | 'r
   const r = await store.executar('locacao', id(), 'anexarComprovante', { cobrancaId, ...d, comprovante: up.nome })
   if (r.ok) toast.success('Comprovante anexado.')
   else toast.error(r.erro)
+}
+
+/** Cada ação devolve a frase de erro (o modal a mostra e fica aberto) ou `null` quando deu certo. */
+async function anexarBoleto(cobrancaId: string, arquivo: File, linhaDigitavel: string): Promise<string | null> {
+  const r = await store.anexarBoleto(id(), cobrancaId, arquivo, linhaDigitavel)
+  if (!r.ok) return r.erro
+  toast.success('Boleto anexado.')
+  return null
+}
+
+async function aceitarComprovante(cobrancaId: string, comprovanteId: string, d: { valor: number; data: string; forma: string }): Promise<string | null> {
+  const r = await store.aceitarComprovanteCliente(id(), cobrancaId, { comprovanteId, valor: d.valor, data: d.data, forma: d.forma })
+  if (!r.ok) return r.erro
+  toast.success('Comprovante aceito e pagamento registrado.')
+  return null
+}
+
+async function recusarComprovante(cobrancaId: string, comprovanteId: string, motivo: string): Promise<string | null> {
+  const r = await store.recusarComprovanteCliente(id(), cobrancaId, { comprovanteId, motivo })
+  if (!r.ok) return r.erro
+  toast.success('Comprovante recusado. O cliente verá o motivo.')
+  return null
+}
+
+/** `mock`: sem Storage, só avisa. `http`: URL assinada de 60 s, pedida na hora (o servidor audita). */
+async function verComprovante(cc: ComprovanteCliente) {
+  if (!store.http) return void toast.success('Demonstração: arquivo de exemplo')
+  const doc = docs.value.find((d) => d.id === cc.documentoId)
+  if (!doc) return void toast.error('Arquivo não encontrado. Recarregue a página.')
+  const r = await store.baixarDocumento(doc)
+  if (!r.ok) return void toast.error(r.erro)
+  if (r.url) window.open(r.url, '_blank', 'noopener')
 }
 
 async function enviarArquivo(r: Requisito, arq: ArquivoEscolhido) {
@@ -210,25 +316,34 @@ const btn =
       Documentos da locação →
     </NuxtLink>
 
-    <GestaoStepper :nomes="ETAPAS_LOCACAO" :vista="etapaVista" :atual="locacao.etapa" :concluidas="locacao.concluidas" @ir="etapaVista = $event" />
+    <GestaoStepper :nomes="ETAPAS_LOCACAO" :vista="etapaVista" :atual="locacao.etapa" :concluidas="locacao.concluidas" :dispensadas="locacao.dispensadas" @ir="etapaVista = $event" />
 
     <div class="[display:grid] gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
       <div class="flex min-w-0 flex-col gap-3">
         <h2 class="m-0 text-[length:var(--fs-title-sm)] font-bold">Etapa {{ etapaVista }}: {{ ETAPAS_LOCACAO[etapaVista - 1] }}</h2>
 
         <GestaoLocacaoAbertura v-if="etapaVista === 1" :key="locacao.updated" :locacao="locacao" :pode-editar="podeEditar" :corretor-travado="sessao?.perfil === 'corretor'" @salvar="(d) => executar('salvarAberturaLocacao', abertura(d), 'Abertura salva.')" />
-        <GestaoLocacaoPessoa v-else-if="etapaVista === 2" :key="locacao.updated" titulo="Cadastro do locatário" :pessoa="locacao.locatario" :pode-editar="podeEditar" @salvar="salvarPessoa('locatario', $event)" />
-        <GestaoLocacaoPessoa v-else-if="etapaVista === 3" :key="locacao.updated" titulo="Cadastro do locador" :pessoa="locacao.locador" :pode-editar="podeEditar" @salvar="salvarPessoa('locador', $event)" />
-        <GestaoLocacaoGarantia v-else-if="etapaVista === 5" :key="locacao.updated" :locacao="locacao" :pode-editar="podeEditar" @salvar="(d) => executar('salvarGarantia', d, 'Garantia salva.')" />
+        <GestaoLocacaoPessoa v-else-if="etapaVista === 2" :key="locacao.updated" titulo="Cadastro do locatário" :pessoa="locacao.locatario" :pode-editar="podeEditar" @salvar="salvarPessoa('locatario', $event)">
+          <template v-if="acessoDe('locatario')" #acesso><GestaoAcessoPortal :acesso="acessoDe('locatario')!" :ocupado="ocupadoPortal" @liberar="liberarAcesso('locatario')" @revogar="revogarAcesso(acessoDe('locatario')!)" /></template>
+        </GestaoLocacaoPessoa>
+        <GestaoLocacaoPessoa v-else-if="etapaVista === 3" :key="locacao.updated" titulo="Cadastro do locador" :pessoa="locacao.locador" :pode-editar="podeEditar" @salvar="salvarPessoa('locador', $event)">
+          <template v-if="acessoDe('locador')" #acesso><GestaoAcessoPortal :acesso="acessoDe('locador')!" :ocupado="ocupadoPortal" @liberar="liberarAcesso('locador')" @revogar="revogarAcesso(acessoDe('locador')!)" /></template>
+        </GestaoLocacaoPessoa>
+        <GestaoLocacaoGarantia v-else-if="etapaVista === 5" :key="locacao.updated" :locacao="locacao" :pode-editar="podeEditar" @salvar="(d) => salvarERecarregarAcessos('salvarGarantia', d, 'Garantia salva.')">
+          <template #acesso-fiador="{ indice }">
+            <GestaoAcessoPortal v-if="acessoDe(`fiador:${indice}` as PessoaRefPortal)" :acesso="acessoDe(`fiador:${indice}` as PessoaRefPortal)!" :ocupado="ocupadoPortal" @liberar="liberarAcesso(`fiador:${indice}` as PessoaRefPortal)" @revogar="revogarAcesso(acessoDe(`fiador:${indice}` as PessoaRefPortal)!)" />
+          </template>
+        </GestaoLocacaoGarantia>
         <GestaoLocacaoVistoria v-else-if="etapaVista === 6" :key="locacao.updated" titulo="Vistoria de entrada" :vistoria="locacao.vistoriaEntrada" :pode-editar="podeEditar" :demo="demo" @salvar="salvarVistoria('entrada', $event)" />
 
         <template v-else-if="etapaVista === 7">
-          <p v-if="!podeVerContrato" class="m-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 text-[var(--ink-soft)]" data-testid="etapa-sem-valores">
+          <p v-if="!podeVerContrato && !caps?.cobrancasAluguel" class="m-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 text-[var(--ink-soft)]" data-testid="etapa-sem-valores">
             Esta etapa é do jurídico e financeiro. Ela está {{ locacao.concluidas[6] ? 'concluída' : 'pendente' }}.
           </p>
           <template v-else>
+            <!-- Análise e contrato trazem valor e taxa: quem só cobra o aluguel (`cobrancasAluguel`) não os recebe do servidor. -->
             <GestaoAnaliseFinanceira
-              v-if="locacao.analiseFin"
+              v-if="podeVerContrato && locacao.analiseFin"
               :analise="locacao.analiseFin"
               :pode-enviar="podeEditarContrato"
               :pode-analisar="podeValores"
@@ -237,14 +352,20 @@ const btn =
               @aprovar="analisar('aprovarAnaliseFinanceira', {}, 'Financeiro aprovado.')"
               @devolver="(motivo) => analisar('devolverAnaliseFinanceira', { motivo }, 'Financeiro devolvido ao corretor.')"
             />
-            <GestaoLocacaoContrato :key="locacao.updated" :contrato="locacao.contrato" :pode-editar="podeEditarContrato" @salvar="salvarContrato" />
+            <GestaoLocacaoContrato v-if="podeVerContrato" :key="locacao.updated" :contrato="locacao.contrato" :pode-editar="podeEditarContrato" @salvar="salvarContrato" />
             <GestaoLocacaoCobrancas
-              v-if="caps?.valores"
+              v-if="caps?.valores || caps?.cobrancasAluguel"
               :cobrancas="locacao.cobrancas"
+              :ve-valores="!!caps?.valores"
               :pode-editar="podeValores && !!locacao.contrato"
               :encargos="encargosDaConfig(store.config.value)"
               :registrar="registrarRecebimento"
               :anexar="anexarComprovante"
+              :pode-cobrar="podeCobrar"
+              :anexar-boleto="anexarBoleto"
+              :aceitar-comprovante="aceitarComprovante"
+              :recusar-comprovante="recusarComprovante"
+              :ver-comprovante="verComprovante"
               @gerar="(c) => executar('gerarCobranca', { competencia: c }, 'Cobrança gerada.')"
             />
           </template>
@@ -268,6 +389,12 @@ const btn =
           />
           <p v-else class="m-0 text-[var(--ink-soft)]">A vistoria de saída fica disponível depois do contrato.</p>
         </template>
+
+        <section v-if="avisoPortal || orfaos.length" class="[display:grid] gap-3 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4" aria-labelledby="portal-titulo" data-testid="portal-avisos">
+          <h2 id="portal-titulo" class="m-0 text-[length:var(--fs-body)] font-bold">Área do Cliente</h2>
+          <p v-if="avisoPortal" class="m-0 font-semibold" role="status" data-testid="portal-aviso">⚠ {{ avisoPortal }}</p>
+          <GestaoAcessoPortal v-for="a in orfaos" :key="a.vinculoId!" :acesso="a" :ocupado="ocupadoPortal" @revogar="revogarAcesso(a)" />
+        </section>
 
         <GestaoRequisitos
           v-if="requisitos.length"

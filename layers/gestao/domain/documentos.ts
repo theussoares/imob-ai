@@ -1,4 +1,4 @@
-import { lerPagina, paginar } from './paginacao'
+import { lerPagina, paginar } from './paginacao.ts'
 import type { CategoriaDocumento, Documento, EstadoDocumento, Processo, StatusVenda } from './types'
 
 /**
@@ -11,6 +11,26 @@ import type { CategoriaDocumento, Documento, EstadoDocumento, Processo, StatusVe
  * pergunta. Alternativa descartada: checar `corretorId` aqui dentro — duplicaria
  * `processosVisiveis` e as duas regras divergiriam na primeira mudança de matriz.
  */
+
+/**
+ * Se o documento nasce visível na Área do Cliente. Só locação, e só o que é do contrato em si:
+ * vistoria, e a categoria `locacao` sem requisito (contrato e aditivos). `locacao:garantia` e todo
+ * o resto nascem desligados.
+ *
+ * Por que desligado por padrão: o inquilino não pode ver documento pessoal do locador (nem o
+ * contrário) sem a imobiliária ter de pensar documento a documento — quem quiser abrir um
+ * documento liga a chave de propósito. Alternativa descartada: um requisito novo «contrato
+ * assinado» para marcar o que é do cliente; mexeria no checklist da etapa 7 por uma regra de
+ * visibilidade. Venda nunca aparece: a Área do Cliente é da locação.
+ */
+export function visivelPorPadrao(d: { alvoTipo: 'venda' | 'locacao'; categoria: CategoriaDocumento; requisito: string | null }): boolean {
+  if (d.alvoTipo !== 'locacao') return false
+  if (d.categoria === 'vistoria') return true
+  return d.categoria === 'locacao' && d.requisito === null
+}
+
+/** 422 de quem tenta ligar a chave num documento `financeiro`; a tela também esconde a chave. */
+export const MSG_FINANCEIRO_FORA_DA_AREA = 'Boletos e comprovantes chegam ao cliente pela cobrança, não por aqui.'
 
 export type AbaDocumentos = 'documentos' | 'lixeira' | 'sem-pdf'
 

@@ -1,6 +1,7 @@
 import { calcularComissao } from './commission.ts'
 import { locacaoFinal } from './locacao-status.ts'
 import { devidoDaCobranca, ENCARGOS_PADRAO, ROTULO_SITUACAO_COBRANCA, type EncargosConfig, type SituacaoCobranca } from './cobranca.ts'
+import { filaCobrancas, type FilaCobrancas } from './fila-cobrancas.ts'
 import type { Cobranca, Locacao, Processo } from './types'
 
 /**
@@ -98,7 +99,8 @@ export function competenciasDisponiveis(locacoes: Locacao[]): string[] {
   return [...new Set(locacoes.flatMap((l) => l.cobrancas.map((c) => c.competencia)))].sort().reverse()
 }
 
-const repassado = (c: Cobranca) => (c.repasse ? (c.repasse.feito ? (c.repasse.repassado ?? c.repasse.valor) : (c.repasse.repassado ?? 0)) : 0)
+/** Quanto já foi repassado ao proprietário nesta cobrança (o Portal reusa, para não refazer a conta). */
+export const repassado = (c: Cobranca) => (c.repasse ? (c.repasse.feito ? (c.repasse.repassado ?? c.repasse.valor) : (c.repasse.repassado ?? 0)) : 0)
 
 /**
  * Cobranças de todas as locações, opcionalmente de uma competência. Situação, encargos e saldo vêm de
@@ -188,6 +190,22 @@ export interface RespostaFinanceiro {
   locacoes: ResumoLocacoes
   competencias: string[]
   pendencias: PendenciasFinanceiras
+  /** Boletos a anexar, segundas vias e comprovantes a conferir: o trabalho de quem cobra o aluguel. */
+  fila: FilaCobrancas
   /** `true` = passou de 5000 contratos por tipo; os totais cobrem só os mais recentes. */
   truncado: boolean
 }
+
+/**
+ * O que quem só tem «Cobranças do aluguel» recebe: a fila e nada mais. É tipo à parte, e não
+ * `Partial<RespostaFinanceiro>`, para a tela não ler `vendas` ou `locacoes` achando que existem.
+ */
+export type RespostaFinanceiroCobrancas = { fila: FilaCobrancas; truncado: boolean }
+
+/**
+ * Discriminador da união que o servidor devolve. `vendas` só existe na resposta completa, e é a
+ * chave que o ramo de quem só cobra nunca calcula. O guarda afirma o tipo COMPLETO (e não o
+ * estreito): `RespostaFinanceiro` também serve como `RespostaFinanceiroCobrancas`, então o ramo
+ * negativo de um guarda «só fila» estreitaria para `never`.
+ */
+export const respostaCompleta = (r: RespostaFinanceiro | RespostaFinanceiroCobrancas): r is RespostaFinanceiro => 'vendas' in r

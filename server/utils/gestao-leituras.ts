@@ -9,6 +9,7 @@ import {
   resumoLocacoes,
   resumoVendas,
   type RespostaFinanceiro,
+  type RespostaFinanceiroCobrancas,
 } from '~~/layers/gestao/domain/financeiro'
 import { listarConsultas, inserirConsulta, ultimoIdConsulta } from '~~/server/repositories/gestao-consulta.repository'
 import { listarDocumentosDosContratos } from '~~/server/repositories/gestao-documento.repository'
@@ -17,6 +18,8 @@ import { buscarVenda, listarTodasVendas } from '~~/server/repositories/gestao-ve
 import { registrarEvento, listarEventos } from '~~/server/repositories/gestao-evento.repository'
 import { exigirPermissao, type ContextoGestao } from '~~/server/utils/gestao-auth'
 import { agoraBrasil } from '~~/server/utils/gestao-tempo'
+import { filaCobrancas } from '~~/layers/gestao/domain/fila-cobrancas'
+import { capacidades } from '~~/layers/gestao/domain/permissions'
 import { encargosDaConfig } from '~~/layers/gestao/domain/configuracoes'
 import { lerSettings } from '~~/server/repositories/gestao-settings.repository'
 
@@ -36,6 +39,12 @@ function escopoCorretor(ctx: ContextoGestao): { corretorId?: string | null } {
 
 /** «Hoje» é o de Brasília no servidor: o cliente não escolhe a data dos atrasos. */
 const hoje = () => hojeISO(agoraBrasil())
+
+/** Só as locações ativas do escopo do membro (a mesma regra de `contratosVisiveis`, sem ler vendas). */
+async function locacoesVisiveis(ctx: ContextoGestao) {
+  const l = await listarTodasLocacoes(ctx.db, ctx.membro.tenantId, { arquivadas: false, corretorId: escopoCorretor(ctx).corretorId })
+  return { locacoes: l.locacoes.map((x) => x.locacao), truncado: l.truncado }
+}
 
 /** Vendas e locações ativas do escopo do membro, já no modelo de domínio. */
 async function contratosVisiveis(ctx: ContextoGestao) {
@@ -57,15 +66,33 @@ async function contratosVisiveis(ctx: ContextoGestao) {
 
 // ---------------------------------------------------------------- financeiro
 
-export type { RespostaFinanceiro }
+export type { RespostaFinanceiro, RespostaFinanceiroCobrancas }
 
 const COMPETENCIA = /^\d{4}-(0[1-9]|1[0-2])$/
 
-export async function financeiro(ctx: ContextoGestao, competencia: string): Promise<RespostaFinanceiro> {
-  exigirPermissao(ctx, 'valores')
+/**
+ * `valores`: tudo e mais a fila. Só `cobrancasAluguel`: a fila e mais nada. Sem nenhuma das duas: 403.
+ * A fila não leva taxa, repasse nem comissão (cada item é só identificação e data), mas o recorte
+ * principal é este: o ramo de quem só cobra nem chega a calcular `resumoVendas` ou `resumoLocacoes`,
+ * e as vendas nem são lidas. Alternativa descartada: calcular tudo e apagar campos no fim; um campo
+ * novo no resumo vazaria por padrão.
+ */
+export async function financeiro(ctx: ContextoGestao, competencia: string): Promise<RespostaFinanceiro | RespostaFinanceiroCobrancas> {
+  // `cobrancasAluguel` já inclui quem tem `valores` (ver `capacidades`): é a porta de entrada das duas.
+  const cap = capacidades(ctx.matriz, ctx.sessao)
+  if (!cap.cobrancasAluguel) {
+    throw createError({ statusCode: 403, statusMessage: 'Seu perfil não tem permissão para isso.' })
+  }
   if (competencia && !COMPETENCIA.test(competencia)) {
     throw createError({ statusCode: 422, statusMessage: 'Competência inválida (use aaaa-mm).' })
   }
+
+  if (!cap.valores) {
+    // Mesmo escopo de corretor das demais leituras: sem `verTodos`, só as locações dele.
+    const l = await locacoesVisiveis(ctx)
+    return { fila: filaCobrancas(l.locacoes), truncado: l.truncado }
+  }
+
   const { processos, locacoes, truncado } = await contratosVisiveis(ctx)
   const h = hoje()
   const enc = encargosDaConfig((await lerSettings(ctx.db, ctx.membro.tenantId)).config)
@@ -74,6 +101,7 @@ export async function financeiro(ctx: ContextoGestao, competencia: string): Prom
     locacoes: resumoLocacoes(locacoes, h, competencia, enc),
     competencias: competenciasDisponiveis(locacoes),
     pendencias: pendenciasFinanceiras(locacoes, h, enc),
+    fila: filaCobrancas(locacoes),
     truncado,
   }
 }

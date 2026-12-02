@@ -1,0 +1,402 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { MSG_EXPURGO } from '~~/layers/gestao/domain/retencao-portal'
+import type { Locacao } from '~~/layers/gestao/domain/types'
+import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
+import { MSG_LOCACAO_NAO_ENCONTRADA, exigirVinculo, minhasLocacoes, type CtxPortal } from '~~/server/utils/portal-gestao'
+import { LOTE_RETENCAO, aplicarRetencaoPortal } from '~~/server/utils/portal-retencao'
+import { memoriaSupabase } from '../helpers/memoria-supabase'
+
+/**
+ * O cron que cumpre o prazo que a política de privacidade promete: 90 dias depois do encerramento o cliente
+ * perde a Área do Cliente, e 5 anos depois o boleto, o comprovante e o CPF do fiador deixam de existir.
+ *
+ * As ameaças que cada teste fecha:
+ *   - apagar cedo (locação de 89 dias, de 5 anos exatos, ou sem data de encerramento);
+ *   - apagar o que não é do cliente (contrato assinado, vistoria) ou o que é de OUTRA imobiliária com o mesmo
+ *     número de locação — o cron roda sem tenant, então o escopo de cada escrita vem da linha lida;
+ *   - nunca apagar: arquivo que ficou no bucket sem linha (envio abandonado, compensação que falhou) e o lote
+ *     que, sem filtrar as já expurgadas, se encheria delas e nunca chegaria às novas;
+ *   - uma locação com conflito de versão derrubando a rotina inteira.
+ */
+
+const T = '11111111-1111-4111-8111-111111111111'
+const T2 = '99999999-9999-4999-8999-999999999999'
+const PU = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const PU2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+// 15:00 UTC = 11:00 em Campo Grande: hoje no painel é 30/11/2026.
+const AGORA = new Date('2026-11-30T15:00:00Z')
+
+const DIAS_91 = '2026-08-31'
+const DIAS_89 = '2026-09-02'
+const ANOS_5_E_1_DIA = '2021-11-29'
+const ANOS_5 = '2021-11-30'
+
+let seq = 0
+const uuid = () => `dddddddd-dddd-4ddd-8ddd-${String(++seq).padStart(12, '0')}`
+
+function locacao(id: string, o: Partial<Locacao> = {}): Locacao {
+  return {
+    id,
+    tipo: 'locacao',
+    locador: { nome: 'Ana Souza', cpf: '111.222.333-44' },
+    locatario: { nome: 'Bruno Costa', cpf: '555.666.777-88' },
+    imovelId: 'im-101',
+    imovel: 'Rua das Flores, 10',
+    corretorId: 'c1',
+    status: o.encerradaEm ? 'Encerrada' : 'Ativa',
+    updated: '01/01/2021 10:00',
+    etapa: 8,
+    concluidas: Array(8).fill(true),
+    cobrancas: [],
+    hist: [],
+    obs: '',
+    arquivado: false,
+    ...o,
+  }
+}
+
+const linhaLoc = (l: Locacao, tenant = T, versao = 3) => ({ ...toLocacaoRow(l, tenant), versao, updated_at: '2021-01-01T10:00:00Z' })
+
+const vinculo = (locacaoId: string, o: Record<string, unknown> = {}) => ({
+  id: uuid(), tenant_id: T, locacao_id: locacaoId, papel: 'inquilino', pessoa_ref: 'locatario', portal_user_id: PU, criado_por: 'Paulo', created_at: '2026-01-01T10:00:00Z', ...o,
+})
+
+const documento = (locacaoId: string, o: Record<string, unknown> = {}) => {
+  const id = (o.id as string) ?? uuid()
+  return {
+    tenant_id: T, alvo_tipo: 'locacao', alvo_id: locacaoId, requisito: null, nome: 'arquivo.pdf', categoria: 'financeiro', estado: 'enviado', tamanho: 10, versao: 1,
+    mime: 'application/pdf', storage_path: `${(o.tenant_id as string) ?? T}/locacao/${locacaoId}/${id}/1`, enviado_por: 'Paulo', apagado_por: null, apagado_em: null,
+    visivel_cliente: false, created_at: '2021-01-01T10:00:00Z', updated_at: '2021-01-01T10:00:00Z', ...o, id,
+  }
+}
+
+const caminho = (locacaoId: string, docId: string, v = 1, tenant = T) => `${tenant}/locacao/${locacaoId}/${docId}/${v}`
+const pdf = () => new Blob(['%PDF-1.4'])
+
+beforeEach(() => {
+  seq = 0
+})
+
+describe('fim do acesso, 90 dias depois do encerramento', () => {
+  function cenario() {
+    const A = locacao('L-2026-0001', { encerradaEm: DIAS_91 })
+    const B = locacao('L-2026-0002', { encerradaEm: DIAS_89 })
+    const C = locacao('L-2026-0003')
+    const D = locacao('L-2026-0004', { encerradaEm: DIAS_91, arquivado: true })
+    // Mesmo número de locação, outra imobiliária, encerrada há 89 dias: o delete de T não pode alcançá-la.
+    const A2 = locacao('L-2026-0001', { encerradaEm: DIAS_89 })
+    return memoriaSupabase({
+      gestao_locacoes: [linhaLoc(A), linhaLoc(B), linhaLoc(C), linhaLoc(D), linhaLoc(A2, T2)],
+      gestao_portal_vinculos: [
+        vinculo(A.id),
+        vinculo(A.id, { papel: 'proprietario', pessoa_ref: 'locador', portal_user_id: PU2 }),
+        vinculo(B.id),
+        vinculo(C.id),
+        vinculo(D.id),
+        vinculo(A2.id, { tenant_id: T2 }),
+      ],
+    })
+  }
+
+  test('encerrada há 91 dias perde os vínculos (arquivada também); há 89, em curso e a de outra imobiliária ficam', async () => {
+    const m = cenario()
+    const r = await aplicarRetencaoPortal(m.db, AGORA)
+    expect(r.vinculosRevogados).toBe(3)
+    const restantes = m.tabelas.gestao_portal_vinculos!.map((v) => `${v.tenant_id === T ? 'T' : 'T2'}:${v.locacao_id}`).sort()
+    expect(restantes).toEqual(['T2:L-2026-0001', 'T:L-2026-0002', 'T:L-2026-0003'])
+  })
+
+  test('o delete de vínculo e a conferência da locação levam o tenant da linha lida', async () => {
+    const m = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    const deletes = m.consultas.filter((c) => c.table === 'gestao_portal_vinculos' && c.op === 'delete')
+    expect(deletes.length).toBeGreaterThan(0)
+    for (const c of deletes) expect(c.eq).toHaveProperty('tenant_id')
+    // A única leitura de `gestao_locacoes` sem tenant é a busca do expurgo (o cron não tem tenant); a do corte
+    // de acesso parte dos vínculos e confere a locação no tenant de cada um.
+    const semTenant = m.consultas.filter((c) => c.table === 'gestao_locacoes' && !('tenant_id' in c.eq))
+    expect(semTenant).toHaveLength(1)
+  })
+
+  test('rodar de novo não revoga mais nada', async () => {
+    const m = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).vinculosRevogados).toBe(0)
+  })
+
+  test('sem encerrada_em o vínculo nunca é revogado, mesmo com status Encerrada', async () => {
+    const semData = locacao('L-2026-0005', { status: 'Encerrada' })
+    const m = memoriaSupabase({ gestao_locacoes: [linhaLoc(semData)], gestao_portal_vinculos: [vinculo(semData.id)] })
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).vinculosRevogados).toBe(0)
+    expect(m.tabelas.gestao_portal_vinculos).toHaveLength(1)
+  })
+})
+
+describe('expurgo, 5 anos depois do encerramento', () => {
+  const E = 'L-2021-0001'
+  const OUTRA = 'L-2021-0002'
+
+  function cenario(extra: { locacoes?: ReturnType<typeof linhaLoc>[]; documentos?: ReturnType<typeof documento>[] } = {}) {
+    const financeiro = documento(E, { categoria: 'financeiro', versao: 2, storage_path: caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000f001', 2), id: 'dddddddd-dddd-4ddd-8ddd-00000000f001' })
+    // Comprovante que o cliente enviou e o painel depois mandou para a lixeira: continua sendo do cliente.
+    const naLixeira = documento(E, { categoria: 'financeiro', apagado_em: '2022-01-01T10:00:00Z', apagado_por: 'Paulo', id: 'dddddddd-dddd-4ddd-8ddd-00000000f002' })
+    // Boleto que a segunda via substituiu: a cobrança só o guarda em `boleto.anteriores`.
+    const boletoAntigo = documento(E, { categoria: 'financeiro', nome: 'boleto-1a-via.pdf', id: 'dddddddd-dddd-4ddd-8ddd-00000000f004' })
+    // Comprovante de repasse que o PAINEL subiu: também `financeiro`, mas é livro da imobiliária e fica.
+    const repassePainel = documento(E, { categoria: 'financeiro', nome: 'repasse-out-2021.pdf', id: 'dddddddd-dddd-4ddd-8ddd-00000000f003' })
+    const contrato = documento(E, { categoria: 'locacao', nome: 'contrato.pdf', visivel_cliente: true, id: 'dddddddd-dddd-4ddd-8ddd-00000000c001' })
+    const pendente = documento(E, { categoria: 'financeiro', estado: 'pendente', versao: 0, storage_path: null, enviado_por: 'Bruno (Área do Cliente)', id: 'dddddddd-dddd-4ddd-8ddd-00000000a001' })
+    const pendenteDoPainel = documento(E, { categoria: 'pessoas', estado: 'pendente', versao: 0, storage_path: null, id: 'dddddddd-dddd-4ddd-8ddd-00000000a002' })
+    const daOutra = documento(OUTRA, { categoria: 'financeiro', id: 'dddddddd-dddd-4ddd-8ddd-00000000b001' })
+    const l = locacao(E, {
+      encerradaEm: ANOS_5_E_1_DIA,
+      garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'Carla Dias', cpf: '999.888.777-66', email: 'carla@exemplo.com' }] },
+      cobrancas: [{
+        id: 'c-2021-10', competencia: '2021-10', valor: 2500, vencimento: '2021-10-10',
+        boleto: { documentoId: financeiro.id, nome: 'boleto.pdf', anexadoEm: '01/10/2021 10:00', anexadoPor: 'Paulo', anteriores: [boletoAntigo.id] },
+        segundaVia: { pedidoEm: '05/10/2021 10:00', pedidoPor: 'Bruno' },
+        comprovantesCliente: [{ id: 'cc1', documentoId: naLixeira.id, nome: 'comp.pdf', valor: 2500, data: '2021-10-09', enviadoEm: '09/10/2021 10:00', enviadoPor: 'Bruno', estado: 'recusado' }],
+      }],
+    })
+    const m = memoriaSupabase({
+      gestao_locacoes: [linhaLoc(l), linhaLoc(locacao(OUTRA)), ...(extra.locacoes ?? [])],
+      gestao_documentos: [financeiro, boletoAntigo, naLixeira, repassePainel, contrato, pendente, pendenteDoPainel, daOutra, ...(extra.documentos ?? [])],
+      gestao_portal_vinculos: [],
+    })
+    const ORFA = 'dddddddd-dddd-4ddd-8ddd-00000000e001'
+    for (const c of [
+      caminho(E, financeiro.id, 1), caminho(E, financeiro.id, 2), caminho(E, boletoAntigo.id), caminho(E, naLixeira.id), caminho(E, repassePainel.id), caminho(E, contrato.id),
+      caminho(E, pendente.id), caminho(E, pendenteDoPainel.id), caminho(E, ORFA), caminho(E, ORFA, 2), caminho(OUTRA, daOutra.id),
+      // Mesmo número de locação na pasta de outra imobiliária: o expurgo de T não lista nem apaga nada fora de `T/`.
+      caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000e002', 1, T2),
+    ]) m.objetos.set(c, pdf())
+    return { m, ids: { financeiro: financeiro.id, boletoAntigo: boletoAntigo.id, naLixeira: naLixeira.id, repassePainel: repassePainel.id, contrato: contrato.id, pendente: pendente.id, pendenteDoPainel: pendenteDoPainel.id, daOutra: daOutra.id, ORFA } }
+  }
+
+  const gravada = (m: ReturnType<typeof memoriaSupabase>, id: string, tenant = T) =>
+    m.tabelas.gestao_locacoes!.find((r) => r.id === id && r.tenant_id === tenant)!
+
+  test('encerrada há 5 anos e 1 dia: locação gravada sem os dados do cliente, com expurgadaEm e versão nova', async () => {
+    const { m } = cenario()
+    const r = await aplicarRetencaoPortal(m.db, AGORA)
+    expect(r.locacoesExpurgadas).toBe(1)
+    const linha = gravada(m, E)
+    // Duas gravações: tira os dados (3→4), apaga os arquivos, conclui (4→5).
+    expect(linha.versao).toBe(5)
+    expect(linha.dados).not.toHaveProperty('expurgoDocumentos')
+    const dados = linha.dados as Locacao
+    expect(dados.expurgadaEm).toBe('2026-11-30')
+    expect(dados.cobrancas[0]).not.toHaveProperty('boleto')
+    expect(dados.cobrancas[0]).not.toHaveProperty('segundaVia')
+    expect(dados.garantia!.fiadores).toEqual([{ nome: 'Carla Dias', cpf: '' }])
+    expect(dados.hist[0]!.acao).toBe(MSG_EXPURGO)
+    expect(dados.hist[0]!.quando).toBe('30/11/2026 11:00')
+  })
+
+  test('boleto e comprovante do cliente (inclusive na lixeira) e envios nunca confirmados saem da tabela; contrato e repasse do painel ficam', async () => {
+    const { m, ids } = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    const restantes = m.tabelas.gestao_documentos!.map((d) => d.id).sort()
+    expect(restantes).toEqual([ids.contrato, ids.repassePainel, ids.daOutra].sort())
+  })
+
+  test('o boleto que a segunda via substituiu some no expurgo, linha e arquivo', async () => {
+    const { m, ids } = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect(m.tabelas.gestao_documentos!.some((d) => d.id === ids.boletoAntigo)).toBe(false)
+    expect(m.objetos.has(caminho(E, ids.boletoAntigo))).toBe(false)
+  })
+
+  test('o comprovante de repasse que o painel subiu sobrevive, linha e arquivo, mesmo sendo financeiro', async () => {
+    const { m, ids } = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect(m.tabelas.gestao_documentos!.find((d) => d.id === ids.repassePainel)).toMatchObject({ categoria: 'financeiro' })
+    expect(m.objetos.has(caminho(E, ids.repassePainel))).toBe(true)
+  })
+
+  test('o remove do Storage falha na 1ª execução: a locação fica na fila e a 2ª apaga os arquivos', async () => {
+    const { m, ids } = cenario()
+    const fromOriginal = m.db.storage.from
+    let falhas = 1
+    m.db.storage.from = (b: string) => {
+      const bucket = fromOriginal(b)
+      return { ...bucket, remove: async (c: string[]) => (falhas-- > 0 ? { data: null, error: new Error('Storage fora do ar') } : bucket.remove(c)) }
+    }
+
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(0)
+    const meio = gravada(m, E).dados as Locacao
+    expect(meio.expurgadaEm).toBeUndefined()
+    expect(meio.cobrancas[0]).not.toHaveProperty('boleto')
+    expect(meio.expurgoDocumentos!.sort()).toEqual([ids.financeiro, ids.boletoAntigo, ids.naLixeira].sort())
+    expect(m.objetos.has(caminho(E, ids.financeiro, 2))).toBe(true)
+
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    const fim = gravada(m, E).dados as Locacao
+    expect(fim.expurgadaEm).toBe('2026-11-30')
+    expect(fim).not.toHaveProperty('expurgoDocumentos')
+    expect(fim.hist.filter((h) => h.acao === MSG_EXPURGO)).toHaveLength(1)
+    // 3→4 na 1ª (tirou os dados), 4→5 na 2ª (só concluiu): a retomada não regrava a primeira fase.
+    expect(gravada(m, E).versao).toBe(5)
+    expect([...m.objetos.keys()].sort()).toEqual([
+      caminho(E, ids.repassePainel), caminho(E, ids.contrato), caminho(OUTRA, ids.daOutra), caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000e002', 1, T2),
+    ].sort())
+  })
+
+  test('o delete das linhas falha na 1ª execução: a 2ª apaga pelos ids anotados, que a locação já não aponta', async () => {
+    const { m, ids } = cenario()
+    const fromDb = m.db.from
+    let falhas = 1
+    m.db.from = (t: string) => {
+      const chain = fromDb(t)
+      if (t !== 'gestao_documentos') return chain
+      const del = chain.delete
+      chain.delete = () => {
+        if (falhas-- > 0) throw new Error('timeout')
+        return del()
+      }
+      return chain
+    }
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect(m.tabelas.gestao_documentos!.some((d) => d.id === ids.financeiro)).toBe(true)
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    expect(m.tabelas.gestao_documentos!.map((d) => d.id).sort()).toEqual([ids.contrato, ids.repassePainel, ids.daOutra].sort())
+  })
+
+  test('do bucket saem todas as versões dos apagados e as pastas órfãs; contrato, repasse do painel, outra locação e outra imobiliária ficam', async () => {
+    const { m, ids } = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect([...m.objetos.keys()].sort()).toEqual([
+      caminho(E, ids.contrato),
+      caminho(E, ids.repassePainel),
+      caminho(OUTRA, ids.daOutra),
+      caminho(E, 'dddddddd-dddd-4ddd-8ddd-00000000e002', 1, T2),
+    ].sort())
+  })
+
+  test('a linha que aponta para o arquivo sai antes do arquivo', async () => {
+    const { m } = cenario()
+    const ordem: string[] = []
+    const remove = m.db.storage.from('gestao-docs').remove
+    const fromOriginal = m.db.storage.from
+    m.db.storage.from = (b: string) => ({ ...fromOriginal(b), remove: async (c: string[]) => { ordem.push('objeto'); return remove(c) } })
+    const fromDb = m.db.from
+    m.db.from = (t: string) => {
+      const chain = fromDb(t)
+      if (t === 'gestao_locacoes' || t === 'gestao_documentos') {
+        const thenOriginal = chain.then
+        chain.then = (ok: (v: unknown) => unknown, err?: (e: unknown) => unknown) => {
+          const ultima = () => m.consultas.at(-1)!
+          return thenOriginal((v: unknown) => { if (ultima().op !== 'select') ordem.push(`${ultima().op}:${t}`); return ok(v) }, err)
+        }
+      }
+      return chain
+    }
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect(ordem.indexOf('update:gestao_locacoes')).toBeLessThan(ordem.indexOf('delete:gestao_documentos'))
+    expect(ordem.lastIndexOf('delete:gestao_documentos')).toBeLessThan(ordem.indexOf('objeto'))
+  })
+
+  test('5 anos exatos ainda não; sem encerrada_em, nunca', async () => {
+    const exato = locacao('L-2021-0003', { encerradaEm: ANOS_5, cobrancas: [{ id: 'c1', competencia: '2021-10', valor: 1, vencimento: '2021-10-10', segundaVia: { pedidoEm: 'x', pedidoPor: 'y' } }] })
+    const semData = locacao('L-2018-0001', { status: 'Encerrada' })
+    const docSemData = documento(semData.id)
+    const { m } = cenario({ locacoes: [linhaLoc(exato), linhaLoc(semData)], documentos: [docSemData] })
+    m.objetos.set(caminho(semData.id, docSemData.id), pdf())
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    expect(gravada(m, exato.id).versao).toBe(3)
+    expect(gravada(m, semData.id).versao).toBe(3)
+    expect(m.tabelas.gestao_documentos!.some((d) => d.id === docSemData.id)).toBe(true)
+    expect(m.objetos.has(caminho(semData.id, docSemData.id))).toBe(true)
+  })
+
+  test('já expurgada não é relida, regravada nem tem documento mexido', async () => {
+    const ja = locacao('L-2019-0001', { encerradaEm: '2019-01-01', expurgadaEm: '2025-11-30' })
+    const doc = documento(ja.id)
+    const { m } = cenario({ locacoes: [linhaLoc(ja)], documentos: [doc] })
+    m.objetos.set(caminho(ja.id, doc.id), pdf())
+    await aplicarRetencaoPortal(m.db, AGORA)
+    expect(gravada(m, ja.id).versao).toBe(3)
+    expect(m.tabelas.gestao_documentos!.some((d) => d.id === doc.id)).toBe(true)
+    expect(m.objetos.has(caminho(ja.id, doc.id))).toBe(true)
+  })
+
+  test('conflito de versão pula aquela locação sem apagar nada dela, e as outras seguem', async () => {
+    const H = locacao('L-2020-0001', { encerradaEm: '2020-01-01' })
+    const docH = documento(H.id)
+    const { m } = cenario({ locacoes: [linhaLoc(H)], documentos: [docH] })
+    m.objetos.set(caminho(H.id, docH.id), pdf())
+    // Alguém grava H no painel entre a leitura do cron e a gravação dele.
+    const fromDb = m.db.from
+    m.db.from = (t: string) => {
+      const chain = fromDb(t)
+      if (t !== 'gestao_locacoes') return chain
+      const update = chain.update
+      chain.update = (v: unknown) => {
+        gravada(m, H.id).versao = 50
+        return update(v)
+      }
+      return chain
+    }
+    const r = await aplicarRetencaoPortal(m.db, AGORA)
+    expect(r.locacoesExpurgadas).toBe(1)
+    expect((gravada(m, H.id).dados as Locacao).expurgadaEm).toBeUndefined()
+    expect(m.tabelas.gestao_documentos!.some((d) => d.id === docH.id)).toBe(true)
+    expect(m.objetos.has(caminho(H.id, docH.id))).toBe(true)
+    expect((gravada(m, E).dados as Locacao).expurgadaEm).toBe('2026-11-30')
+  })
+
+  test('erro numa locação (linha que não passa no schema ao gravar) não derruba as outras', async () => {
+    const quebrada = locacao('L-2020-0002', { encerradaEm: '2020-01-01', hist: Array.from({ length: 2000 }, () => ({ acao: 'x', quem: 'y', quando: 'z' })) })
+    const { m } = cenario({ locacoes: [linhaLoc(quebrada)] })
+    const r = await aplicarRetencaoPortal(m.db, AGORA)
+    expect(r.locacoesExpurgadas).toBe(1)
+    expect((gravada(m, E).dados as Locacao).expurgadaEm).toBe('2026-11-30')
+  })
+
+  test(`no máximo ${LOTE_RETENCAO} por execução, e a próxima pega as que sobraram (as expurgadas não voltam ao lote)`, async () => {
+    const muitas = Array.from({ length: LOTE_RETENCAO + 1 }, (_, i) => linhaLoc(locacao(`L-2020-${String(i + 1).padStart(4, '0')}`, { encerradaEm: '2020-01-01' })))
+    const m = memoriaSupabase({ gestao_locacoes: muitas, gestao_documentos: [], gestao_portal_vinculos: [] })
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(LOTE_RETENCAO)
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(0)
+  })
+
+  test('cada escrita do expurgo leva o tenant da linha', async () => {
+    const { m } = cenario()
+    await aplicarRetencaoPortal(m.db, AGORA)
+    for (const c of m.consultas.filter((x) => x.op !== 'select')) expect(c.eq, `${c.op} em ${c.table} sem tenant`).toHaveProperty('tenant_id', T)
+  })
+})
+
+describe('a leitura do portal já corta, antes de o cron rodar', () => {
+  // A leitura usa o relógio de verdade; a data de encerramento é que anda junto.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(AGORA)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function ctx() {
+    const A = locacao('L-2026-0001', { encerradaEm: DIAS_91, arquivado: true })
+    const B = locacao('L-2026-0002', { encerradaEm: DIAS_89 })
+    const m = memoriaSupabase({
+      gestao_locacoes: [linhaLoc(A), linhaLoc(B)],
+      gestao_portal_vinculos: [vinculo(A.id), vinculo(B.id)],
+    })
+    const c: CtxPortal = { db: m.db, tenant: { id: T, slug: 't', name: 'Imob' } as never, portalUserId: PU, nome: 'Bruno Costa', temGestao: true }
+    return c
+  }
+
+  test('minhasLocacoes não lista a encerrada há mais de 90 dias, mesmo com o vínculo ainda lá', async () => {
+    expect((await minhasLocacoes(ctx())).map((l) => l.id)).toEqual(['L-2026-0002'])
+  })
+
+  test('o detalhe (e toda ação, que passa por exigirVinculo) dá o mesmo 404 de locação que não existe', async () => {
+    const e = (await exigirVinculo(ctx(), 'L-2026-0001', 'inquilino').then(() => null, (x) => x)) as { statusCode: number; statusMessage: string }
+    expect(e.statusCode).toBe(404)
+    expect(e.statusMessage).toBe(MSG_LOCACAO_NAO_ENCONTRADA)
+    expect((await exigirVinculo(ctx(), 'L-2026-0002', 'inquilino')).item.locacao.id).toBe('L-2026-0002')
+  })
+})

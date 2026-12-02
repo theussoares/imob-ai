@@ -1,6 +1,6 @@
 import { ESCOPOS_TODOS, type EscopoCarga } from '../services/GestaoRepository'
 import { agora, type Estado, type NovoProcesso } from '../../domain/acoes'
-import type { NovaLocacao } from '../../domain/acoes-locacao'
+import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import { configuracoesPadrao, encargosDaConfig, type ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
 import { type FiltroListaDocumentos, paginarDocumentos, type PaginaDocumentos, validarArquivo } from '../../domain/documentos'
@@ -15,13 +15,16 @@ import { CORRETORES, documentosSeedCompleto, processosSeed } from '../../domain/
 import { hojeISO } from '../../domain/avisos-locacao'
 import { agoraBrasilData } from '../../domain/periodo'
 import { resumoDashboard, type ResumoDashboard } from '../../domain/dashboard'
-import { competenciasDisponiveis, pendenciasFinanceiras, type RespostaFinanceiro, resumoLocacoes, resumoVendas } from '../../domain/financeiro'
+import { filaCobrancas } from '../../domain/fila-cobrancas'
+import { competenciasDisponiveis, pendenciasFinanceiras, type RespostaFinanceiro, type RespostaFinanceiroCobrancas, resumoLocacoes, resumoVendas } from '../../domain/financeiro'
 import { filtrarLocacoes } from '../../domain/filtro-locacao'
 import { filtrarProcessos } from '../../domain/filtro'
 import { contarPorStatus, paginar, type PaginaComContagens } from '../../domain/paginacao'
 import { STATUS_VENDA } from '../../domain/status'
 import { STATUS_LOCACAO } from '../../domain/locacao-status'
 import type { CategoriaDocumento, Corretor, Documento, Locacao, MatrizPermissoes, Processo } from '../../domain/types'
+import { acessosDaLocacao, novoVinculo, type AcessoPortal, type PessoaRefPortal, type ResultadoLiberacaoPortal, type VinculoDemo } from '../../domain/portal-acesso'
+import { paraFalha, type Falha } from '../services/clienteGestao'
 import { type FiltroPagina, HttpGestaoRepository } from '../services/HttpGestaoRepository'
 import { HttpImoveisRepository } from '../services/HttpImoveisRepository'
 import { paginaDeImoveis as paginarImoveisEmMemoria, type FiltroListaImoveis, type PaginaImoveis } from '../../domain/imoveis-lista'
@@ -276,6 +279,17 @@ export function useGestaoStore() {
   const abrirProcesso = async (dados: NovoProcesso) => comAplicar(await repo.abrirVenda({ ...dados, comAnaliseFin: !caps()?.valores }))
   const abrirLocacao = async (dados: NovaLocacao) => comAplicar(await repo.abrirLocacao({ ...dados, comAnaliseFin: !caps()?.valores }))
 
+  /**
+   * Só quem tem `criar` E `valores` (o servidor exige as duas: o contrato nasce Ativa, sem passar pela análise
+   * financeira). A checagem aqui vale para o mock, que não tem servidor para recusar; em `http` o servidor repete.
+   */
+  async function abrirLocacaoVigente(dados: NovaLocacaoVigente): Promise<{ ok: true; id: string } | { ok: false; erro: string }> {
+    const c = caps()
+    if (!c?.criar || !c.valores) return { ok: false, erro: 'Você não tem permissão para cadastrar contrato já vigente.' }
+    const r = comAplicar(await repo.abrirLocacaoVigente(dados))
+    return r.ok ? { ok: true, id: r.locacao!.id } : { ok: false, erro: r.erro }
+  }
+
   function comAplicar<T extends Resultado<Mudanca>>(r: T): T {
     if (r.ok) aplicarMudanca(r)
     return r
@@ -337,16 +351,20 @@ export function useGestaoStore() {
    * `http`: o servidor soma sobre todos os contratos do escopo (a lista do store só guarda os 200 mais
    * recentes, e somar nela subestimaria). `mock`: tudo está em memória; as mesmas funções de domínio.
    */
-  async function lerFinanceiro(competencia: string): Promise<RespostaFinanceiro> {
+  async function lerFinanceiro(competencia: string): Promise<RespostaFinanceiro | RespostaFinanceiroCobrancas> {
     if (api) return (repo as HttpGestaoRepository).financeiro(competencia)
     const h = hojeISO(agoraBrasilData())
     const l = locacoesVisiveis.value
+    // Igual ao servidor: quem não tem `valores` (só `cobrancasAluguel`) recebe a fila e nada mais,
+    // para a demonstração não mostrar uma tela que o perfil real nunca teria.
+    if (!caps()?.valores) return { fila: filaCobrancas(l), truncado: false }
     const enc = encargosDaConfig(config.value)
     return {
       vendas: resumoVendas(visiveis.value),
       locacoes: resumoLocacoes(l, h, competencia, enc),
       competencias: competenciasDisponiveis(l),
       pendencias: pendenciasFinanceiras(l, h, enc),
+      fila: filaCobrancas(l),
       truncado: false,
     }
   }
@@ -420,12 +438,124 @@ export function useGestaoStore() {
     const r = await enviarDocumento(tipo, id, { name: arquivo.name, size: arquivo.size, file: arquivo }, { categoria: 'financeiro' })
     return r.ok ? { ok: true, nome: arquivo.name } : { ok: false, erro: r.erro }
   }
+  /**
+   * Sobe o arquivo do boleto como documento financeiro da locação e devolve o id: o servidor monta o
+   * boleto da cobrança a partir do documento (nome e existência vêm do banco), nunca de um nome
+   * digitado. Se a ação falhar depois do envio, o arquivo fica em Documentos como financeiro avulso;
+   * o custo é um órfão visível e apagável, em troca de não ter de desfazer upload no Storage.
+   */
+  const subirBoleto = async (locacaoId: string, arquivo: File): Promise<{ ok: true; documentoId: string; nome: string } | { ok: false; erro: string }> => {
+    const erro = validarArquivo(arquivo.name, arquivo.size)
+    if (erro) return { ok: false, erro }
+    const r = await enviarDocumento('locacao', locacaoId, { name: arquivo.name, size: arquivo.size, file: arquivo }, { categoria: 'financeiro' })
+    if (!r.ok) return { ok: false, erro: r.erro }
+    return r.documento ? { ok: true, documentoId: r.documento.id, nome: r.documento.nome } : { ok: false, erro: 'Não foi possível confirmar o envio do boleto.' }
+  }
+  /** Anexa (ou substitui) o boleto de uma cobrança. `nome` segue junto só para o mock; o servidor o ignora. */
+  const anexarBoleto = async (locacaoId: string, cobrancaId: string, arquivo: File, linhaDigitavel?: string): Promise<Resultado<Mudanca>> => {
+    const up = await subirBoleto(locacaoId, arquivo)
+    if (!up.ok) return up
+    return executar('locacao', locacaoId, 'anexarBoleto', { cobrancaId, documentoId: up.documentoId, nome: up.nome, ...(linhaDigitavel?.trim() && { linhaDigitavel: linhaDigitavel.trim() }) })
+  }
+  const aceitarComprovanteCliente = (locacaoId: string, cobrancaId: string, d: { comprovanteId: string; valor: number; data: string; forma: string }) =>
+    executar('locacao', locacaoId, 'aceitarComprovanteCliente', { cobrancaId, ...d })
+  const recusarComprovanteCliente = (locacaoId: string, cobrancaId: string, d: { comprovanteId: string; motivo: string }) =>
+    executar('locacao', locacaoId, 'recusarComprovanteCliente', { cobrancaId, ...d })
+  const alterarVisibilidadeDocumento = async (doc: Documento, visivel: boolean) => comAplicar(await repo.alterarVisibilidadeDocumento(doc, visivel))
   const novaVersaoDocumento = (doc: Documento, arquivo: ArquivoGestao) =>
     comEnvio(async () => comAplicar(await repo.novaVersaoDocumento(doc, tipoDoAlvo(doc.processoId), arquivo)))
   const conferirDocumento = async (doc: Documento) => comAplicar(await repo.conferirDocumento(doc))
   const apagarDocumento = async (doc: Documento) => comAplicar(await repo.apagarDocumento(doc))
   const restaurarDocumento = async (doc: Documento) => comAplicar(await repo.restaurarDocumento(doc))
   const baixarDocumento = (doc: Documento) => repo.baixarDocumento(doc)
+
+  // --- Área do Cliente por pessoa da locação ------------------------------------------------
+
+  /** Vínculos do demo, por locação. Fora do blob principal: é só do mock, e o servidor é quem guarda em `http`. */
+  const CHAVE_PORTAL = 'gestao-demo-portal-v1'
+  const lerVinculosDemo = (): Record<string, VinculoDemo[]> => {
+    if (!import.meta.client) return {}
+    try {
+      return JSON.parse(localStorage.getItem(CHAVE_PORTAL) ?? '{}') as Record<string, VinculoDemo[]>
+    } catch {
+      return {}
+    }
+  }
+  const gravarVinculosDemo = (v: Record<string, VinculoDemo[]>) => {
+    try {
+      localStorage.setItem(CHAVE_PORTAL, JSON.stringify(v))
+    } catch {
+      /* sem persistência: o demo segue em memória até recarregar */
+    }
+  }
+  /** Em memória também: se o localStorage recusar, a tela ainda mostra o que o operador acabou de fazer. */
+  const vinculosDemo = useState<Record<string, VinculoDemo[]>>('gestao:portal-demo', () => lerVinculosDemo())
+
+  const locacaoDoEstado = (id: string) => estado.value.locacoes.find((l) => l.id === id)
+  const SEM_LOCACAO: Falha = { ok: false, erro: 'Locação não encontrada.' }
+
+  /**
+   * `http`: a imobiliária contratou a Área do Cliente? Rota autenticada do gestão (o entitlement não é
+   * público). Pergunta uma vez por sessão do SPA; falha de rede NÃO vira estado (a próxima abertura tenta
+   * de novo) e, sem resposta, a tela esconde o controle. `mock`: sempre ligada, para o demo mostrar a tela.
+   */
+  const portalAtivo = useState<boolean | null>('gestao:portal-ativo', () => null)
+  async function portalLigado(): Promise<boolean> {
+    if (!api) return true
+    if (portalAtivo.value !== null) return portalAtivo.value
+    try {
+      portalAtivo.value = (await api.get<{ ativo: boolean }>('/api/gestao/recursos/portal')).ativo === true
+      return portalAtivo.value
+    } catch {
+      return false
+    }
+  }
+
+  async function acessosPortal(locacaoId: string): Promise<({ ok: true; acessos: AcessoPortal[] }) | Falha> {
+    if (api) {
+      try {
+        return { ok: true, acessos: await api.get<AcessoPortal[]>(`/api/gestao/locacoes/${locacaoId}/portal`) }
+      } catch (e) {
+        return paraFalha(e)
+      }
+    }
+    const l = locacaoDoEstado(locacaoId)
+    return l ? { ok: true, acessos: acessosDaLocacao(l, vinculosDemo.value[locacaoId] ?? []) } : SEM_LOCACAO
+  }
+
+  /** O vínculo vale mesmo com `emailEnviado: false`: a tela avisa o operador, não trata como erro. */
+  async function liberarAcessoPortal(locacaoId: string, pessoaRef: PessoaRefPortal): Promise<({ ok: true } & ResultadoLiberacaoPortal) | Falha> {
+    if (api) {
+      try {
+        return { ok: true, ...(await api.post<ResultadoLiberacaoPortal>(`/api/gestao/locacoes/${locacaoId}/portal`, { pessoaRef })) }
+      } catch (e) {
+        return paraFalha(e)
+      }
+    }
+    const l = locacaoDoEstado(locacaoId)
+    if (!l) return SEM_LOCACAO
+    const atuais = vinculosDemo.value[locacaoId] ?? []
+    const r = novoVinculo(l, atuais, pessoaRef, `demo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`)
+    if (!r.ok) return { ok: false, erro: r.erro }
+    vinculosDemo.value = { ...vinculosDemo.value, [locacaoId]: [...atuais, r.vinculo] }
+    gravarVinculosDemo(vinculosDemo.value)
+    return { ok: true, acessos: acessosDaLocacao(l, vinculosDemo.value[locacaoId]!), emailEnviado: true, motivoFalha: null }
+  }
+
+  async function revogarAcessoPortal(locacaoId: string, vinculoId: string): Promise<({ ok: true; acessos: AcessoPortal[] }) | Falha> {
+    if (api) {
+      try {
+        return { ok: true, acessos: await api.del<AcessoPortal[]>(`/api/gestao/locacoes/${locacaoId}/portal/${vinculoId}`) }
+      } catch (e) {
+        return paraFalha(e)
+      }
+    }
+    const l = locacaoDoEstado(locacaoId)
+    if (!l) return SEM_LOCACAO
+    vinculosDemo.value = { ...vinculosDemo.value, [locacaoId]: (vinculosDemo.value[locacaoId] ?? []).filter((v) => v.id !== vinculoId) }
+    gravarVinculosDemo(vinculosDemo.value)
+    return { ok: true, acessos: acessosDaLocacao(l, vinculosDemo.value[locacaoId]!) }
+  }
 
   // --- consulta, configurações e matriz -----------------------------------------------------
 
@@ -557,16 +687,26 @@ export function useGestaoStore() {
     paginaDeLocacoes,
     abrirProcesso,
     abrirLocacao,
+    abrirLocacaoVigente,
     carregarDocumentos,
     carregarDocumentosDaPagina,
     enviandoDocumentos,
     enviarDocumento,
     subirComprovante,
+    subirBoleto,
+    anexarBoleto,
+    aceitarComprovanteCliente,
+    recusarComprovanteCliente,
+    alterarVisibilidadeDocumento,
     novaVersaoDocumento,
     conferirDocumento,
     apagarDocumento,
     restaurarDocumento,
     baixarDocumento,
+    portalLigado,
+    acessosPortal,
+    liberarAcessoPortal,
+    revogarAcessoPortal,
     consultar,
     consultas: computed(() => consultas.value),
     imoveis: computed(() => imoveis.value),

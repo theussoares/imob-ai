@@ -19,17 +19,20 @@ export interface GestaoDocumentoRow {
   enviado_por: string
   apagado_por: string | null
   apagado_em: string | null
+  visivel_cliente: boolean
   created_at: string
   updated_at: string
 }
 
 /** Colunas de leitura comum: sem `storage_path`. Só `COLUNAS_COM_CAMINHO` o traz, e só o fluxo de download/confirmação a usa. */
 export const COLUNAS_DOCUMENTO =
-  'id, tenant_id, alvo_tipo, alvo_id, requisito, nome, categoria, estado, tamanho, versao, mime, enviado_por, apagado_por, apagado_em, created_at, updated_at'
+  'id, tenant_id, alvo_tipo, alvo_id, requisito, nome, categoria, estado, tamanho, versao, mime, enviado_por, apagado_por, apagado_em, visivel_cliente, created_at, updated_at'
 export const COLUNAS_COM_CAMINHO = `${COLUNAS_DOCUMENTO}, storage_path`
 
 export interface DocumentoGestao extends Documento {
   alvoTipo: AlvoTipo
+  /** Decide se a Área do Cliente mostra o arquivo (0065). Só vale para locação. */
+  visivelCliente: boolean
 }
 
 /** «dd/mm/aaaa hh:mm» no fuso do painel: o servidor roda em UTC e o texto é para quem lê no painel. */
@@ -47,6 +50,7 @@ export function toDocumentoGestao(r: GestaoDocumentoRow): DocumentoGestao {
     categoria: r.categoria,
     processoId: r.alvo_id,
     alvoTipo: r.alvo_tipo,
+    visivelCliente: r.visivel_cliente === true,
     estado: r.estado,
     tamanho: Number(r.tamanho),
     versoes: r.versao,

@@ -31,9 +31,24 @@ import { listDocumentsForClient } from '~~/server/repositories/portal-document.r
  * contra as policies reais personificando clientes de verdade. As duas se
  * complementam e nenhuma substitui a outra.
  *
- * Aqui o alvo é diferente e igualmente necessário: o caminho do DOWNLOAD
- * ASSINADO, que não passa por RLS de tabela, e a regra de audiência aplicada em
- * TypeScript — que é a única barreira quando o chamador usa service role.
+ * ⚠️ **O QUE ESTA SUÍTE COBRE HOJE.** O portal deixou de ler `contracts` e
+ * `portal_documents`: lê as locações do gestão, com a service_role e sem policy
+ * de tabela nem de bucket. Os endpoints que usavam estas funções foram
+ * removidos, e o isolamento do caminho NOVO mora em outros três lugares:
+ *
+ *   - `portal-gestao.test.ts` e `portal-acoes.test.ts`: o vínculo (tenant,
+ *     cliente, locação e papel) e o mesmo 404 para tudo o que não é do cliente;
+ *   - `portal-payload-guardrail.test.ts`: lê o FONTE e prende que nenhuma URL
+ *     assinada, upload ou gravação acontece antes de `exigirVinculo`;
+ *   - `portal-locacao-recorte.test.ts`: o recorte por papel, por allowlist.
+ *
+ * O que continua aqui é a regra de audiência (`canClientSeeDocument` e
+ * `defaultAudienceFor`, que o `/admin` também usa ao publicar documento) e as
+ * funções de leitura que o portal antigo chamava (`getContractForClient`,
+ * `listContractsForClient`, `listDocumentsForClient`). Estas ficaram SEM
+ * chamador de produção: a remoção delas depende de `contracts` e
+ * `portal_documents` saírem junto com o painel antigo (spec 25/11, "Fora do
+ * escopo"), e esta suíte sai com elas.
  */
 
 const TENANT = 'tenant-olmi'
@@ -226,11 +241,12 @@ describe('contratos', () => {
   })
 })
 
-describe('download assinado — o caminho sem RLS de tabela', () => {
+describe('regra de audiência — função pura, sem banco', () => {
   /**
    * Quando o chamador usa service role, `canClientSeeDocument` é a ÚNICA
    * barreira entre o inquilino e o extrato do proprietário. Estes casos são a
-   * razão de ela ser função pura.
+   * razão de ela ser função pura. (Era o download do portal antigo; hoje o
+   * endpoint que a chamava saiu, e a regra vale para `portal_documents`.)
    */
   test('a regra recusa tudo que não for publicado + do papel certo', () => {
     const casos: [string, ContractPartyRole[], ContractPartyRole[], string | null, boolean][] = [

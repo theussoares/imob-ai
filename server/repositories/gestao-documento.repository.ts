@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { visivelPorPadrao } from '~~/layers/gestao/domain/documentos'
 import type { CategoriaDocumento } from '~~/layers/gestao/domain/types'
 import {
   COLUNAS_COM_CAMINHO,
@@ -194,6 +195,7 @@ export async function criarDocumentoPendente(
       nome: novo.nome,
       categoria: novo.categoria,
       requisito: novo.requisito,
+      visivel_cliente: visivelPorPadrao({ alvoTipo: novo.alvoTipo, categoria: novo.categoria, requisito: novo.requisito }),
       enviado_por: novo.enviadoPor,
       estado: 'pendente',
       versao: 0,
@@ -204,16 +206,59 @@ export async function criarDocumentoPendente(
   return (data as { id: string }).id
 }
 
-/** Remove a linha de um envio que nunca virou documento (versão 0). Nunca toca em documento confirmado. */
-export async function descartarPendente(db: SupabaseClient, tenantId: string, id: string): Promise<void> {
-  const { error } = await db
+/**
+ * Remove a linha de um envio que nunca virou documento (versão 0). Nunca toca em documento confirmado.
+ * Devolve se a linha saiu: quem apaga também o objeto do Storage só o faz depois de saber que a linha foi.
+ */
+export async function descartarPendente(db: SupabaseClient, tenantId: string, id: string): Promise<boolean> {
+  const { data, error } = await db
     .from('gestao_documentos')
     .delete()
     .eq('tenant_id', tenantId)
     .eq('id', id)
     .eq('estado', 'pendente')
     .eq('versao', 0)
+    .select('id')
   if (error) throw error
+  return (data ?? []).length > 0
+}
+
+/**
+ * Ids dos envios que `enviadoPor` começou nesta locação e nunca confirmou. A Área do Cliente descarta os
+ * anteriores a cada envio novo: pendente não aparece em lista nenhuma do painel, então sem isto o lixo de um
+ * cliente (linha mais objeto de até 15 MB) seria invisível e sem teto.
+ */
+export async function listarPendentesDoAutor(db: SupabaseClient, tenantId: string, locacaoId: string, enviadoPor: string): Promise<string[]> {
+  const { data, error } = await db
+    .from('gestao_documentos')
+    .select('id')
+    .eq('tenant_id', tenantId)
+    .eq('alvo_tipo', 'locacao')
+    .eq('alvo_id', locacaoId)
+    .eq('enviado_por', enviadoPor)
+    .eq('estado', 'pendente')
+    .eq('versao', 0)
+    .limit(50)
+  if (error) throw error
+  return ((data ?? []) as { id: string }[]).map((r) => r.id)
+}
+
+/**
+ * Desfaz a confirmação de um envio cuja gravação na locação não aconteceu. Só apaga o que ainda é o primeiro
+ * envio, do mesmo autor e não conferido: se o painel já mexeu no documento, ele fica.
+ */
+export async function descartarEnviado(db: SupabaseClient, tenantId: string, id: string, enviadoPor: string): Promise<boolean> {
+  const { data, error } = await db
+    .from('gestao_documentos')
+    .delete()
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .eq('enviado_por', enviadoPor)
+    .eq('estado', 'enviado')
+    .eq('versao', 1)
+    .select('id')
+  if (error) throw error
+  return (data ?? []).length > 0
 }
 
 /**
@@ -283,3 +328,100 @@ export const enviarParaLixeira = (db: SupabaseClient, tenantId: string, id: stri
 
 export const restaurarDaLixeira = (db: SupabaseClient, tenantId: string, id: string, versao: number) =>
   atualizar(db, tenantId, id, versao, { apagado_por: null, apagado_em: null }, (q) => q.not('apagado_em', 'is', null))
+
+/**
+ * Liga ou desliga a chave de um documento de LOCAÇÃO confirmado. O `alvo_tipo` no where é a segunda
+ * barreira: a venda não tem Área do Cliente, e a chave nunca deve ficar ligada numa linha de venda
+ * nem por um chamador descuidado. `updated_at` não muda: a chave não é versão do arquivo, e mexer
+ * nele reordenaria a lista de documentos a cada clique.
+ */
+export async function definirVisivelCliente(
+  db: SupabaseClient,
+  tenantId: string,
+  id: string,
+  visivel: boolean,
+): Promise<DocumentoGestao | null> {
+  const { data, error } = await db
+    .from('gestao_documentos')
+    .update({ visivel_cliente: visivel })
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .eq('alvo_tipo', 'locacao')
+    .not('estado', 'eq', 'pendente')
+    .select(COLUNAS_DOCUMENTO)
+    .maybeSingle()
+  if (error) throw error
+  return data ? toDocumentoGestao(data as unknown as GestaoDocumentoRow) : null
+}
+
+/**
+ * O que a Área do Cliente pode listar de uma locação: confirmado (não `pendente`), fora da lixeira e
+ * com a chave ligada. `financeiro` fica de fora MESMO ligado: boleto e comprovante chegam ao cliente
+ * pela cobrança, com recorte próprio; a chave não pode virar atalho para vazar documento financeiro.
+ * Colunas explícitas, sem `storage_path`: o download é por URL assinada, nunca pelo caminho.
+ */
+export async function listarVisiveisAoCliente(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<DocumentoGestao[]> {
+  const { data, error } = await db
+    .from('gestao_documentos')
+    .select(COLUNAS_DOCUMENTO)
+    .eq('tenant_id', tenantId)
+    .eq('alvo_tipo', 'locacao')
+    .eq('alvo_id', locacaoId)
+    .eq('visivel_cliente', true)
+    .not('estado', 'eq', 'pendente')
+    .not('categoria', 'eq', 'financeiro')
+    .is('apagado_em', null)
+    .order('updated_at', { ascending: false })
+    .limit(LIMITE_LISTA)
+  if (error) throw error
+  return ((data ?? []) as unknown as GestaoDocumentoRow[]).map(toDocumentoGestao)
+}
+
+/** Ids por `in(...)`: o filtro vai na URL do PostgREST, e 100 uuids ainda cabem folgados nela. */
+const BLOCO_IDS = 100
+
+/**
+ * Expurgo do prazo de guarda (cron de retenção): apaga desta locação os documentos `ids` — os que a locação
+ * apontava como boleto ou comprovante do cliente (`documentosDoCliente`), dentro ou fora da lixeira — e todo
+ * envio que ficou `pendente`, de qualquer categoria: nunca virou documento e não aparece em lista nenhuma,
+ * então ninguém o apagaria. A categoria não entra: comprovante de pagamento ou de repasse que o painel subiu
+ * também é `financeiro`, e é da imobiliária.
+ *
+ * Só as linhas: os objetos saem depois, por quem chama, a partir da pasta da locação no bucket. Idempotente:
+ * rodar de novo com os mesmos ids não apaga mais nada.
+ */
+export async function apagarDocumentosDoExpurgo(db: SupabaseClient, tenantId: string, locacaoId: string, ids: string[]): Promise<number> {
+  const daLocacao = () => db.from('gestao_documentos').delete().eq('tenant_id', tenantId).eq('alvo_tipo', 'locacao').eq('alvo_id', locacaoId)
+  let total = 0
+  for (let i = 0; i < ids.length; i += BLOCO_IDS) {
+    const { data, error } = await daLocacao().in('id', ids.slice(i, i + BLOCO_IDS)).select('id')
+    if (error) throw error
+    total += (data ?? []).length
+  }
+  const { data, error } = await daLocacao().eq('estado', 'pendente').select('id')
+  if (error) throw error
+  return total + (data ?? []).length
+}
+
+/**
+ * Ids de TODOS os documentos desta locação que ainda têm linha (qualquer estado, lixeira inclusive). O
+ * expurgo só apaga do bucket a pasta de documento que não está aqui: por isso a lista não pode ser cortada
+ * em 1000 pelo PostgREST — uma pasta viva fora da lista seria apagada.
+ */
+export async function idsDosDocumentosDaLocacao(db: SupabaseClient, tenantId: string, locacaoId: string): Promise<string[]> {
+  const ids: string[] = []
+  for (let de = 0; ; de += BLOCO_DOCS) {
+    const { data, error } = await db
+      .from('gestao_documentos')
+      .select('id')
+      .eq('tenant_id', tenantId)
+      .eq('alvo_tipo', 'locacao')
+      .eq('alvo_id', locacaoId)
+      .order('id', { ascending: true })
+      .range(de, de + BLOCO_DOCS - 1)
+    if (error) throw error
+    const bloco = (data ?? []) as { id: string }[]
+    ids.push(...bloco.map((r) => r.id))
+    if (bloco.length < BLOCO_DOCS) return ids
+  }
+}

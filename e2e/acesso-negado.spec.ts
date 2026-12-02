@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { apagarAmbiente, criarAmbiente, tokensDeConvite, type Ambiente } from './support/tenant'
 import { service } from './support/supabase'
-import { entrarNoPortal } from './support/portal'
+import { apiDoPortal, entrarNoPortal } from './support/portal'
 
 /**
  * As duas recusas que precisam dizer o que fazer, não o que falhou.
@@ -101,7 +101,7 @@ test('recurso desligado explica sem falar de pagamento', async ({ page, request 
     // `?tenant=` explícito porque esta chamada não é uma navegação de página —
     // não carrega o cookie de dev-tenant que o `entrarNoPortal` gravou.
     const { accessToken } = await tokensDeConvite(amb.proprietario.email)
-    const resposta = await request.get(`/api/portal/contratos?tenant=${amb.slug}`, {
+    const resposta = await request.get(`/api/portal/locacoes?tenant=${amb.slug}`, {
       headers: { Authorization: `Bearer ${accessToken}` },
     })
     expect(resposta.status()).toBe(403)
@@ -118,5 +118,37 @@ test('recurso desligado explica sem falar de pagamento', async ({ page, request 
       .update({ enabled: true })
       .eq('tenant_id', amb.tenantId)
       .eq('feature', 'portal')
+  }
+})
+
+test('sem o gestão ligado, a lista vem vazia e a tela diz o que fazer', async ({ page }) => {
+  // O portal novo lê só as locações do /gestao. Sem o recurso `gestao`, a
+  // resposta é `[]` e não 403 (spec 2026-11-25): o cliente vê «nenhum contrato
+  // disponível» com o caminho para falar com a imobiliária, e não uma tela de
+  // erro que o faria tentar a senha de novo.
+  await entrarNoPortal(page, amb.slug, amb.inquilino)
+
+  const { error } = await service()
+    .from('tenant_features')
+    .update({ enabled: false })
+    .eq('tenant_id', amb.tenantId)
+    .eq('feature', 'gestao')
+  if (error) throw new Error(`não desliguei o gestão: ${error.message}`)
+
+  try {
+    const r = await apiDoPortal(page, '/api/portal/locacoes')
+    expect(r.status).toBe(200)
+    expect(r.corpo).toEqual([])
+
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'Nenhum contrato disponível' })).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Falar com a imobiliária' }).first()).toBeVisible()
+  } finally {
+    // Mesmo motivo dos outros `finally` deste arquivo.
+    await service()
+      .from('tenant_features')
+      .update({ enabled: true })
+      .eq('tenant_id', amb.tenantId)
+      .eq('feature', 'gestao')
   }
 })

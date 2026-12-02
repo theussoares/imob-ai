@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { matrizPadrao } from '~~/layers/gestao/domain/permissions'
 import type { Perfil } from '~~/layers/gestao/domain/types'
-import { confirmarVersao } from '~~/server/repositories/gestao-documento.repository'
+import { visivelPorPadrao } from '~~/layers/gestao/domain/documentos'
+import { confirmarVersao, listarVisiveisAoCliente } from '~~/server/repositories/gestao-documento.repository'
 import {
+  alterarVisibilidade,
   apagarDocumentoGestao,
   conferirDocumentoGestao,
   confirmarEnvio,
@@ -60,7 +62,10 @@ beforeEach(() => {
       { tenant_id: TA, id: 'V-2026-0002', corretor_id: 'c2', updated_at: '2026-11-02' },
       { tenant_id: TB, id: 'V-2026-0001', corretor_id: 'c1', updated_at: '2026-11-01' },
     ],
-    gestao_locacoes: [],
+    gestao_locacoes: [
+      { tenant_id: TA, id: 'L-2026-0001', corretor_id: 'c1', updated_at: '2026-11-01' },
+      { tenant_id: TB, id: 'L-2026-0001', corretor_id: 'c1', updated_at: '2026-11-01' },
+    ],
   })
 })
 
@@ -340,5 +345,97 @@ describe('processo arquivado (achado do revisor)', () => {
     await enviar(corretor1())
     arquivar()
     expect(await codigo(listarDocumentos(corretor2(), 'venda:V-2026-0001'))).toBe(404)
+  })
+})
+
+describe('documento visível ao cliente (Área do Cliente)', () => {
+  const L = 'locacao:L-2026-0001'
+
+  test('padrão por categoria: vistoria e contrato/aditivo ligam; garantia, pessoas e venda não', () => {
+    const base = { alvoTipo: 'locacao' as const, requisito: null }
+    expect(visivelPorPadrao({ ...base, categoria: 'vistoria' })).toBe(true)
+    expect(visivelPorPadrao({ ...base, categoria: 'locacao' })).toBe(true)
+    expect(visivelPorPadrao({ ...base, categoria: 'locacao', requisito: 'locacao:garantia' })).toBe(false)
+    expect(visivelPorPadrao({ ...base, categoria: 'pessoas' })).toBe(false)
+    expect(visivelPorPadrao({ ...base, categoria: 'imoveis' })).toBe(false)
+    expect(visivelPorPadrao({ ...base, categoria: 'financeiro' })).toBe(false)
+    for (const categoria of ['vistoria', 'locacao', 'venda'] as const) {
+      expect(visivelPorPadrao({ alvoTipo: 'venda', categoria, requisito: null })).toBe(false)
+    }
+  })
+
+  test('o envio grava o padrão: contrato de locação nasce visível, RG e venda nascem ocultos', async () => {
+    const contrato = (await enviar(dono(), { alvo: L, categoria: 'locacao' })).doc
+    const rg = (await enviar(dono(), { alvo: L, categoria: 'pessoas' })).doc
+    const venda = (await enviar(dono(), { categoria: 'locacao' })).doc
+    expect(contrato.visivelCliente).toBe(true)
+    expect(rg.visivelCliente).toBe(false)
+    expect(venda.visivelCliente).toBe(false)
+  })
+
+  test('liga e desliga; só o servidor decide o tenant', async () => {
+    const { doc } = await enviar(dono(), { alvo: L, categoria: 'pessoas' })
+    expect((await alterarVisibilidade(dono(), doc.id, true)).visivelCliente).toBe(true)
+    expect(m.tabelas.gestao_documentos![0]!.visivel_cliente).toBe(true)
+    expect((await alterarVisibilidade(dono(), doc.id, false)).visivelCliente).toBe(false)
+  })
+
+  test('valor que não é booleano é 422', async () => {
+    const { doc } = await enviar(dono(), { alvo: L, categoria: 'pessoas' })
+    for (const v of ['true', 1, null, undefined]) expect(await codigo(alterarVisibilidade(dono(), doc.id, v))).toBe(422)
+  })
+
+  test('documento de venda: 422 com a frase da tela', async () => {
+    const { doc } = await enviar(dono())
+    await expect(alterarVisibilidade(dono(), doc.id, true)).rejects.toMatchObject({
+      statusCode: 422,
+      statusMessage: 'Só documentos de locação aparecem na Área do Cliente.',
+    })
+    expect(m.tabelas.gestao_documentos![0]!.visivel_cliente).toBe(false)
+  })
+
+  test('financeiro (boleto, comprovante): 422, porque a Área do Cliente nunca lista essa categoria', async () => {
+    const { doc } = await enviar(dono(), { alvo: L, categoria: 'financeiro', nome: 'Boleto.pdf' })
+    await expect(alterarVisibilidade(dono(), doc.id, true)).rejects.toMatchObject({
+      statusCode: 422,
+      statusMessage: 'Boletos e comprovantes chegam ao cliente pela cobrança, não por aqui.',
+    })
+    expect(m.tabelas.gestao_documentos![0]!.visivel_cliente).toBe(false)
+  })
+
+  test('corretor alheio e outro tenant: 404, e nada muda', async () => {
+    const { doc } = await enviar(corretor1(), { alvo: L, categoria: 'pessoas' })
+    expect(await codigo(alterarVisibilidade(corretor2(), doc.id, true))).toBe(404)
+    expect(await codigo(alterarVisibilidade(donoB(), doc.id, true))).toBe(404)
+    expect(m.tabelas.gestao_documentos![0]!.visivel_cliente).toBe(false)
+  })
+
+  test('documento pendente é 404', async () => {
+    const ini = await iniciarEnvio(dono(), envio({ alvo: L, categoria: 'pessoas' }))
+    expect(await codigo(alterarVisibilidade(dono(), ini.documentoId, true))).toBe(404)
+  })
+
+  test('listarVisiveisAoCliente: só locação, confirmado, fora da lixeira, ligado, nunca financeiro', async () => {
+    const liga = async (id: string) => alterarVisibilidade(dono(), id, true)
+    const vistoria = (await enviar(dono(), { alvo: L, categoria: 'vistoria', nome: 'Vistoria.pdf' })).doc
+    const oculto = (await enviar(dono(), { alvo: L, categoria: 'pessoas', nome: 'RG.pdf' })).doc
+    const lixo = (await enviar(dono(), { alvo: L, categoria: 'locacao', nome: 'Aditivo.pdf' })).doc
+    const fin = (await enviar(dono(), { alvo: L, categoria: 'financeiro', nome: 'Boleto.pdf' })).doc
+    // Chave forçada no banco: a API recusa financeiro, mas a lista não pode depender disso.
+    m.tabelas.gestao_documentos!.find((r) => r.id === fin.id)!.visivel_cliente = true
+    await apagarDocumentoGestao(dono(), lixo.id)
+    await iniciarEnvio(dono(), envio({ alvo: L, categoria: 'vistoria', nome: 'Pendente.pdf' }))
+    // Linha de OUTRO tenant com o mesmo id de locação e a chave ligada.
+    await enviar(donoB(), { alvo: L, categoria: 'vistoria', nome: 'Alheio.pdf' })
+    // Documento de venda com a chave forçada no banco (nunca deveria, mas a lista não depende disso).
+    const venda = (await enviar(dono(), { categoria: 'pessoas' })).doc
+    m.tabelas.gestao_documentos!.find((r) => r.id === venda.id)!.visivel_cliente = true
+
+    const lista = await listarVisiveisAoCliente(m.db, TA, 'L-2026-0001')
+    expect(lista.map((d) => d.id)).toEqual([vistoria.id])
+    expect(lista.map((d) => d.id)).not.toContain(oculto.id)
+    expect(lista.map((d) => d.id)).not.toContain(fin.id)
+    expect(JSON.stringify(lista)).not.toMatch(/storage_path|tenant_id/)
+    expect(m.consultas.filter((c) => c.table === 'gestao_documentos' && c.op === 'select').at(-1)!.eq.tenant_id).toBe(TA)
   })
 })

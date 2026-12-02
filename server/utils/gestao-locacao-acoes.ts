@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import * as acoes from '~~/layers/gestao/domain/acoes-locacao'
+import * as cliente from '~~/layers/gestao/domain/acoes-cobranca-cliente'
 import type { Ator, Estado, Resultado } from '~~/layers/gestao/domain/acoes'
 import { MOTIVO_MAX } from '~~/layers/gestao/domain/analise-financeira'
 import type { Capacidades } from '~~/layers/gestao/domain/permissions'
@@ -35,6 +36,11 @@ export interface DefAcao<D = unknown> {
   fn: Fn<D>
   /** Ações que mexem em corretor/imóvel validam o vínculo no tenant (ver serviço). */
   tocaVinculos?: boolean
+  /**
+   * A ação recebe um `documentoId`: o serviço confere que é um arquivo financeiro confirmado DESTA locação e
+   * troca `nome` pelo do banco. Sem isso o corpo escolheria o nome que o cliente verá no download.
+   */
+  documento?: true
 }
 
 const def = <D>(d: DefAcao<D>): DefAcao<unknown> => d as unknown as DefAcao<unknown>
@@ -61,13 +67,20 @@ const recebimento = z.object({
  * `z.number()` aqui trocaria isso por «dados inválidos» quando o campo vem vazio.
  * O resultado ainda passa pelo schema estrito do mapper antes de gravar.
  */
-const contratoEntrada = z.object({
+export const contratoEntrada = z.object({
   valor: z.unknown(),
   diaVencimento: z.unknown(),
   inicio: z.string().max(10),
   fim: z.string().max(10),
   reajuste: z.enum(['IGP-M', 'IPCA', 'Outro']),
   taxaPct: z.unknown(),
+})
+
+/** Garantia como a tela envia; o domínio (`validarGarantia`) confere fiadores e CPF. Usada também na abertura de contrato vigente. */
+export const garantiaEntrada = z.object({
+  tipo: z.enum(['Caução', 'Seguro-fiança', 'Fiador', 'Título de capitalização', 'Outra']),
+  detalhe: z.string().max(1000),
+  fiadores: z.array(pessoaSchema).max(acoes.MAX_FIADORES).optional(),
 })
 
 export const ACOES_LOCACAO: Record<string, DefAcao<unknown>> = {
@@ -85,7 +98,7 @@ export const ACOES_LOCACAO: Record<string, DefAcao<unknown>> = {
   }),
   salvarGarantia: def({
     permissao: () => ['editar'],
-    schema: z.object({ tipo: z.enum(['Caução', 'Seguro-fiança', 'Fiador', 'Título de capitalização', 'Outra']), detalhe: z.string().max(1000) }),
+    schema: garantiaEntrada,
     fn: (e, id, d, a, q) => acoes.salvarGarantia(e, id, d, a, q),
   }),
   salvarVistoria: def({
@@ -125,6 +138,25 @@ export const ACOES_LOCACAO: Record<string, DefAcao<unknown>> = {
       comprovante: z.string().min(1).max(300),
     }),
     fn: (e, id, d, a, q) => acoes.anexarComprovante(e, id, d.cobrancaId, d, a, q),
+  }),
+  // Cobrança do aluguel sem comissão nem repasse: `cobrancasAluguel` (jurídico e financeiro) além de `valores`.
+  // A matriz padrão não dá nenhuma das duas à recepção nem ao corretor.
+  anexarBoleto: def({
+    permissao: () => ['valores', 'cobrancasAluguel'],
+    documento: true,
+    // `nome` NÃO entra no schema: vem do documento no banco (ver `documento`).
+    schema: z.object({ cobrancaId: z.string().max(40), documentoId: z.string().uuid(), linhaDigitavel: z.string().max(60).optional() }),
+    fn: (e, id, d, a, q) => cliente.anexarBoleto(e, id, d.cobrancaId, d as never, a, q),
+  }),
+  aceitarComprovanteCliente: def({
+    permissao: () => ['valores', 'cobrancasAluguel'],
+    schema: z.object({ cobrancaId: z.string().max(40), comprovanteId: z.string().max(20), valor: z.unknown(), data: iso, forma: z.string().max(20) }),
+    fn: (e, id, d, a, q) => cliente.aceitarComprovanteCliente(e, id, d.cobrancaId, d, a, q),
+  }),
+  recusarComprovanteCliente: def({
+    permissao: () => ['valores', 'cobrancasAluguel'],
+    schema: z.object({ cobrancaId: z.string().max(40), comprovanteId: z.string().max(20), motivo: z.string().max(MOTIVO_MAX) }),
+    fn: (e, id, d, a, q) => cliente.recusarComprovanteCliente(e, id, d.cobrancaId, d, a, q),
   }),
   enviarAnaliseFinanceira: def({
     permissao: () => ['valores', 'financeiroLivre'],

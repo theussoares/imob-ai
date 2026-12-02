@@ -1,14 +1,15 @@
 import type { NovoProcesso } from '../../domain/acoes'
-import type { NovaLocacao } from '../../domain/acoes-locacao'
+import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import { configuracoesPadrao, type ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
 import type { CategoriaDocumento, Corretor, Documento, Locacao, MatrizPermissoes, Perfil, Processo } from '../../domain/types'
 import { type FiltroListaDocumentos, type PaginaDocumentos, queryDosDocumentos } from '../../domain/documentos'
 import type { ResumoDashboard } from '../../domain/dashboard'
-import type { RespostaFinanceiro } from '../../domain/financeiro'
+import type { RespostaFinanceiro, RespostaFinanceiroCobrancas } from '../../domain/financeiro'
 import type { PaginaComContagens } from '../../domain/paginacao'
 import { type ClienteGestao, ErroGestao, paraFalha } from './clienteGestao'
 import type { ArquivoGestao, DadosGestao, EscopoCarga, GestaoRepository, Mudanca, Resultado, TipoAlvo } from './GestaoRepository'
+import { subirParaUrlAssinada, type Subir } from '~~/shared/utils/upload-assinado'
 
 /** Onde ficam as versões lidas (`useState`, compartilhado entre componentes): `venda:V-…` / `locacao:L-…`. */
 export interface ArmazemVersoes {
@@ -16,17 +17,7 @@ export interface ArmazemVersoes {
   gravar(chave: string, versao: number): void
 }
 
-/** Sobe o arquivo para a URL assinada do Storage. Injetável: o teste não tem rede. */
-export type Subir = (uploadUrl: string, arquivo: Blob, mime: string) => Promise<void>
-
-/** Mesmo caminho do `uploadToSignedUrl` do supabase-js: PUT multipart, o arquivo no campo sem nome. */
-export const subirParaUrlAssinada: Subir = async (uploadUrl, arquivo) => {
-  const form = new FormData()
-  form.append('cacheControl', '3600')
-  form.append('', arquivo)
-  const r = await fetch(uploadUrl, { method: 'PUT', body: form, headers: { 'x-upsert': 'false' } })
-  if (!r.ok) throw new Error(`upload ${r.status}`)
-}
+export { subirParaUrlAssinada, type Subir } from '~~/shared/utils/upload-assinado'
 
 const MIME_POR_EXTENSAO: Record<string, string> = {
   pdf: 'application/pdf',
@@ -180,8 +171,8 @@ export class HttpGestaoRepository implements GestaoRepository {
   }
 
   /** Totais calculados no servidor sobre TODOS os contratos do escopo (a lista do store tem só os 200 mais recentes). */
-  financeiro(competencia: string): Promise<RespostaFinanceiro> {
-    return this.api.get<RespostaFinanceiro>('/api/gestao/financeiro', competencia ? { competencia } : undefined)
+  financeiro(competencia: string): Promise<RespostaFinanceiro | RespostaFinanceiroCobrancas> {
+    return this.api.get<RespostaFinanceiro | RespostaFinanceiroCobrancas>('/api/gestao/financeiro', competencia ? { competencia } : undefined)
   }
 
   dashboard(): Promise<ResumoDashboard & { truncado: boolean }> {
@@ -216,6 +207,11 @@ export class HttpGestaoRepository implements GestaoRepository {
   abrirLocacao(d: NovaLocacao): Promise<Resultado<Mudanca>> {
     const corpo = { locador: d.locador, locatario: d.locatario, imovelId: d.imovelId, imovel: d.imovel, corretorId: d.corretorId }
     return this.tentar(async () => ({ locacao: this.guardarLocacao(await this.api.post<RespostaLocacao>('/api/gestao/locacoes', corpo)) }))
+  }
+
+  abrirLocacaoVigente(d: NovaLocacaoVigente): Promise<Resultado<Mudanca>> {
+    const corpo = { locador: d.locador, locatario: d.locatario, imovelId: d.imovelId, imovel: d.imovel, corretorId: d.corretorId, contrato: d.contrato, ...(d.garantia && { garantia: d.garantia }) }
+    return this.tentar(async () => ({ locacao: this.guardarLocacao(await this.api.post<RespostaLocacao>('/api/gestao/locacoes/vigente', corpo)) }))
   }
 
   executar(tipo: TipoAlvo, id: string, acao: string, dados: unknown = {}): Promise<Resultado<Mudanca>> {
@@ -321,6 +317,11 @@ export class HttpGestaoRepository implements GestaoRepository {
   }
   restaurarDocumento(doc: Documento) {
     return this.sobre(doc, 'restaurar')
+  }
+
+  alterarVisibilidadeDocumento(doc: Documento, visivel: boolean): Promise<Resultado<Mudanca>> {
+    // O servidor devolve o documento já com `visivelCliente`; não mexe em processo, então não há o que reler.
+    return this.tentar(async () => ({ documento: await this.api.post<Documento>(`/api/gestao/documentos/${encodeURIComponent(doc.id)}/visibilidade`, { visivel }) }))
   }
 
   baixarDocumento(doc: Documento): Promise<Resultado<{ url: string | null }>> {

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { abrirLocacao } from '~~/layers/gestao/domain/acoes-locacao'
+import { abrirLocacao, abrirLocacaoVigente, type NovaLocacaoVigente } from '~~/layers/gestao/domain/acoes-locacao'
 import { agora, type Estado } from '~~/layers/gestao/domain/acoes'
 import { filtrarLocacoes } from '~~/layers/gestao/domain/filtro-locacao'
 import { STATUS_LOCACAO } from '~~/layers/gestao/domain/locacao-status'
@@ -8,7 +8,7 @@ import { capacidades } from '~~/layers/gestao/domain/permissions'
 import { listBrokerNames } from '~~/server/repositories/broker.repository'
 import { avisosLocacao, hojeISO, type AvisoLocacao } from '~~/layers/gestao/domain/avisos-locacao'
 import type { Documento, Locacao } from '~~/layers/gestao/domain/types'
-import { ehUuid, paraPerfil, type LocacaoSemValores, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
+import { ehIdDeLocacao, ehUuid, paraPerfil, pessoaSchema, type LocacaoCobrancas, type LocacaoSemValores, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
 import {
   buscarLocacao,
   contarLocacoesPorStatus,
@@ -22,13 +22,14 @@ import {
   ultimoIdDoAno,
 } from '~~/server/repositories/gestao-locacao.repository'
 import { registrarEvento } from '~~/server/repositories/gestao-evento.repository'
-import { listarDocumentosDoAlvo } from '~~/server/repositories/gestao-documento.repository'
-import { ACOES_LOCACAO, corpoAcaoSchema, permitidoNaLocacao } from '~~/server/utils/gestao-locacao-acoes'
+import { listarDocumentosDoAlvo, obterDocumento } from '~~/server/repositories/gestao-documento.repository'
+import { ACOES_LOCACAO, contratoEntrada, corpoAcaoSchema, garantiaEntrada, permitidoNaLocacao } from '~~/server/utils/gestao-locacao-acoes'
 import { amarrar, executarAcao } from '~~/server/utils/gestao-acoes'
 import { exigirPermissao, type ContextoGestao } from '~~/server/utils/gestao-auth'
 import { agoraBrasil } from '~~/server/utils/gestao-tempo'
 import { encargosDaConfig } from '~~/layers/gestao/domain/configuracoes'
 import { lerSettings } from '~~/server/repositories/gestao-settings.repository'
+import { avisarCliente } from '~~/server/utils/portal-avisos'
 
 /**
  * Casos de uso de locação do gestão: o que os endpoints de `server/api/gestao/locacoes*`
@@ -41,7 +42,6 @@ import { lerSettings } from '~~/server/repositories/gestao-settings.repository'
  */
 
 const MSG_VERSAO = 'Esta locação foi alterada por outra pessoa. Recarregue.'
-const ID = /^L-\d{4}-\d{4,}$/
 
 /**
  * O id da locação é o código `L-AAAA-NNNN` do domínio, não um uuid: não passa por
@@ -50,12 +50,12 @@ const ID = /^L-\d{4}-\d{4,}$/
  */
 export function idDeLocacao(valor: string | null | undefined): string {
   const id = (valor || '').trim()
-  if (!ID.test(id)) throw createError({ statusCode: 400, statusMessage: 'ID da locação inválido.' })
+  if (!ehIdDeLocacao(id)) throw createError({ statusCode: 400, statusMessage: 'ID da locação inválido.' })
   return id
 }
 
 export interface RespostaLocacao {
-  locacao: Locacao | LocacaoSemValores
+  locacao: Locacao | LocacaoSemValores | LocacaoCobrancas
   /** número a devolver em `versao` na próxima ação */
   versao: number
   avisos: AvisoLocacao[]
@@ -84,7 +84,7 @@ function resposta(ctx: ContextoGestao, { locacao, versao }: LocacaoVersionada): 
   // «Hoje» é o do servidor em Brasília: o cliente não escolhe a data dos avisos.
   const avisos = avisosLocacao(locacao, hojeISO(agoraBrasil()))
   const c = capacidades(ctx.matriz, { perfil: ctx.membro.perfil, nome: ctx.membro.nome, corretorId: ctx.membro.brokerId }, locacao)
-  return { locacao: paraPerfil(locacao, verValores(ctx), c.verFinanceiro), versao, avisos }
+  return { locacao: paraPerfil(locacao, verValores(ctx), c.verFinanceiro, c.cobrancasAluguel), versao, avisos }
 }
 
 export async function listar(ctx: ContextoGestao, arquivadas: boolean): Promise<RespostaLocacao[]> {
@@ -130,7 +130,7 @@ export async function listarPagina(ctx: ContextoGestao, filtro: FiltroPaginaLoca
 }
 
 export async function ler(ctx: ContextoGestao, id: string): Promise<RespostaLocacao> {
-  if (!ID.test(id)) throw naoEncontrada()
+  if (!ehIdDeLocacao(id)) throw naoEncontrada()
   const item = await buscarLocacao(ctx.db, ctx.membro.tenantId, id, escopo(ctx))
   // Arquivada some para quem não vê arquivados, igual à lista: ainda é 404, não 403.
   if (!item || (item.locacao.arquivado && !veArquivadas(ctx))) throw naoEncontrada()
@@ -157,13 +157,12 @@ const MAX_TENTATIVAS_NUMERO = 3
 
 const veTodosCorretores = (ctx: ContextoGestao): boolean => ctx.matriz.verTodos?.[ctx.membro.perfil] === 'sim'
 
-export async function abrir(ctx: ContextoGestao, corpo: unknown): Promise<RespostaLocacao> {
-  exigirPermissao(ctx, 'criar')
-  const parsed = aberturaSchema.safeParse(corpo)
-  if (!parsed.success) corpoInvalido(parsed.error)
-  const d = parsed.data
+/**
+ * Corretor e imóvel vêm do corpo e viram vínculo com outras tabelas: as duas portas de abertura
+ * (`abrir` e `abrirVigente`) passam por aqui para a regra de «só do meu tenant» não divergir.
+ */
+async function resolverCorretorEImovel(ctx: ContextoGestao, d: { corretorId?: string; imovelId: string }): Promise<string> {
   const tenantId = ctx.membro.tenantId
-
   let corretorId: string
   // Pela matriz, como a venda (`verTodos`): o Dono pode restringir Recepção/Jurídico a «os meus»,
   // e checar o nome do perfil deixaria essa pessoa abrir locação em nome de outro corretor.
@@ -179,23 +178,67 @@ export async function abrir(ctx: ContextoGestao, corpo: unknown): Promise<Respos
   if (!ehUuid(d.imovelId) || !(await imovelDoTenant(ctx.db, tenantId, d.imovelId))) {
     throw createError({ statusCode: 422, statusMessage: 'Escolha um imóvel desta imobiliária.' })
   }
+  return corretorId
+}
 
-  const ator = { nome: ctx.membro.nome }
+/** Numera (`L-AAAA-NNNN`), insere e audita; outro request com o mesmo número gera nova tentativa. */
+async function numerarEInserir(ctx: ContextoGestao, acao: string, criar: (estado: Estado) => ReturnType<typeof abrirLocacao>): Promise<RespostaLocacao> {
+  const tenantId = ctx.membro.tenantId
   const ano = new Date().getFullYear() // o mesmo ano que `proximoIdLocacao` usa por padrão
   for (let i = 0; i < MAX_TENTATIVAS_NUMERO; i++) {
     const ultimo = await ultimoIdDoAno(ctx.db, tenantId, ano)
     // `proximoIdLocacao` olha só os ids: um esqueleto com o último basta para numerar.
     const estado: Estado = { processos: [], documentos: [], locacoes: ultimo ? [{ id: ultimo } as Locacao] : [] }
-    // Quem não tem `valores` abre com o contrato em rascunho: o que preencher passa pela análise.
-    const r = abrirLocacao(estado, { locador: d.locador, locatario: d.locatario, imovelId: d.imovelId, imovel: d.imovel, corretorId, comAnaliseFin: !verValores(ctx) }, ator, agora())
+    const r = criar(estado)
     if (!r.ok) throw createError({ statusCode: 422, statusMessage: r.erro })
     const nova = r.estado.locacoes[0]!
     if ((await inserirLocacao(ctx.db, tenantId, nova)) === 'ok') {
-      await auditar(ctx, 'abrirLocacao', nova.id)
+      await auditar(ctx, acao, nova.id)
       return resposta(ctx, { locacao: nova, versao: 1 })
     }
   }
   throw createError({ statusCode: 409, statusMessage: 'Outra locação foi aberta ao mesmo tempo. Tente de novo.' })
+}
+
+export async function abrir(ctx: ContextoGestao, corpo: unknown): Promise<RespostaLocacao> {
+  exigirPermissao(ctx, 'criar')
+  const parsed = aberturaSchema.safeParse(corpo)
+  if (!parsed.success) corpoInvalido(parsed.error)
+  const d = parsed.data
+  const corretorId = await resolverCorretorEImovel(ctx, d)
+  const ator = { nome: ctx.membro.nome }
+  // Quem não tem `valores` abre com o contrato em rascunho: o que preencher passa pela análise.
+  return numerarEInserir(ctx, 'abrirLocacao', (estado) =>
+    abrirLocacao(estado, { locador: d.locador, locatario: d.locatario, imovelId: d.imovelId, imovel: d.imovel, corretorId, comAnaliseFin: !verValores(ctx) }, ator, agora()))
+}
+
+const vigenteSchema = z.object({
+  locador: pessoaSchema,
+  locatario: pessoaSchema,
+  imovelId: z.string().max(80),
+  imovel: z.string().max(300),
+  /** Ignorado para quem não vê todos os corretores. */
+  corretorId: z.string().max(80).optional(),
+  contrato: contratoEntrada,
+  garantia: garantiaEntrada.optional(),
+})
+
+/**
+ * Cadastra contrato que já estava em vigor. Exige `criar` E `valores`: o contrato nasce Ativa, sem passar
+ * pela análise financeira (`abrirLocacaoVigente` não cria `analiseFin`), então quem só preenche o financeiro
+ * «livre» não pode usar esta porta para pular a conferência de valor e taxa.
+ */
+export async function abrirVigente(ctx: ContextoGestao, corpo: unknown): Promise<RespostaLocacao> {
+  exigirPermissao(ctx, 'criar')
+  exigirPermissao(ctx, 'valores')
+  const parsed = vigenteSchema.safeParse(corpo)
+  if (!parsed.success) corpoInvalido(parsed.error)
+  const d = parsed.data
+  const corretorId = await resolverCorretorEImovel(ctx, d)
+  const ator = { nome: ctx.membro.nome }
+  // Os números do contrato entram `unknown` (frase certa vinda do domínio) e são validados por `abrirLocacaoVigente`.
+  const nova = { locador: d.locador, locatario: d.locatario, imovelId: d.imovelId, imovel: d.imovel, corretorId, contrato: d.contrato, ...(d.garantia && { garantia: d.garantia }) } as NovaLocacaoVigente
+  return numerarEInserir(ctx, 'abrirLocacaoVigente', (estado) => abrirLocacaoVigente(estado, nova, ator, agora()))
 }
 
 /**
@@ -226,7 +269,7 @@ interface Agregado {
 }
 
 export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Promise<RespostaLocacao> {
-  if (!ID.test(id)) throw naoEncontrada()
+  if (!ehIdDeLocacao(id)) throw naoEncontrada()
   const c = corpoAcaoSchema.safeParse(corpo)
   if (!c.success) corpoInvalido(c.error)
   const def = ACOES_LOCACAO[c.data.acao]
@@ -246,8 +289,9 @@ export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Pro
 
   const tenantId = membro.tenantId
   let versaoLida = 0
-  // Multa e juros em vigor só pesam em «registrar pagamento» (valor atualizado na data): nas outras ações a leitura seria à toa.
-  const encargos = c.data.acao === 'registrarPagamento' ? encargosDaConfig((await lerSettings(ctx.db, tenantId)).config) : undefined
+  let antes: Locacao | undefined
+  // Multa e juros em vigor só pesam ao dar baixa (registrar pagamento, aceitar comprovante do cliente: valor atualizado na data): nas outras ações a leitura seria à toa.
+  const encargos = c.data.acao === 'registrarPagamento' || c.data.acao === 'aceitarComprovanteCliente' ? encargosDaConfig((await lerSettings(ctx.db, tenantId)).config) : undefined
 
   const novo = await executarAcao<Agregado>({
     carregar: async () => {
@@ -261,8 +305,10 @@ export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Pro
       }
       // Depois da permissão (como na venda): o 409 diria a quem não pode agir que a locação existe e mudou.
       if (item.versao !== c.data.versao) throw createError({ statusCode: 409, statusMessage: MSG_VERSAO })
+      if (def.documento) dados = await comNomeDoDocumento(ctx, id, dados as { documentoId: string })
       if (def.tocaVinculos) dados = await validarVinculos(ctx, dados as Vinculos, item.locacao)
       versaoLida = item.versao
+      antes = item.locacao
       // Os documentos só pesam em «concluir etapa» (checklist): nas outras ações a leitura seria à toa.
       const documentos = c.data.acao === 'concluirEtapaLocacao' ? await listarDocumentosDoAlvo(ctx.db, tenantId, { tipo: 'locacao', id }) : []
       return { id, versao: item.versao, locacao: item.locacao, documentos }
@@ -277,8 +323,25 @@ export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Pro
   })
 
   await auditar(ctx, c.data.acao, id)
+  // Depois de gravar e fora de qualquer nova tentativa: o e-mail não pode sair de uma gravação que não valeu.
+  // `avisarCliente` não lança (falha vai ao log), então a resposta da ação não depende do provedor.
+  if (antes) await avisarCliente(ctx, c.data.acao, antes, novo.locacao, dados)
   // O agregado devolvido é o estado novo; a versão gravada é a lida + 1 (é o que o `update` escreve).
   return resposta(ctx, { locacao: novo.locacao, versao: versaoLida + 1 })
+}
+
+/**
+ * Boleto: o `documentoId` do corpo tem de ser um arquivo financeiro confirmado desta locação, no tenant,
+ * fora da lixeira. Sem a checagem, um id de outra locação (ou de outra imobiliária) colaria o arquivo
+ * alheio na cobrança e o cliente baixaria um documento que não é dele. O `nome` gravado é o do banco.
+ */
+async function comNomeDoDocumento<D extends { documentoId: string }>(ctx: ContextoGestao, locacaoId: string, d: D): Promise<D & { nome: string }> {
+  const achado = await obterDocumento(ctx.db, ctx.membro.tenantId, d.documentoId)
+  const doc = achado?.doc
+  if (!doc || doc.alvoTipo !== 'locacao' || doc.processoId !== locacaoId || doc.categoria !== 'financeiro' || doc.estado === 'pendente' || doc.apagado) {
+    throw createError({ statusCode: 422, statusMessage: 'Envie o arquivo do boleto antes de anexar.' })
+  }
+  return { ...d, nome: doc.nome }
 }
 
 interface Vinculos {

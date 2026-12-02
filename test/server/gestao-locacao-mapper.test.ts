@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { abrirLocacao } from '~~/layers/gestao/domain/acoes-locacao'
 import type { Locacao } from '~~/layers/gestao/domain/types'
-import { semValores, toLocacaoModel, toLocacaoRow } from '~~/server/mappers/gestao-locacao'
+import { paraPerfil, semValores, toLocacaoModel, toLocacaoRow } from '~~/server/mappers/gestao-locacao'
 
 const CORRETOR = '11111111-1111-4111-8111-111111111111'
 const IMOVEL = '22222222-2222-4222-8222-222222222222'
@@ -81,5 +81,71 @@ describe('recorte sem a permissão «valores»', () => {
     const l = locacaoAtiva()
     const comCampoNovo = { ...l, contrato: { ...l.contrato!, multaRescisoria: 999 } } as Locacao
     expect(JSON.stringify(semValores(comCampoNovo))).not.toContain('multaRescisoria')
+  })
+
+  describe('campos da Área do Cliente', () => {
+    const DOC = '33333333-3333-4333-8333-333333333333'
+    const fiador = { nome: 'Dora', cpf: '123.456.789-09' }
+    const completa = (): Locacao => {
+      const l = locacaoAtiva()
+      return {
+        ...l,
+        garantia: { tipo: 'Fiador', detalhe: '', fiadores: [fiador] },
+        dispensadas: [2, 3],
+        cobrancas: [
+          {
+            ...l.cobrancas[0]!,
+            boleto: { documentoId: DOC, nome: 'boleto.pdf', linhaDigitavel: '2'.repeat(47), anexadoEm: '17/11/2026 10:00', anexadoPor: 'Carlos' },
+            segundaVia: { pedidoEm: '18/11/2026 09:00', pedidoPor: 'Bruno' },
+            comprovantesCliente: [{ id: 'cc-1', documentoId: DOC, nome: 'comp.pdf', valor: 3200, data: '2026-10-09', enviadoEm: '18/11/2026 09:00', enviadoPor: 'Bruno', estado: 'pendente' }],
+          },
+        ],
+      }
+    }
+    const comBoleto = (b: object): Locacao => {
+      const l = completa()
+      return { ...l, cobrancas: [{ ...l.cobrancas[0]!, boleto: { ...l.cobrancas[0]!.boleto!, ...b } }] }
+    }
+    const rowAntiga = () => ({ ...toLocacaoRow(locacaoAtiva(), 't1'), versao: 1, updated_at: 'x' })
+
+    test('linha antiga sem os campos novos continua lendo', () => {
+      expect(() => toLocacaoModel(rowAntiga())).not.toThrow()
+    })
+
+    test('fiadores, dispensadas, boleto, segunda via e comprovantes sobrevivem à ida e volta', () => {
+      const l = completa()
+      const volta = toLocacaoModel({ ...toLocacaoRow(l, 't1'), versao: 1, updated_at: 'x' }).locacao
+      expect(volta.garantia?.fiadores).toEqual([fiador])
+      expect(volta).toEqual(l)
+    })
+
+    test('encerrada_em vem de encerradaEm, ou null', () => {
+      expect(toLocacaoRow({ ...locacaoAtiva(), encerradaEm: '2026-12-03' }, 't').encerrada_em).toBe('2026-12-03')
+      expect(toLocacaoRow(locacaoAtiva(), 't').encerrada_em).toBeNull()
+    })
+
+    test('limites: 4 fiadores, linha digitável com letra e documentoId que não é uuid não gravam', () => {
+      const l = completa()
+      expect(() => toLocacaoRow({ ...l, garantia: { tipo: 'Fiador', detalhe: '', fiadores: Array(4).fill(fiador) } }, 't')).toThrow()
+      expect(() => toLocacaoRow(comBoleto({ linhaDigitavel: '2379x' }), 't')).toThrow()
+      expect(() => toLocacaoRow(comBoleto({ documentoId: 'nao-e-uuid' }), 't')).toThrow()
+      expect(() => toLocacaoRow({ ...l, dispensadas: [1] }, 't')).toThrow()
+      expect(() => toLocacaoRow({ ...l, encerradaEm: '03/12/2026' }, 't')).toThrow()
+    })
+
+    test('só cobranças: vê valor, boleto e comprovante; não vê taxa nem repasse', () => {
+      const p = JSON.stringify(paraPerfil(completa(), false, false, true))
+      expect(p).toContain('"boleto"')
+      expect(p).toContain('"comprovantesCliente"')
+      expect(p).toContain('"segundaVia"')
+      expect(p).toContain('"valor":3200')
+      expect(p).not.toMatch(/taxaPct|"repasse"/)
+      expect(p).not.toMatch(/"valor":8/)
+      expect((paraPerfil(completa(), false, false, true) as { contrato?: object }).contrato).not.toHaveProperty('valor')
+    })
+
+    test('sem valores e sem cobranças: nada de boleto, comprovante nem segunda via', () => {
+      expect(JSON.stringify(paraPerfil(completa(), false))).not.toMatch(/boleto|comprovantesCliente|segundaVia/)
+    })
   })
 })

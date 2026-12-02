@@ -113,7 +113,8 @@ describe('privacidade: o que a política afirma continua verdade', () => {
         // produção e sandbox.
         'api-sandbox.asaas.com',
         'api.asaas.com',
-        // Resend — "Resend" na política (e-mail de aviso de lead, EUA).
+        // Resend — "Resend" na política (aviso de lead e, na Área do Cliente, acesso liberado, senha e
+        // avisos de boleto e comprovante; EUA).
         'api.resend.com',
         // Cloudflare Turnstile — "Cloudflare (Turnstile)" na política (captcha do login do /gestao,
         // `server/utils/gestao-captcha.ts`; só o token e o IP vão no siteverify).
@@ -128,6 +129,42 @@ describe('privacidade: o que a política afirma continua verdade', () => {
         '@vercel/speed-insights',
       ],
     })
+  })
+
+  test('os prazos da Área do Cliente que a política mostra são os que o cron aplica', () => {
+    // A política importa as constantes, como faz com `LEAD_RETENCAO_MESES`: o número que o cliente lê e o
+    // que o expurgo aplica não podem divergir. Escrever "5 anos" ou "90 dias" à mão na página reabre isso.
+    const politica = ler(POLITICA)
+    const fonte = semComentarios(politica)
+    expect(politica, `A política deve importar as constantes de prazo (${PARECER}, 0037).`).toMatch(
+      /PORTAL_RETENCAO_ANOS[\s\S]*PORTAL_ACESSO_DIAS_APOS_FIM|PORTAL_ACESSO_DIAS_APOS_FIM[\s\S]*PORTAL_RETENCAO_ANOS/,
+    )
+    expect(fonte).toContain('{{ PORTAL_RETENCAO_ANOS }}')
+    expect(fonte).toContain('{{ PORTAL_ACESSO_DIAS_APOS_FIM }}')
+    expect(fonte, 'Prazo da Área do Cliente escrito à mão na política: use a constante.').not.toMatch(/\b5 anos\b|\b90 dias de acesso\b/)
+
+    // E o cron, de fato, lê as duas pelo caminho que a política cita.
+    const retencao = ler('layers/gestao/domain/retencao-portal.ts')
+    expect(retencao).toContain('PORTAL_ACESSO_DIAS_APOS_FIM')
+    expect(retencao).toContain('PORTAL_RETENCAO_ANOS')
+  })
+
+  test('a Área do Cliente não grava endereço de internet (IP) de quem baixa ou envia', () => {
+    // A política diz, em "Registro dos seus acessos", que o IP não é guardado. A trilha do portal é
+    // `gestao_eventos` (sem coluna de IP) e `recordDocumentAccess` (legado, com IP) não tem mais chamador.
+    // Quem passar a gravar IP no portal muda a política e a tabela de 0037 no mesmo PR.
+    const donos = [
+      ...arquivos('server/api/portal'),
+      ...arquivos('server/utils').filter((f) => /\/portal-[^/]*\.ts$/.test(f)),
+      ...arquivos('server/repositories').filter((f) => /gestao-portal|portal-/.test(f)),
+    ]
+    expect(donos.length).toBeGreaterThan(3)
+    const usos = donos.filter((f) => /clientIpFrom|requestIpHash|recordDocumentAccess/.test(semComentarios(ler(f))))
+    expect(
+      usos.filter((f) => f !== 'server/repositories/portal-document.repository.ts'),
+      `Código da Área do Cliente passou a usar IP. Atualize "Na Área do Cliente > Que dados usamos" em ${POLITICA} ` +
+        `e a tabela de docs/runbooks/0037-lgpd-area-do-cliente.md.`,
+    ).toEqual([])
   })
 
   test('nenhum campo novo gravado sobre o visitante', () => {

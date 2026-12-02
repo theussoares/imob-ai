@@ -6,12 +6,13 @@ import { ACOES_LOCACAO, corpoAcaoSchema, permitidoNaLocacao } from '~~/server/ut
 import { agoraBrasil } from '~~/server/utils/gestao-tempo'
 
 describe('mapa de ações da locação', () => {
-  test('cobre as 16 ações (13 do plano + a análise do financeiro), e só elas', () => {
+  test('cobre as 19 ações (13 do plano, a análise do financeiro e as 3 da cobrança do aluguel), e só elas', () => {
     expect(Object.keys(ACOES_LOCACAO).sort()).toEqual(
       [
         'anexarComprovante', 'arquivarLocacao', 'concluirEtapaLocacao', 'encerrarLocacao', 'gerarCobranca', 'registrarPagamento',
         'registrarRepasse', 'renovarLocacao', 'restaurarLocacao', 'salvarAberturaLocacao', 'salvarContrato',
         'salvarGarantia', 'salvarVistoria', 'enviarAnaliseFinanceira', 'aprovarAnaliseFinanceira', 'devolverAnaliseFinanceira',
+        'anexarBoleto', 'aceitarComprovanteCliente', 'recusarComprovanteCliente',
       ].sort(),
     )
   })
@@ -27,6 +28,27 @@ describe('mapa de ações da locação', () => {
     }
     expect(ACOES_LOCACAO.arquivarLocacao!.permissao({})).toEqual(['arquivar'])
     expect(ACOES_LOCACAO.restaurarLocacao!.permissao({})).toEqual(['arquivar'])
+  })
+
+  test('boleto e comprovante do cliente: `valores` ou `cobrancasAluguel`; só o boleto carrega documento', () => {
+    for (const a of ['anexarBoleto', 'aceitarComprovanteCliente', 'recusarComprovanteCliente']) {
+      expect(ACOES_LOCACAO[a]!.permissao({})).toEqual(['valores', 'cobrancasAluguel'])
+    }
+    expect(ACOES_LOCACAO.anexarBoleto!.documento).toBe(true)
+    expect(ACOES_LOCACAO.aceitarComprovanteCliente!.documento).toBeUndefined()
+  })
+
+  test('anexarBoleto: o nome do arquivo não entra pelo corpo e o documentoId tem de ser uuid', () => {
+    const uuid = '33333333-3333-4333-8333-333333333333'
+    expect(ACOES_LOCACAO.anexarBoleto!.schema.parse({ cobrancaId: 'cb-2026-11', documentoId: uuid, nome: 'x.exe' })).toEqual({ cobrancaId: 'cb-2026-11', documentoId: uuid })
+    expect(ACOES_LOCACAO.anexarBoleto!.schema.safeParse({ cobrancaId: 'cb-2026-11', documentoId: 'abc' }).success).toBe(false)
+    expect(ACOES_LOCACAO.anexarBoleto!.schema.safeParse({ cobrancaId: 'cb-2026-11', documentoId: uuid, linhaDigitavel: '1'.repeat(61) }).success).toBe(false)
+  })
+
+  test('salvarGarantia aceita fiadores e recusa mais que o teto', () => {
+    const f = { nome: 'Fia', cpf: '12345678901' }
+    expect(ACOES_LOCACAO.salvarGarantia!.schema.safeParse({ tipo: 'Fiador', detalhe: '', fiadores: [f] }).success).toBe(true)
+    expect(ACOES_LOCACAO.salvarGarantia!.schema.safeParse({ tipo: 'Fiador', detalhe: '', fiadores: [f, f, f, f] }).success).toBe(false)
   })
 
   test('concluir a etapa 7 é do financeiro; as demais, da edição', () => {

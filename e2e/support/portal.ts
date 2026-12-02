@@ -28,58 +28,44 @@ export async function entrarNoPortal(page: Page, slug: string, cliente: Cliente)
   await page.locator('#email').fill(cliente.email)
   await page.locator('#senha').fill(cliente.senha)
   await page.getByRole('button', { name: 'Entrar' }).click()
-  await expect(page.getByRole('heading', { name: 'Meus contratos' })).toBeVisible()
+  // A Visão geral abre com «Olá, <nome>» — é o primeiro título que só existe depois do login e da lista de
+  // locações carregada. Esperar a URL não basta: o middleware do portal ainda pode devolver para o login.
+  await expect(page.getByRole('heading', { level: 1, name: /^Olá/ })).toBeVisible()
 }
 
 /**
- * Conta os documentos que a policy `portal_documents_read` (migration 0028,
- * reescrita sem recursão na 20260912190434) deixa passar para ESTE cliente,
- * batendo direto no PostgREST com o token dele — sem passar pelo endpoint
- * `/api/portal/contratos/[id]/documentos`.
+ * Chama um endpoint de `/api/portal/*` de DENTRO da página, com o token do cliente logado.
  *
- * Existe porque `listDocumentsForClient` filtra a MESMA regra duas vezes: a
- * RLS decide no banco, `visibleDocumentsFor` decide de novo em TypeScript, e
- * `toHaveCount` no fim do endpoint não distingue qual das duas produziu o
- * número. Derrubar a policy sozinha não move aquele `toHaveCount` nem um
- * pouco, porque o filtro de TS cobre o buraco — é a mesma lacuna que o
- * download já fechou para o bucket (a policy de storage não tem gêmea em TS),
- * e aqui não tinha sido fechada.
- *
- * Os filtros da query (`tenant_id`, `contract_id`, `published_at not null`)
- * são exatamente os que `listDocumentsForClient` aplica antes de chamar
- * `visibleDocumentsFor` — o que sobra depois deles é só o que a RLS decidiu
- * por audiência. Se um dia a policy e `defaultAudienceFor`/`canClientSeeDocument`
- * discordarem, é este número — não o do endpoint — que muda primeiro.
+ * De dentro da página, e não por `page.request`, porque o tenant vem do cookie que o `?tenant=` gravou no
+ * navegador; o contexto de requisição do Playwright não leva o mesmo Host nem o mesmo cookie de forma
+ * garantida, e um tenant errado devolve 404 pelo motivo errado — o teste de acesso cruzado passaria por
+ * acidente.
  */
-export async function contarDocumentosPelaRLS(
+export async function apiDoPortal(
   page: Page,
-  tenantId: string,
-  contratoId: string,
-): Promise<number> {
-  const url = process.env.SUPABASE_URL
-  const anon = process.env.SUPABASE_KEY
-  if (!url || !anon) {
-    throw new Error('SUPABASE_URL e SUPABASE_KEY precisam estar no .env para o E2E rodar.')
-  }
-
+  caminho: string,
+  init: { method?: 'GET' | 'POST'; body?: unknown } = {},
+): Promise<{ status: number; corpo: unknown }> {
   return page.evaluate(
-    async ({ url, anon, tenantId, contratoId }) => {
+    async ({ caminho, init }) => {
       const sessao = JSON.parse(localStorage.getItem('imob-portal-auth') || '{}')
-      const params = new URLSearchParams({
-        select: 'id',
-        tenant_id: `eq.${tenantId}`,
-        contract_id: `eq.${contratoId}`,
-        published_at: 'not.is.null',
+      const r = await fetch(caminho, {
+        method: init.method ?? 'GET',
+        headers: {
+          Authorization: `Bearer ${sessao.access_token}`,
+          ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
       })
-      const r = await fetch(`${url}/rest/v1/portal_documents?${params}`, {
-        headers: { apikey: anon, Authorization: `Bearer ${sessao.access_token}` },
-      })
-      const linhas: unknown = await r.json()
-      if (!Array.isArray(linhas)) {
-        throw new Error(`resposta inesperada do PostgREST (status ${r.status}): ${JSON.stringify(linhas)}`)
+      const texto = await r.text()
+      let corpo: unknown = texto
+      try {
+        corpo = JSON.parse(texto)
+      } catch {
+        // corpo não-JSON (página de erro): fica como texto, para a mensagem do teste mostrar o que veio
       }
-      return linhas.length
+      return { status: r.status, corpo }
     },
-    { url, anon, tenantId, contratoId },
+    { caminho, init },
   )
 }

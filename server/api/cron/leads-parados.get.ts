@@ -3,6 +3,7 @@ import { purgeOldWhatsappClicks } from '~~/server/repositories/whatsapp-click.re
 import { purgeAcessoAntigo } from '~~/server/repositories/gestao-acesso.repository'
 import { purgeStaleLeads } from '~~/server/repositories/lead.repository'
 import { corteDeRetencaoDeLeads } from '~~/shared/models/lead'
+import { aplicarRetencaoPortal } from '~~/server/utils/portal-retencao'
 
 /**
  * Lembrete diário de leads parados, e a retenção dos cliques no WhatsApp e dos
@@ -68,6 +69,17 @@ export default defineEventHandler(async (event) => {
     logError('gestao.retencao_acesso_falhou', { reason: errMessage(e) })
   }
 
-  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo }
+  // Fim do acesso à Área do Cliente 90 dias depois do encerramento e expurgo do que o portal trouxe para a
+  // locação depois de 5 anos (PORTAL_ACESSO_DIAS_APOS_FIM / PORTAL_RETENCAO_ANOS, que a política lê). Mesma
+  // regra dos blocos acima: a política promete o prazo, então a falha grita no log — sem esconder o lembrete.
+  // `null` no retorno = o bloco caiu inteiro; falha de uma locação só fica no log dela.
+  let retencaoPortal: { vinculosRevogados: number; locacoesExpurgadas: number } | null = null
+  try {
+    retencaoPortal = await aplicarRetencaoPortal(serviceSupabase(), new Date())
+  } catch (e) {
+    logError('portal.retencao_falhou', { reason: errMessage(e) })
+  }
+
+  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal }
 })
 

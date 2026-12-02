@@ -225,3 +225,33 @@ describe('emailAcessoLiberado — o aviso SEM token', () => {
     expect(c.html).not.toContain('<script>')
   })
 })
+
+describe('avisos financeiros da Área do Cliente', () => {
+  const base = { nomeImobiliaria: 'Acme <Imóveis>', nomeCliente: 'Bruno Silva', competencia: '11/2026', link: 'https://acme.exemplo.com.br/area-cliente/financeiro' }
+
+  test('boleto disponível: assunto, vencimento e link; nome da imobiliária escapado no HTML', async () => {
+    const { emailBoletoDisponivel } = await import('~~/server/utils/email-templates')
+    const m = emailBoletoDisponivel({ ...base, vencimento: '10/11/2026' })
+    expect(m.assunto).toBe('Boleto de 11/2026 disponível')
+    expect(m.html).toContain('10/11/2026')
+    expect(m.html).toContain('Acme &lt;Imóveis&gt;')
+    expect(m.html).not.toContain('Acme <Imóveis>')
+    expect(m.texto).toContain(base.link)
+  })
+
+  test('comprovante aceito: assunto próprio e versão texto com link', async () => {
+    const { emailComprovanteAceito } = await import('~~/server/utils/email-templates')
+    const m = emailComprovanteAceito(base)
+    expect(m.assunto).toBe('Pagamento de 11/2026 confirmado')
+    expect(m.texto).toContain(base.link)
+  })
+
+  test('comprovante recusado: o motivo é digitado por operador e entra escapado, inclusive em atributo/script', async () => {
+    const { emailComprovanteRecusado } = await import('~~/server/utils/email-templates')
+    const m = emailComprovanteRecusado({ ...base, motivo: '<script>alert(1)</script> "x"' })
+    expect(m.assunto).toBe('Comprovante de 11/2026 não aceito')
+    expect(m.html).not.toContain('<script>')
+    expect(m.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &quot;x&quot;')
+    expect(m.assunto).not.toContain('script')
+  })
+})

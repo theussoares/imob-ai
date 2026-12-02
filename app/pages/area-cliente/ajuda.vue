@@ -1,0 +1,84 @@
+<script setup lang="ts">
+definePageMeta({ layout: 'portal', middleware: 'portal' })
+useHead({ title: 'Ajuda · Área do Cliente', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
+
+/**
+ * Dúvidas frequentes e o contato da imobiliária. As respostas descrevem o que a tela faz hoje (o comprovante
+ * passa pela conferência, a segunda via vai pelo WhatsApp): se o fluxo mudar, a resposta muda junto, ou a
+ * página de ajuda passa a ensinar um caminho que não existe.
+ */
+const PERGUNTAS = [
+  {
+    p: 'Paguei o aluguel. Como aviso a imobiliária?',
+    r: 'No Financeiro, toque em «Enviar comprovante» na cobrança e mande a foto ou o PDF. Ela fica «em conferência» até a imobiliária confirmar.',
+  },
+  {
+    p: 'Meu boleto venceu. E agora?',
+    r: 'No Financeiro, use «Pedir segunda via». A mensagem para a imobiliária já sai pronta, com o mês e o valor atualizado.',
+  },
+  {
+    p: 'Não encontro um documento.',
+    r: 'Aparecem em Documentos só os arquivos que a imobiliária liberou para você. Boletos e comprovantes ficam no Financeiro. Se faltar algum, peça pelo contato abaixo.',
+  },
+  {
+    p: 'Tenho mais de um contrato ou papel.',
+    r: 'Use o seletor no alto da tela para trocar de locação ou de papel (inquilino, proprietário ou fiador).',
+  },
+] as const
+</script>
+
+<template>
+  <PortalPagina titulo="Ajuda" subtitulo="Respostas rápidas e o contato da imobiliária." sem-locacao>
+    <section class="aj" aria-labelledby="aj-faq">
+      <h2 id="aj-faq">Dúvidas frequentes</h2>
+      <details v-for="q in PERGUNTAS" :key="q.p" class="aj-item">
+        <summary>{{ q.p }}</summary>
+        <p>{{ q.r }}</p>
+      </details>
+    </section>
+    <section aria-labelledby="aj-contato">
+      <h2 id="aj-contato" class="aj-h2">Ainda precisa de ajuda?</h2>
+      <PortalContato />
+    </section>
+  </PortalPagina>
+</template>
+
+<style scoped>
+.aj {
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+}
+.aj h2,
+.aj-h2 {
+  margin: 0 0 8px;
+  font-size: var(--fs-body);
+  font-weight: 800;
+}
+.aj-h2 {
+  margin-bottom: 12px;
+}
+.aj-item {
+  border-top: 1px solid var(--line);
+}
+.aj-item:first-of-type {
+  border-top: 0;
+}
+.aj-item summary {
+  padding: 14px 0;
+  font-size: var(--fs-ui);
+  font-weight: 700;
+  cursor: pointer;
+}
+.aj-item summary:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.aj-item p {
+  margin: 0 0 14px;
+  font-size: var(--fs-ui);
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+</style>

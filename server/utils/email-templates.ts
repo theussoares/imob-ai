@@ -211,6 +211,121 @@ export function emailAcessoLiberado(d: DadosAcessoLiberado): CorpoEmail {
 }
 
 
+// ---- Avisos financeiros da Área do Cliente -----------------------------------
+
+interface DadosAvisoFinanceiro {
+  nomeImobiliaria: string
+  nomeCliente: string
+  /** MM/AAAA, já formatada: o e-mail não conhece o formato interno AAAA-MM. */
+  competencia: string
+  /** Link da tela Financeiro do portal. */
+  link: string
+}
+
+/**
+ * Os três avisos abaixo NÃO levam valor em dinheiro, CPF nem dado de outra parte
+ * da locação: e-mail fica em caixa de entrada, em backup e em notificação de
+ * celular, e a quantia só deve aparecer depois do login. O e-mail diz que há
+ * novidade e para onde ir; o detalhe mora no portal.
+ */
+function avisoFinanceiro(d: DadosAvisoFinanceiro, corpoHtml: string[], corpoTexto: string[], assunto: string, rotulo: string): CorpoEmail {
+  const imob = esc(d.nomeImobiliaria)
+  const nome = esc(d.nomeCliente.split(' ')[0] || d.nomeCliente)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Olá, ${nome}.</p>`,
+      ...corpoHtml,
+      botao(d.link, rotulo),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    `Você recebeu este e-mail porque tem acesso à Área do Cliente da ${imob}.` +
+      ' Se não reconhece este contato, responda a este e-mail.',
+  )
+  const texto = [
+    `Olá, ${d.nomeCliente.split(' ')[0] || d.nomeCliente}.`,
+    '',
+    ...corpoTexto,
+    '',
+    d.link,
+    '',
+    `Você recebeu este e-mail porque tem acesso à Área do Cliente da ${d.nomeImobiliaria}.`,
+    'Se não reconhece este contato, responda a este e-mail.',
+  ].join('\n')
+  return { assunto, html, texto }
+}
+
+/** A imobiliária anexou o boleto de uma cobrança. */
+export function emailBoletoDisponivel(d: DadosAvisoFinanceiro & { vencimento: string }): CorpoEmail {
+  const imob = esc(d.nomeImobiliaria)
+  return avisoFinanceiro(
+    d,
+    [
+      `<p style="margin:0 0 14px">A <b>${imob}</b> disponibilizou o boleto de <b>${esc(d.competencia)}</b>,`,
+      ` com vencimento em <b>${esc(d.vencimento)}</b>.</p>`,
+      '<p style="margin:0">Você pode baixá-lo na Área do Cliente:</p>',
+    ],
+    [`A ${d.nomeImobiliaria} disponibilizou o boleto de ${d.competencia}, com vencimento em ${d.vencimento}.`, '', 'Baixe na Área do Cliente:'],
+    `Boleto de ${d.competencia} disponível`,
+    'Ver o boleto',
+  )
+}
+
+/** O comprovante enviado pelo cliente foi conferido e aceito: a baixa foi dada. */
+export function emailComprovanteAceito(d: DadosAvisoFinanceiro): CorpoEmail {
+  const imob = esc(d.nomeImobiliaria)
+  return avisoFinanceiro(
+    d,
+    [
+      `<p style="margin:0 0 14px">A <b>${imob}</b> conferiu o comprovante que você enviou e`,
+      ` confirmou o pagamento de <b>${esc(d.competencia)}</b>. Obrigado!</p>`,
+      '<p style="margin:0">Acompanhe na Área do Cliente:</p>',
+    ],
+    [`A ${d.nomeImobiliaria} conferiu o comprovante que você enviou e confirmou o pagamento de ${d.competencia}.`, '', 'Acompanhe na Área do Cliente:'],
+    `Pagamento de ${d.competencia} confirmado`,
+    'Ver meu financeiro',
+  )
+}
+
+/** O comprovante foi aceito, mas a cobrança segue com saldo (multa e juros, pagamento parcial). Sem valor: ele fica no portal. */
+export function emailPagamentoRegistrado(d: DadosAvisoFinanceiro): CorpoEmail {
+  const imob = esc(d.nomeImobiliaria)
+  return avisoFinanceiro(
+    d,
+    [
+      `<p style="margin:0 0 14px">A <b>${imob}</b> conferiu o comprovante que você enviou e`,
+      ` registrou o pagamento de <b>${esc(d.competencia)}</b>.</p>`,
+      '<p style="margin:0 0 14px">Ainda há saldo em aberto nesta cobrança.</p>',
+      '<p style="margin:0">Veja os detalhes na Área do Cliente:</p>',
+    ],
+    [`A ${d.nomeImobiliaria} conferiu o comprovante que você enviou e registrou o pagamento de ${d.competencia}.`, '', 'Ainda há saldo em aberto nesta cobrança.', '', 'Veja os detalhes na Área do Cliente:'],
+    `Pagamento de ${d.competencia} registrado`,
+    'Ver meu financeiro',
+  )
+}
+
+/**
+ * O comprovante foi recusado. O motivo é texto digitado por um operador do painel
+ * e entra no corpo: passa por `esc` como todo dado de terceiro.
+ */
+export function emailComprovanteRecusado(d: DadosAvisoFinanceiro & { motivo: string }): CorpoEmail {
+  const imob = esc(d.nomeImobiliaria)
+  return avisoFinanceiro(
+    d,
+    [
+      `<p style="margin:0 0 14px">A <b>${imob}</b> não aceitou o comprovante que você enviou`,
+      ` para <b>${esc(d.competencia)}</b>.</p>`,
+      `<p style="margin:0 0 14px"><b>Motivo:</b> ${esc(d.motivo)}</p>`,
+      '<p style="margin:0">Você pode enviar um novo comprovante na Área do Cliente:</p>',
+    ],
+    [`A ${d.nomeImobiliaria} não aceitou o comprovante que você enviou para ${d.competencia}.`, '', `Motivo: ${d.motivo}`, '', 'Envie um novo comprovante na Área do Cliente:'],
+    `Comprovante de ${d.competencia} não aceito`,
+    'Enviar novo comprovante',
+  )
+}
+
+
 // ---- Avisos de lead para a imobiliária --------------------------------------
 
 /** Lead como o aviso precisa dele: só o que ajuda a responder rápido. */

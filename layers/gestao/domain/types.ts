@@ -17,6 +17,7 @@ export type PermChave =
   | 'juridico'
   | 'arquivar'
   | 'valores'
+  | 'cobrancasAluguel'
   | 'financeiroLivre'
   | 'consulta'
   | 'auditoria'
@@ -190,6 +191,11 @@ export interface Documento {
    * Ausente = documento avulso, enviado pela tela de documentos.
    */
   requisito?: string
+  /**
+   * A Área do Cliente mostra o arquivo? Só vale para locação (ver `visivelPorPadrao`). Opcional porque
+   * documento de venda e dado antigo do localStorage não têm a chave: ausente é o mesmo que oculto.
+   */
+  visivelCliente?: boolean
   /** preenchido quando foi para a lixeira */
   apagado: { quem: string; quando: string } | null
 }
@@ -219,6 +225,13 @@ export type StatusLocacao =
   | 'Encerrada'
 
 export type TipoGarantia = 'Caução' | 'Seguro-fiança' | 'Fiador' | 'Título de capitalização' | 'Outra'
+
+export interface GarantiaLocacao {
+  tipo: TipoGarantia
+  detalhe: string
+  /** Só quando `tipo` é `Fiador`; qualquer outro tipo descarta a lista ao salvar. */
+  fiadores?: Pessoa[]
+}
 
 export interface Vistoria {
   /** ISO yyyy-mm-dd */
@@ -265,6 +278,50 @@ export interface Repasse {
   comprovante?: string | null
 }
 
+/** Boleto que o painel anexa à cobrança para o cliente baixar na Área do Cliente. */
+export interface BoletoCobranca {
+  documentoId: string
+  nome: string
+  /** só dígitos, 47 ou 48 */
+  linhaDigitavel?: string
+  /** rótulo `dd/mm/aaaa hh:mm`, como o `hist` */
+  anexadoEm: string
+  anexadoPor: string
+  /**
+   * Ids dos boletos que este substituiu, do mais antigo ao mais recente. O arquivo antigo não é apagado na troca
+   * — a imobiliária pode precisar mostrar qual boleto o cliente tinha na mão —, então só esta lista permite ao
+   * expurgo do prazo de guarda achá-lo. Fica só no painel: o recorte do portal lista os campos do boleto um a um.
+   */
+  anteriores?: string[]
+}
+
+/** Pedido do cliente por novo boleto, enquanto o painel não atende. */
+export interface PedidoSegundaVia {
+  /** rótulo `dd/mm/aaaa hh:mm`, como o `hist` */
+  pedidoEm: string
+  pedidoPor: string
+}
+
+export type EstadoComprovanteCliente = 'pendente' | 'aceito' | 'recusado'
+
+/** Comprovante que o cliente enviou pela Área do Cliente; só vira pagamento quando a imobiliária aceita. */
+export interface ComprovanteCliente {
+  id: string
+  documentoId: string
+  nome: string
+  /** o que o cliente diz ter pago; o valor lançado é o que quem aceita confirma */
+  valor: number
+  /** ISO yyyy-mm-dd */
+  data: string
+  enviadoEm: string
+  enviadoPor: string
+  estado: EstadoComprovanteCliente
+  /** motivo da recusa */
+  motivo?: string
+  decididoPor?: string
+  decididoEm?: string
+}
+
 export interface Cobranca {
   id: string
   /** mês de ocupação, AAAA-MM */
@@ -277,6 +334,9 @@ export interface Cobranca {
   /** Recebimentos, inclusive parciais (a cobrança só vira `pago` quando a soma cobre o valor atualizado). */
   pagamentos?: Pagamento[]
   repasse?: Repasse
+  boleto?: BoletoCobranca
+  segundaVia?: PedidoSegundaVia
+  comprovantesCliente?: ComprovanteCliente[]
 }
 
 export interface Locacao {
@@ -292,7 +352,7 @@ export interface Locacao {
   /** etapa em que a locação está, 1..8 */
   etapa: number
   concluidas: boolean[]
-  garantia?: { tipo: TipoGarantia; detalhe: string }
+  garantia?: GarantiaLocacao
   vistoriaEntrada?: Vistoria
   vistoriaSaida?: Vistoria
   contrato?: ContratoLocacao
@@ -301,6 +361,23 @@ export interface Locacao {
   obs: string
   /** Análise dos dados financeiros do contrato (valor do aluguel e taxa). Cobranças e repasses ficam só com `valores`. */
   analiseFin?: AnaliseFinanceira
+  /**
+   * Etapas (1..8) que não se aplicam a esta locação: o contrato já corria antes do sistema
+   * e elas nunca vão acontecer aqui. Dispensada conta como concluída para o avanço, mas a
+   * tela a mostra como dispensada, não como feita.
+   */
+  dispensadas?: number[]
+  /** ISO yyyy-mm-dd: dia em que a locação foi encerrada, no fuso do painel. */
+  encerradaEm?: string
+  /** ISO yyyy-mm-dd: dia em que os dados pessoais foram expurgados após o prazo de guarda. */
+  expurgadaEm?: string
+  /**
+   * Documentos (boleto, comprovante do cliente) que o expurgo já tirou da locação e ainda vai apagar. Existe
+   * só entre a primeira gravação do expurgo e a última: presente = dados do cliente já tirados, limpeza dos
+   * arquivos em curso. Guarda os ids porque, depois da primeira gravação, a locação já não aponta para eles —
+   * sem esta lista, uma limpeza que falhasse no meio não teria como ser retomada.
+   */
+  expurgoDocumentos?: string[]
   arquivado: boolean
 }
 

@@ -51,3 +51,24 @@ export function statusPorEtapa(etapa: number, concluidas: boolean[]): StatusLoca
   if (etapa === 7) return 'Contrato e aluguel'
   return concluidas[6] ? 'Ativa' : 'Contrato e aluguel'
 }
+
+export interface SituacaoEtapa {
+  texto: 'Dispensada' | 'concluída' | 'em andamento' | 'pendente'
+  /** Só na dispensada: o porquê, para o operador não achar que a etapa ficou esquecida. */
+  dica?: string
+  /** Conta no «X de 8 etapas concluídas» e leva o ✓. */
+  feita: boolean
+}
+
+/**
+ * Como o stepper descreve a etapa `n` (1..8). A dispensada continua `concluidas[n-1] = true`
+ * (progresso e `statusPorEtapa` já a contam como feita: o contrato vigente nasce «Ativa»), então
+ * o rótulo tem de olhar `dispensadas` ANTES de `concluidas`; do contrário ela apareceria como
+ * «concluída» e passaria a ideia de que houve análise, documentos e vistoria que nunca aconteceram.
+ */
+export function situacaoEtapaLocacao(n: number, l: { concluidas: boolean[]; dispensadas?: number[]; atual: number }): SituacaoEtapa {
+  const feita = !!l.concluidas[n - 1]
+  if (l.dispensadas?.includes(n)) return { texto: 'Dispensada', dica: 'Contrato anterior ao sistema', feita }
+  if (feita) return { texto: 'concluída', feita }
+  return { texto: n === l.atual ? 'em andamento' : 'pendente', feita }
+}

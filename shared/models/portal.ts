@@ -8,6 +8,23 @@ import type { FireInsurancePayer, GuaranteeType } from '~~/shared/models/lease'
  * Auth, e é só isso que têm em comum: nenhum código deve tratar um como o outro.
  */
 
+/**
+ * Prazo de guarda do que o portal trouxe para dentro da locação (boleto, comprovante enviado pelo cliente,
+ * pedido de segunda via, CPF e contato do fiador), contado do fim do contrato. Cobrança de aluguel prescreve
+ * em 3 anos e a guarda fiscal costuma ser de 5: apagar antes deixaria a imobiliária sem prova num processo,
+ * guardar para sempre mantém dado de quem já não tem relação nenhuma com ela.
+ *
+ * É a MESMA constante que a política de privacidade mostra ao cliente, como `LEAD_RETENCAO_MESES`: o prazo
+ * prometido e o prazo aplicado pelo cron não têm como divergir.
+ */
+export const PORTAL_RETENCAO_ANOS = 5
+
+/**
+ * Dias de Área do Cliente depois do encerramento: tempo de baixar o último recibo e a vistoria de saída. Depois
+ * disso o vínculo é apagado pelo cron e, até ele rodar, a leitura já não mostra a locação.
+ */
+export const PORTAL_ACESSO_DIAS_APOS_FIM = 90
+
 /** Papel de alguém DENTRO de um contrato — não é atributo da pessoa. */
 export type ContractPartyRole = 'inquilino' | 'proprietario' | 'fiador'
 

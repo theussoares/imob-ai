@@ -1953,15 +1953,20 @@ a.btn-detail:hover {
 }
 
 /* ============================================================
-   Telas de acesso e Área do Cliente: paleta da Moradi (amarelo-ipê e preto)
+   Telas de acesso do PAINEL: paleta da Moradi (amarelo-ipê e preto)
    ------------------------------------------------------------
-   Classe, e não :root: o portal e as telas de acesso vestem a Moradi, o site
-   público do mesmo host veste o tenant. Aplicada no layout `portal` e no
-   `AuthShell` (login, recuperar e definir senha do painel e do portal), que
-   não usa layout. A paleta repete a da
-   landing (`.lp` em MoradiLanding.vue), que é escopada lá.
+   Classe, e não :root: o login do painel veste a Moradi, o site público do
+   mesmo host veste o tenant. Aplicada só no `AuthShell` sem `tema="gestao"`
+   (login, recuperar e definir senha do painel), que não usa layout. A paleta
+   repete a da landing (`.lp` em MoradiLanding.vue), que é escopada lá.
 
-   `--brand` volta para o preto aqui dentro porque as telas do portal usam
+   A Área do Cliente saiu daqui: o layout `portal` e as telas de acesso dela
+   vestem o tema do /gestao (`.gestao-tema`, `.pa-gestao`). Por isso
+   `--portal-shadow`, que só as telas antigas de contrato liam, foi removido; o
+   resto da paleta continua porque o `AuthShell` do painel (`--ipe*`, `--muted`,
+   `--ink-2`, `--night`) e `admin/login.vue` (`--muted`) ainda a leem.
+
+   `--brand` volta para o preto aqui dentro porque o AuthShell usa
    `var(--brand)` em foco e hover de borda: sem isto, a cor do tenant vazava
    nesses detalhes. Texto sobre o amarelo é sempre `--ink`: branco sobre
    #f4b400 dá 1,9:1 e reprova.
@@ -1978,7 +1983,6 @@ a.btn-detail:hover {
   --ipe-soft: #fff3cc;
   --night: #16181b;
   --brand: var(--ink);
-  --portal-shadow: 0 1px 2px rgba(22, 24, 27, 0.05), 0 10px 28px -14px rgba(22, 24, 27, 0.18);
   /* A tipografia da landing, pelas mesmas variáveis que os temas usam: o
      tema da vitrine do tenant não alcança o portal, e a fonte substituta do
      @nuxt/fonts vai junto (ver --font-display em :root). */

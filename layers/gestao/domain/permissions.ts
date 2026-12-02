@@ -45,6 +45,7 @@ export const DEFINICOES_PERMISSAO: { chave: PermChave; rotulo: string; estados: 
   { chave: 'juridico', rotulo: 'Análise e finalização jurídica', estados: ['sim', 'nao'] },
   { chave: 'arquivar', rotulo: 'Arquivar contratos', estados: ['sim', 'nao'] },
   { chave: 'valores', rotulo: 'Ver valores, comissões, pagamentos e repasses (e analisar o financeiro)', estados: ['sim', 'nao'] },
+  { chave: 'cobrancasAluguel', rotulo: 'Cobranças do aluguel: anexar boleto e conferir comprovante (sem comissão nem repasse)', estados: ['sim', 'nao'] },
   { chave: 'financeiroLivre', rotulo: 'Preencher o financeiro do próprio processo (vale depois da análise)', estados: ['sim', 'proprio', 'nao'] },
   { chave: 'consulta', rotulo: 'Fazer consulta cadastral (SPC/Serasa)', estados: ['sim', 'nao'] },
   { chave: 'auditoria', rotulo: 'Ver o histórico de alterações (auditoria)', estados: ['sim', 'nao'] },
@@ -71,6 +72,7 @@ export function matrizPadrao(): MatrizPermissoes {
     juridico: linha('nao', 'nao', 'sim', 'sim'),
     arquivar: linha('nao', 'nao', 'sim', 'sim'),
     valores: linha('nao', 'nao', 'sim', 'sim'),
+    cobrancasAluguel: linha('nao', 'nao', 'sim', 'sim'),
     financeiroLivre: linha('proprio', 'nao', 'sim', 'sim'),
     consulta: linha('nao', 'sim', 'sim', 'sim'),
     auditoria: linha('nao', 'nao', 'sim', 'sim'),
@@ -87,6 +89,8 @@ export interface Capacidades {
   conferir: boolean
   juridico: boolean
   valores: boolean
+  /** Anexa boleto e confere comprovante das cobranças do aluguel, sem ver comissão nem repasse: `cobrancasAluguel` ou `valores`. */
+  cobrancasAluguel: boolean
   /** `financeiroLivre` aplicado a ESTE processo (`proprio` = o corretor dele). Sem processo, «pode em algum?». */
   financeiroLivre: boolean
   /** Vê comissão, adiantamentos e fontes de pagamento: `valores` ou `financeiroLivre`. */
@@ -124,6 +128,7 @@ export function capacidades(matriz: MatrizPermissoes, sessao: Sessao, processo: 
     conferir: v('conferir') === 'sim',
     juridico: v('juridico') === 'sim',
     valores,
+    cobrancasAluguel: v('cobrancasAluguel') === 'sim' || valores,
     financeiroLivre,
     verFinanceiro: valores || financeiroLivre,
     editarFinanceiro: valores || (financeiroLivre && podeEditar && analiseEditavel(processo?.analiseFin)),
@@ -166,7 +171,8 @@ export function menuVisivel(matriz: MatrizPermissoes, perfil: Perfil, chave: Cha
   const v = (k: PermChave) => matriz[k]?.[perfil] === 'sim'
   switch (chave) {
     case 'financeiro':
-      return v('valores')
+      // Quem só cobra o aluguel precisa de porta de entrada, mas a tela esconde comissão e repasse de quem não tem `valores`.
+      return v('valores') || v('cobrancasAluguel')
     case 'arquivados':
       return v('arquivar') || v('apagarDocs')
     case 'consulta':

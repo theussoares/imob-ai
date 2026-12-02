@@ -87,7 +87,7 @@ describe('varredura: todo endpoint com id de rota confere a forma', () => {
       const fonte = stripComments(readFileSync(caminho, 'utf8'))
       // `idDeVenda(`/`idDeLocacao(`: os ids do gestão são V-AAAA-NNNN e L-AAAA-NNNN
       // (texto, não uuid), cada um com validador próprio; ver test/server/gestao-*.test.ts.
-      const confere = ['idDeRota(', 'ehUuid(', 'idDeVenda(', 'idDeLocacao('].some((f) => fonte.includes(f))
+      const confere = ['idDeRota(', 'ehUuid(', 'idDeVenda(', 'idDeLocacao(', 'ehIdDeLocacao('].some((f) => fonte.includes(f))
       expect(confere, `${rel}: id de rota vai ao banco sem conferir a forma`).toBe(true)
     })
   }
@@ -116,7 +116,8 @@ describe('varredura: todo endpoint com id de rota confere a forma', () => {
       const fonte = stripComments(readFileSync(caminho, 'utf8'))
       const rel = caminho.slice(caminho.indexOf('server/api'))
       if (!rel.includes('server/api/portal/')) continue
-      expect(fonte.includes('ehUuid('), `${rel} deveria usar ehUuid + 404`).toBe(true)
+      // `ehIdDeLocacao(`: a locação do gestão é `L-AAAA-NNNN`, não uuid; mesma regra, 404 igual.
+      expect(fonte.includes('ehUuid(') || fonte.includes('ehIdDeLocacao('), `${rel} deveria usar ehUuid/ehIdDeLocacao + 404`).toBe(true)
       expect(fonte.includes('idDeRota('), `${rel} não pode responder 400`).toBe(false)
     }
   })
