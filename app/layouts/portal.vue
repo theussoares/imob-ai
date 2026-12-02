@@ -32,6 +32,7 @@ const { expired, reconnect } = usePortalSessionExpired()
 const { name: builtByName, link: builtByLink } = useBuiltBy()
 const tema = useGestaoTema()
 const { selecionada, detalhe, carregarDetalhe, recarregar, limpar, erro } = usePortalLocacao()
+const abertura = usePortalAbertura()
 
 // Ícones de linha (24x24, traço), no mesmo estilo do menu do painel.
 const ITENS: readonly ItemMenuPortal[] = [
@@ -62,6 +63,7 @@ async function sair() {
   menuAvatar.value = false
   await signOut()
   limpar()
+  abertura.reiniciar()
   await navigateTo('/area-cliente/login')
 }
 
@@ -95,6 +97,9 @@ watch(
 <template>
   <div class="gestao-tema portal">
     <a href="#portal-conteudo" class="portal-pular">Ir para o conteúdo</a>
+
+    <!-- Depois do «Ir para o conteúdo» no DOM, para ele continuar o primeiro Tab; por cima de tudo na tela. -->
+    <PortalAbertura :nome="tenant?.name || 'Área do Cliente'" :logo="tenant?.logoUrl ?? null" />
 
     <PortalMenu :itens="ITENS" :aberto="gaveta" @fechar="gaveta = false" />
     <div v-if="gaveta" class="portal-veu" aria-hidden="true" @click="gaveta = false" />

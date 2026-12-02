@@ -54,3 +54,27 @@ ficava num `<select>` no cabeçalho. Quem entra pela primeira vez não descobre 
 ## Fica para o construtor
 
 Texto exato de cada linha de estado, ordem dos cartões por papel, nomes das âncoras.
+
+## Abertura animada (pedido de 02/12, mesma conversa)
+
+O usuário pediu uma **animação de abertura bem elaborada** na Área do Cliente. O "como" ficou comigo; o que
+segue são escolhas minhas, para ele corrigir.
+
+**Roteiro (~1,8 s, pulável a qualquer momento):** palco escuro; o traço de uma casa se desenha (telhado,
+paredes, batente); a porta abre e sai luz amarela de dentro; o logo da imobiliária (ou o nome) e "Sua área do
+cliente" sobem logo abaixo; a luz da porta cresce em círculo e **revela a tela** por um buraco que se
+abre a partir da porta. Enquanto o buraco cresce, a Visão geral entra em cadeia: o cartão de destaque sobe e
+o valor **conta de zero até o número**, os atalhos entram um a um com o ícone saltando, a coluna lateral
+desliza.
+
+| Decisão | Alternativa descartada | Motivo |
+|---|---|---|
+| Toca uma vez por carga da página (estado em memória), e de novo depois de "Sair" e entrar | Uma vez por sessão, gravada no `sessionStorage` | A política de privacidade lista o que o site guarda no navegador; uma marca a mais pede revisão da página por um efeito visual |
+| A abertura vive no layout, a entrada encadeada na Visão geral | Tudo na Visão geral | Quem abre um link direto do Financeiro também está "entrando"; a cadeia de cartões só faz sentido na tela que tem cartões |
+| Palco sempre escuro, com o amarelo do /gestao | Seguir o tema claro/escuro | No escuro, um palco que acompanha o tema viraria um clarão branco; o momento é de marca, não de leitura |
+| Logo sobre uma placa clara | Logo direto no palco escuro | Logo escuro com fundo transparente sumiria no preto, e o logo é de cada imobiliária |
+| A tela carrega por baixo enquanto a abertura toca | Esperar a abertura terminar para buscar a locação | A animação não pode custar tempo de carregamento; ela esconde a espera em vez de somar a ela |
+| `prefers-reduced-motion` não toca nada (nem a contagem) | Versão só com esmaecimento | Quem pede menos movimento quer a tela, não uma abertura mais curta |
+| Botão "Pular abertura", clique e qualquer tecla encerram | Sem como pular | 1,8 s é pouco na primeira vez e muito na décima |
+| O valor contado vai em `aria-hidden`, com o valor final para leitor de tela | Contar no texto lido | O leitor de tela anunciaria números intermediários |
+| Rede de segurança só em CSS: se o JavaScript não subir, o palco some sozinho em 5 s | Depender do JavaScript para tirar o palco | Um erro de hidratação não pode deixar o cliente olhando um palco preto |
