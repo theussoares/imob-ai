@@ -63,4 +63,19 @@ describe('legacyRedirectFor', () => {
     expect(legacyRedirectFor('/imovel/NC-0231', {}, lookup)).toBe('/casa-3-quartos-centro/NC-0231')
     expect(legacyRedirectFor('/', { purpose: 'venda' }, lookup)).toBe('/imoveis/a-venda')
   })
+
+  // A página da cidade saiu: qualquer /imobiliaria-<x> de um segmento vai para
+  // a home, não só a da cidade do tenant (antes, slug desconhecido dava 404).
+  test('/imobiliaria-<cidade> vai para a home', () => {
+    expect(legacyRedirectFor('/imobiliaria-tres-lagoas', {}, () => null)).toBe('/')
+    expect(legacyRedirectFor('/imobiliaria-qualquer', {}, () => null)).toBe('/')
+  })
+
+  test('/imobiliaria-<cidade> preserva a query (utm, fbclid)', () => {
+    expect(legacyRedirectFor('/imobiliaria-tres-lagoas', { utm_source: 'x' }, () => null)).toBe('/?utm_source=x')
+  })
+
+  test('dois segmentos não são a página da cidade', () => {
+    expect(legacyRedirectFor('/imobiliaria-a/b', {}, () => null)).toBeNull()
+  })
 })

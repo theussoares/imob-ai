@@ -23,6 +23,17 @@ export function legacyRedirectFor(
     return p ? withQuery(propertyPath(p), query) : null
   }
 
+  // Página da cidade (/imobiliaria-<cidade>) aposentada. Search Console, 3
+  // meses, consultas com "imobili": a home teve 340 impressões e 78 cliques, a
+  // página da cidade 29 e 11, as duas perto da posição 30 — disputavam a mesma
+  // busca e uma enfraquecia a outra. Descartado: manter a página e tirar
+  // "Imobiliária em …" do title da home (perderia o termo onde ele rende mais).
+  // Vale para qualquer slug, não só o da cidade do tenant: slug desconhecido
+  // dava 404, e mandar para a home é a decisão. Dois segmentos não são nossos.
+  if (path.startsWith('/imobiliaria-') && !path.slice(1).includes('/')) {
+    return withQuery('/', query)
+  }
+
   if (path === '/') {
     // `purpose` já foi consumido pelo redirect — o resto (fbclid, gclid, ...)
     // segue para o destino.

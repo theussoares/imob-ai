@@ -3,7 +3,6 @@ import {
   resolveFooterPages,
   STATIC_FOOTER_PAGES,
 } from "~~/shared/utils/footer-pages";
-import { hubPath } from "~~/shared/utils/hub-local";
 import {
   formatTenantAddress,
   googleMapsEmbedSrc,
@@ -78,14 +77,9 @@ const profiles = computed(() =>
 const pages = computed(() => {
   // `aboutEnabled` aqui já é o valor EFETIVO (recurso × interruptor): o payload
   // público colapsa os dois, então o rodapé continua lendo um campo só.
-  const fixas = resolveFooterPages(STATIC_FOOTER_PAGES, tenant.value?.footerPages ?? {}, {
+  return resolveFooterPages(STATIC_FOOTER_PAGES, tenant.value?.footerPages ?? {}, {
     about: tenant.value?.aboutEnabled === true,
   });
-  // O hub local não está no registro: o caminho depende da cidade de cada
-  // tenant, e o registro é de caminhos fixos. Sem cidade não há hub, e o link
-  // não aparece.
-  const hub = hubPath(tenant.value?.city);
-  return hub ? [{ path: hub, label: `Imobiliária em ${tenant.value!.city!.trim()}` }, ...fixas] : fixas;
 });
 
 const links = computed(() => tenant.value?.footerLinks ?? []);
@@ -108,7 +102,11 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
         <p>{{ footerText }}</p>
       </div>
 
-      <div class="foot-contacts">
+      <!-- data-nosnippet: o Google mostrava o e-mail do rodapé como descrição do
+           resultado da marca. O atributo tira o bloco do snippet sem tirá-lo da
+           página; esconder o e-mail do HTML (ou ofuscá-lo) tiraria também o
+           contato de quem precisa dele. -->
+      <div class="foot-contacts" data-nosnippet>
         <a
           v-if="tenant?.whatsapp"
           :href="whatsappLink()"

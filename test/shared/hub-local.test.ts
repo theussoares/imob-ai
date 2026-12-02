@@ -1,43 +1,11 @@
 import { describe, expect, test } from 'vitest'
-import { hubCidadeSlug, hubCorresponde, hubDescricao, hubMarca, hubPath, hubTitulo } from '~~/shared/utils/hub-local'
+import { hubDescricao, hubMarca, hubTitulo } from '~~/shared/utils/hub-local'
 
 /**
- * O hub local é uma URL derivada de texto digitado à mão. As ameaças:
- *   - cidade escrita de jeitos diferentes gerando URLs diferentes (e a do
- *     sitemap divergindo da que a rota aceita);
- *   - `/imobiliaria-qualquer-coisa` respondendo 200: conteúdo duplicado infinito;
- *   - tenant sem cidade publicando "Imobiliária em ";
- *   - a descrição prometendo o que a imobiliária não tem.
+ * Os helpers que sobraram do hub local alimentam o título e a descrição padrão
+ * da home. As ameaças: a descrição prometer o que a imobiliária não tem e o
+ * lugar sair duas vezes quando o nome já traz o complemento de SEO.
  */
-
-describe('slug e caminho', () => {
-  test('as grafias do mesmo nome dão o mesmo caminho', () => {
-    for (const c of ['Três Lagoas', 'Tres Lagoas ', 'TRÊS LAGOAS', 'três  lagoas']) {
-      expect(hubPath(c)).toBe('/imobiliaria-tres-lagoas')
-    }
-  })
-
-  test('sem cidade utilizável não há hub', () => {
-    for (const c of [null, undefined, '', '   ', '---']) {
-      expect(hubCidadeSlug(c)).toBeNull()
-      expect(hubPath(c)).toBeNull()
-    }
-  })
-})
-
-describe('hubCorresponde', () => {
-  test('só o slug da cidade do próprio tenant', () => {
-    expect(hubCorresponde('Três Lagoas', 'tres-lagoas')).toBe(true)
-    expect(hubCorresponde('Três Lagoas', 'campo-grande')).toBe(false)
-    expect(hubCorresponde('Três Lagoas', 'Tres-Lagoas')).toBe(false)
-    expect(hubCorresponde('Três Lagoas', '')).toBe(false)
-  })
-
-  test('tenant sem cidade nunca corresponde, nem a parâmetro vazio', () => {
-    expect(hubCorresponde(null, '')).toBe(false)
-    expect(hubCorresponde('', 'qualquer')).toBe(false)
-  })
-})
 
 describe('textos', () => {
   test('título com UF, e sem UF não deixa hífen solto', () => {
