@@ -38,7 +38,8 @@ function trocarPapel(papel: PapelPortal) {
 }
 const subtitulo = computed(() => (papeis.value.length > 1 ? 'Escolha um perfil para ver seus acessos rápidos.' : 'Que bom ter você por aqui.'))
 
-const acessos = computed(() => (detalhe.value ? acessosRapidos(detalhe.value) : []))
+const { itens: vistorias } = usePortalVistorias()
+const acessos = computed(() => (detalhe.value ? acessosRapidos(detalhe.value, vistorias.value) : []))
 
 /** O cartão do papel, montado aqui num formato só para o template não ter três ramos de marcação. */
 const cartao = computed(() => {

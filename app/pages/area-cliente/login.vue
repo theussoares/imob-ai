@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { destinoDepoisDoLogin } from '~~/shared/utils/portal-vistoria'
 /**
  * Porta de entrada do cliente.
  *
@@ -46,7 +47,7 @@ async function entrarNaDemo() {
 
 onMounted(async () => {
   if (user.value === null) await init()
-  if (user.value) navigateTo('/area-cliente')
+  if (user.value) navigateTo(destinoDepoisDoLogin(route.query.volta))
 })
 
 async function entrar() {
@@ -66,7 +67,7 @@ async function entrar() {
       return
     }
 
-    await navigateTo('/area-cliente')
+    await navigateTo(destinoDepoisDoLogin(route.query.volta))
   } catch {
     error.value = 'E-mail ou senha incorretos. Confira e tente de novo.'
   } finally {

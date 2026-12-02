@@ -1,6 +1,7 @@
 import { ROTULO_CATEGORIA } from '~~/layers/gestao/domain/documentos'
 import type { CategoriaDocumento } from '~~/layers/gestao/domain/types'
 import type { CobrancaInquilino, DocumentoPortal, LocacaoPortal } from '../models/portal-gestao'
+import type { ResumoVistoriaPortal } from '../models/portal-vistoria'
 import { proximoRepasse, resumoFiador, separarCobrancas } from './portal-financeiro'
 
 /**
@@ -80,7 +81,7 @@ const mesAno = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(0, 4)}`
  * Só monta atalho para o que o papel tem no tipo: o fiador não tem cobranças nem boleto, então não há como
  * esta função oferecer «Boletos» a ele — o recorte continua sendo do mapper, isto só escolhe o desenho.
  */
-export function acessosRapidos(d: LocacaoPortal): AcessoRapido[] {
+export function acessosRapidos(d: LocacaoPortal, vistoriasDoModulo: readonly ResumoVistoriaPortal[] = []): AcessoRapido[] {
   const docs = d.documentos.filter((x) => x.categoria !== 'financeiro')
   const vistorias = docs.filter((x) => x.categoria === 'vistoria').length
 
@@ -100,9 +101,15 @@ export function acessosRapidos(d: LocacaoPortal): AcessoRapido[] {
     icone: 'contract',
     alerta: false,
   }
-  const vistoria: AcessoRapido[] = vistorias
-    ? [{ chave: 'vistoria', titulo: 'Vistoria', linha: plural(vistorias, 'laudo', 'laudos'), rota: '/area-cliente/documentos', hash: '#doc-vistoria', icone: 'eye', alerta: false }]
-    : []
+  // Com o módulo de vistorias (a lista só vem não vazia com a flag ligada e um laudo publicado), o cartão leva à
+  // tela de vistorias; sem ele, ao documento de vistoria que a imobiliária anexou, como antes do módulo. Sem
+  // alerta mesmo com resposta pendente: a regra do cartão é que só atraso acende, e o prazo já está na frase.
+  const aResponder = d.papel === 'inquilino' && vistoriasDoModulo.some((v) => v.estado === 'publicada')
+  const vistoria: AcessoRapido[] = vistoriasDoModulo.length
+    ? [{ chave: 'vistoria', titulo: 'Vistoria', linha: aResponder ? 'Aguardando sua resposta' : plural(vistoriasDoModulo.length, 'vistoria', 'vistorias'), rota: '/area-cliente/vistorias', icone: 'eye', alerta: false }]
+    : vistorias
+      ? [{ chave: 'vistoria', titulo: 'Vistoria', linha: plural(vistorias, 'laudo', 'laudos'), rota: '/area-cliente/documentos', hash: '#doc-vistoria', icone: 'eye', alerta: false }]
+      : []
   const solicitacoes: AcessoRapido = {
     chave: 'solicitacoes',
     titulo: d.papel === 'inquilino' ? 'Solicitar serviço' : 'Falar com a imobiliária',
