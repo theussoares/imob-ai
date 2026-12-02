@@ -1,3 +1,5 @@
+import type { SeoPages } from '~~/shared/utils/seo-pages'
+import type { OpeningHours } from '~~/shared/utils/opening-hours'
 import type { FooterLink } from '~~/shared/utils/footer-links'
 import type { FooterPageOverrides } from '~~/shared/utils/footer-pages'
 import type { AboutPageContent } from '~~/shared/models/about-page'
@@ -81,6 +83,12 @@ export interface Tenant {
   footerPages: FooterPageOverrides
   /** Conteúdo da página "Quem somos", em blocos. Ver shared/models/about-page.ts. */
   aboutContent: AboutPageContent
+  /** Texto próprio por página (title, description, abertura). Só o que o cliente tem. */
+  seoPages: SeoPages
+  /** Horário de atendimento, para o JSON-LD e a página de contato. */
+  openingHours: OpeningHours[]
+  /** Link do Perfil da Empresa no Google (https), ou null. */
+  googleBusinessUrl: string | null
   active: boolean
 }
 
