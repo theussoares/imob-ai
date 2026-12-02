@@ -148,10 +148,18 @@ const publicar = (c: CicloVistoria, agora: Date): CicloVistoria => ({
 
 // Pular a revisão é o fluxo 1 da Olmi; quem escreve o rascunho é o vistoriador, então exigir também ser
 // o escritor impede outro vistoriador «confiável» de publicar o laudo alheio.
+//
+// Vale também para quem gere: no rascunho e na devolvida o laudo está em campo, e as fotos ainda na fila do
+// aparelho do vistoriador não aparecem para a gestão. Publicar ali travaria o laudo incompleto, abriria o prazo
+// do inquilino e devolveria 409 às fotos que iam subir — a spec garante o contrário («o servidor nunca publica
+// laudo com foto ainda no celular»). A gestão publica a partir da revisão. Alternativa descartada: deixar a
+// gestão publicar com uma confirmação «pode haver fotos não enviadas»; o custo do erro (adendo, e-mail e prazo
+// novos) cai sobre o inquilino, e a saída para a gestão já existe: reatribuir a si e publicar como escritora
+// (com `publicarVistoria`) ou enviar à revisão e publicar dali.
 const publicarDireto: Regra = {
   negado: (c, a) => {
     if (a.tipo !== 'membro' || !a.podePublicarDireto) return 'Você não tem permissão para publicar sem revisão.'
-    return ehVistoriadorAtribuido(c, a) || a.podeGerir ? null : MSG_SO_VISTORIADOR
+    return ehVistoriadorAtribuido(c, a) ? null : MSG_SO_VISTORIADOR
   },
   efeito: publicar,
 }

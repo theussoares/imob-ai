@@ -8,12 +8,11 @@ import {
   buscarMidia,
   buscarVistoria,
   confirmarMidia as confirmarNoBanco,
-  listarEventos,
   listarMidias,
   upsertMidiaPendente,
 } from '~~/server/repositories/gestao-vistoria.repository'
 import { escopo } from '~~/server/utils/gestao-locacao-servico'
-import { carregarOcorrenciaDaSessao, carregarVistoriaDaSessao, gereVistorias, type CtxVistorias } from '~~/server/utils/gestao-vistorias'
+import { carregarOcorrenciaDaSessao, carregarVistoriaDaSessao, foiVistoriador, gereVistorias, type CtxVistorias } from '~~/server/utils/gestao-vistorias'
 import { errMessage, logError } from '~~/server/utils/log'
 
 /**
@@ -85,13 +84,6 @@ const encerrada = () =>
   createError({ statusCode: 409, statusMessage: 'A locação desta vistoria está encerrada ou arquivada.', data: { motivo: 'locacao_encerrada' } })
 
 // ---- Direito de enviar -------------------------------------------------------
-
-/** Quem já teve a vistoria: criada para ele, ou reatribuída a partir dele. É quem merece o `sem_direito`. */
-async function foiVistoriador(ctx: CtxVistorias, v: VistoriaModulo): Promise<boolean> {
-  const eu = ctx.membro.id
-  const eventos = await listarEventos(ctx.db, ctx.membro.tenantId, v.id)
-  return eventos.some((e) => (e.tipo === 'criada' && e.dados.vistoriadorId === eu) || (e.tipo === 'reatribuida' && e.dados.de === eu))
-}
 
 /**
  * Quem pode pôr mídia nesta vistoria. O atribuído, enquanto ela está aberta; a gestão, só na revisão (no

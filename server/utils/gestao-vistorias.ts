@@ -133,6 +133,17 @@ export async function carregarVistoriaDaSessao(ctx: CtxVistorias, id: string): P
   return { ...achada, locacao: loc.locacao }
 }
 
+/**
+ * Quem já teve a vistoria: criada para ele, ou reatribuída a partir dele. É quem merece o 403 `sem_direito` em
+ * vez do 404: a fila do aparelho dele só retém (e oferece «Baixar») o que volta com motivo, e um 404 seco seria
+ * tentado de novo para sempre. Para quem nunca a teve, o 404 continua, para não confirmar que ela existe.
+ */
+export async function foiVistoriador(ctx: CtxVistorias, v: VistoriaModulo): Promise<boolean> {
+  const eu = ctx.membro.id
+  const eventos = await listarEventos(ctx.db, ctx.membro.tenantId, v.id)
+  return eventos.some((e) => (e.tipo === 'criada' && e.dados.vistoriadorId === eu) || (e.tipo === 'reatribuida' && e.dados.de === eu))
+}
+
 async function entradaVigenteDe(ctx: CtxVistorias, v: VistoriaModulo): Promise<LaudoVigente | undefined> {
   if (v.tipo !== 'saida' || !v.entradaId) return undefined
   const e = await buscarVistoria(ctx.db, ctx.membro.tenantId, v.entradaId)
@@ -345,7 +356,16 @@ export async function gravarLaudo(ctx: CtxVistorias, id: string, laudo: unknown,
   const l = laudoSchema.safeParse(laudo)
   if (!l.success) corpoInvalido(l.error)
   if (typeof versao !== 'number' || !Number.isInteger(versao)) throw erro(422, 'Versão inválida.')
-  const c = await carregarVistoriaDaSessao(ctx, id)
+  const c = await carregarVistoriaDaSessao(ctx, id).catch(async (e: unknown) => {
+    // A leitura dá 404 a quem não enxerga a vistoria, e o vistoriador reatribuído é um deles. O laudo dele
+    // ainda está na fila do aparelho: aqui ele recebe o mesmo `sem_direito` das mídias. Conferir antes da
+    // leitura foi descartado: pagaria a busca de eventos em todo PUT, e não só no caminho do 404.
+    if ((e as { statusCode?: number })?.statusCode === 404 && !gereVistorias(ctx)) {
+      const achada = await buscarVistoria(ctx.db, ctx.membro.tenantId, id)
+      if (achada && (await foiVistoriador(ctx, achada.vistoria))) throw definitiva(403, 'Esta vistoria não está mais com você.', 'sem_direito')
+    }
+    throw e
+  })
   const v = c.vistoria
   // Antes do «escritor certo»: publicada ninguém escreve, e a mensagem precisa dizer isso, não «sem permissão».
   // `data.motivo` é para a fila do aparelho (mesma convenção das mídias): recusa que não muda com reenvio.

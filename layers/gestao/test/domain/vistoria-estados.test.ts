@@ -64,6 +64,20 @@ describe('transições do rascunho', () => {
     expect(r.ok === false && r.status).toBe(403)
   })
 
+  it('quem gere, mesmo com podePublicarDireto, não publica o rascunho nem a devolvida de outro', () => {
+    // A ameaça é o laudo ainda em campo: o vistoriador está no imóvel com fotos na fila do aparelho, e a gestão
+    // não vê essa fila. Publicar ali trava o laudo incompleto, abre o prazo do inquilino e devolve 409 às fotos
+    // que ainda iam subir — o contrário de «o servidor nunca publica laudo com foto ainda no celular» (spec). A
+    // gestão publica a partir da revisão, que é quando o vistoriador já esvaziou a fila.
+    for (const estado of ['rascunho', 'devolvida'] as const) {
+      const r = transicionar(ciclo({ estado }), 'publicar', recepcao, AGORA)
+      expect(r.ok === false && r.status, estado).toBe(403)
+    }
+    // Quem gere e é o próprio atribuído (a recepção que se atribuiu) publica direto: a fila é dele.
+    const propria = transicionar(ciclo({ vistoriadorId: recepcao.tipo === 'membro' ? recepcao.id : '' }), 'publicar', recepcao, AGORA)
+    expect(propria.ok && propria.ciclo.estado).toBe('publicada')
+  })
+
   it('inquilino não mexe em rascunho', () => {
     const r = transicionar(ciclo(), 'enviarRevisao', inquilino, AGORA)
     expect(r.ok === false && r.status).toBe(403)

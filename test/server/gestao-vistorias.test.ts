@@ -273,6 +273,23 @@ describe('o que o vistoriador vê', () => {
 describe('gravar o laudo', () => {
   const laudo = (): LaudoVistoria => ({ ambientes: [{ id: 'a1', nome: 'Sala', itens: [{ id: 'i1', nome: 'Porta', campos: ['estado'], estado: 'bom', observacao: '' }] }] })
 
+  test('reatribuir com laudo ainda na fila do aparelho antigo: o PUT volta 403 sem_direito, não 404', async () => {
+    // A ameaça é a fila do aparelho: ela só retém (e oferece «Baixar») o que volta com `data.motivo`. Um 404
+    // sem motivo é tratado como falha passageira, e o laudo de A ficaria tentando de 5 em 5 minutos para
+    // sempre, com o contador de pendências sem zerar e sem como recuperar o texto. As mídias já davam
+    // `sem_direito` (gestao-vistoria-midias.test.ts); o laudo, não.
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    await agirNaVistoria(gestor(), v.id, { acao: 'reatribuir', versao: 1, dados: { vistoriadorId: V2 } })
+    expect(await falha(gravarLaudo(vist(V1), v.id, laudo(), 2))).toMatchObject({ statusCode: 403, data: { motivo: 'sem_direito' } })
+    // Quem nunca teve a vistoria continua sem saber que ela existe, mesmo com o histórico dela cheio de outro
+    // vistoriador: a conferência é pelo id de quem pede, não pela existência de eventos.
+    semear()
+    const alheia = await criarVistoria(gestor(), { locacaoId: COM_CONTRATO, tipo: 'entrada', vistoriadorId: V1 })
+    expect(eventos('criada')).toHaveLength(1)
+    expect((await falha(gravarLaudo(vist(V2), alheia.id, laudo(), 1)))?.statusCode).toBe(404)
+  })
+
   test('o vistoriador atribuído grava o rascunho e a versão sobe', async () => {
     const v = vistoria()
     semear({ gestao_vistorias: [linhaVistoria(v)] })
@@ -639,11 +656,14 @@ describe('e-mail de publicação', () => {
 describe('botões que a resposta traz', () => {
   // A sessão do painel não tem o id do membro: sem isto a tela não saberia se é a vistoriadora atribuída, e
   // ofereceria «editar» ou «publicar» para quem leva 403 (ou esconderia de quem pode).
-  test('o vistoriador atribuído edita e envia o rascunho; a gestão vê publicar e reatribuir', async () => {
+  test('o vistoriador atribuído edita e envia o rascunho; a gestão só vê reatribuir', async () => {
     const v = vistoria()
     semear({ gestao_vistorias: [linhaVistoria(v)] })
     expect(await obterParaSessao(vist(), v.id)).toMatchObject({ podeEditar: true, acoes: ['enviarRevisao'] })
-    expect(await obterParaSessao(gestor(), v.id)).toMatchObject({ podeEditar: false, acoes: ['publicar', 'reatribuir'] })
+    expect(await obterParaSessao(gestor(), v.id)).toMatchObject({ podeEditar: false, acoes: ['reatribuir'] })
+    // E o servidor recusa o que a tela não oferece: publicar o rascunho ainda em campo.
+    expect((await falha(agirNaVistoria(gestor(), v.id, { acao: 'publicar', versao: 1 })))?.statusCode).toBe(403)
+    expect(linhaDe(v.id).estado).toBe('rascunho')
   })
 
   test('em revisão os papéis se invertem, e a gravação devolve os botões do estado novo', async () => {
@@ -651,7 +671,7 @@ describe('botões que a resposta traz', () => {
     semear({ gestao_vistorias: [linhaVistoria(v)] })
     expect(await obterParaSessao(vist(), v.id)).toMatchObject({ podeEditar: false, acoes: [] })
     const r = await agirNaVistoria(gestor(), v.id, { acao: 'devolver', versao: 1, dados: { motivo: 'Refazer a sala.' } })
-    expect(r).toMatchObject({ estado: 'devolvida', podeEditar: false, acoes: ['publicar', 'reatribuir'] })
+    expect(r).toMatchObject({ estado: 'devolvida', podeEditar: false, acoes: ['reatribuir'] })
   })
 
   test('locação encerrada: nenhum botão, como o 409 que o servidor daria', async () => {
@@ -960,7 +980,8 @@ describe('saída comparada com a entrada', () => {
 
     expect(await falha(encerrar())).toMatchObject({ statusMessage: 'Registre a vistoria de saída antes de encerrar.' })
     const saida = await criarVistoria(gestor(), { locacaoId: COM_CONTRATO, tipo: 'saida', vistoriadorId: V1 })
-    await agirNaVistoria(gestor(), saida.id, { acao: 'publicar', versao: 1 })
+    await agirNaVistoria(vist(V1), saida.id, { acao: 'enviarRevisao', versao: 1 })
+    await agirNaVistoria(gestor(), saida.id, { acao: 'publicar', versao: 2 })
     const r = await encerrar()
     expect(r.locacao.status).toBe('Encerrada')
   })

@@ -26,8 +26,8 @@ describe('permissoesNaVistoria', () => {
     expect(permissoesNaVistoria(ciclo('rascunho'), vistoriador, agora, false)).toEqual({ podeEditar: true, acoes: ['enviarRevisao'] })
   })
 
-  it('a gestão não edita o rascunho alheio, mas pode reatribuir e publicar direto', () => {
-    expect(permissoesNaVistoria(ciclo('rascunho'), gestor, agora, false)).toEqual({ podeEditar: false, acoes: ['publicar', 'reatribuir'] })
+  it('a gestão não edita nem publica o rascunho alheio (o laudo ainda está em campo); só reatribui', () => {
+    expect(permissoesNaVistoria(ciclo('rascunho'), gestor, agora, false)).toEqual({ podeEditar: false, acoes: ['reatribuir'] })
   })
 
   it('em revisão, a gestão edita, devolve, publica e reatribui; o vistoriador só olha', () => {
