@@ -101,6 +101,17 @@ describe('migration 0066_gestao_vistorias', () => {
     expect(fn?.[1]).toMatch(/raise exception/)
   })
 
+  test('mídia de item não entra em vistoria travada: a trava é do banco, com a linha da vistoria bloqueada', () => {
+    // Conferir o estado no serviço e depois confirmar deixa uma janela: o hash de um vídeo leva segundos, e o
+    // escritório pode publicar nesse meio-tempo; a foto apareceria num laudo que o inquilino já recebeu.
+    const baixo = semComentario.toLowerCase()
+    expect(baixo).toMatch(/before insert or update on public\.gestao_vistoria_midias/)
+    const fn = baixo.match(/function public\.gestao_vistoria_midias_trava_item\(\)[\s\S]*?\$\$([\s\S]*?)\$\$/)
+    expect(fn?.[1]).toMatch(/for share/)
+    expect(fn?.[1]).toMatch(/'rascunho', 'devolvida', 'em_revisao'/)
+    expect(fn?.[1]).toMatch(/raise exception/)
+  })
+
   test('bucket privado com os mimes exatos da spec', () => {
     const insert = comandos.find((c) => c.startsWith('insert into storage.buckets'))!
     expect(insert).toContain("'gestao-vistorias', 'gestao-vistorias', false")

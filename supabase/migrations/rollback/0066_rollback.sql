@@ -33,6 +33,7 @@ drop table if exists public.gestao_vistoria_eventos;
 drop table if exists public.gestao_vistoria_midias;
 drop table if exists public.gestao_vistorias;
 drop function if exists public.gestao_vistoria_eventos_append_only();
+drop function if exists public.gestao_vistoria_midias_trava_item();
 
 -- `gestao_members_id_tenant_idx` só existia para a FK do vistoriador.
 drop index if exists public.gestao_members_id_tenant_idx;

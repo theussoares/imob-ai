@@ -200,6 +200,43 @@ create table if not exists public.gestao_vistoria_midias (
   foreign key (tenant_id, vistoria_id, locacao_id) references public.gestao_vistorias (tenant_id, id, locacao_id)
 );
 
+-- Mídia de item só entra (ou é confirmada) com a vistoria ainda aberta. A spec
+-- manda o servidor recusar escrita nas mídias de vistoria publicada, mas conferir
+-- no serviço e depois gravar deixa uma janela: o hash de um vídeo de 50 MB leva
+-- segundos, e o escritório pode publicar nesse meio-tempo. A foto apareceria num
+-- laudo que o inquilino já recebeu. `for share` trava a linha da vistoria até o
+-- fim da transação: a publicação concorrente espera, ou esta espera por ela.
+-- Adendo, contestação e ocorrência nascem justamente com o laudo travado e
+-- ficam de fora.
+create or replace function public.gestao_vistoria_midias_trava_item()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  atual text;
+begin
+  if new.alvo_tipo <> 'item' then
+    return new;
+  end if;
+  select v.estado into atual
+    from public.gestao_vistorias v
+   where v.tenant_id = new.tenant_id and v.id = new.vistoria_id
+     for share;
+  if atual is null or atual not in ('rascunho', 'devolvida', 'em_revisao') then
+    raise exception 'mídia de item em vistoria travada (%).', coalesce(atual, 'inexistente') using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists gestao_vistoria_midias_trava_item on public.gestao_vistoria_midias;
+create trigger gestao_vistoria_midias_trava_item
+  before insert or update on public.gestao_vistoria_midias
+  for each row execute function public.gestao_vistoria_midias_trava_item();
+
+revoke execute on function public.gestao_vistoria_midias_trava_item() from public, anon, authenticated;
+
 create index if not exists gestao_vistoria_midias_vistoria_idx on public.gestao_vistoria_midias (tenant_id, vistoria_id);
 create index if not exists gestao_vistoria_midias_locacao_idx on public.gestao_vistoria_midias (tenant_id, locacao_id);
 
