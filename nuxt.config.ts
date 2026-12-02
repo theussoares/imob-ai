@@ -1,5 +1,46 @@
 import tailwindcss from '@tailwindcss/vite'
 
+/**
+ * SPIKE (Task 12 de vistorias) — descartável. `SPIKE_SHELL` escolhe a forma de abrir o /gestao
+ * sem rede:
+ *  - `a`: prerender de /gestao/vistorias, que entra no precache pela própria URL;
+ *  - `b`: prerender de um shell neutro (/gestao/shell-offline) e `navigateFallback` para ele em
+ *    toda navegação dentro de /gestao/;
+ *  - `b2`: igual a `b`, mas o shell NÃO é prerenderizado: o SW o baixa do servidor na instalação
+ *    (`additionalManifestEntries`), já renderizado para o host de quem instalou.
+ *  - vazio: comportamento de hoje.
+ */
+const SPIKE_SHELL = process.env.SPIKE_SHELL || ''
+const SPIKE_REV = String(Date.now())
+const SPIKE_PRERENDER =
+  SPIKE_SHELL === 'a' ? ['/gestao/vistorias'] : SPIKE_SHELL === 'b' ? ['/gestao/shell-offline'] : []
+
+function spikeWorkbox() {
+  // Restrito ao /gestao/: o mesmo sw.js serve o painel com escopo `/`, onde um fallback sem
+  // allowlist trocaria o /admin pelo shell do gestão.
+  const soGestao = { navigateFallbackAllowlist: [/^\/gestao(\/|$)/] }
+  if (SPIKE_SHELL === 'a') {
+    return { globPatterns: ['**/*.{js,css,svg,png,ico,woff2,html}'], navigateFallback: null }
+  }
+  if (SPIKE_SHELL === 'b') {
+    return {
+      globPatterns: ['**/*.{js,css,svg,png,ico,woff2,html}'],
+      // O módulo troca `x/index.html` por `x` na chave do precache; apontar para o index.html
+      // faz o SW falhar na partida (non-precached-url).
+      navigateFallback: '/gestao/shell-offline',
+      ...soGestao,
+    }
+  }
+  if (SPIKE_SHELL === 'b2') {
+    return {
+      additionalManifestEntries: [{ url: '/gestao/shell-offline', revision: SPIKE_REV }],
+      navigateFallback: '/gestao/shell-offline',
+      ...soGestao,
+    }
+  }
+  return {}
+}
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   // Painel de gestão de contratos. Ver docs/superpowers/specs/2026-11-15-painel-gestao-design.md
@@ -70,6 +111,7 @@ export default defineNuxtConfig({
       // Limpa precache de versões antigas — sem isso o Cache Storage cresce a
       // cada deploy.
       cleanupOutdatedCaches: true,
+      ...spikeWorkbox(),
     },
   },
 
@@ -240,7 +282,9 @@ export default defineNuxtConfig({
   },
 
   nitro: {
-    preset: 'vercel',
+    preset: process.env.SPIKE_PRESET || 'vercel',
+    // SPIKE: ver SPIKE_SHELL no topo.
+    prerender: { routes: SPIKE_PRERENDER, crawlLinks: false },
     vercel: {
       /**
        * Funções em São Paulo (`gru1`), onde já está o banco (Supabase

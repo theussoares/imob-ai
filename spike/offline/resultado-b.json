@@ -1,0 +1,247 @@
+{
+  "publicoHome": {
+    "status": 200,
+    "deSW": false,
+    "url": "/",
+    "controlado": false,
+    "registros": [],
+    "manifest": null,
+    "spike": null,
+    "titulo": "Encontre o imóvel certo sem rodeios. · Imóveis Rodrigues",
+    "texto": "Pular para o conteúdo\nImóveis Rodrigues\nCompra · Venda · Locação — MS\nQuero alugar\nQuero vender\nFalar no WhatsApp\nEncont"
+  },
+  "gestaoPrimeira": {
+    "status": 200,
+    "deSW": false,
+    "url": "/gestao/vistorias/v-001",
+    "controlado": false,
+    "registros": [
+      "http://tres-lagoas.localhost:3100/gestao/"
+    ],
+    "manifest": "/gestao/manifest.webmanifest",
+    "spike": {
+      "rede": "online",
+      "controlado": "não",
+      "escopo": "nenhum",
+      "rascunho": "",
+      "aberturas": "1"
+    },
+    "titulo": "Imóveis Rodrigues",
+    "texto": "Vistoria v-001 (spike offline)\nRede: online\nPágina servida pelo SW: não\nEscopo do SW: nenhum\nAberturas neste aparelho: 1"
+  },
+  "gestaoRecarregada": {
+    "status": 200,
+    "deSW": true,
+    "url": "/gestao/vistorias/v-001",
+    "controlado": true,
+    "registros": [
+      "http://tres-lagoas.localhost:3100/gestao/"
+    ],
+    "manifest": "/gestao/manifest.webmanifest",
+    "spike": {
+      "rede": "online",
+      "controlado": "sim",
+      "escopo": "http://tres-lagoas.localhost:3100/gestao/",
+      "rascunho": "",
+      "aberturas": "2"
+    },
+    "titulo": "Imóveis Rodrigues",
+    "texto": "Vistoria v-001 (spike offline)\nRede: online\nPágina servida pelo SW: sim\nEscopo do SW: http://tres-lagoas.localhost:3100/"
+  },
+  "instalabilidade": {
+    "installabilityErrors": []
+  },
+  "manifest": null,
+  "manifestServido": {
+    "id": "/gestao/",
+    "name": "Gestão · Imóveis Rodrigues",
+    "short_name": "Gestão",
+    "lang": "pt-BR",
+    "start_url": "/gestao/vistorias",
+    "scope": "/gestao/",
+    "display": "standalone",
+    "background_color": "#ffffff",
+    "theme_color": "#0f3d38",
+    "icons": [
+      {
+        "src": "/pwa-192.png",
+        "sizes": "192x192",
+        "type": "image/png",
+        "purpose": "any"
+      },
+      {
+        "src": "/pwa-512.png",
+        "sizes": "512x512",
+        "type": "image/png",
+        "purpose": "any"
+      },
+      {
+        "src": "/pwa-maskable-512.png",
+        "sizes": "512x512",
+        "type": "image/png",
+        "purpose": "maskable"
+      }
+    ]
+  },
+  "publicoHomeDepois": {
+    "status": 200,
+    "deSW": false,
+    "url": "/",
+    "controlado": false,
+    "registros": [
+      "http://tres-lagoas.localhost:3100/gestao/"
+    ],
+    "manifest": null,
+    "spike": null,
+    "titulo": "Encontre o imóvel certo sem rodeios. · Imóveis Rodrigues",
+    "texto": "Pular para o conteúdo\nImóveis Rodrigues\nCompra · Venda · Locação — MS\nQuero alugar\nQuero vender\nFalar no WhatsApp\nEncont"
+  },
+  "offlineStartUrl": {
+    "status": 200,
+    "deSW": true,
+    "url": "/gestao/vistorias",
+    "controlado": true,
+    "registros": [
+      "http://tres-lagoas.localhost:3100/gestao/"
+    ],
+    "manifest": "/gestao/manifest.webmanifest",
+    "spike": {
+      "rede": "SEM REDE",
+      "controlado": "sim",
+      "escopo": "http://tres-lagoas.localhost:3100/gestao/",
+      "rascunho": "",
+      "aberturas": "1"
+    },
+    "titulo": "Imóveis",
+    "texto": "Vistoria (lista) (spike offline)\nRede: SEM REDE\nPágina servida pelo SW: sim\nEscopo do SW: http://tres-lagoas.localhost:3"
+  },
+  "offlineVistoriaVisitada": {
+    "status": 200,
+    "deSW": true,
+    "url": "/gestao/vistorias/v-001",
+    "controlado": true,
+    "registros": [
+      "http://tres-lagoas.localhost:3100/gestao/"
+    ],
+    "manifest": "/gestao/manifest.webmanifest",
+    "spike": {
+      "rede": "SEM REDE",
+      "controlado": "sim",
+      "escopo": "http://tres-lagoas.localhost:3100/gestao/",
+      "rascunho": "Parede com mancha perto da janela",
+      "aberturas": "3"
+    },
+    "titulo": "Imóveis",
+    "texto": "Vistoria v-001 (spike offline)\nRede: SEM REDE\nPágina servida pelo SW: sim\nEscopo do SW: http://tres-lagoas.localhost:310"
+  },
+  "offlineVistoriaNuncaVisitada": {
+    "status": 200,
+    "deSW": true,
+    "url": "/gestao/vistorias/v-999",
+    "controlado": true,
+    "registros": [
+      "http://tres-lagoas.localhost:3100/gestao/"
+    ],
+    "manifest": "/gestao/manifest.webmanifest",
+    "spike": {
+      "rede": "SEM REDE",
+      "controlado": "sim",
+      "escopo": "http://tres-lagoas.localhost:3100/gestao/",
+      "rascunho": "",
+      "aberturas": "1"
+    },
+    "titulo": "Imóveis",
+    "texto": "Vistoria v-999 (spike offline)\nRede: SEM REDE\nPágina servida pelo SW: sim\nEscopo do SW: http://tres-lagoas.localhost:310"
+  },
+  "offlineOutraRotaGestao": {
+    "status": 200,
+    "deSW": true,
+    "url": "/gestao/locacao",
+    "controlado": true,
+    "registros": [
+      "http://tres-lagoas.localhost:3100/gestao/"
+    ],
+    "manifest": "/gestao/manifest.webmanifest",
+    "spike": null,
+    "titulo": "",
+    "texto": "OPS\n\nPágina não encontrada\n\nO conteúdo que você procura não existe ou foi movido.\n\nVoltar ao início"
+  },
+  "offlineNavegacaoCliente": {
+    "url": "/gestao/vistorias/v-002",
+    "controlado": true,
+    "registros": [
+      "http://tres-lagoas.localhost:3100/gestao/"
+    ],
+    "manifest": "/gestao/manifest.webmanifest",
+    "spike": {
+      "rede": "SEM REDE",
+      "controlado": "sim",
+      "escopo": "http://tres-lagoas.localhost:3100/gestao/",
+      "rascunho": "",
+      "aberturas": "1"
+    },
+    "titulo": "Imóveis",
+    "texto": "Vistoria v-002 (spike offline)\nRede: SEM REDE\nPágina servida pelo SW: sim\nEscopo do SW: http://tres-lagoas.localhost:310"
+  },
+  "offlinePublicoHome": {
+    "erro": "page.goto: net::ERR_INTERNET_DISCONNECTED at http://tres-lagoas.localhost:3100/"
+  },
+  "painel": {
+    "status": 200,
+    "deSW": false,
+    "url": "/admin/login",
+    "controlado": false,
+    "registros": [
+      "http://painel.tres-lagoas.localhost:3100/"
+    ],
+    "manifest": "/manifest.webmanifest",
+    "spike": null,
+    "titulo": "Entrar · Painel · Imóveis Rodrigues",
+    "texto": "Painel da imobiliária\nSua imobiliária inteira num painel só\n\nDo cadastro do imóvel ao contato do interessado, no computa"
+  },
+  "painelRecarregado": {
+    "status": 200,
+    "deSW": false,
+    "url": "/admin/login",
+    "controlado": true,
+    "registros": [
+      "http://painel.tres-lagoas.localhost:3100/"
+    ],
+    "manifest": "/manifest.webmanifest",
+    "spike": null,
+    "titulo": "Entrar · Painel · Imóveis Rodrigues",
+    "texto": "Painel da imobiliária\nSua imobiliária inteira num painel só\n\nDo cadastro do imóvel ao contato do interessado, no computa"
+  },
+  "console": [
+    "error: Failed to load resource: the server responded with a status of 404 (Page not found: /_vercel/speed-insights/script.js)",
+    "error: Refused to execute script from 'http://tres-lagoas.localhost:3100/_vercel/speed-insights/script.js' because its MIME type ('application/json') is not executable, and strict MIME type checking is enabled.",
+    "error: Failed to load resource: the server responded with a status of 404 (Page not found: /_vercel/insights/script.js)",
+    "error: Refused to execute script from 'http://tres-lagoas.localhost:3100/_vercel/insights/script.js' because its MIME type ('application/json') is not executable, and strict MIME type checking is enabled.",
+    "error: Failed to load resource: the server responded with a status of 404 (Page not found: /_vercel/speed-insights/script.js)",
+    "error: Refused to execute script from 'http://tres-lagoas.localhost:3100/_vercel/speed-insights/script.js' because its MIME type ('application/json') is not executable, and strict MIME type checking is enabled.",
+    "error: Failed to load resource: the server responded with a status of 404 (Page not found: /_vercel/insights/script.js)",
+    "error: Refused to execute script from 'http://tres-lagoas.localhost:3100/_vercel/insights/script.js' because its MIME type ('application/json') is not executable, and strict MIME type checking is enabled.",
+    "info: [pwa-spike] SW registrado, escopo http://tres-lagoas.localhost:3100/gestao/",
+    "info: [pwa-spike] SW registrado, escopo http://tres-lagoas.localhost:3100/gestao/",
+    "error: Failed to load resource: the server responded with a status of 404 (Page not found: /_vercel/speed-insights/script.js)",
+    "error: Refused to execute script from 'http://tres-lagoas.localhost:3100/_vercel/speed-insights/script.js' because its MIME type ('application/json') is not executable, and strict MIME type checking is enabled.",
+    "error: Failed to load resource: the server responded with a status of 404 (Page not found: /_vercel/insights/script.js)",
+    "error: Refused to execute script from 'http://tres-lagoas.localhost:3100/_vercel/insights/script.js' because its MIME type ('application/json') is not executable, and strict MIME type checking is enabled.",
+    "error: Failed to load resource: the server responded with a status of 404 (Page not found: /_vercel/speed-insights/script.js)",
+    "error: Refused to execute script from 'http://tres-lagoas.localhost:3100/_vercel/speed-insights/script.js' because its MIME type ('application/json') is not executable, and strict MIME type checking is enabled.",
+    "error: Failed to load resource: the server responded with a status of 404 (Page not found: /_vercel/insights/script.js)",
+    "error: Refused to execute script from 'http://tres-lagoas.localhost:3100/_vercel/insights/script.js' because its MIME type ('application/json') is not executable, and strict MIME type checking is enabled.",
+    "offline info: [pwa-spike] SW registrado, escopo http://tres-lagoas.localhost:3100/gestao/",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "offline info: [pwa-spike] SW registrado, escopo http://tres-lagoas.localhost:3100/gestao/",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED",
+    "offline info: [pwa-spike] SW registrado, escopo http://tres-lagoas.localhost:3100/gestao/",
+    "offline error: Failed to load resource: net::ERR_INTERNET_DISCONNECTED"
+  ]
+}

@@ -16,7 +16,18 @@ import { isAdminHost } from '~~/shared/utils/admin-host'
  * concordam por construção.
  */
 export default defineNuxtPlugin(() => {
-  if (!isAdminHost(window.location.hostname)) return
+  // SPIKE (Task 12 de vistorias): no domínio público, só o /gestao registra, e com escopo
+  // `/gestao/` — o SW não controla nenhuma página do site do cliente.
+  if (!isAdminHost(window.location.hostname)) {
+    const p = window.location.pathname
+    if (p !== '/gestao' && !p.startsWith('/gestao/')) return
+    if (!('serviceWorker' in navigator)) return
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/gestao/' })
+      .then((r) => console.info('[pwa-spike] SW registrado, escopo', r.scope))
+      .catch((e) => console.error('[pwa-spike] falha ao registrar', e))
+    return
+  }
 
   const estado = usePwaUpdate()
 

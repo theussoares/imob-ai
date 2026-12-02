@@ -18,6 +18,13 @@ import { isAdminHost } from '~~/shared/utils/admin-host'
  */
 export default defineNitroPlugin((nitro) => {
   nitro.hooks.hook('render:html', (html, { event }) => {
+    // SPIKE: no /gestao o link é fixo e decidido pelo CAMINHO, não pelo host — por isso
+    // sobrevive ao prerender (que roda com host `localhost`).
+    const caminho = (event.path || '').split('?')[0] ?? ''
+    if (caminho === '/gestao' || caminho.startsWith('/gestao/')) {
+      html.head.push('<link rel="manifest" href="/gestao/manifest.webmanifest">')
+      return
+    }
     if (!isAdminHost(getHostname(event))) return
     html.head.push('<link rel="manifest" href="/manifest.webmanifest">')
   })
