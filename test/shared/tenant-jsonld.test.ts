@@ -17,6 +17,8 @@ const base = {
   addressZip: null,
   latitude: null,
   longitude: null,
+  openingHours: [],
+  googleBusinessUrl: null,
 }
 
 /**
@@ -63,5 +65,31 @@ describe('realEstateAgentJsonLd', () => {
 
   test('hasMap só com coordenadas ou endereço: link para a cidade inteira não é o mapa da imobiliária', () => {
     expect(realEstateAgentJsonLd({ ...base, city: 'Três Lagoas', state: 'MS' }, 'https://a.com').hasMap).toBeUndefined()
+  })
+  test('horário vira openingHoursSpecification com a URL completa do dia', () => {
+    const ld = realEstateAgentJsonLd(
+      { ...base, openingHours: [{ days: ['Mo', 'Fr'], opens: '08:00', closes: '18:00' }] },
+      'https://aurora.com.br',
+    )
+    expect(ld.openingHoursSpecification).toEqual([
+      {
+        '@type': 'OpeningHoursSpecification',
+        dayOfWeek: ['https://schema.org/Monday', 'https://schema.org/Friday'],
+        opens: '08:00',
+        closes: '18:00',
+      },
+    ])
+  })
+
+  test('sem horário a chave fica undefined', () => {
+    expect(realEstateAgentJsonLd(base, 'https://aurora.com.br').openingHoursSpecification).toBeUndefined()
+  })
+
+  test('sameAs leva Instagram e Perfil do Google, nessa ordem', () => {
+    const ld = realEstateAgentJsonLd(
+      { ...base, instagram: 'https://instagram.com/aurora', googleBusinessUrl: 'https://g.page/aurora' },
+      'https://aurora.com.br',
+    )
+    expect(ld.sameAs).toEqual(['https://instagram.com/aurora', 'https://g.page/aurora'])
   })
 })
