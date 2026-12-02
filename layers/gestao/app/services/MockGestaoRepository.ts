@@ -20,7 +20,7 @@ import { locacaoFinal } from '../../domain/locacao-status'
 import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vistoria-estados'
 import { erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
 import { laudoDaNovaVistoria, MSG_ORIGEM_NAO_CONTESTADA, MSG_VINCULADA_EM_ANDAMENTO, regraDaNovaVistoria, VISTORIA_EM_CAMPO as EDITAVEIS } from '../../domain/vistoria-criacao'
-import { permissoesNaVistoria, type AcaoNaTela, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
+import { permissoesNaVistoria, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
   ArmazemGestao,
   ArquivoGestao,
@@ -106,8 +106,15 @@ export interface ArmazemVistoriasDemo {
  * Cliente (no demo, o acesso liberado na locação): sem ele a publicação é recusada como no servidor, que é o
  * que a gestão precisa ver acontecer antes de contar com o prazo de ciência.
  */
+export interface ArmazemOcorrenciasDemo {
+  ler(): OcorrenciaDaGestao[]
+  gravar(lista: OcorrenciaDaGestao[]): boolean
+}
+
 export interface DemoVistorias {
   vistorias?: ArmazemVistoriasDemo
+  /** O demo não tem o lado do portal: o relato chega pronto, semeado na primeira leitura. */
+  ocorrencias?: ArmazemOcorrenciasDemo
   inquilinoComAcesso?: (locacaoId: string) => boolean
   /** «Tem sinal?» para a fila do aparelho. No navegador é `navigator.onLine`: o modo avião vale no demo também. */
   online?: () => boolean
@@ -123,6 +130,8 @@ function vistoriasEmMemoria(): ArmazemVistoriasDemo {
 }
 
 const MSG_VISTORIA_NAO_ENCONTRADA = 'Vistoria não encontrada.'
+const MSG_OCORRENCIA_NAO_ENCONTRADA = 'Problema relatado não encontrado.'
+const TEXTO_OCORRENCIA_DEMO = 'Apareceu uma goteira no teto do banheiro depois da chuva de ontem. A mancha está crescendo perto da luminária.'
 const MSG_VERSAO_VISTORIA = 'Esta vistoria foi alterada em outro lugar. Recarregue.'
 const novoId = () => globalThis.crypto.randomUUID()
 const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida' }
@@ -333,6 +342,8 @@ export class MockGestaoRepository implements GestaoRepository {
       origemId: v.origemId,
       entradaId: v.entradaId,
       vinculadaId: this.vinculadaEmCurso(v)?.id ?? null,
+      // Como o servidor: o problema relatado entra na saída como referência, do mais antigo ao mais novo.
+      ...(v.tipo === 'saida' && { ocorrencias: this.ocorrenciasDemo().filter((o) => o.locacaoId === v.locacaoId).sort((a, b) => a.criadaEm.localeCompare(b.criadaEm)) }),
     }
   }
 
@@ -505,6 +516,63 @@ export class MockGestaoRepository implements GestaoRepository {
   }
 
   async urlMidiaVistoria(): Promise<Resultado<{ url: string | null }>> {
+    return { ok: true, url: null }
+  }
+
+  // ---- Problema relatado (demo) ----------------------------------------------
+
+  private memoriaOcorrencias?: ArmazemOcorrenciasDemo
+  private get armazemOcorrencias(): ArmazemOcorrenciasDemo {
+    return this.demo.ocorrencias ?? (this.memoriaOcorrencias ??= ((): ArmazemOcorrenciasDemo => {
+      let lista: OcorrenciaDaGestao[] = []
+      return { ler: () => lista, gravar: (l) => ((lista = l), true) }
+    })())
+  }
+
+  /**
+   * Lista vazia ganha um relato fictício numa locação em andamento, de preferência uma que já tenha vistoria no
+   * demo: é lá que a saída vai mostrá-lo ao lado da comparação. Semeia de novo se a lista esvaziar, o que no
+   * demo só acontece num armazém novo: não há como apagar relato, nem no servidor.
+   */
+  private ocorrenciasDemo(): OcorrenciaDaGestao[] {
+    const atual = this.armazemOcorrencias.ler()
+    if (atual.length) return JSON.parse(JSON.stringify(atual)) as OcorrenciaDaGestao[]
+    const comVistoria = new Set(this.vistorias.ler().map((r) => r.vistoria.locacaoId))
+    const emAndamento = this.armazem.ler().locacoes.filter((x) => !locacaoFinal(x.status) && !x.arquivado)
+    const l = emAndamento.find((x) => comVistoria.has(x.id)) ?? emAndamento[0]
+    if (!l) return []
+    const semente: OcorrenciaDaGestao = {
+      id: novoId(),
+      locacaoId: l.id,
+      imovel: { endereco: l.imovel },
+      texto: TEXTO_OCORRENCIA_DEMO,
+      autorNome: l.locatario.nome,
+      criadaEm: new Date(Date.now() - 86_400_000).toISOString(),
+      vistoEm: null,
+      vistoPorNome: null,
+      midias: [],
+    }
+    this.armazemOcorrencias.gravar([semente])
+    return [semente]
+  }
+
+  async listarOcorrencias(filtro: FiltroOcorrencias = {}): Promise<Resultado<{ ocorrencias: OcorrenciaDaGestao[] }>> {
+    const ocorrencias = this.ocorrenciasDemo()
+      .filter((o) => (!filtro.locacaoId || o.locacaoId === filtro.locacaoId) && (!filtro.naoVistas || !o.vistoEm))
+      .sort((a, b) => b.criadaEm.localeCompare(a.criadaEm))
+    return { ok: true, ocorrencias }
+  }
+
+  async marcarOcorrenciaVista(id: string): Promise<Resultado<{ ocorrencia: OcorrenciaDaGestao }>> {
+    const lista = this.ocorrenciasDemo()
+    const o = lista.find((x) => x.id === id)
+    if (!o) return { ok: false, erro: MSG_OCORRENCIA_NAO_ENCONTRADA }
+    if (o.vistoEm) return { ok: true, ocorrencia: o }
+    const vista = { ...o, vistoEm: new Date().toISOString(), vistoPorNome: this.ator().nome }
+    return this.armazemOcorrencias.gravar(lista.map((x) => (x.id === id ? vista : x))) ? { ok: true, ocorrencia: vista } : { ok: false, erro: SEM_ESPACO }
+  }
+
+  async urlMidiaOcorrencia(): Promise<Resultado<{ url: string | null }>> {
     return { ok: true, url: null }
   }
 

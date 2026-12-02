@@ -68,7 +68,9 @@ lugar:
 | `gestao_vistorias` (laudo publicado) + bucket **privado** `gestao-vistorias` (fotos e vídeos do vistoriador) | estado do imóvel na entrada e na saída, com fotos de dentro da casa | inquilino e proprietário | execução de contrato (art. 7º, V) |
 | `gestao_vistoria_eventos` | `aberta_pelo_inquilino` (primeira leitura de cada inquilino), `aceita`, `contestada` (o **texto por item** e os ids das fotos citadas) e `aprovada_por_decurso` (`dados.prazoAte`). Ator: id do cliente; **sem IP** | inquilino | execução de contrato (art. 7º, V): é a prova da ciência do laudo e da resposta |
 | `gestao_vistoria_midias` (`alvo_tipo = 'contestacao'`) + bucket `gestao-vistorias` | **foto que o inquilino envia** na contestação: refeita no canvas do aparelho (`resizeForUpload`), sem os metadados da câmera; até 10 por item. Guarda data do arquivo, sha256, tamanho e quem enviou | inquilino | execução de contrato (art. 7º, V) |
-| e-mail pelo Resend (EUA), vistoria | ao inquilino, a publicação (imobiliária, endereço do imóvel, tipo, prazo e link); à imobiliária, o aviso de contestação (endereço e link do painel, **sem** o texto nem as fotos) | inquilino | execução de contrato (art. 7º, V); transferência pelo art. 33, IX |
+| `gestao_vistoria_ocorrencias` | **problema relatado pelo inquilino** durante a locação (a goteira): texto livre (até 4000 caracteres), autor (id do cliente), data; e, quando a imobiliária marca como visto, quem marcou e quando. Até 5 por dia por inquilino. Eventos `ocorrencia_registrada` e `ocorrencia_vista` em `gestao_vistoria_eventos`, só com o id | inquilino | execução de contrato (art. 7º, V): o contrato manda avisar o locador do dano |
+| `gestao_vistoria_midias` (`alvo_tipo = 'ocorrencia'`) + bucket `gestao-vistorias` (`<tenant>/ocorrencias/<id>/`) | **foto do problema relatado**, pelo mesmo caminho da contestação (`resizeForUpload`, sem metadados da câmera); até 10 por relato, só enquanto a imobiliária não o marcou como visto | inquilino | execução de contrato (art. 7º, V) |
+| e-mail pelo Resend (EUA), vistoria | ao inquilino, a publicação (imobiliária, endereço do imóvel, tipo, prazo e link); à imobiliária, o aviso de contestação e o de problema relatado (endereço e link do painel, **sem** o texto nem as fotos) | inquilino | execução de contrato (art. 7º, V); transferência pelo art. 33, IX |
 | link `wa.me` da segunda via | montado **no aparelho** (`shared/utils/segunda-via.ts`); nome, imóvel, código da locação, mês, vencimento e valor. Sem CPF, telefone nem e-mail. O servidor não envia nada ao WhatsApp | inquilino | — (a mensagem é enviada por ele) |
 
 **Quem vê o quê** (o código é a barreira: service_role, sem RLS por baixo):
@@ -78,7 +80,9 @@ extrato de repasse → só o proprietário (`portal-locacao.mapper.ts`). Vistori
 (`server/utils/portal-vistorias.ts`, `server/mappers/portal-vistoria.ts`): o laudo
 publicado → inquilino e proprietário; a contestação (texto e fotos citadas) → os
 inquilinos da locação e a imobiliária, **nunca o proprietário**; a foto reservada e
-não citada → só quem a enviou; fiador → nada do módulo. O vistoriador pode ser
+não citada → só quem a enviou; o problema relatado (texto e fotos) → quem o relatou
+e a imobiliária (no painel, a gestão; o corretor só o da locação dele), **nem o
+proprietário, nem os outros inquilinos, nem o vistoriador**; fiador → nada do módulo. O vistoriador pode ser
 terceiro contratado pela imobiliária e só alcança a vistoria atribuída a ele,
 enquanto ela está em rascunho ou devolvida.
 
@@ -193,7 +197,8 @@ O que o cliente final precisa saber, e que o sistema de fato faz:
 6. **Por quanto tempo:** 90 dias de acesso depois do fim da locação; 5 anos para
    o boleto, o comprovante e os dados do fiador; ver "Prazos aplicados".
 7. **Como exercer direitos:** pela imobiliária, que é a controladora.
-8. **Vistoria:** o inquilino envia texto e fotos de dentro do imóvel ao contestar;
+8. **Vistoria:** o inquilino envia texto e fotos de dentro do imóvel ao contestar
+   e ao relatar um problema (este, visto só pela imobiliária);
    ficam registradas a primeira abertura do laudo, o aceite e o decurso; o
    proprietário vê só o laudo e a situação, o fiador nada; o vistoriador pode ser
    terceiro contratado; guarda de `PORTAL_RETENCAO_ANOS`.

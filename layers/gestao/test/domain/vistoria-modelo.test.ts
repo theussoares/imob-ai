@@ -240,4 +240,20 @@ describe('linhasDaComparacao: entrada × saída na tela', () => {
     const piso = linhasDaComparacao(vig, saida).ambientes[0]!.itens.find((i) => i.nome === 'Piso')!
     expect(piso.entrada).toMatch(/estado - regular \(adendo 1\)/)
   })
+
+  it('problemas relatados entram como referência, numa lista à parte, do mais antigo ao mais novo', () => {
+    // À parte porque o relato é da locação, não de um item: misturado aos itens, a goteira do banheiro viraria
+    // «mudou» de algum item e entraria na conta do resumo, que é a pergunta da caução.
+    const ocorrencias = [
+      { id: 'o2', criadaEm: '2026-06-01T10:00:00.000Z', texto: 'Infiltração na sala.' },
+      { id: 'o1', criadaEm: '2026-03-01T10:00:00.000Z', texto: 'Goteira no banheiro.' },
+    ]
+    const sem = linhasDaComparacao(laudoVigente(entrada, []), saida)
+    const com = linhasDaComparacao(laudoVigente(entrada, []), saida, ocorrencias)
+    expect(com.ocorrencias.map((o) => o.id)).toEqual(['o1', 'o2'])
+    expect(com.resumo).toEqual(sem.resumo)
+    expect(com.ambientes).toEqual(sem.ambientes)
+    expect(sem.ocorrencias).toEqual([])
+    expect(ocorrencias.map((o) => o.id)).toEqual(['o2', 'o1'])
+  })
 })

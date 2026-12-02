@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { rotuloQuando } from '../../../../domain/fuso'
 import type { EstadoVistoria } from '../../../../domain/types'
-import { ROTULO_ESTADO_VISTORIA, ROTULO_TIPO_VISTORIA, type ResumoVistoria } from '../../../../domain/vistoria-respostas'
+import { ROTULO_ESTADO_VISTORIA, ROTULO_TIPO_VISTORIA, type OcorrenciaDaGestao, type ResumoVistoria } from '../../../../domain/vistoria-respostas'
 
 // Fila da gestão (todas no escopo) ou «Minhas vistorias» do vistoriador: o recorte é do servidor.
 //
@@ -36,7 +36,7 @@ async function carregar() {
     if (campo.semRede.value) return void (noAparelho.value = campo.vistorias())
     ligado.value = await store.vistoriasLigadas()
     if (!ligado.value) return
-    const r = await store.vistorias.listar()
+    const [r] = await Promise.all([store.vistorias.listar(), carregarProblemas()])
     if (r.ok) lista.value = r.vistorias
     else erro.value = r.erro
   } finally {
@@ -65,6 +65,19 @@ const abas = computed(() => [
 const visiveis = computed(() => (estado.value ? lista.value.filter((v) => v.estado === estado.value) : lista.value))
 
 const podeCriar = computed(() => !vistoriador.value && !!store.caps()?.vistorias)
+
+// «Problemas não vistos»: o relato do inquilino (a goteira) mora aqui, e não numa tela própria, porque quem
+// cuida dele é quem cuida das vistorias. O vistoriador não vê: o servidor responde 403, e a tela nem pergunta.
+const problemas = ref<OcorrenciaDaGestao[]>([])
+const erroProblemas = ref('')
+async function carregarProblemas() {
+  if (!podeCriar.value) return
+  const r = await store.vistorias.ocorrencias({ naoVistas: true })
+  if (r.ok) problemas.value = r.ocorrencias
+  else erroProblemas.value = r.erro
+}
+// Visto sai da fila na hora: a fila é dos não vistos, e manter o cartão com «Visto» confundiria a contagem.
+const tirarDaFila = (o: OcorrenciaDaGestao) => (problemas.value = problemas.value.filter((x) => x.id !== o.id))
 const abrirCriada = (id: string) => navigateTo(`/gestao/vistorias/${id}`)
 
 const th = 'px-3 py-2 text-left text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
@@ -106,6 +119,13 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
     </p>
 
     <template v-else>
+      <section v-if="problemas.length || erroProblemas" id="problemas" class="[display:grid] gap-2 rounded-[14px] border border-[var(--gestao-amarelo)] bg-[var(--paper)] p-4" aria-labelledby="problemas-titulo" data-testid="problemas-nao-vistos">
+        <h2 id="problemas-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Problemas não vistos ({{ problemas.length }})</h2>
+        <p class="m-0 text-[var(--ink-soft)]">Relatados pelo inquilino na Área do Cliente. Ele é avisado só pelo canal de sempre: marque como visto depois de falar com ele.</p>
+        <p v-if="erroProblemas" role="alert" class="m-0 font-bold text-[var(--danger)]">{{ erroProblemas }}</p>
+        <GestaoOcorrenciaCard v-for="o in problemas" :key="o.id" :ocorrencia="o" pode-marcar com-imovel @vista="tirarDaFila" />
+      </section>
+
       <div role="tablist" aria-label="Filtrar por estado" class="flex gap-1 overflow-x-auto border-b border-[var(--line)]" data-testid="vistorias-abas">
         <button
           v-for="a in abas"

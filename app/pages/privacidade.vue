@@ -177,7 +177,10 @@ useHead(() => ({
         `contestar.post.ts`, vigiados por test/server/privacidade-guardrail.test.ts; a abertura e o aceite são os
         eventos `aberta_pelo_inquilino` e `aceita` (server/utils/portal-vistorias.ts), e o decurso o
         `aprovada_por_decurso` do cron (server/utils/vistoria-decurso.ts). A foto é refeita no canvas por
-        `resizeForUpload`, que não carrega os metadados da câmera.
+        `resizeForUpload`, que não carrega os metadados da câmera. O problema relatado é
+        `ocorrencias.post.ts` (o texto) e `ocorrencias/[ocorrenciaId]/midias.post.ts` (a reserva de cada foto),
+        vigiados pelo mesmo teste; o aviso à imobiliária é `avisarImobiliaria` (server/utils/vistoria-avisos.ts),
+        que só recebe o endereço.
       -->
       <li>
         <b>Vistoria do imóvel:</b> quando {{ nome }} faz a vistoria de entrada
@@ -190,6 +193,14 @@ useHead(() => ({
         imóvel e o que estiver nele, com a data do arquivo e quem enviou. A Área
         do Cliente reduz a foto no seu aparelho antes de enviar, e com isso a
         localização que a câmera grava na foto não chega até nós.
+      </li>
+      <li>
+        <b>Problema no imóvel:</b> se você aluga, pode relatar um problema que
+        aparecer durante a locação, como uma goteira. Se você relatar um
+        problema no imóvel, guardamos o texto que escreveu e as fotos do
+        problema que anexar, com a data e quem enviou, e a data em que
+        {{ nome }} marcou o relato como visto. As fotos passam pela mesma
+        redução no seu aparelho, sem a localização da câmera.
       </li>
       <li>
         <b>Se você é fiador:</b> {{ nome }} cadastra no contrato o seu nome, CPF
@@ -212,7 +223,8 @@ useHead(() => ({
     <p>
       Para dar a você acesso à sua locação, cobrar e registrar o pagamento do
       aluguel, conferir o comprovante que você enviou, registrar como o imóvel
-      estava na entrada e na saída e a sua resposta ao laudo de vistoria, avisar
+      estava na entrada e na saída e a sua resposta ao laudo de vistoria,
+      receber os problemas que você relata no imóvel, avisar
       você por e-mail do que mudou e manter registro de quem fez o quê.
     </p>
 
@@ -246,7 +258,10 @@ useHead(() => ({
       pelo proprietário: {{ nome }} repassa a ele o que for preciso. A vistoria
       pode ser feita por um vistoriador contratado por {{ nome }}, de fora da
       equipe dela; ele vê só a vistoria que lhe foi entregue, enquanto ela está
-      com ele para preencher, e não vê a sua resposta.
+      com ele para preencher, e não vê a sua resposta. O problema que você
+      relata no imóvel, com o texto e as fotos, é visto só por {{ nome }} e
+      por você: não o veem o proprietário, as outras pessoas que alugam com
+      você nem o vistoriador.
     </p>
     <p>
       O sistema confere, a cada pedido, se você tem vínculo com a locação e com
@@ -280,7 +295,8 @@ useHead(() => ({
       é aceito ou recusado (neste caso, com o motivo), e quando uma vistoria é
       publicada, com o endereço do imóvel, o prazo para responder e o link para
       o laudo. Quando você contesta uma vistoria, {{ nome }} recebe um aviso com
-      o endereço do imóvel, sem o texto nem as fotos. Os avisos não trazem
+      o endereço do imóvel, sem o texto nem as fotos, e o mesmo vale quando
+      você relata um problema no imóvel. Os avisos não trazem
       valores, CPF nem dados de outras partes: o detalhe fica na Área do
       Cliente.
     </p>
@@ -302,7 +318,8 @@ useHead(() => ({
         <b>Área do Cliente:</b> para cumprir o contrato que você tem com
         {{ nome }} (art. 7º, V). Isso vale para o boleto, para o comprovante
         que você envia, para a vistoria (o laudo, a sua resposta e as fotos que
-        você anexa) e para os dados do fiador. O registro de quem fez o quê
+        você anexa), para o problema que você relata no imóvel e para os dados
+        do fiador. O registro de quem fez o quê
         tem base no interesse legítimo de {{ nome }} em saber quem acessou os
         documentos (art. 7º, IX).
       </li>
@@ -417,7 +434,8 @@ useHead(() => ({
       -->
       <li>
         <b>Vistorias:</b> o laudo, as fotos e vídeos do vistoriador, as fotos e
-        o texto da sua contestação e o histórico da vistoria são apagados
+        o texto da sua contestação, o texto e as fotos dos problemas que você
+        relatar e o histórico da vistoria são apagados
         {{ PORTAL_RETENCAO_ANOS }} anos depois do encerramento da locação, pela
         mesma rotina.
       </li>

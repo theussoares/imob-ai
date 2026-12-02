@@ -201,12 +201,16 @@ export function criarServidorFalso(opts: { tokenValido?: string } = {}) {
 
     // vistorias: o mock decide, e a falha vira o código do servidor real (409 na versão, 422 na regra).
     const vistoria = <R extends object>(r: ({ ok: true } & R) | { ok: false; erro: string; conflito?: boolean }, pegar: (x: R) => unknown) => {
-      if (!r.ok) throw new ErroFetchFalso(r.conflito ? 409 : /não encontrada/.test(r.erro) ? 404 : 422, r.erro)
+      if (!r.ok) throw new ErroFetchFalso(r.conflito ? 409 : /não encontrad[ao]/.test(r.erro) ? 404 : 422, r.erro)
       return out(pegar(r))
     }
     if (metodo === 'GET' && rota === 'vistorias') return vistoria(await repo.listarVistorias(q as never), (x) => x.vistorias)
     if (metodo === 'POST' && rota === 'vistorias') return vistoria(await repo.criarVistoria(corpo as never), (x) => x.vistoria)
     if (metodo === 'GET' && rota === 'vistorias/vistoriadores') return vistoria(await repo.listarVistoriadores(), (x) => x.vistoriadores)
+    // Antes da rota `vistorias/:id`, que tomaria «ocorrencias» por id, como o Nitro faria sem a rota estática.
+    if (metodo === 'GET' && rota === 'vistorias/ocorrencias') return vistoria(await repo.listarOcorrencias({ locacaoId: q.locacaoId as string | undefined, naoVistas: q.naoVistas === '1' }), (x) => x.ocorrencias)
+    m = /^vistorias\/ocorrencias\/([^/]+)\/visto$/.exec(rota)
+    if (metodo === 'POST' && m) return vistoria(await repo.marcarOcorrenciaVista(decodeURIComponent(m[1]!)), (x) => x.ocorrencia)
     m = /^vistorias\/([^/]+)(?:\/(laudo|acoes|midias))?$/.exec(rota)
     if (m) {
       const id = decodeURIComponent(m[1]!)

@@ -26,6 +26,34 @@ export const MAX_FOTOS_POR_ITEM = 10
 export const MAX_RESERVAS_POR_ITEM = 2 * MAX_FOTOS_POR_ITEM
 export const MAX_RESERVAS_POR_VISTORIA = 60
 
+/**
+ * Problema relatado (a goteira). Teto de fotos por relato, que a tela usa para travar o botão, e de reservas,
+ * pelo mesmo motivo de `MAX_RESERVAS_POR_ITEM`: cada reserva é uma URL de 50 MB no bucket.
+ */
+export const OCORRENCIA_FOTOS_MAX = 10
+export const OCORRENCIA_RESERVAS_MAX = 2 * OCORRENCIA_FOTOS_MAX
+
+/**
+ * Relatos por inquilino por dia. Cada relato manda um e-mail à imobiliária, e sem teto um laço de POSTs vira
+ * spam com o remetente dela. Cinco é folga para a semana ruim (chuva, cano, energia); passar disso é conversa
+ * com a imobiliária, que o 429 sugere.
+ */
+export const OCORRENCIAS_POR_DIA = 5
+
+/**
+ * O relato como o próprio autor o vê. Sem quem marcou visto (nome de membro da imobiliária) e sem o id do
+ * autor: a lista só traz os dele. Fotos contadas, não listadas: a Área do Cliente não reabre a foto enviada
+ * (seria uma rota de URL assinada a mais para o que o inquilino tem no próprio celular).
+ */
+export interface OcorrenciaPortal {
+  id: string
+  texto: string
+  criadaEm: string
+  /** Quando a imobiliária marcou «visto». */
+  vistaEm: string | null
+  fotos: number
+}
+
 export interface ResumoVistoriaPortal {
   id: string
   tipo: TipoVistoria

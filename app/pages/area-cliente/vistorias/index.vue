@@ -57,6 +57,7 @@ const linhas = computed(() =>
           </NuxtLink>
         </li>
       </ul>
+      <PortalOcorrencias v-if="papel === 'inquilino' && selecionada" :locacao-id="selecionada.id" />
     </template>
   </PortalPagina>
 </template>

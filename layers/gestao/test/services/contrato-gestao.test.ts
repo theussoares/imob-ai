@@ -202,6 +202,32 @@ describe.each(fabricas)('GestaoRepository — $nome', ({ criar }) => {
     const midias = await repo.midiasDaVistoria(v.id)
     expect(midias).toEqual({ ok: true, midias: [] })
   })
+
+  it('problema relatado: lista, marca como visto uma vez só e sai da fila dos não vistos', async () => {
+    // O demo traz um relato fictício: sem ele a fila «Problemas não vistos» só existiria em produção, onde
+    // ninguém testa a tela antes do primeiro inquilino com goteira.
+    const { repo } = criar()
+    await repo.carregar()
+    const todas = await repo.listarOcorrencias()
+    const o = todas.ok ? todas.ocorrencias.find((x) => !x.vistoEm) : undefined
+    expect(o).toBeTruthy()
+
+    const vista = await repo.marcarOcorrenciaVista(o!.id)
+    expect(vista.ok && vista.ocorrencia.vistoEm).toBeTruthy()
+    expect(vista.ok && vista.ocorrencia.vistoPorNome).toBeTruthy()
+    // O segundo clique (outra aba, outro membro) não troca quem viu nem quando.
+    const deNovo = await repo.marcarOcorrenciaVista(o!.id)
+    expect(deNovo.ok && deNovo.ocorrencia.vistoEm).toBe(vista.ok && vista.ocorrencia.vistoEm)
+
+    const naoVistas = await repo.listarOcorrencias({ naoVistas: true })
+    expect(naoVistas.ok && naoVistas.ocorrencias.map((x) => x.id)).not.toContain(o!.id)
+    const daLocacao = await repo.listarOcorrencias({ locacaoId: o!.locacaoId })
+    expect(daLocacao.ok && daLocacao.ocorrencias.map((x) => x.id)).toContain(o!.id)
+    expect(daLocacao.ok && daLocacao.ocorrencias.every((x) => x.locacaoId === o!.locacaoId)).toBe(true)
+
+    const nenhuma = await repo.marcarOcorrenciaVista('ocorrencia-que-nao-existe')
+    expect(!nenhuma.ok && nenhuma.erro).toMatch(/não encontrado/)
+  })
 })
 
 describe('GestaoRepository — http: erros e concorrência', () => {

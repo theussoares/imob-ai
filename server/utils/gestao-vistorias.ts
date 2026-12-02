@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { agora as agoraTexto } from '~~/layers/gestao/domain/acoes'
 import { marcarVistoriaPublicada } from '~~/layers/gestao/domain/acoes-locacao'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
-import type { AdendoVistoria, CorrecaoItem, LaudoVistoria, Locacao, VistoriaModulo } from '~~/layers/gestao/domain/types'
+import type { AdendoVistoria, CorrecaoItem, LaudoVistoria, Locacao, OcorrenciaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { estadoEfetivo, podeGravarLaudo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
 import { erroNasCorrecoes, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import {
@@ -15,7 +15,13 @@ import {
   ENTRADA_VALIDA,
   VISTORIA_EM_CAMPO as EDITAVEIS,
 } from '~~/layers/gestao/domain/vistoria-criacao'
-import { permissoesNaVistoria, type ResumoVistoria, type VistoriaDaGestao, type VistoriaDoVistoriador } from '~~/layers/gestao/domain/vistoria-respostas'
+import {
+  permissoesNaVistoria,
+  type OcorrenciaDaGestao,
+  type ResumoVistoria,
+  type VistoriaDaGestao,
+  type VistoriaDoVistoriador,
+} from '~~/layers/gestao/domain/vistoria-respostas'
 import { ehIdDeLocacao, ehUuid } from '~~/server/mappers/gestao-locacao'
 import type { VistoriaVersionada } from '~~/server/mappers/gestao-vistoria'
 import { correcaoSchema, laudoSchema, MAX_ADENDOS } from '~~/server/mappers/gestao-vistoria'
@@ -24,11 +30,15 @@ import { buscarLocacao, buscarLocacoesPorIds, gravarLocacao } from '~~/server/re
 import { buscarRegistroMembro, listarMembros } from '~~/server/repositories/gestao-member.repository'
 import { listarClientesPorIds, listarVinculosDaLocacao } from '~~/server/repositories/gestao-portal-vinculo.repository'
 import {
+  buscarOcorrencia,
   buscarVistoria,
   gravarVistoria,
   inserirVistoria,
   listarEventos,
+  listarMidiasDasOcorrencias,
+  listarOcorrencias,
   listarVistorias,
+  marcarOcorrenciaVista,
   registrarEvento,
 } from '~~/server/repositories/gestao-vistoria.repository'
 import type { ContextoGestao } from '~~/server/utils/gestao-auth'
@@ -161,8 +171,14 @@ async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: 
     return base
   }
   const nomes = await nomesDosMembros(ctx)
+  // A saída lista os relatos da locação como referência (spec, «Saída»). Só aqui, no ramo da gestão.
+  const ocorrencias =
+    v.tipo === 'saida'
+      ? { ocorrencias: (await ocorrenciasParaGestao(ctx, await listarOcorrencias(ctx.db, ctx.membro.tenantId, { locacaoId: v.locacaoId }), nomes)).reverse() }
+      : {}
   return {
     ...base,
+    ...ocorrencias,
     origemId: v.origemId,
     entradaId: v.entradaId,
     vinculadaId: (await vinculadaEmCurso(ctx, v))?.id ?? null,
@@ -563,4 +579,94 @@ async function reenviarEmail(
   if (!enviado) throw erro(502, 'O e-mail não saiu. Tente de novo em alguns minutos.')
   await auditar(ctx, `Reenviou o e-mail da vistoria ${rotuloTipo(v.tipo)}`, v.locacaoId)
   return obterParaSessao(ctx, v.id)
+}
+
+// ---- Problema relatado (ocorrência) ------------------------------------------
+
+/**
+ * Fila «Problemas não vistos», selo da locação, «Marcar como visto» e a lista da saída (spec, «Problema
+ * relatado»). Só quem gere vistorias: o relato traz foto de dentro de casa e o nome do inquilino, e o
+ * vistoriador pode ser terceiro contratado. Dentro da gestão, o escopo de corretor (`verTodos`) recorta como
+ * recorta as vistorias: perfil com a chave ligada que só vê as próprias locações só vê os relatos delas.
+ */
+
+const MSG_OCORRENCIA_NAO_ENCONTRADA = 'Problema relatado não encontrado.'
+
+/** Relatos das locações que esta sessão enxerga, com imóvel, autor, quem viu e as fotos confirmadas. */
+async function ocorrenciasParaGestao(ctx: CtxVistorias, ocs: OcorrenciaVistoria[], nomes?: Map<string, string>): Promise<OcorrenciaDaGestao[]> {
+  if (!ocs.length) return []
+  const t = ctx.membro.tenantId
+  const { corretorId } = escopo(ctx)
+  const locacoes = (await buscarLocacoesPorIds(ctx.db, t, [...new Set(ocs.map((o) => o.locacaoId))])).filter(
+    (x) => corretorId === undefined || (corretorId !== null && x.locacao.corretorId === corretorId),
+  )
+  const imovel = new Map(locacoes.map((x) => [x.locacao.id, x.locacao.imovel]))
+  const visiveis = ocs.filter((o) => imovel.has(o.locacaoId))
+  if (!visiveis.length) return []
+  const [midias, autores, membros] = await Promise.all([
+    listarMidiasDasOcorrencias(ctx.db, t, visiveis.map((o) => o.id)),
+    listarClientesPorIds(ctx.db, t, [...new Set(visiveis.map((o) => o.portalUserId))]),
+    nomes ?? nomesDosMembros(ctx),
+  ])
+  const autor = new Map(autores.map((c) => [c.id, c.name]))
+  return visiveis.map((o) => ({
+    id: o.id,
+    locacaoId: o.locacaoId,
+    imovel: { endereco: imovel.get(o.locacaoId)! },
+    texto: o.texto,
+    autorNome: autor.get(o.portalUserId) ?? null,
+    criadaEm: o.criadaEm,
+    vistoEm: o.vistoEm,
+    vistoPorNome: o.vistoPor ? (membros.get(o.vistoPor) ?? null) : null,
+    // Só as do próprio autor: o check da 0066 não amarra o remetente ao relato, e a foto de outro cliente com o
+    // mesmo `alvo_id` não é prova dele.
+    midias: midias
+      .filter((m) => m.alvoId === o.id && m.confirmada && m.enviadoPor.tipo === 'portal_user' && m.enviadoPor.id === o.portalUserId)
+      .map((m) => ({ id: m.id, tipo: m.tipo, capturadaEm: m.capturadaEm })),
+  }))
+}
+
+const filtroOcorrenciasSchema = z.object({
+  locacaoId: z.string().refine(ehIdDeLocacao).optional().catch(undefined),
+  naoVistas: z
+    .union([z.literal('1'), z.literal('true'), z.literal(true)])
+    .optional()
+    .catch(undefined)
+    .transform((x) => x !== undefined),
+})
+
+/** Do mais novo ao mais antigo (até `LIMITE_LISTA_VISTORIAS`): a fila mostra primeiro o que acabou de chegar. */
+export async function listarOcorrenciasDaSessao(ctx: CtxVistorias, filtro: unknown): Promise<OcorrenciaDaGestao[]> {
+  if (!gereVistorias(ctx)) throw erro(403, MSG_SEM_GESTAO)
+  const f = filtroOcorrenciasSchema.parse(filtro ?? {})
+  return ocorrenciasParaGestao(ctx, await listarOcorrencias(ctx.db, ctx.membro.tenantId, f))
+}
+
+/** O relato, se a sessão o enxerga. Fora do tenant ou do escopo, 404 igual a id inexistente. */
+export async function carregarOcorrenciaDaSessao(ctx: CtxVistorias, id: string): Promise<OcorrenciaDaGestao> {
+  if (!gereVistorias(ctx)) throw erro(403, MSG_SEM_GESTAO)
+  if (!ehUuid(id)) throw erro(404, MSG_OCORRENCIA_NAO_ENCONTRADA)
+  const o = await buscarOcorrencia(ctx.db, ctx.membro.tenantId, id)
+  const [vista] = o ? await ocorrenciasParaGestao(ctx, [o]) : []
+  if (!vista) throw erro(404, MSG_OCORRENCIA_NAO_ENCONTRADA)
+  return vista
+}
+
+/**
+ * Marca visto, uma vez: quem viu primeiro e quando é a data em que a imobiliária soube do problema, e é o que a
+ * saída mostra. O segundo clique (outra aba, outra pessoa) devolve o relato como está, sem erro, e não troca a
+ * prova; por isso o evento e a auditoria só saem quando a gravação aconteceu.
+ */
+export async function marcarOcorrenciaVistaDaSessao(ctx: CtxVistorias, id: string): Promise<OcorrenciaDaGestao> {
+  const antes = await carregarOcorrenciaDaSessao(ctx, id)
+  if (antes.vistoEm) return antes
+  if ((await marcarOcorrenciaVista(ctx.db, ctx.membro.tenantId, id, ctx.membro.id)) === 'ok') {
+    try {
+      await registrarEvento(ctx.db, ctx.membro.tenantId, { vistoriaId: null, locacaoId: antes.locacaoId, tipo: 'ocorrencia_vista', ator: atorEvento(ctx), dados: { ocorrenciaId: id } })
+    } catch (e) {
+      logError('gestao.ocorrencia.evento', { ocorrenciaId: id, erro: errMessage(e) })
+    }
+    await auditar(ctx, 'Marcou como visto o problema relatado pelo inquilino', antes.locacaoId)
+  }
+  return carregarOcorrenciaDaSessao(ctx, id)
 }

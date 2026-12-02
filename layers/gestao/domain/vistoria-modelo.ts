@@ -209,9 +209,19 @@ export interface LinhaDaComparacao {
  * vigente; o da saída é o laudo dela. O removido entra no ambiente de onde saiu (`compararLaudos`), porque a
  * leitura por item («Na entrada: …») não tem onde mostrá-lo.
  */
-export function linhasDaComparacao(entrada: LaudoVigente, saida: LaudoVistoria): {
+/**
+ * Os problemas relatados durante a locação vêm numa lista à parte, do mais antigo ao mais novo: são da locação e
+ * não de um item, e misturados viram «mudou» de algum item e entram na conta do resumo, que é a pergunta da
+ * caução. Ficam como referência (spec, «Saída»): a goteira relatada em março explica a mancha da saída.
+ */
+export function linhasDaComparacao<O extends { criadaEm: string }>(
+  entrada: LaudoVigente,
+  saida: LaudoVistoria,
+  ocorrencias: readonly O[] = [],
+): {
   ambientes: { ambiente: string; itens: LinhaDaComparacao[] }[]
   resumo: Record<DiferencaItem['tipo'], number>
+  ocorrencias: O[]
 } {
   const semNome = (i: ItemVigente) => linhaDoItem(i).slice(i.nome.length + 3).replace(/^\. /, '')
   const resumo = { igual: 0, mudou: 0, novo: 0, removido: 0 }
@@ -228,7 +238,7 @@ export function linhasDaComparacao(entrada: LaudoVigente, saida: LaudoVistoria):
       }
     }),
   }))
-  return { ambientes, resumo }
+  return { ambientes, resumo, ocorrencias: [...ocorrencias].sort((a, b) => a.criadaEm.localeCompare(b.criadaEm)) }
 }
 
 /** O resumo da comparação numa frase, igual na gestão e no portal. */

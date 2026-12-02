@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import type { MidiaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
+import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
+import type { MidiaVistoria, OcorrenciaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { eventosDoCiclo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
 import { laudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
@@ -13,11 +14,15 @@ import {
 } from '~~/server/mappers/portal-vistoria.mapper'
 import {
   buscarMidia,
+  buscarOcorrencia,
   buscarVistoria,
   confirmarMidia as confirmarNoBanco,
   gravarVistoria,
+  inserirOcorrencia,
   listarEventos,
   listarMidias,
+  listarMidiasDasOcorrencias,
+  listarOcorrencias,
   listarVistorias,
   registrarEvento,
   upsertMidiaPendente,
@@ -40,7 +45,11 @@ import {
   MAX_FOTOS_POR_ITEM,
   MAX_RESERVAS_POR_ITEM,
   MAX_RESERVAS_POR_VISTORIA,
+  OCORRENCIA_FOTOS_MAX,
+  OCORRENCIA_RESERVAS_MAX,
+  OCORRENCIAS_POR_DIA,
   type MidiaVistoriaPortal,
+  type OcorrenciaPortal,
   type PapelVistoriaPortal,
   type ResumoVistoriaPortal,
   type VistoriaPortal,
@@ -269,18 +278,25 @@ export async function contestarVistoria(ctx: CtxPortal, locacaoId: string, visto
 const provaDoInquilino = (ctx: CtxPortal, m: MidiaVistoria, vistoriaId: string) =>
   m.vistoriaId === vistoriaId && m.alvoTipo === 'contestacao' && m.enviadoPor.tipo === 'portal_user' && m.enviadoPor.id === ctx.portalUserId
 
-const pedidoSchema = z
-  .object({
-    id: z.string().uuid('Identificador da mídia inválido.'),
-    // Só contestação: o laudo (item, adendo) é da imobiliária, e o problema relatado (ocorrência) é da locação.
+/** O arquivo, sem o alvo: o da contestação vem no corpo (o item), o do problema relatado vem da rota. */
+const arquivoSchema = z.object({
+  id: z.string().uuid('Identificador da mídia inválido.'),
+  tipo: z.enum(['foto', 'video']),
+  mime: z.enum(Object.keys(MIMES) as [MimeDeMidia, ...MimeDeMidia[]], { message: 'Formato não aceito. Use JPG, WEBP, MP4 ou MOV.' }),
+  tamanho: z.number().int().positive().max(TAMANHO_MAX_MIDIA, 'Arquivo acima de 50 MB.'),
+  capturadaEm: z.string().datetime({ offset: true }).nullish(),
+})
+const formatoBate = (p: { mime: MimeDeMidia; tipo: 'foto' | 'video' }) => MIMES[p.mime].tipo === p.tipo
+const MSG_FORMATO = { message: 'O formato não corresponde ao tipo da mídia.' }
+
+const pedidoSchema = arquivoSchema
+  .extend({
+    // Só contestação por esta rota: o laudo (item, adendo) é da imobiliária, e a foto do problema relatado
+    // (ocorrência) tem rota própria, em que o alvo sai da URL e não do corpo (`iniciarMidiaOcorrencia`).
     alvoTipo: z.literal('contestacao', { message: 'Tipo de alvo não aceito.' }),
     alvoId: z.string().min(1).max(64),
-    tipo: z.enum(['foto', 'video']),
-    mime: z.enum(Object.keys(MIMES) as [MimeDeMidia, ...MimeDeMidia[]], { message: 'Formato não aceito. Use JPG, WEBP, MP4 ou MOV.' }),
-    tamanho: z.number().int().positive().max(TAMANHO_MAX_MIDIA, 'Arquivo acima de 50 MB.'),
-    capturadaEm: z.string().datetime({ offset: true }).nullish(),
   })
-  .refine((p) => MIMES[p.mime].tipo === p.tipo, { message: 'O formato não corresponde ao tipo da mídia.' })
+  .refine(formatoBate, MSG_FORMATO)
 
 /**
  * O mesmo id só vale para o mesmo envio (como no gestão): reaproveitar o id de outro remetente ou alvo é 409, e
@@ -388,4 +404,166 @@ export async function urlDaMidiaPortal(
     throw recusa('Não foi possível abrir a foto. Tente de novo.', 502)
   }
   return { url: data.signedUrl, expiraEmSegundos: URL_LEITURA_SEGUNDOS }
+}
+
+// ---- Problema relatado (ocorrência) ------------------------------------------
+
+/**
+ * A goteira: registro do inquilino, ligado à locação e não a uma vistoria (spec 2026-12-02, «Problema
+ * relatado»). Só o inquilino registra e lê, e cada um lê só os seus: a foto é de dentro de casa habitada, e o
+ * co-inquilino que divide o contrato não é quem a enviou. O proprietário e o fiador recebem o 404 de locação
+ * inexistente, pelo vínculo `inquilino` que cada entrada exige por conta própria (como no aceite).
+ *
+ * Registro e não chamado (decisão da spec): não há estado além de «visto», nem resposta. O chamado de
+ * manutenção é o fluxo de Solicitações.
+ */
+
+const MSG_TEXTO_OCORRENCIA = 'Descreva o problema.'
+const ocorrenciaSchema = z.object({
+  texto: z.string({ message: MSG_TEXTO_OCORRENCIA }).trim().min(1, MSG_TEXTO_OCORRENCIA).max(4000, 'Texto acima de 4000 caracteres.'),
+})
+
+function ocorrenciaParaPortal(o: OcorrenciaVistoria, midias: MidiaVistoria[]): OcorrenciaPortal {
+  return {
+    id: o.id,
+    texto: o.texto,
+    criadaEm: o.criadaEm,
+    vistaEm: o.vistoEm,
+    fotos: midias.filter((m) => m.confirmada && m.alvoId === o.id && m.enviadoPor.tipo === 'portal_user' && m.enviadoPor.id === o.portalUserId).length,
+  }
+}
+
+/** Os relatos de quem pergunta, do mais novo ao mais antigo. */
+export async function listarOcorrenciasPortal(ctx: CtxPortal, locacaoId: string): Promise<OcorrenciaPortal[]> {
+  const { vinculo } = await exigirVinculo(ctx, locacaoId, 'inquilino')
+  await exigirModulo(ctx)
+  const t = ctx.tenant.id
+  const minhas = (await listarOcorrencias(ctx.db, t, { locacaoId: vinculo.locacaoId })).filter((o) => o.portalUserId === ctx.portalUserId)
+  const midias = await listarMidiasDasOcorrencias(ctx.db, t, minhas.map((o) => o.id))
+  return minhas.map((o) => ocorrenciaParaPortal(o, midias))
+}
+
+/**
+ * Registra o relato e avisa a imobiliária. As fotos vêm depois, uma a uma, pelo id do relato: o relato existe
+ * antes da primeira foto, e a foto que falhar não leva o texto junto (a pessoa tenta a foto de novo).
+ *
+ * O evento `ocorrencia_registrada` é só a data e o autor, sem o texto (que mora no relato): a falha dele vai ao
+ * log e não ao inquilino, porque o relato JÁ foi gravado e um erro faria a tela reenviar e duplicar.
+ * O aviso leva imóvel e locação lidos pelo vínculo, nunca do corpo, e nunca o texto (o e-mail da imobiliária
+ * costuma ser caixa de vários).
+ */
+export async function registrarOcorrencia(ctx: CtxPortal, locacaoId: string, corpo: unknown): Promise<OcorrenciaPortal> {
+  const { vinculo, item } = await exigirVinculo(ctx, locacaoId, 'inquilino')
+  await exigirModulo(ctx)
+  // Encerrada ainda entra no portal por 90 dias (documentos, boletos), mas o imóvel já foi devolvido: o que
+  // aparecer depois é assunto da vistoria de saída, e um relato aqui ficaria sem ninguém para olhar.
+  if (locacaoFinal(item.locacao.status) || item.locacao.arquivado) throw recusa('Esta locação está encerrada. Fale com a imobiliária.', 409)
+  const lido = ocorrenciaSchema.safeParse(corpo)
+  if (!lido.success) throw recusa(lido.error.issues[0]?.message ?? 'Dados inválidos.')
+  const t = ctx.tenant.id
+  const desde = new Date(Date.now() - 24 * 3600_000).toISOString()
+  const hoje = (await listarOcorrencias(ctx.db, t, { locacaoId: vinculo.locacaoId })).filter((o) => o.portalUserId === ctx.portalUserId && o.criadaEm >= desde)
+  if (hoje.length >= OCORRENCIAS_POR_DIA) {
+    throw recusa(`Você já registrou ${OCORRENCIAS_POR_DIA} problemas nas últimas 24 horas. Se for urgente, fale com a imobiliária.`, 429)
+  }
+  const o = await inserirOcorrencia(ctx.db, t, { locacaoId: vinculo.locacaoId, texto: lido.data.texto, portalUserId: ctx.portalUserId })
+  try {
+    await registrarEvento(ctx.db, t, { vistoriaId: null, locacaoId: o.locacaoId, tipo: 'ocorrencia_registrada', ator: atorEvento(ctx), dados: { ocorrenciaId: o.id } })
+  } catch (e) {
+    logError('portal.ocorrencia.evento', { tenantId: t, ocorrenciaId: o.id, motivo: errMessage(e) })
+  }
+  await avisarImobiliaria(ctx.tenant, { tipo: 'ocorrencia', locacaoId: item.locacao.id, imovel: item.locacao.imovel })
+  return ocorrenciaParaPortal(o, [])
+}
+
+/**
+ * O relato DESTE inquilino nesta locação, ainda não visto. Visto, a imobiliária já olhou o que havia: a foto
+ * que chegasse depois ficaria num relato que ninguém reabre, e o caminho é um relato novo.
+ */
+async function ocorrenciaDoInquilino(ctx: CtxPortal, locacaoId: string, ocorrenciaId: string): Promise<OcorrenciaVistoria> {
+  await exigirModulo(ctx)
+  const o = await buscarOcorrencia(ctx.db, ctx.tenant.id, ocorrenciaId)
+  if (!o || o.locacaoId !== locacaoId || o.portalUserId !== ctx.portalUserId) throw naoEncontrada()
+  if (o.vistoEm) throw recusa('A imobiliária já viu este problema. Para mandar outra foto, registre um problema novo.', 409)
+  return o
+}
+
+const fotoDoRelato = (ctx: CtxPortal, m: MidiaVistoria, ocorrenciaId: string) =>
+  m.vistoriaId === null && m.alvoTipo === 'ocorrencia' && m.alvoId === ocorrenciaId && m.enviadoPor.tipo === 'portal_user' && m.enviadoPor.id === ctx.portalUserId
+
+const arquivoDoRelatoSchema = arquivoSchema.refine(formatoBate, MSG_FORMATO)
+const caminhoDoRelato = (tenantId: string, ocorrenciaId: string) => `${tenantId}/ocorrencias/${ocorrenciaId}/`
+
+/**
+ * Reserva e URL de upload da foto do relato. O alvo (`ocorrencia`, o id do relato) e o caminho saem da rota e
+ * do servidor: o corpo só descreve o arquivo, e um `alvoTipo` ou `vistoriaId` nele é ignorado. Caminho sob
+ * `<tenant>/ocorrencias/<relato>/`, que é o prefixo que o expurgo da locação apaga.
+ */
+export async function iniciarMidiaOcorrencia(ctx: CtxPortal, locacaoId: string, ocorrenciaId: string, corpo: unknown): Promise<InicioDeMidia> {
+  const { vinculo } = await exigirVinculo(ctx, locacaoId, 'inquilino')
+  if (!ehUuid(ocorrenciaId)) throw naoEncontrada()
+  const o = await ocorrenciaDoInquilino(ctx, vinculo.locacaoId, ocorrenciaId)
+  const lido = arquivoDoRelatoSchema.safeParse(corpo)
+  if (!lido.success) throw recusa(lido.error.issues[0]?.message ?? 'Dados inválidos.')
+  const p = lido.data
+  const t = ctx.tenant.id
+  const mesmoEnvio = (m: MidiaVistoria) => {
+    if (!fotoDoRelato(ctx, m, o.id) || m.tipo !== p.tipo || m.mime !== p.mime) throw recusa('Este identificador de mídia já foi usado em outro envio.', 409)
+  }
+
+  const anterior = await buscarMidia(ctx.db, t, p.id)
+  if (anterior) {
+    mesmoEnvio(anterior)
+    if (anterior.confirmada) return { jaConfirmada: true }
+  }
+  const caminho = `${caminhoDoRelato(t, o.id)}${p.id}.${MIMES[p.mime].ext}`
+  if (!anterior) {
+    const doRelato = (await listarMidiasDasOcorrencias(ctx.db, t, [o.id])).filter((m) => fotoDoRelato(ctx, m, o.id))
+    if (doRelato.filter((m) => m.confirmada).length >= OCORRENCIA_FOTOS_MAX) throw recusa(`Até ${OCORRENCIA_FOTOS_MAX} fotos por problema.`)
+    if (doRelato.length >= OCORRENCIA_RESERVAS_MAX) throw recusa('Limite de envios atingido neste problema. Se precisar de mais, fale com a imobiliária.')
+    const reserva = await upsertMidiaPendente(ctx.db, t, {
+      id: p.id,
+      vistoriaId: null,
+      locacaoId: o.locacaoId,
+      alvoTipo: 'ocorrencia',
+      alvoId: o.id,
+      tipo: p.tipo,
+      storagePath: caminho,
+      mime: p.mime,
+      tamanho: p.tamanho,
+      capturadaEm: capturaPlausivel(p.capturadaEm),
+      enviadoPor: { tipo: 'portal_user', id: ctx.portalUserId },
+    })
+    if (reserva === 'existente') {
+      const outra = await buscarMidia(ctx.db, t, p.id)
+      if (!outra) throw recusa('Não foi possível reservar a foto. Tente de novo.', 409)
+      mesmoEnvio(outra)
+      if (outra.confirmada) return { jaConfirmada: true }
+    }
+  }
+  const { data, error } = await ctx.db.storage.from(BUCKET_GESTAO_VISTORIAS).createSignedUploadUrl(caminho)
+  if (error || !data) {
+    logError('portal.ocorrencia.midia.upload_url', { tenantId: t, ocorrenciaId: o.id, midiaId: p.id, motivo: errMessage(error) })
+    throw recusa('Não foi possível preparar o envio. Tente de novo.', 502)
+  }
+  return { jaConfirmada: false, uploadUrl: data.signedUrl, token: data.token }
+}
+
+/** Confere os bytes e confirma. O teto vale de novo aqui: as reservas (o dobro) não podem virar o dobro de fotos. */
+export async function confirmarMidiaOcorrencia(ctx: CtxPortal, locacaoId: string, ocorrenciaId: string, midiaId: string): Promise<{ id: string; fotos: number }> {
+  const { vinculo } = await exigirVinculo(ctx, locacaoId, 'inquilino')
+  if (!ehUuid(ocorrenciaId) || !ehUuid(midiaId)) throw naoEncontrada()
+  const o = await ocorrenciaDoInquilino(ctx, vinculo.locacaoId, ocorrenciaId)
+  const t = ctx.tenant.id
+  const m = await buscarMidia(ctx.db, t, midiaId)
+  if (!m || !fotoDoRelato(ctx, m, o.id)) throw naoEncontrada()
+  const contar = async () => (await listarMidiasDasOcorrencias(ctx.db, t, [o.id])).filter((x) => fotoDoRelato(ctx, x, o.id) && x.confirmada).length
+  if (m.confirmada) return { id: m.id, fotos: await contar() }
+  if ((await contar()) >= OCORRENCIA_FOTOS_MAX) throw recusa(`Até ${OCORRENCIA_FOTOS_MAX} fotos por problema.`)
+  // O caminho veio do banco; o prefixo é conferido porque decide de qual tenant é o objeto aberto (e apagado).
+  if (!m.storagePath.startsWith(caminhoDoRelato(t, o.id))) throw naoEncontrada()
+  const { sha256, tamanho } = await conferirObjeto(ctx.db, m)
+  const confirmada = (await confirmarNoBanco(ctx.db, t, midiaId, sha256, tamanho)) ?? (await buscarMidia(ctx.db, t, midiaId))
+  if (!confirmada?.confirmada) throw recusa('Não foi possível confirmar a foto. Tente de novo.', 409)
+  return { id: confirmada.id, fotos: await contar() }
 }

@@ -273,7 +273,7 @@ export function toOcorrencia(row: GestaoVistoriaOcorrenciaRow): OcorrenciaVistor
     texto: row.texto,
     portalUserId: row.portal_user_id,
     criadaEm: row.criado_em,
-    vistoPor: row.visto_por_member,
-    vistoEm: row.visto_em,
+    vistoPor: row.visto_por_member ?? null,
+    vistoEm: row.visto_em ?? null,
   }
 }

@@ -13,7 +13,7 @@ import {
   upsertMidiaPendente,
 } from '~~/server/repositories/gestao-vistoria.repository'
 import { escopo } from '~~/server/utils/gestao-locacao-servico'
-import { carregarVistoriaDaSessao, gereVistorias, type CtxVistorias } from '~~/server/utils/gestao-vistorias'
+import { carregarOcorrenciaDaSessao, carregarVistoriaDaSessao, gereVistorias, type CtxVistorias } from '~~/server/utils/gestao-vistorias'
 import { errMessage, logError } from '~~/server/utils/log'
 
 /**
@@ -303,6 +303,27 @@ export async function urlDaMidia(ctx: CtxVistorias, vistoriaId: string, midiaId:
   if (error || !data) {
     logError('gestao.vistoria.midia.url', { tenantId: ctx.membro.tenantId, vistoriaId, midiaId, motivo: errMessage(error) })
     throw recusa('Não foi possível abrir a mídia. Tente de novo.', 502)
+  }
+  return { url: data.signedUrl, expiraEmSegundos: URL_LEITURA_SEGUNDOS }
+}
+
+/**
+ * URL de 60 s de uma foto do problema relatado. O relato precisa ser visível à sessão (gestão e escopo, por
+ * `carregarOcorrenciaDaSessao`), e a foto precisa estar NA LISTA dele, que já recorta confirmada, do autor e
+ * de alvo `ocorrencia`: a URL e a lista não podem discordar. Vistoriador e quem não gere: 404, não 403, para
+ * a rota não confirmar que o relato existe.
+ */
+export async function urlDaMidiaOcorrencia(ctx: CtxVistorias, ocorrenciaId: string, midiaId: string): Promise<{ url: string; expiraEmSegundos: number }> {
+  const t = ctx.membro.tenantId
+  if (!gereVistorias(ctx)) throw naoEncontrada()
+  const o = await carregarOcorrenciaDaSessao(ctx, ocorrenciaId)
+  const m = o.midias.some((x) => x.id === midiaId) ? await buscarMidia(ctx.db, t, midiaId) : null
+  // O prefixo vem do banco e decide de qual tenant é o objeto assinado: conferido mesmo com a linha certa.
+  if (!m || !m.storagePath.startsWith(`${t}/ocorrencias/${o.id}/`)) throw naoEncontrada()
+  const { data, error } = await ctx.db.storage.from(BUCKET_GESTAO_VISTORIAS).createSignedUrl(m.storagePath, URL_LEITURA_SEGUNDOS)
+  if (error || !data) {
+    logError('gestao.ocorrencia.midia.url', { tenantId: t, ocorrenciaId: o.id, midiaId, motivo: errMessage(error) })
+    throw recusa('Não foi possível abrir a foto. Tente de novo.', 502)
   }
   return { url: data.signedUrl, expiraEmSegundos: URL_LEITURA_SEGUNDOS }
 }

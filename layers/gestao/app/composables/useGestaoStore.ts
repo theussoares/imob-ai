@@ -34,7 +34,7 @@ import type { ImoveisRepository } from '../services/ImoveisRepository'
 import { MockGestaoRepository, type VistoriaDemo } from '../services/MockGestaoRepository'
 import type { FiltroVistorias, NovaVistoria } from '../services/GestaoRepository'
 import type { LaudoVistoria } from '../../domain/types'
-import type { AcaoNaTela } from '../../domain/vistoria-respostas'
+import type { AcaoNaTela, FiltroOcorrencias, OcorrenciaDaGestao } from '../../domain/vistoria-respostas'
 import { MockImoveisRepository } from '../services/MockImoveisRepository'
 
 // v5: o imóvel ganhou os campos do catálogo (preço, bairro, fotos, corretor vendedor…); o v4 guardado
@@ -149,6 +149,10 @@ export function useGestaoStore() {
     }
   })
 
+  // Só em memória (sem localStorage): o relato do demo é semeado de novo a cada recarga, e marcar como visto não
+  // precisa sobreviver a ela para demonstrar a fila.
+  const ocorrenciasDemo = useState<OcorrenciaDaGestao[]>('gestao:ocorrencias-demo', () => [])
+
   const api = http ? useGestaoApi() : null
   const repo: GestaoRepository = api
     ? new HttpGestaoRepository(api, { ler: (k) => versoes.value[k], gravar: (k, v) => void (versoes.value[k] = v) }, () => sessao.value?.perfil ?? null)
@@ -173,6 +177,7 @@ export function useGestaoStore() {
             return true
           },
         },
+        ocorrencias: { ler: () => ocorrenciasDemo.value, gravar: (l) => ((ocorrenciasDemo.value = l), true) },
         online: () => navigator.onLine,
         // A «conta ativada» do demo é o acesso liberado ao locatário na locação (o demo não tem login de cliente).
         inquilinoComAcesso: (id) => (vinculosDemo.value[id] ?? []).some((v) => v.pessoaRef === 'locatario'),
@@ -576,6 +581,9 @@ export function useGestaoStore() {
     // Só a fila do aparelho chama estes dois (`useFilaVistoria`): a tela grava no IndexedDB, nunca direto.
     enviarMidia: (m: MidiaLocal) => repo.enviarMidiaVistoria(m),
     sincronizarLaudo: (id: string, laudo: LaudoVistoria, versao: number) => repo.sincronizarLaudo(id, laudo, versao),
+    ocorrencias: (filtro?: FiltroOcorrencias) => repo.listarOcorrencias(filtro),
+    marcarVisto: (id: string) => repo.marcarOcorrenciaVista(id),
+    urlMidiaOcorrencia: (id: string, midiaId: string) => repo.urlMidiaOcorrencia(id, midiaId),
   }
 
   async function acessosPortal(locacaoId: string): Promise<({ ok: true; acessos: AcessoPortal[] }) | Falha> {

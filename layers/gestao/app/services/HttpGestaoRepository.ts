@@ -11,7 +11,7 @@ import { type ClienteGestao, ErroGestao, paraFalha, traduzirErro } from './clien
 import { ehMotivoRecusa, type Resposta as RespostaFila } from '../../domain/fila-vistoria'
 import type { LaudoVistoria } from '../../domain/types'
 import type { MidiaLocal } from './filaVistoriaIdb'
-import type { AcaoNaTela, MidiaDaVistoria, ResumoVistoria, VistoriaDaSessao, Vistoriador } from '../../domain/vistoria-respostas'
+import type { AcaoNaTela, FiltroOcorrencias, MidiaDaVistoria, OcorrenciaDaGestao, ResumoVistoria, VistoriaDaSessao, Vistoriador } from '../../domain/vistoria-respostas'
 import type { ArquivoGestao, DadosGestao, EscopoCarga, FiltroVistorias, GestaoRepository, Mudanca, NovaVistoria, Resultado, TipoAlvo } from './GestaoRepository'
 import { subirParaUrlAssinada, type Subir } from '~~/shared/utils/upload-assinado'
 
@@ -432,5 +432,23 @@ export class HttpGestaoRepository implements GestaoRepository {
 
   urlMidiaVistoria(id: string, midiaId: string) {
     return this.tentarVistoria(async () => ({ url: (await this.api.get<{ url: string }>(this.rotaVistoria(id, `/midias/${encodeURIComponent(midiaId)}`))).url }))
+  }
+
+  private rotaOcorrencia(id: string, resto = '') {
+    return `/api/gestao/vistorias/ocorrencias/${encodeURIComponent(id)}${resto}`
+  }
+
+  listarOcorrencias(filtro: FiltroOcorrencias = {}) {
+    // `naoVistas: false` iria na query como «false», que o servidor ignora; omitir é o mesmo e não engana quem lê o log.
+    const q = { ...(filtro.locacaoId && { locacaoId: filtro.locacaoId }), ...(filtro.naoVistas && { naoVistas: '1' }) }
+    return this.tentarVistoria(async () => ({ ocorrencias: await this.api.get<OcorrenciaDaGestao[]>('/api/gestao/vistorias/ocorrencias', q) }))
+  }
+
+  marcarOcorrenciaVista(id: string) {
+    return this.tentarVistoria(async () => ({ ocorrencia: await this.api.post<OcorrenciaDaGestao>(this.rotaOcorrencia(id, '/visto')) }))
+  }
+
+  urlMidiaOcorrencia(id: string, midiaId: string) {
+    return this.tentarVistoria(async () => ({ url: (await this.api.get<{ url: string }>(this.rotaOcorrencia(id, `/midias/${encodeURIComponent(midiaId)}`))).url }))
   }
 }

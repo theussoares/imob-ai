@@ -187,6 +187,10 @@ describe('privacidade: o que a política afirma continua verdade', () => {
       // assinada, sem passar por aqui). O aceite não lê corpo: é o evento `aceita`, descrito no mesmo trecho.
       'server/api/portal/locacoes/[id]/vistorias/[vistoriaId]/contestar.post.ts': 'Se você contestar, guardamos o texto',
       'server/api/portal/locacoes/[id]/vistorias/[vistoriaId]/midias.post.ts': 'e as fotos que anexar',
+      // O relato de problema (a goteira): o texto primeiro, depois a reserva de cada foto. A confirmação da
+      // foto não lê corpo, como a da contestação.
+      'server/api/portal/locacoes/[id]/ocorrencias.post.ts': 'Se você relatar um problema no imóvel, guardamos o texto',
+      'server/api/portal/locacoes/[id]/ocorrencias/[ocorrenciaId]/midias.post.ts': 'e as fotos do problema',
     }
     const recebem = arquivos('server/api/portal')
       .filter((f) => /\b(readBody|readValidatedBody|readMultipartFormData|readRawBody)\s*[<(]/.test(semComentarios(ler(f))))

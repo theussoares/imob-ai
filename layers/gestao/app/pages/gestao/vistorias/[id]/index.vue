@@ -381,7 +381,7 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
         </div>
       </section>
 
-      <GestaoComparacaoVistoria v-if="vistoria.tipo === 'saida' && vistoria.entradaVigente" :entrada="vistoria.entradaVigente" :saida="laudoNaTela" :entrada-id="gestao?.entradaId" />
+      <GestaoComparacaoVistoria v-if="vistoria.tipo === 'saida' && vistoria.entradaVigente" :entrada="vistoria.entradaVigente" :saida="laudoNaTela" :entrada-id="gestao?.entradaId" :ocorrencias="gestao?.ocorrencias" />
 
       <GestaoLaudoEditor :model-value="laudoNaTela" :editavel="vistoria.podeEditar" :entrada="vistoria.entradaVigente" :contagem-midias="contagem" @update:model-value="atualizarLaudo" />
 

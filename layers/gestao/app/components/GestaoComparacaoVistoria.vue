@@ -2,6 +2,7 @@
 import type { LaudoVistoria } from '../../domain/types'
 import type { LaudoVigente } from '../../domain/vistoria-laudo'
 import { linhasDaComparacao, resumoDaComparacao } from '../../domain/vistoria-modelo'
+import type { OcorrenciaDaGestao } from '../../domain/vistoria-respostas'
 
 /**
  * Entrada × saída lado a lado, por item. O editor já mostra «Na entrada: …» debaixo de cada item da saída; o
@@ -11,10 +12,10 @@ import { linhasDaComparacao, resumoDaComparacao } from '../../domain/vistoria-mo
  * Abre só com as diferenças: numa saída de quarenta itens iguais, a lista inteira esconderia os três que
  * importam. «Mostrar os iguais» existe porque o item igual também é prova (o inquilino devolveu como recebeu).
  */
-const props = defineProps<{ entrada: LaudoVigente; saida: LaudoVistoria; entradaId?: string | null }>()
+const props = defineProps<{ entrada: LaudoVigente; saida: LaudoVistoria; entradaId?: string | null; ocorrencias?: OcorrenciaDaGestao[] }>()
 
 const todos = ref(false)
-const comparacao = computed(() => linhasDaComparacao(props.entrada, props.saida))
+const comparacao = computed(() => linhasDaComparacao(props.entrada, props.saida, props.ocorrencias ?? []))
 const grupos = computed(() =>
   comparacao.value.ambientes
     .map((g) => ({ ...g, itens: todos.value ? g.itens : g.itens.filter((i) => i.tipo !== 'igual') }))
@@ -65,6 +66,16 @@ const COR = {
           <span>{{ i.saida || '—' }}</span>
         </div>
       </article>
+    </div>
+
+    <!--
+      O relato do inquilino fica numa lista à parte, e não colado ao item: ele é texto livre («goteira no
+      banheiro»), e casar com o item do laudo seria adivinhação. É a prova de que o dano foi avisado durante a
+      locação, o que pesa na conversa sobre a caução.
+    -->
+    <div v-if="comparacao.ocorrencias.length" class="[display:grid] gap-2" data-testid="comparacao-ocorrencias">
+      <h3 class="m-0 font-bold">Problemas relatados pelo inquilino durante a locação</h3>
+      <GestaoOcorrenciaCard v-for="o in comparacao.ocorrencias" :key="o.id" :ocorrencia="o" />
     </div>
   </section>
 </template>

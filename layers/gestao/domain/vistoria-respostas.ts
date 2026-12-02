@@ -45,6 +45,34 @@ export type VistoriaDaGestao = Omit<VistoriaDoVistoriador, 'motivoDevolucao'> & 
   entradaId: string | null
   /** A nova vistoria vinculada que refaz esta, enquanto não foi substituída. */
   vinculadaId: string | null
+  /**
+   * Só na saída: os problemas relatados durante a locação, do mais antigo ao mais novo, como referência da
+   * comparação. Ausente para o vistoriador, que recebe `VistoriaDoVistoriador` (o relato traz foto de dentro de
+   * casa e o nome de quem relatou).
+   */
+  ocorrencias?: OcorrenciaDaGestao[]
+}
+
+/**
+ * Problema relatado pelo inquilino, como a gestão o vê: a fila «Problemas não vistos», o selo da locação e a
+ * lista na saída. Fotos sem URL: cada uma é aberta sob demanda, como as do laudo.
+ */
+export interface OcorrenciaDaGestao {
+  id: string
+  locacaoId: string
+  imovel: { endereco: string }
+  texto: string
+  /** Nome do cliente da Área do Cliente; `null` se o cadastro dele já foi apagado. */
+  autorNome: string | null
+  criadaEm: string
+  vistoEm: string | null
+  vistoPorNome: string | null
+  midias: { id: string; tipo: MidiaVistoria['tipo']; capturadaEm: string | null }[]
+}
+
+export interface FiltroOcorrencias {
+  locacaoId?: string
+  naoVistas?: boolean
 }
 
 export type VistoriaDaSessao = VistoriaDoVistoriador | VistoriaDaGestao

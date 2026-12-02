@@ -5,7 +5,7 @@ import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
 import type { CategoriaDocumento, Corretor, Documento, EstadoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, Processo, TipoVistoria } from '../../domain/types'
 import type { Resposta as RespostaFila } from '../../domain/fila-vistoria'
 import type { MidiaLocal } from './filaVistoriaIdb'
-import type { AcaoNaTela, MidiaDaVistoria, ResumoVistoria, VistoriaDaSessao, Vistoriador } from '../../domain/vistoria-respostas'
+import type { AcaoNaTela, FiltroOcorrencias, MidiaDaVistoria, OcorrenciaDaGestao, ResumoVistoria, VistoriaDaSessao, Vistoriador } from '../../domain/vistoria-respostas'
 import type { Falha } from './clienteGestao'
 
 export type { Falha } from './clienteGestao'
@@ -98,6 +98,13 @@ export interface GestaoRepository {
    */
   enviarMidiaVistoria(m: MidiaLocal): Promise<RespostaFila>
   sincronizarLaudo(id: string, laudo: LaudoVistoria, versao: number): Promise<RespostaFila>
+
+  // Problema relatado pelo inquilino (a goteira). Só a gestão lê: o vistoriador recebe 403 do servidor.
+  listarOcorrencias(filtro?: FiltroOcorrencias): Promise<Resultado<{ ocorrencias: OcorrenciaDaGestao[] }>>
+  /** Idempotente: marcado uma vez, o segundo pedido devolve quem viu primeiro. */
+  marcarOcorrenciaVista(id: string): Promise<Resultado<{ ocorrencia: OcorrenciaDaGestao }>>
+  /** `http`: URL assinada de 60 s. `mock`: sem URL (o demo não guarda arquivo). */
+  urlMidiaOcorrencia(id: string, midiaId: string): Promise<Resultado<{ url: string | null }>>
 }
 
 export interface FiltroVistorias {

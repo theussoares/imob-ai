@@ -280,6 +280,24 @@ export async function listarMidias(db: SupabaseClient, tenantId: string, vistori
   return ((data ?? []) as GestaoVistoriaMidiaRow[]).map(toMidia)
 }
 
+/**
+ * Mídias dos problemas relatados: não têm vistoria (`vistoria_id` nulo), então `listarMidias` não as acha. O
+ * filtro por `alvo_tipo` é o que impede um `alvo_id` de item de laudo com o mesmo texto de entrar aqui.
+ */
+export async function listarMidiasDasOcorrencias(db: SupabaseClient, tenantId: string, ocorrenciaIds: string[]): Promise<MidiaVistoria[]> {
+  if (!ocorrenciaIds.length) return []
+  const { data, error } = await db
+    .from('gestao_vistoria_midias')
+    .select(COLUNAS_MIDIA)
+    .eq('tenant_id', tenantId)
+    .eq('alvo_tipo', 'ocorrencia')
+    .in('alvo_id', ocorrenciaIds)
+    .order('created_at', { ascending: true })
+    .limit(LIMITE_LISTA_MIDIAS)
+  if (error) falha(error, 'listar as fotos dos problemas relatados')
+  return ((data ?? []) as GestaoVistoriaMidiaRow[]).map(toMidia)
+}
+
 // ---- Ocorrências -------------------------------------------------------------
 
 export interface NovaOcorrencia {
@@ -297,6 +315,12 @@ export async function inserirOcorrencia(db: SupabaseClient, tenantId: string, o:
     .single()
   if (error || !data) falha(error, 'registrar o problema')
   return toOcorrencia(data as GestaoVistoriaOcorrenciaRow)
+}
+
+export async function buscarOcorrencia(db: SupabaseClient, tenantId: string, id: string): Promise<OcorrenciaVistoria | null> {
+  const { data, error } = await db.from('gestao_vistoria_ocorrencias').select(COLUNAS_OCORRENCIA).eq('tenant_id', tenantId).eq('id', id).maybeSingle()
+  if (error) falha(error, 'ler o problema relatado')
+  return data ? toOcorrencia(data as GestaoVistoriaOcorrenciaRow) : null
 }
 
 export async function listarOcorrencias(db: SupabaseClient, tenantId: string, filtro: { locacaoId?: string; naoVistas?: boolean }): Promise<OcorrenciaVistoria[]> {
