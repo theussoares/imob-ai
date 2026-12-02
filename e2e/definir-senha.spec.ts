@@ -42,7 +42,7 @@ test('o fiador define a senha e entra', async ({ page }) => {
   await page.locator('#confirma').fill(novaSenha)
   await page.getByRole('button', { name: /Definir senha e entrar/ }).click()
 
-  await expect(page.getByRole('heading', { name: 'Meus contratos' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: /^Olá/ })).toBeVisible()
 })
 
 test('a credencial some da barra de endereço', async ({ page }) => {

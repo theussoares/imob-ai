@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { service } from './supabase'
-import { DOCUMENTOS, type ChaveDoc } from './dados'
+import { DOCUMENTOS, LOCACAO_A, LOCACAO_B, locacaoA, locacaoB, type ChaveDoc } from './dados'
+import type { Locacao } from '../../layers/gestao/domain/types'
 
 export interface Conta {
   userId: string
@@ -13,8 +14,6 @@ export interface Cliente extends Conta {
 export interface Ambiente {
   slug: string
   tenantId: string
-  contratoId: string
-  membro: Conta
   inquilino: Cliente
   proprietario: Cliente
   fiador: Cliente
@@ -23,6 +22,15 @@ export interface Ambiente {
 
 /** Prefixo que a varredura procura. Mudar aqui sem mudar lá deixa lixo para sempre. */
 const PREFIXO = 'e2e-'
+
+/** Bucket dos arquivos do gestão (0061). O caminho começa pelo `tenant_id`, que é o que o portal confere antes de assinar. */
+const BUCKET = 'gestao-docs'
+/**
+ * Bucket do portal antigo (`portal_documents`). O ambiente não grava mais nele, mas uma execução antiga
+ * interrompida pode ter deixado arquivo ali sob o slug; a limpeza continua olhando, para a varredura não
+ * perder esses restos só porque o código mudou.
+ */
+const BUCKET_ANTIGO = 'portal-docs'
 
 /**
  * Senha de uso único, gerada pelo teste.
@@ -47,12 +55,18 @@ async function criarConta(email: string): Promise<Conta> {
 }
 
 /**
- * Cria o tenant descartável e tudo dentro dele.
+ * Cria o tenant descartável e tudo dentro dele: as duas flags, três clientes do portal, duas locações do
+ * gestão, os documentos com arquivo de verdade no bucket e os vínculos.
  *
  * O tenant é próprio, e não a `demo`, por dois motivos: a `demo` é o que se mostra
  * ao cliente, e um teardown que falhe deixaria lixo numa base de demonstração; e
  * o `tenant_id` isola pelo mesmo mecanismo que o produto já garante, que é a
  * invariante número 1 do repositório.
+ *
+ * Tudo é gravado direto pela service role, e não pelo «Liberar Área do Cliente» do `/gestao`: o login do
+ * gestão exige o segundo fator por e-mail, que um teste não recebe. A liberação em si (convite, e-mail já
+ * cadastrado, vínculo repetido) está coberta em `test/server/gestao-portal-acesso.test.ts`; aqui o que se
+ * mede é o portal servindo o que o vínculo permite.
  */
 export async function criarAmbiente(): Promise<Ambiente> {
   const sb = service()
@@ -67,44 +81,13 @@ export async function criarAmbiente(): Promise<Ambiente> {
   if (erroTenant || !tenant) throw new Error(`não criou o tenant: ${erroTenant?.message}`)
   const tenantId = tenant.id as string
 
-  // O portal precisa estar ligado, senão `requirePortalUser` devolve 403 antes
-  // de qualquer asserção de audiência.
-  const { error: erroFeature } = await sb
-    .from('tenant_features')
-    .insert({ tenant_id: tenantId, feature: 'portal', enabled: true })
-  if (erroFeature) throw new Error(`não ligou o portal: ${erroFeature.message}`)
-
-  // Membro do painel. O `role` é `owner` porque é quem pode tudo — o teste não
-  // está medindo a diferença entre owner e admin.
-  const membro = await criarConta(`membro-${runId}@e2e.invalid`)
-  const { error: erroMembro } = await sb
-    .from('tenant_members')
-    .insert({ tenant_id: tenantId, user_id: membro.userId, role: 'owner' })
-  if (erroMembro) {
-    // A conta do Auth já existe neste ponto, e nenhuma linha aponta para ela
-    // ainda — nem `tenant_members`, que acabou de falhar. `apagarAmbiente` só
-    // encontra conta órfã pelos `user_id` de `portal_users`/`tenant_members`;
-    // sem este cleanup ela ficaria para sempre, e nem a varredura por
-    // `tenants` a acharia, porque o tenant em si é apagado por quem chamar
-    // `apagarAmbiente` depois — a conta continuaria viva. É o segundo caminho
-    // de vazamento descrito no comentário de `apagarAmbiente`, fechado aqui em
-    // vez de só documentado.
-    await sb.auth.admin.deleteUser(membro.userId)
-    throw new Error(`não vinculou o membro: ${erroMembro.message}`)
-  }
-
-  const { data: contrato, error: erroContrato } = await sb
-    .from('contracts')
-    .insert({
-      tenant_id: tenantId,
-      code: `E2E-${runId}`,
-      address_label: 'Rua de Teste, 1 — Centro',
-      status: 'ativo',
-    })
-    .select('id')
-    .single()
-  if (erroContrato || !contrato) throw new Error(`não criou o contrato: ${erroContrato?.message}`)
-  const contratoId = contrato.id as string
+  // As duas: sem `portal`, `requirePortalUser` devolve 403 antes de qualquer
+  // asserção; sem `gestao`, a lista vem vazia de propósito (spec 2026-11-25).
+  const { error: erroFeature } = await sb.from('tenant_features').insert([
+    { tenant_id: tenantId, feature: 'portal', enabled: true },
+    { tenant_id: tenantId, feature: 'gestao', enabled: true },
+  ])
+  if (erroFeature) throw new Error(`não ligou as flags: ${erroFeature.message}`)
 
   async function criarCliente(papel: 'inquilino' | 'proprietario' | 'fiador'): Promise<Cliente> {
     const conta = await criarConta(`${papel}-${runId}@e2e.invalid`)
@@ -122,18 +105,12 @@ export async function criarAmbiente(): Promise<Ambiente> {
       .select('id')
       .single()
     if (error || !data) {
-      // Mesmo raciocínio do membro acima: a conta nasceu, mas ainda nenhuma
-      // linha em `portal_users` aponta para ela — sem apagar aqui, ela vaza
-      // sem que nada no banco saiba que ela existiu.
+      // A conta nasceu, mas ainda nenhuma linha em `portal_users` aponta para
+      // ela — sem apagar aqui, ela vaza sem que nada no banco saiba que ela
+      // existiu, e `apagarAmbiente` só acha contas pelos `user_id` do tenant.
       await sb.auth.admin.deleteUser(conta.userId)
       throw new Error(`não criou o cliente ${papel}: ${error?.message}`)
     }
-
-    const { error: erroParte } = await sb
-      .from('contract_parties')
-      .insert({ contract_id: contratoId, portal_user_id: data.id, role: papel })
-    if (erroParte) throw new Error(`não vinculou a parte ${papel}: ${erroParte.message}`)
-
     return { ...conta, portalUserId: data.id as string }
   }
 
@@ -141,28 +118,31 @@ export async function criarAmbiente(): Promise<Ambiente> {
   const proprietario = await criarCliente('proprietario')
   const fiador = await criarCliente('fiador')
 
-  // Os documentos, com um arquivo real no bucket para a URL assinada ter o que
-  // assinar. Um PDF mínimo basta: o teste mede quem pode baixar, não o conteúdo.
+  // Os documentos antes das locações: a cobrança da A aponta para o id do boleto. Um PDF mínimo basta — o
+  // teste mede quem pode baixar, não o conteúdo —, mas o arquivo precisa existir para a URL assinada.
   const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF')
   const documentos = {} as Record<ChaveDoc, string>
-
   for (const [chave, d] of Object.entries(DOCUMENTOS) as [ChaveDoc, (typeof DOCUMENTOS)[ChaveDoc]][]) {
-    const caminho = `${slug}/${contratoId}/${chave}.pdf`
-    const { error: erroUp } = await sb.storage
-      .from('portal-docs')
-      .upload(caminho, pdf, { contentType: 'application/pdf', upsert: true })
+    const caminho = `${tenantId}/e2e/${chave}.pdf`
+    const { error: erroUp } = await sb.storage.from(BUCKET).upload(caminho, pdf, { contentType: 'application/pdf', upsert: true })
     if (erroUp) throw new Error(`não subiu ${chave}: ${erroUp.message}`)
 
     const { data, error } = await sb
-      .from('portal_documents')
+      .from('gestao_documentos')
       .insert({
         tenant_id: tenantId,
-        contract_id: contratoId,
-        category: d.categoria,
-        title: d.titulo,
+        alvo_tipo: 'locacao',
+        alvo_id: d.locacao === 'A' ? LOCACAO_A : LOCACAO_B,
+        nome: d.nome,
+        categoria: d.categoria,
+        // `enviado`, e não `pendente`: o portal não entrega documento que ainda não teve arquivo confirmado.
+        estado: 'enviado',
+        tamanho: pdf.length,
+        versao: 1,
+        mime: 'application/pdf',
         storage_path: caminho,
-        audience: d.audiencia,
-        published_at: d.publicado ? new Date().toISOString() : null,
+        enviado_por: 'E2E',
+        visivel_cliente: d.visivel,
       })
       .select('id')
       .single()
@@ -170,13 +150,79 @@ export async function criarAmbiente(): Promise<Ambiente> {
     documentos[chave] = data.id as string
   }
 
-  return { slug, tenantId, contratoId, membro, inquilino, proprietario, fiador, documentos }
+  const a = locacaoA(
+    {
+      locatario: { nome: `Inquilino ${runId}`, cpf: '', email: inquilino.email },
+      locador: { nome: `Proprietário ${runId}`, cpf: '', email: proprietario.email },
+      fiador: { nome: `Fiador ${runId}`, cpf: '', email: fiador.email },
+    },
+    documentos.boleto,
+  )
+  for (const l of [a, locacaoB()]) await gravarLocacao(tenantId, l)
+
+  const { error: erroVinculo } = await sb.from('gestao_portal_vinculos').insert([
+    { tenant_id: tenantId, locacao_id: LOCACAO_A, papel: 'inquilino', pessoa_ref: 'locatario', portal_user_id: inquilino.portalUserId, criado_por: 'E2E' },
+    { tenant_id: tenantId, locacao_id: LOCACAO_A, papel: 'proprietario', pessoa_ref: 'locador', portal_user_id: proprietario.portalUserId, criado_por: 'E2E' },
+    { tenant_id: tenantId, locacao_id: LOCACAO_A, papel: 'fiador', pessoa_ref: 'fiador:0', portal_user_id: fiador.portalUserId, criado_por: 'E2E' },
+  ])
+  if (erroVinculo) throw new Error(`não gravou os vínculos: ${erroVinculo.message}`)
+
+  return { slug, tenantId, inquilino, proprietario, fiador, documentos }
+}
+
+/**
+ * Grava a locação na forma da linha de `gestao_locacoes` (0062). Não usa `toLocacaoRow` porque o mapper
+ * importa pelo alias `~~`, que o Playwright não resolve; o servidor passa o `dados` pelo Zod na leitura, e
+ * é isso que acusa se o domínio mudar e esta montagem ficar para trás — o teste falha no detalhe, não passa
+ * em silêncio.
+ */
+async function gravarLocacao(tenantId: string, l: Locacao): Promise<void> {
+  const { error } = await service().from('gestao_locacoes').insert({
+    tenant_id: tenantId,
+    id: l.id,
+    corretor_id: null,
+    imovel_id: null,
+    status: l.status,
+    arquivado: l.arquivado,
+    etapa: l.etapa,
+    versao: 1,
+    encerrada_em: l.encerradaEm ?? null,
+    dados: l,
+  })
+  if (error) throw new Error(`não gravou a locação ${l.id}: ${error.message}`)
+}
+
+/**
+ * Remove tudo sob `prefixo` no bucket, descendo nas pastas. O Storage lista um nível por vez e devolve
+ * pasta como item sem `id`; remover só o primeiro nível deixaria os arquivos de `tenant/e2e/` para trás.
+ */
+async function esvaziar(bucket: string, prefixo: string): Promise<void> {
+  const sb = service()
+  const { data, error } = await sb.storage.from(bucket).list(prefixo, { limit: 1000 })
+  if (error) throw new Error(`não listei ${bucket}/${prefixo}: ${error.message}`)
+  const arquivos: string[] = []
+  for (const item of data ?? []) {
+    const caminho = `${prefixo}/${item.name}`
+    if (item.id === null) await esvaziar(bucket, caminho)
+    else arquivos.push(caminho)
+  }
+  if (arquivos.length) {
+    const { error: erroRemove } = await sb.storage.from(bucket).remove(arquivos)
+    if (erroRemove) throw new Error(`não removi ${arquivos.length} arquivo(s) de ${bucket}/${prefixo}: ${erroRemove.message}`)
+  }
+}
+
+/** Sobrou algo sob `prefixo`? Erro de listagem conta como «sobrou»: não saber não é o mesmo que vazio. */
+async function sobrouNoBucket(bucket: string, prefixo: string): Promise<string | null> {
+  const { data, error } = await service().storage.from(bucket).list(prefixo, { limit: 1000 })
+  if (error) return `não consegui confirmar se ${bucket}/${prefixo} esvaziou: ${error.message}`
+  return (data ?? []).length ? `${bucket}/${prefixo} não ficou vazio (${data!.length} item(ns))` : null
 }
 
 /**
  * Apaga o tenant e tudo que pendura nele.
  *
- * ⚠️ O cascade de `tenant_id` leva contratos, partes, documentos e trilha, mas
+ * ⚠️ O cascade de `tenant_id` leva locações, vínculos, documentos e clientes, mas
  * **não leva os objetos do bucket** — storage não participa de foreign key. Por
  * isso os arquivos saem antes, explicitamente. Confiar no cascade aqui deixaria
  * PDF órfão acumulando a cada execução.
@@ -187,21 +233,10 @@ export async function apagarAmbiente(slug: string): Promise<void> {
   }
   const sb = service()
 
-  const { data: arquivos } = await sb.storage.from('portal-docs').list(slug, { limit: 1000 })
-  for (const pasta of arquivos ?? []) {
-    const { data: dentro } = await sb.storage
-      .from('portal-docs')
-      .list(`${slug}/${pasta.name}`, { limit: 1000 })
-    const caminhos = (dentro ?? []).map((f) => `${slug}/${pasta.name}/${f.name}`)
-    if (caminhos.length) await sb.storage.from('portal-docs').remove(caminhos)
-  }
-
-  // Falhar aberto aqui é o pior lugar do arquivo para falhar: a remoção do
-  // bucket já rodou (linhas acima). `error` descartado faz "a consulta falhou"
-  // parecer "não há tenant" — a função dá `return`, quem chamou lê sucesso, e
-  // `varrerAmbientesAntigos` incrementa `apagados` por um ambiente que não
-  // apagou nada do banco. Ficam para trás a linha de `tenants` e as contas de
-  // Auth, exatamente o estado que o resto desta função existe para evitar.
+  // Falhar aberto aqui é o pior lugar do arquivo para falhar. `error` descartado
+  // faz "a consulta falhou" parecer "não há tenant" — a função dá `return`, quem
+  // chamou lê sucesso, e `varrerAmbientesAntigos` incrementa `apagados` por um
+  // ambiente que não apagou nada do banco.
   const { data: tenant, error: erroBusca } = await sb
     .from('tenants')
     .select('id')
@@ -210,44 +245,28 @@ export async function apagarAmbiente(slug: string): Promise<void> {
   if (erroBusca) {
     throw new Error(`não consegui checar se o tenant "${slug}" existe: ${erroBusca.message}`)
   }
+  // Os restos do portal antigo ficam sob o SLUG, não sob o id: saem mesmo que a linha do tenant já não
+  // exista, porque nada mais no banco os acharia.
+  await esvaziar(BUCKET_ANTIGO, slug)
   if (!tenant) return
+  await esvaziar(BUCKET, tenant.id as string)
 
-  // Confere que o bucket ficou mesmo vazio para este slug ANTES de apagar
-  // qualquer coisa que dependa da linha de `tenants` existir — e é por isso
-  // que essa linha morre por ÚLTIMA nesta função, nunca antes dela.
+  // Confere que os buckets ficaram mesmo vazios ANTES de apagar qualquer coisa
+  // que dependa da linha de `tenants` existir — e é por isso que essa linha
+  // morre por ÚLTIMA nesta função, nunca antes dela.
   //
   // A linha é o ÍNDICE que `varrerAmbientesAntigos` usa para achar sobra: ela
-  // consulta só `public.tenants`, nunca lista `portal-docs` por prefixo — a
-  // raiz do bucket guarda documento de quatro imobiliárias reais, e listar
-  // tudo ali seria varredura ampla demais para um utilitário de teste
-  // (alternativa descartada). Sem a linha, um arquivo que sobrou por falha de
-  // rede, rate limit do Storage ou qualquer outro motivo no meio da remoção
-  // acima fica invisível para sempre: nada mais no banco aponta para aquele
-  // slug.
+  // consulta só `public.tenants`, nunca lista o bucket inteiro — a raiz guarda
+  // documento de imobiliárias reais, e listar tudo ali seria varredura ampla
+  // demais para um utilitário de teste (alternativa descartada). Sem a linha,
+  // um arquivo que sobrou por falha de rede ou rate limit do Storage fica
+  // invisível para sempre.
   //
-  // Por isso: se sobrou pasta, lança erro aqui e para — sem tocar em conta de
-  // Auth, sem apagar a linha. Um vazamento que a PRÓXIMA chamada a esta
-  // função (manual ou pela varredura) ainda consegue achar é recuperável; um
-  // vazamento sem tenant não é.
-  const { data: restou, error: erroRestou } = await sb.storage
-    .from('portal-docs')
-    .list(slug, { limit: 1000 })
-  if (erroRestou) {
-    // Falhar ABERTO aqui reabriria o buraco que este bloco existe para
-    // fechar: rede caindo e rate limit do Storage são os mesmos motivos
-    // citados acima para a linha sobreviver, e um `list()` que erra não prova
-    // que o bucket esvaziou — prova só que não dá para saber. "Não sei" tem
-    // que contar como "não está vazio". Falhar fechado é barato: a linha
-    // sobrevive e a próxima chamada tenta de novo; o custo do outro lado —
-    // apagar a linha sem nunca ter confirmado — é exatamente o vazamento
-    // indescobrível que a fix anterior fechou.
-    throw new Error(`não consegui confirmar se o bucket esvaziou para "${slug}": ${erroRestou.message}`)
-  }
-  if ((restou ?? []).length > 0) {
-    throw new Error(
-      `bucket não ficou vazio para "${slug}" (${restou!.length} pasta(s) restante(s)) — ` +
-        'mantendo a linha do tenant para a próxima chamada achar e tentar de novo',
-    )
+  // "Não sei" conta como "não está vazio" (ver `sobrouNoBucket`): falhar
+  // fechado custa só uma nova tentativa na próxima chamada; o outro lado é o
+  // vazamento indescobrível.
+  for (const sobra of [await sobrouNoBucket(BUCKET_ANTIGO, slug), await sobrouNoBucket(BUCKET, tenant.id as string)]) {
+    if (sobra) throw new Error(`${sobra} — mantendo a linha do tenant "${slug}" para a próxima chamada tentar de novo`)
   }
 
   // As contas do Auth não penduram em `tenant_id` — saem uma a uma, pelos

@@ -1,28 +1,17 @@
-import { expect, test } from '@playwright/test'
-import { apagarAmbiente, criarAmbiente, type Ambiente } from './support/tenant'
-import { DOCUMENTOS, ESPERADO } from './support/dados'
-import { contarDocumentosPelaRLS, entrarNoPortal } from './support/portal'
+import { expect, test, type Page } from '@playwright/test'
+import { apagarAmbiente, criarAmbiente, type Ambiente, type Cliente } from './support/tenant'
+import { apiDoPortal, entrarNoPortal } from './support/portal'
+import { DOCUMENTOS, LOCACAO_A, VISIVEIS_NA_LOCACAO_A, type ChaveDoc } from './support/dados'
 
 /**
- * A regra de quem vê cada documento existe em DOIS lugares de propósito:
- * `canClientSeeDocument` em TypeScript e as policies da 0028 no banco. Os
- * comentários afirmam que as duas concordam; nada media isso até aqui.
+ * O recorte por papel, ponta a ponta: o servidor monta um JSON diferente para
+ * cada papel (`server/mappers/portal-gestao.ts`), e a tela Documentos mostra o
+ * que a imobiliária liberou.
  *
- * O modo de falha é silencioso e caro: as duas discordando para o lado
- * permissivo mostra ao inquilino quanto o proprietário recebe, ou o contrato de
- * administração — que traz a taxa, a conta bancária e o Pix pessoal dele.
- *
- * As asserções de tela abaixo medem a COMPOSIÇÃO: `requirePortalUser` monta o
- * client com o token do cliente (a RLS está no caminho), e dentro dele
- * `listDocumentsForClient` filtra de novo em TypeScript por `visibleDocumentsFor`
- * — as duas barreiras formam um E lógico sobre a mesma resposta, e um
- * `toHaveCount` no fim não distingue qual delas produziu o número. Derrubar só
- * a policy `portal_documents_read` não move nenhuma dessas asserções, porque o
- * filtro de TS cobre o buraco sozinho. `contarDocumentosPelaRLS` (ver
- * `support/portal.ts`) fecha essa lacuna: bate direto no PostgREST com o
- * mesmo token, sem passar pelo endpoint, e mede a policy isolada — é o
- * equivalente, para o banco, do que a policy do bucket já media sozinha (ela
- * não tem gêmea em TypeScript, e foi por isso que denunciou o bug da 0040).
+ * A asserção sobre o JSON, e não só sobre a tela, é deliberada: o que a tela
+ * esconde mas o JSON entrega está a um devtools de distância. A taxa da
+ * imobiliária para o inquilino, ou o boleto para o fiador, vazariam sem nenhuma
+ * mudança visível.
  */
 let amb: Ambiente
 
@@ -32,77 +21,84 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   // Guarda: se `criarAmbiente()` lançar no `beforeAll`, o Playwright roda o
-  // `afterAll` do mesmo jeito, e `amb` nunca foi atribuído. Sem o `if`, o
-  // `TypeError` de `amb.slug` undefined entra no relatório como uma SEGUNDA
-  // falha, na frente do erro de provisionamento — que é o real — escondendo-o.
+  // `afterAll` do mesmo jeito, e `amb` nunca foi atribuído.
   if (amb) await apagarAmbiente(amb.slug)
 })
 
-test('o inquilino vê exatamente os três documentos dele', async ({ page }) => {
-  await entrarNoPortal(page, amb.slug, amb.inquilino)
-  await page.getByRole('link', { name: /Rua de Teste/ }).click()
+const ESCONDIDOS: ChaveDoc[] = ['garantia', 'boleto', 'outraLocacao']
 
-  const itens = page.locator('ul.docs li')
-  // Contagem EXATA, não `toContain`: o defeito que este teste existe para pegar
-  // é um documento A MAIS, e `toContain` passaria feliz por ele.
-  await expect(itens).toHaveCount(ESPERADO.inquilino)
+async function conferirDocumentos(page: Page): Promise<void> {
+  await page.goto('/area-cliente/documentos')
+  for (const k of VISIVEIS_NA_LOCACAO_A) {
+    await expect(page.getByText(DOCUMENTOS[k].nome, { exact: true })).toBeVisible()
+  }
+  for (const k of ESCONDIDOS) {
+    await expect(page.getByText(DOCUMENTOS[k].nome, { exact: true })).toHaveCount(0)
+  }
+}
 
-  // Escopado em `ul.docs`, não em `page` inteira: a página também mostra o
-  // título da SEÇÃO (`h3.grupo-tit`) com o rótulo da categoria, e para
-  // "administração" esse rótulo é a mesma string do título do documento —
-  // `getByText` sem escopo bateria nos dois e o teste travaria em "strict mode
-  // violation" em vez de medir o que deveria.
-  const docs = page.locator('ul.docs')
-  await expect(docs.getByText(DOCUMENTOS.contrato.titulo)).toBeVisible()
-  await expect(docs.getByText(DOCUMENTOS.vistoria.titulo)).toBeVisible()
-  await expect(docs.getByText(DOCUMENTOS.boleto.titulo)).toBeVisible()
+async function detalheComo(page: Page, papel: string): Promise<Record<string, unknown>> {
+  const r = await apiDoPortal(page, `/api/portal/locacoes/${LOCACAO_A}?papel=${papel}`)
+  expect(r.status).toBe(200)
+  return r.corpo as Record<string, unknown>
+}
 
-  // O que ele NÃO pode ver, nomeado um a um. Um `expect(count)` sozinho diria
-  // que são três, não QUAIS três.
-  await expect(docs.getByText(DOCUMENTOS.extrato.titulo)).toHaveCount(0)
-  await expect(docs.getByText(DOCUMENTOS.administracao.titulo)).toHaveCount(0)
-  await expect(docs.getByText(DOCUMENTOS.rascunho.titulo)).toHaveCount(0)
+async function entrar(page: Page, cliente: Cliente) {
+  await entrarNoPortal(page, amb.slug, cliente)
+}
 
-  // A metade que mede a policy sozinha, não a composição — ver o comentário
-  // no topo do arquivo. Se algum dia só a RLS afrouxar (ou só o TS divergir
-  // dela), é este número que sai de `ESPERADO.inquilino` primeiro; hoje as
-  // duas concordam, então bate igual.
-  expect(await contarDocumentosPelaRLS(page, amb.tenantId, amb.contratoId)).toBe(ESPERADO.inquilino)
+test('o inquilino vê cobranças com boleto e valor atualizado, sem a taxa', async ({ page }) => {
+  await entrar(page, amb.inquilino)
+  const d = await detalheComo(page, 'inquilino')
+
+  expect(d.papel).toBe('inquilino')
+  expect(d).not.toHaveProperty('taxaPct')
+  expect(d).not.toHaveProperty('repasses')
+  const cobrancas = d.cobrancas as { boleto: unknown; atualizado: number }[]
+  expect(cobrancas.some((c) => c.boleto !== null)).toBe(true)
+  expect(cobrancas.every((c) => typeof c.atualizado === 'number')).toBe(true)
+
+  await conferirDocumentos(page)
 })
 
-test('o proprietário vê os dele, incluindo o contrato de administração', async ({ page }) => {
-  await entrarNoPortal(page, amb.slug, amb.proprietario)
-  await page.getByRole('link', { name: /Rua de Teste/ }).click()
+test('o proprietário vê repasses e a taxa, sem os detalhes de cobrança do inquilino', async ({ page }) => {
+  await entrar(page, amb.proprietario)
+  const d = await detalheComo(page, 'proprietario')
 
-  const docs = page.locator('ul.docs')
-  await expect(page.locator('ul.docs li')).toHaveCount(ESPERADO.proprietario)
-  await expect(docs.getByText(DOCUMENTOS.extrato.titulo)).toBeVisible()
-  await expect(docs.getByText(DOCUMENTOS.administracao.titulo)).toBeVisible()
-  await expect(docs.getByText(DOCUMENTOS.boleto.titulo)).toHaveCount(0)
-  await expect(docs.getByText(DOCUMENTOS.rascunho.titulo)).toHaveCount(0)
+  expect(d.papel).toBe('proprietario')
+  expect(d.taxaPct).toBe(10)
+  expect((d.repasses as unknown[]).length).toBeGreaterThan(0)
+  // Valor atualizado, boleto e comprovante são a relação do inquilino com a imobiliária.
+  for (const c of d.cobrancas as Record<string, unknown>[]) {
+    expect(c).not.toHaveProperty('atualizado')
+    expect(c).not.toHaveProperty('boleto')
+    expect(c).not.toHaveProperty('comprovantes')
+  }
 
-  // Ver o comentário no topo do arquivo: mede a policy isolada, não o
-  // endpoint. Este é o papel em que a audiência inclui o documento mais
-  // sensível (contrato de administração) — o caso em que discordar para o
-  // lado permissivo dói mais.
-  expect(await contarDocumentosPelaRLS(page, amb.tenantId, amb.contratoId)).toBe(ESPERADO.proprietario)
+  await conferirDocumentos(page)
 })
 
-test('o fiador vê só o que as duas pontas assinaram', async ({ page }) => {
-  // O papel sem um único dado no banco antes desta suíte, e o de audiência mais
-  // restrita: nada de boleto, extrato ou contrato de administração.
-  await entrarNoPortal(page, amb.slug, amb.fiador)
-  await page.getByRole('link', { name: /Rua de Teste/ }).click()
+test('o fiador vê só a situação, sem cobrança, taxa nem boleto', async ({ page }) => {
+  await entrar(page, amb.fiador)
+  const d = await detalheComo(page, 'fiador')
 
-  const docs = page.locator('ul.docs')
-  await expect(page.locator('ul.docs li')).toHaveCount(ESPERADO.fiador)
-  await expect(docs.getByText(DOCUMENTOS.contrato.titulo)).toBeVisible()
-  await expect(docs.getByText(DOCUMENTOS.vistoria.titulo)).toBeVisible()
-  await expect(docs.getByText(DOCUMENTOS.boleto.titulo)).toHaveCount(0)
-  await expect(docs.getByText(DOCUMENTOS.extrato.titulo)).toHaveCount(0)
-  await expect(docs.getByText(DOCUMENTOS.administracao.titulo)).toHaveCount(0)
+  expect(d.papel).toBe('fiador')
+  expect(d).not.toHaveProperty('cobrancas')
+  expect(d).not.toHaveProperty('taxaPct')
+  expect(d).not.toHaveProperty('repasses')
+  const situacao = d.situacao as { emDia: boolean; mesesEmAtraso: number }
+  expect(situacao.emDia).toBe(false)
+  expect(situacao.mesesEmAtraso).toBeGreaterThan(0)
+  // O nome do arquivo do boleto não pode aparecer em lugar nenhum do JSON dele.
+  expect(JSON.stringify(d)).not.toContain(DOCUMENTOS.boleto.nome)
 
-  // Ver o comentário no topo do arquivo: mede a policy isolada, não o
-  // endpoint.
-  expect(await contarDocumentosPelaRLS(page, amb.tenantId, amb.contratoId)).toBe(ESPERADO.fiador)
+  await conferirDocumentos(page)
+})
+
+test('papel sem vínculo dá 404, mesmo na locação certa', async ({ page }) => {
+  // O fiador pedindo o recorte do inquilino: o papel da query só escolhe entre
+  // os vínculos que o banco confirma.
+  await entrar(page, amb.fiador)
+  const r = await apiDoPortal(page, `/api/portal/locacoes/${LOCACAO_A}?papel=inquilino`)
+  expect(r.status).toBe(404)
 })
