@@ -1,4 +1,4 @@
-import { getPropertyEncerradoByCode, listActivePropertyCards } from '~~/server/repositories/property.repository'
+import { buscarPorCodigoOuEquivalente, getPropertyEncerradoByCode, listActivePropertyCards } from '~~/server/repositories/property.repository'
 import { enxugarCards } from '~~/shared/utils/card-photos'
 import { codigoImovelValido } from '~~/shared/utils/property-code'
 import { similarProperties } from '~~/shared/utils/similar-properties'
@@ -23,7 +23,13 @@ export default defineEventHandler(async (event) => {
 
   const encerrado = await cached(
     tenantCacheKey(tenant.id, `property-encerrado:${code.toLowerCase()}`),
-    () => getPropertyEncerradoByCode(serviceSupabase(), tenant.id, code),
+    // `VD-63` vendido de um `VD-063` responde 410 como o código exato: a página
+    // de encerrado não tem canônico para onde redirecionar, mas o 404 diria ao
+    // Google que um imóvel ainda no banco nunca existiu.
+    () => {
+      const db = serviceSupabase()
+      return buscarPorCodigoOuEquivalente(db, tenant.id, code, (c) => getPropertyEncerradoByCode(db, tenant.id, c))
+    },
   )
   if (!encerrado) throw createError({ statusCode: 404, statusMessage: 'Imóvel não encontrado.' })
 

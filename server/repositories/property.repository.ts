@@ -13,6 +13,7 @@ import {
   type PropertyImageFields,
 } from '~~/server/mappers/property.mapper'
 import { toBrokerModel, toPublicBrokerModel } from '~~/server/mappers/broker.mapper'
+import { codigosEquivalentes, padraoCodigoEquivalente } from '~~/shared/utils/property-code'
 
 type Client = SupabaseClient<Database>
 type PropertyRow = Database['public']['Tables']['properties']['Row']
@@ -231,6 +232,65 @@ export async function listPropertyIdentities(
     .eq('tenant_id', tenantId)
   if (error) throw error
   return (data ?? []).map((r) => ({ id: r.id, code: r.code, title: r.title, location: r.location }))
+}
+
+/**
+ * Código real do imóvel quando o link veio sem os zeros à esquerda (`VD-63`
+ * para `VD-063`). Quem chama só usa depois que a busca exata falhou, então o
+ * imóvel com link correto, que é quase todo o tráfego, não paga esta query.
+ *
+ * Procura em todos os status, não só no que quem chama quer, por dois motivos:
+ *  - se o próprio `VD-63` existe (vendido, digamos), ele é o imóvel do link e
+ *    não há o que corrigir. Olhar só os ativos mandaria o visitante, com 301,
+ *    para o `VD-063` à venda em vez da página de vendido do `VD-63`;
+ *  - dois candidatos (`VD-063` ativo e `VD-0063` vendido) é ambiguidade, e na
+ *    dúvida o link continua como estava. Errar para 404 é recuperável; um 301
+ *    para o imóvel errado o Google guarda.
+ *
+ * Só sai `code`, nunca a row: é uma leitura pública pela service_role, e o
+ * imóvel em si quem busca é `getPropertyByCode`/`getPropertyEncerradoByCode`,
+ * com as colunas e o filtro de status de cada um.
+ */
+const LIMITE_CANDIDATOS = 50
+
+export async function codigoEquivalente(client: Client, tenantId: string, code: string): Promise<string | null> {
+  // Formato checado antes da query: código que não é prefixo + número não sai
+  // para o banco.
+  const padrao = padraoCodigoEquivalente(code)
+  if (!padrao) return null
+  const { data, error } = await client
+    .from('properties')
+    .select('code')
+    .eq('tenant_id', tenantId)
+    .ilike('code', padrao)
+    // O padrão casa com mais do que deve (`VD-%63` pega `VD-163`), e o teto
+    // segura a resposta num tenant com muitos códigos terminados em 63.
+    .limit(LIMITE_CANDIDATOS)
+  if (error) throw error
+  // Resposta cortada no teto pode ter deixado de fora um segundo equivalente,
+  // e aí o "único" seria falso: sem certeza, não há redirect.
+  if ((data ?? []).length >= LIMITE_CANDIDATOS) return null
+  const codes = (data ?? []).map((r) => r.code)
+  if (codes.some((c) => c.toLowerCase() === code.toLowerCase())) return null
+  const equivalentes = codes.filter((c) => codigosEquivalentes(c, code))
+  return equivalentes.length === 1 ? equivalentes[0]! : null
+}
+
+/**
+ * Busca exata e, se ela falhar, pelo código equivalente. Os dois endpoints do
+ * imóvel (ativo e encerrado) usam a mesma sequência, cada um com a sua busca;
+ * ficando aqui, ela é testável com o `fakeSupabase` sem subir o Nitro.
+ */
+export async function buscarPorCodigoOuEquivalente<T>(
+  client: Client,
+  tenantId: string,
+  code: string,
+  buscar: (code: string) => Promise<T | null>,
+): Promise<T | null> {
+  const exato = await buscar(code)
+  if (exato) return exato
+  const real = await codigoEquivalente(client, tenantId, code)
+  return real ? buscar(real) : null
 }
 
 export async function getPropertyByCode(client: Client, tenantId: string, code: string): Promise<Property | null> {

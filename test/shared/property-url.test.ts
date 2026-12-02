@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { slugify, propertySlug, propertyPath } from '~~/shared/utils/property-url'
+import { slugify, propertySlug, propertyPath, redirectCanonicoDoImovel } from '~~/shared/utils/property-url'
 
 describe('slugify', () => {
   test('remove acento e baixa a caixa', () => {
@@ -72,5 +72,37 @@ describe('propertyPath', () => {
     expect(propertyPath({ type: 'terreno', bedrooms: 0, neighborhood: null, code: 'V.D0013' })).toBe(
       '/terreno/V.D0013',
     )
+  })
+})
+
+describe('redirectCanonicoDoImovel', () => {
+  const imovel = { type: 'casa' as const, bedrooms: 3, neighborhood: 'Nova Três Lagoas', code: 'VD-063' }
+
+  test('URL canônica não redireciona', () => {
+    expect(redirectCanonicoDoImovel('casa-3-quartos-nova-tres-lagoas', 'VD-063', imovel)).toBeNull()
+  })
+
+  // Link do handoff da Olmi: a API resolveu VD-63 para o VD-063, e a página
+  // não pode ficar no ar nos dois endereços.
+  test('código sem o zero à esquerda vai para o canônico', () => {
+    expect(redirectCanonicoDoImovel('casa-3-quartos-nova-tres-lagoas', 'VD-63', imovel)).toBe(
+      '/casa-3-quartos-nova-tres-lagoas/VD-063',
+    )
+  })
+
+  test('slug velho vai para o canônico, como antes', () => {
+    expect(redirectCanonicoDoImovel('casa-2-quartos-centro', 'VD-063', imovel)).toBe(
+      '/casa-3-quartos-nova-tres-lagoas/VD-063',
+    )
+  })
+
+  // `/imovel/VD-63` cai nesta rota com slug `imovel` quando o middleware de URL
+  // antiga não acha o código exato.
+  test('URL antiga /imovel/VD-63 vai para o canônico', () => {
+    expect(redirectCanonicoDoImovel('imovel', 'VD-63', imovel)).toBe('/casa-3-quartos-nova-tres-lagoas/VD-063')
+  })
+
+  test('caixa diferente no código não redireciona, como sempre', () => {
+    expect(redirectCanonicoDoImovel('casa-3-quartos-nova-tres-lagoas', 'vd-063', imovel)).toBeNull()
   })
 })

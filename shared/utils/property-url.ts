@@ -44,3 +44,18 @@ export function propertySlug(p: PropertyUrlFields): string {
 export function propertyPath(p: PropertyUrlFields): string {
   return `/${propertySlug(p)}/${encodeURIComponent(p.code)}`
 }
+
+/**
+ * Para onde a página do imóvel deve mandar com 301, ou `null` se a URL já é a
+ * canônica. Dois motivos de redirect: o slug envelheceu (o imóvel foi editado)
+ * ou o código veio sem o zero à esquerda (`VD-63` para `VD-063`, que a API já
+ * resolveu). Sem o segundo, a mesma página ficaria no ar em dois endereços.
+ *
+ * Maiúscula e minúscula no código não contam, como na busca: `nc-0231` sempre
+ * abriu o `NC-0231` sem redirecionar, e mudar isso não era o assunto do link
+ * sem zero.
+ */
+export function redirectCanonicoDoImovel(slug: string, codigo: string, p: PropertyUrlFields): string | null {
+  const mesmoCodigo = p.code.toLowerCase() === codigo.toLowerCase()
+  return slug === propertySlug(p) && mesmoCodigo ? null : propertyPath(p)
+}
