@@ -1,3 +1,5 @@
+import type { Resposta as RespostaFila } from '../../domain/fila-vistoria'
+import type { MidiaLocal } from './filaVistoriaIdb'
 import * as acoes from '../../domain/acoes'
 import { encargosDaConfig } from '../../domain/configuracoes'
 import { agora as agoraDominio, type Ator, type Estado, type NovoProcesso, type Resultado as ResultadoDominio } from '../../domain/acoes'
@@ -107,6 +109,8 @@ export interface ArmazemVistoriasDemo {
 export interface DemoVistorias {
   vistorias?: ArmazemVistoriasDemo
   inquilinoComAcesso?: (locacaoId: string) => boolean
+  /** «Tem sinal?» para a fila do aparelho. No navegador é `navigator.onLine`: o modo avião vale no demo também. */
+  online?: () => boolean
 }
 
 /** Quem está no painel do demo. Ele é também o primeiro vistoriador da lista («ou a si mesmo», spec). */
@@ -456,5 +460,31 @@ export class MockGestaoRepository implements GestaoRepository {
 
   async urlMidiaVistoria(): Promise<Resultado<{ url: string | null }>> {
     return { ok: true, url: null }
+  }
+
+  /**
+   * O demo aceita a mídia e descarta os bytes (não guarda arquivo, como em `midiasDaVistoria`): o que ele
+   * demonstra é a fila do aparelho esvaziando, com as mesmas recusas do servidor.
+   */
+  async enviarMidiaVistoria(m: MidiaLocal): Promise<RespostaFila> {
+    if (this.demo.online?.() === false) return { ok: false, status: 0 }
+    if (!this.vistorias.ler().some((x) => x.vistoria.id === m.vistoriaId)) return { ok: false, status: 404 }
+    const a = this.aberta(m.vistoriaId)
+    if ('erro' in a) return { ok: false, status: 409, motivo: 'locacao_encerrada' }
+    if (!EDITAVEIS.includes(a.r.vistoria.estado)) return { ok: false, status: 409, motivo: 'publicada' }
+    return { ok: true }
+  }
+
+  async sincronizarLaudo(id: string, laudo: LaudoVistoria, versao: number): Promise<RespostaFila> {
+    if (this.demo.online?.() === false) return { ok: false, status: 0 }
+    const r = await this.gravarLaudo(id, laudo, versao)
+    if (r.ok) return { ok: true, versao: r.vistoria.versao }
+    // Mesmas recusas do servidor (`gravarLaudo` em server/utils/gestao-vistorias.ts), lidas da frase porque o
+    // demo devolve `Resultado`. O 409 de versão vai sem motivo: é o conflito que o vistoriador resolve.
+    if (r.conflito) return { ok: false, status: 409 }
+    if (r.erro === MSG_VISTORIA_NAO_ENCONTRADA) return { ok: false, status: 404 }
+    if (/encerrada/.test(r.erro)) return { ok: false, status: 409, motivo: 'locacao_encerrada' }
+    if (/publicada/.test(r.erro)) return { ok: false, status: 409, motivo: 'publicada' }
+    return { ok: false, status: 403, motivo: 'sem_direito' }
   }
 }

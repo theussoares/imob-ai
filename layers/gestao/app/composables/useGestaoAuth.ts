@@ -98,9 +98,10 @@ export function useGestaoAuth() {
       return { ok: false, erro: 'Sua sessão expirou. Entre de novo.', motivo: 'sem-pendente' }
     }
     try {
-      const r = await api!.post<{ membro: { nome: string; perfil: Perfil }; sessao: Sessao; matriz: MatrizPermissoes }>('/api/gestao/auth/codigo', { codigo })
+      const r = await api!.post<{ membro: { id: string; nome: string; perfil: Perfil }; sessao: Sessao; matriz: MatrizPermissoes }>('/api/gestao/auth/codigo', { codigo })
       // A sessão só nasce AQUI, depois do 2º fator, e vem do servidor (perfil, nome e corretor).
       definir(r.sessao)
+      useState<string | null>('gestao:membro-id').value = r.membro.id
       useState<MatrizPermissoes>('gestao:matriz').value = r.matriz
       const email = pendente.value
       definirPendente(null)

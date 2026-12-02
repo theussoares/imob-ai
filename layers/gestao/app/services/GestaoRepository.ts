@@ -3,6 +3,8 @@ import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao
 import type { ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
 import type { CategoriaDocumento, Corretor, Documento, EstadoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, Processo, TipoVistoria } from '../../domain/types'
+import type { Resposta as RespostaFila } from '../../domain/fila-vistoria'
+import type { MidiaLocal } from './filaVistoriaIdb'
 import type { AcaoNaTela, MidiaDaVistoria, ResumoVistoria, VistoriaDaSessao, Vistoriador } from '../../domain/vistoria-respostas'
 import type { Falha } from './clienteGestao'
 
@@ -90,6 +92,12 @@ export interface GestaoRepository {
   midiasDaVistoria(id: string): Promise<Resultado<{ midias: MidiaDaVistoria[] }>>
   /** `http`: URL assinada de 60 s. `mock`: sem URL (o demo não guarda arquivo). */
   urlMidiaVistoria(id: string, midiaId: string): Promise<Resultado<{ url: string | null }>>
+  /**
+   * Envio da fila do aparelho (`useFilaVistoria`). Resposta CRUA, com status e `data.motivo`, e não a frase
+   * traduzida de `Resultado`: é por eles que a fila decide entre tentar de novo e reter a cópia.
+   */
+  enviarMidiaVistoria(m: MidiaLocal): Promise<RespostaFila>
+  sincronizarLaudo(id: string, laudo: LaudoVistoria, versao: number): Promise<RespostaFila>
 }
 
 export interface FiltroVistorias {

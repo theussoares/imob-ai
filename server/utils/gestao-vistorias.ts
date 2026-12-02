@@ -70,6 +70,8 @@ const ENTRADA_VALIDA: EstadoVistoria[] = ['publicada', 'aceita', 'aprovada_por_d
 const naoEncontrada = () => createError({ statusCode: 404, statusMessage: MSG_NAO_ENCONTRADA })
 const MSG_LOCACAO_FECHADA = 'A locação desta vistoria está encerrada ou arquivada.'
 const erro = (statusCode: number, statusMessage: string) => createError({ statusCode, statusMessage })
+const definitiva = (statusCode: number, statusMessage: string, motivo: 'publicada' | 'locacao_encerrada' | 'sem_direito') =>
+  createError({ statusCode, statusMessage, data: { motivo } })
 const locacaoFechada = (l: Locacao) => locacaoFinal(l.status) || l.arquivado
 
 /** `vistoriador` fica de fora mesmo com a chave: `valorFixo` já trava em `nao`, isto é a segunda tranca. */
@@ -323,9 +325,12 @@ export async function gravarLaudo(ctx: CtxVistorias, id: string, laudo: unknown,
   const c = await carregarVistoriaDaSessao(ctx, id)
   const v = c.vistoria
   // Antes do «escritor certo»: publicada ninguém escreve, e a mensagem precisa dizer isso, não «sem permissão».
-  if (!EDITAVEIS.includes(v.estado)) throw erro(409, MSG_PUBLICADA)
-  if (locacaoFechada(c.locacao)) throw erro(409, MSG_LOCACAO_FECHADA)
-  if (!podeGravarLaudo(v, ator(ctx))) throw erro(403, 'Você não pode editar o laudo nesta etapa da vistoria.')
+  // `data.motivo` é para a fila do aparelho (mesma convenção das mídias): recusa que não muda com reenvio.
+  // Sem ele a fila trataria todo 409 como conflito de versão e ofereceria «manter a minha», que voltaria ao
+  // mesmo 409. O de versão fica SEM motivo de propósito: esse é o conflito que o vistoriador resolve.
+  if (!EDITAVEIS.includes(v.estado)) throw definitiva(409, MSG_PUBLICADA, 'publicada')
+  if (locacaoFechada(c.locacao)) throw definitiva(409, MSG_LOCACAO_FECHADA, 'locacao_encerrada')
+  if (!podeGravarLaudo(v, ator(ctx))) throw definitiva(403, 'Você não pode editar o laudo nesta etapa da vistoria.', 'sem_direito')
   if (c.versao !== versao) throw erro(409, MSG_VERSAO)
   const nova = { ...v, laudo: l.data as LaudoVistoria }
   if ((await gravarVistoria(ctx.db, ctx.membro.tenantId, nova, versao)) === 'conflito') throw erro(409, MSG_VERSAO)

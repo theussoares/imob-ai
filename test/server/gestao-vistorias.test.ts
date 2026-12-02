@@ -302,6 +302,20 @@ describe('gravar o laudo', () => {
     }
   })
 
+  // A fila do aparelho reenvia o laudo até ouvir uma resposta e trata 409 sem motivo como conflito de versão
+  // (a tela pergunta «manter a minha / usar a do servidor»). Publicada, locação encerrada e escritor errado
+  // não se resolvem com essa escolha: sem o motivo, o vistoriador escolheria «manter a minha» e voltaria ao
+  // mesmo 409, para sempre.
+  test('recusas definitivas do laudo levam data.motivo; a de versão não', async () => {
+    const pub = vistoria({ estado: 'publicada', publicadaEm: '2026-12-01T10:00:00.000Z' })
+    const revisao = vistoria({ estado: 'em_revisao' })
+    const velha = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(pub), linhaVistoria(revisao), linhaVistoria(velha, 3)] })
+    expect((await falha(gravarLaudo(vist(), pub.id, laudo(), 1)))?.data).toEqual({ motivo: 'publicada' })
+    expect((await falha(gravarLaudo(vist(), revisao.id, laudo(), 1)))?.data).toEqual({ motivo: 'sem_direito' })
+    expect((await falha(gravarLaudo(vist(), velha.id, laudo(), 2)))?.data).toBeUndefined()
+  })
+
   test('laudo fora do formato → 422 sem gravar', async () => {
     const v = vistoria()
     semear({ gestao_vistorias: [linhaVistoria(v)] })
@@ -476,7 +490,7 @@ describe('achados da revisão', () => {
       const v = vistoria()
       semear({ gestao_vistorias: [linhaVistoria(v)] })
       m.tabelas.gestao_locacoes = [linhaLocacao({ ...locacao(COM_CONTRATO, true), ...extra })]
-      expect((await falha(gravarLaudo(vist(), v.id, v.laudo, 1)))?.statusCode).toBe(409)
+      expect(await falha(gravarLaudo(vist(), v.id, v.laudo, 1))).toMatchObject({ statusCode: 409, data: { motivo: 'locacao_encerrada' } })
       expect((await falha(agirNaVistoria(vist(), v.id, { acao: 'enviarRevisao', versao: 1 })))?.statusCode).toBe(409)
     }
   })

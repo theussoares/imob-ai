@@ -1,3 +1,4 @@
+import type { MidiaLocal } from '../services/filaVistoriaIdb'
 import { ESCOPOS_TODOS, type EscopoCarga } from '../services/GestaoRepository'
 import { agora, type Estado, type NovoProcesso } from '../../domain/acoes'
 import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
@@ -172,6 +173,7 @@ export function useGestaoStore() {
             return true
           },
         },
+        online: () => navigator.onLine,
         // A «conta ativada» do demo é o acesso liberado ao locatário na locação (o demo não tem login de cliente).
         inquilinoComAcesso: (id) => (vinculosDemo.value[id] ?? []).some((v) => v.pessoaRef === 'locatario'),
       })
@@ -571,6 +573,9 @@ export function useGestaoStore() {
     vistoriadores: () => repo.listarVistoriadores(),
     midias: (id: string) => repo.midiasDaVistoria(id),
     urlMidia: (id: string, midiaId: string) => repo.urlMidiaVistoria(id, midiaId),
+    // Só a fila do aparelho chama estes dois (`useFilaVistoria`): a tela grava no IndexedDB, nunca direto.
+    enviarMidia: (m: MidiaLocal) => repo.enviarMidiaVistoria(m),
+    sincronizarLaudo: (id: string, laudo: LaudoVistoria, versao: number) => repo.sincronizarLaudo(id, laudo, versao),
   }
 
   async function acessosPortal(locacaoId: string): Promise<({ ok: true; acessos: AcessoPortal[] }) | Falha> {

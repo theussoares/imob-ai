@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ref } from 'vue'
-import { criarClienteGestao } from '../../app/services/clienteGestao'
+import { criarClienteGestao, type Fetcher } from '../../app/services/clienteGestao'
 import type { GestaoRepository } from '../../app/services/GestaoRepository'
 import { HttpGestaoRepository, type Subir } from '../../app/services/HttpGestaoRepository'
 import { MockGestaoRepository, type VistoriaDemo } from '../../app/services/MockGestaoRepository'
@@ -395,6 +395,112 @@ describe('GestaoRepository — http: erros e concorrência', () => {
     const repo = new HttpGestaoRepository(api, { ler: () => undefined, gravar: () => {} }, () => 'dono')
     const r = await repo.gravarLaudo('v-1', { ambientes: [] }, 3)
     expect(r).toMatchObject({ ok: false, conflito: true, erro: 'Esta vistoria foi alterada em outro lugar. Recarregue.' })
+  })
+})
+
+/**
+ * Envio da fila do aparelho. A fila decide pelo status e pelo `data.motivo`, não pela frase: estas respostas
+ * são cruas de propósito. A ameaça é a fila tratar como definitiva uma falha passageira (a foto some da fila)
+ * ou como passageira uma recusa definitiva (insiste para sempre).
+ */
+describe('GestaoRepository — http: envio da fila de vistoria', () => {
+  type Chamada = { method: string; url: string; body?: unknown }
+  const midia = { midiaId: '11111111-1111-4111-8111-111111111111', vistoriaId: 'v-1', alvoId: 'i-1', tipo: 'foto' as const, mime: 'image/jpeg', capturadaEm: null, bytes: new Uint8Array([0xff, 0xd8, 0xff]).buffer }
+  function montar(responde: (c: Chamada) => unknown, subir: Subir = async () => {}) {
+    const chamadas: Chamada[] = []
+    const api = criarClienteGestao({
+      fetcher: (async (url: string, o?: { method?: string; body?: unknown }) => {
+        const c = { method: o?.method ?? 'GET', url, body: o?.body }
+        chamadas.push(c)
+        return responde(c)
+      }) as Fetcher,
+      token: () => 'tok',
+    })
+    return { chamadas, repo: new HttpGestaoRepository(api, { ler: () => undefined, gravar: () => {} }, () => 'vistoriador', subir) }
+  }
+  const recusa = (status: number, data?: unknown) => Object.assign(new Error('x'), { status, data: { statusCode: status, statusMessage: 'recusado', data } })
+
+  it('reserva, sobe e confirma; o pedido leva o id do aparelho e o tamanho real', async () => {
+    const subidas: string[] = []
+    const { chamadas, repo } = montar((c) => (c.url.endsWith('/midias') ? { jaConfirmada: false, uploadUrl: 'https://storage.falso/u', token: 't' } : {}), async (u) => void subidas.push(u))
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: true })
+    expect(chamadas.map((c) => c.url)).toEqual(['/api/gestao/vistorias/v-1/midias', `/api/gestao/vistorias/v-1/midias/${midia.midiaId}/confirmar`])
+    expect(chamadas[0]!.body).toMatchObject({ id: midia.midiaId, alvoTipo: 'item', alvoId: 'i-1', tipo: 'foto', mime: 'image/jpeg', tamanho: 3 })
+    expect(subidas).toEqual(['https://storage.falso/u'])
+  })
+
+  it('já confirmada (resposta anterior perdida na rede) não sobe de novo', async () => {
+    let subiu = false
+    const { chamadas, repo } = montar(() => ({ jaConfirmada: true }), async () => void (subiu = true))
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: true })
+    expect(subiu).toBe(false)
+    expect(chamadas).toHaveLength(1)
+  })
+
+  it('upload recusado (caminho já ocupado por um envio anterior) ainda tenta confirmar', async () => {
+    const { chamadas, repo } = montar(
+      (c) => (c.url.endsWith('/midias') ? { jaConfirmada: false, uploadUrl: 'https://storage.falso/u', token: 't' } : {}),
+      async () => {
+        throw new Error('upload 400')
+      },
+    )
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: true })
+    expect(chamadas.at(-1)!.url).toMatch(/\/confirmar$/)
+  })
+
+  it('recusa com motivo chega à fila com status e motivo', async () => {
+    const { repo } = montar(() => {
+      throw recusa(409, { motivo: 'publicada' })
+    })
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: false, status: 409, motivo: 'publicada' })
+  })
+
+  it('motivo desconhecido não vira definitivo; rede fora vira status 0', async () => {
+    const { repo } = montar(() => {
+      throw recusa(422, { motivo: 'outro' })
+    })
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: false, status: 422 })
+    const semRede = montar(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    expect(await semRede.repo.enviarMidiaVistoria(midia)).toEqual({ ok: false, status: 0 })
+  })
+
+  it('laudo: o 200 devolve a versão nova; o 409 de versão vem sem motivo (é o conflito que o vistoriador resolve)', async () => {
+    const ok = montar(() => ({ id: 'v-1', versao: 4 }))
+    expect(await ok.repo.sincronizarLaudo('v-1', { ambientes: [] }, 3)).toEqual({ ok: true, versao: 4 })
+    expect(ok.chamadas[0]).toMatchObject({ method: 'PUT', url: '/api/gestao/vistorias/v-1/laudo', body: { laudo: { ambientes: [] }, versao: 3 } })
+    const conflito = montar(() => {
+      throw recusa(409)
+    })
+    expect(await conflito.repo.sincronizarLaudo('v-1', { ambientes: [] }, 3)).toEqual({ ok: false, status: 409 })
+  })
+})
+
+describe('GestaoRepository — mock: envio da fila de vistoria', () => {
+  // O demo não tem rede de verdade: sem a simulação do «sem sinal», a fila do aparelho nunca teria o que
+  // mostrar na demonstração, e quem testa o modo avião veria tudo «enviado» na hora.
+  async function montar(online = true) {
+    const repo = new MockGestaoRepository(armazemEmMemoria(), () => ({ nome: 'Helena' }), async () => { throw new Error('sem semente') }, () => '17/11/2026 10:00', { online: () => online })
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const vs = await repo.listarVistoriadores()
+    const criada = await repo.criarVistoria({ locacaoId: aberta.ok ? aberta.locacao!.id : '', tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
+    return { repo, v: criada.ok ? criada.vistoria : null! }
+  }
+  const midia = (vistoriaId: string) => ({ midiaId: 'm-1', vistoriaId, alvoId: 'i-1', tipo: 'foto' as const, mime: 'image/jpeg', capturadaEm: null, bytes: new ArrayBuffer(3) })
+
+  it('com rede, aceita a mídia e grava o laudo devolvendo a versão nova', async () => {
+    const { repo, v } = await montar()
+    expect(await repo.enviarMidiaVistoria(midia(v.id))).toEqual({ ok: true })
+    expect(await repo.sincronizarLaudo(v.id, v.laudo, v.versao)).toEqual({ ok: true, versao: v.versao + 1 })
+    expect(await repo.sincronizarLaudo(v.id, v.laudo, v.versao)).toEqual({ ok: false, status: 409 })
+  })
+
+  it('sem rede, responde como o navegador sem sinal (status 0)', async () => {
+    const { repo, v } = await montar(false)
+    expect(await repo.enviarMidiaVistoria(midia(v.id))).toEqual({ ok: false, status: 0 })
+    expect(await repo.sincronizarLaudo(v.id, v.laudo, v.versao)).toEqual({ ok: false, status: 0 })
   })
 })
 
