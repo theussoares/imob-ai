@@ -111,6 +111,20 @@ useHead(() => ({
       seu navegador, se você prefere o tema claro ou escuro; essa escolha não é
       enviada a nenhum servidor.
     </p>
+    <!--
+      A fila é o IndexedDB de layers/gestao/app/composables/useFilaVistoria.ts; a marca é `gestao-campo`
+      (CHAVE_MARCA_CAMPO e VALIDADE_MARCA_MS em layers/gestao/domain/campo-offline.ts). Nenhuma das duas é
+      cookie: não vão ao servidor sozinhas. Mudou o que fica no aparelho, muda aqui.
+    -->
+    <p>
+      Quem faz vistoria pelo painel, no celular, pode trabalhar sem sinal. Para
+      isso o aparelho guarda, na memória do navegador, o laudo em andamento e as
+      fotos e vídeos ainda não enviados, até subirem; o que o servidor recusar
+      continua no aparelho até o vistoriador decidir o que fazer. Guarda também,
+      por até 24 horas, quem é o vistoriador e quais vistorias ele abriu, para o
+      app abrir sem sinal. Nada disso sai do aparelho sem o login do vistoriador,
+      e sair da conta ou entrar com outra pessoa apaga essa marca.
+    </p>
     <p>
       A Área do Cliente <b>não grava cookie</b>. O que ela guarda fica na
       memória do seu próprio navegador: a sua sessão (para você continuar
@@ -158,6 +172,25 @@ useHead(() => ({
         boleto, guardamos no histórico da locação que o pedido foi feito, o seu
         nome e a data.
       </li>
+      <!--
+        Vistoria (spec 2026-12-02-vistorias, "Privacidade"). O envio do inquilino é `midias.post.ts` e
+        `contestar.post.ts`, vigiados por test/server/privacidade-guardrail.test.ts; a abertura e o aceite são os
+        eventos `aberta_pelo_inquilino` e `aceita` (server/utils/portal-vistorias.ts), e o decurso o
+        `aprovada_por_decurso` do cron (server/utils/vistoria-decurso.ts). A foto é refeita no canvas por
+        `resizeForUpload`, que não carrega os metadados da câmera.
+      -->
+      <li>
+        <b>Vistoria do imóvel:</b> quando {{ nome }} faz a vistoria de entrada
+        ou de saída pelo sistema, o laudo publicado, com as fotos do
+        vistoriador, aparece aqui. Se você aluga, guardamos a data em que abriu
+        o laudo pela primeira vez e, se aceitar, a data do aceite; se o prazo
+        para responder terminar sem resposta, o registro de que o laudo foi
+        aprovado por decurso de prazo. Se você contestar, guardamos o texto que
+        escreveu em cada item e as fotos que anexar, que mostram o interior do
+        imóvel e o que estiver nele, com a data do arquivo e quem enviou. A Área
+        do Cliente reduz a foto no seu aparelho antes de enviar, e com isso a
+        localização que a câmera grava na foto não chega até nós.
+      </li>
       <li>
         <b>Se você é fiador:</b> {{ nome }} cadastra no contrato o seu nome, CPF
         e, quando tem, telefone e e-mail. Se ela liberar o seu acesso, você tem
@@ -178,8 +211,9 @@ useHead(() => ({
     <h3>Para que usamos</h3>
     <p>
       Para dar a você acesso à sua locação, cobrar e registrar o pagamento do
-      aluguel, conferir o comprovante que você enviou, avisar você por e-mail
-      do que mudou e manter registro de quem fez o quê.
+      aluguel, conferir o comprovante que você enviou, registrar como o imóvel
+      estava na entrada e na saída e a sua resposta ao laudo de vistoria, avisar
+      você por e-mail do que mudou e manter registro de quem fez o quê.
     </p>
 
     <h3>Quem mais vê os seus documentos</h3>
@@ -206,6 +240,15 @@ useHead(() => ({
       qual valor total estão em atraso.
     </p>
     <p>
+      Na vistoria, o laudo publicado é visto por quem aluga e pelo proprietário,
+      e o fiador não vê a vistoria. A contestação, com o texto e as fotos, é
+      vista por {{ nome }} e pelas pessoas que alugam o imóvel com você, nunca
+      pelo proprietário: {{ nome }} repassa a ele o que for preciso. A vistoria
+      pode ser feita por um vistoriador contratado por {{ nome }}, de fora da
+      equipe dela; ele vê só a vistoria que lhe foi entregue, enquanto ela está
+      com ele para preencher, e não vê a sua resposta.
+    </p>
+    <p>
       O sistema confere, a cada pedido, se você tem vínculo com a locação e com
       aquele papel antes de entregar o arquivo. Ninguém vê CPF, telefone ou
       e-mail das outras partes.
@@ -214,8 +257,9 @@ useHead(() => ({
     <h3>Como os documentos são guardados</h3>
     <p>
       Os arquivos ficam em armazenamento privado. Eles não têm endereço público:
-      cada download gera um link temporário, válido por menos de um minuto, e
-      criado só depois de conferirmos que você tem direito àquele documento.
+      cada download gera um link temporário, válido por um minuto, e criado só
+      depois de conferirmos que você tem direito àquele documento. As fotos da
+      vistoria seguem a mesma regra.
     </p>
 
     <h3>Segunda via do boleto pelo WhatsApp</h3>
@@ -233,7 +277,10 @@ useHead(() => ({
       Mandamos e-mail, pelo remetente de {{ nome }}, quando o acesso é liberado
       para você e quando você pede para redefinir a senha. Quem aluga recebe
       também um aviso quando um boleto é anexado e quando um comprovante enviado
-      é aceito ou recusado (neste caso, com o motivo). Os avisos não trazem
+      é aceito ou recusado (neste caso, com o motivo), e quando uma vistoria é
+      publicada, com o endereço do imóvel, o prazo para responder e o link para
+      o laudo. Quando você contesta uma vistoria, {{ nome }} recebe um aviso com
+      o endereço do imóvel, sem o texto nem as fotos. Os avisos não trazem
       valores, CPF nem dados de outras partes: o detalhe fica na Área do
       Cliente.
     </p>
@@ -254,7 +301,8 @@ useHead(() => ({
       <li>
         <b>Área do Cliente:</b> para cumprir o contrato que você tem com
         {{ nome }} (art. 7º, V). Isso vale para o boleto, para o comprovante
-        que você envia e para os dados do fiador. O registro de quem fez o quê
+        que você envia, para a vistoria (o laudo, a sua resposta e as fotos que
+        você anexa) e para os dados do fiador. O registro de quem fez o quê
         tem base no interesse legítimo de {{ nome }} em saber quem acessou os
         documentos (art. 7º, IX).
       </li>
@@ -275,12 +323,13 @@ useHead(() => ({
       <li>
         <b>Resend:</b> envio de e-mails, nos Estados Unidos: o aviso de contato
         que {{ nome }} recebe e, na Área do Cliente, o acesso liberado, a
-        redefinição de senha e os avisos de boleto e comprovante. Recebe o
+        redefinição de senha, os avisos de boleto e comprovante e os de
+        vistoria. Recebe o
         endereço de e-mail de quem vai receber e o conteúdo da mensagem: no aviso
         de contato, o nome, o telefone e a mensagem de quem pediu contato; na
         Área do Cliente, o primeiro nome do cliente, o mês e o vencimento da
-        cobrança e, quando um comprovante é recusado, o motivo escrito por
-        {{ nome }}.
+        cobrança, o endereço do imóvel e o prazo da vistoria e, quando um
+        comprovante é recusado, o motivo escrito por {{ nome }}.
       </li>
       <li>
         <b>Cloudflare (Turnstile):</b> verificação “não sou um robô” na tela de
@@ -360,6 +409,17 @@ useHead(() => ({
         {{ PORTAL_RETENCAO_ANOS }} anos depois do encerramento da locação. O
         pedido de segunda via deixa de constar na cobrança. No contrato, os
         dados do fiador ficam reduzidos ao nome. A rotina roda uma vez por dia.
+      </li>
+      <!--
+        Decisão da spec 2026-12-02-vistorias: o mesmo PORTAL_RETENCAO_ANOS, pelo mesmo expurgo. O expurgo das
+        vistorias é a Task 23 do plano; até ela entrar, `test.fails` em privacidade-guardrail.test.ts marca a
+        frase abaixo como ainda não cumprida, e a branch não vai à main sem ela.
+      -->
+      <li>
+        <b>Vistorias:</b> o laudo, as fotos e vídeos do vistoriador, as fotos e
+        o texto da sua contestação e o histórico da vistoria são apagados
+        {{ PORTAL_RETENCAO_ANOS }} anos depois do encerramento da locação, pela
+        mesma rotina.
       </li>
       <li>
         <b>O que continua depois disso:</b> {{ nome }} guarda o que é o registro
