@@ -37,6 +37,13 @@ const MENSAGENS: Record<MotivoLogin, string> = {
 }
 const error = ref(MENSAGENS[String(route.query.erro || '') as MotivoLogin] || '')
 
+/** Só em `pnpm dev:gestao` (ver `portalEmDemo`): entra sem senha, com o seed do /gestao. */
+const emDemo = portalEmDemo()
+async function entrarNaDemo() {
+  await signIn('', '')
+  await navigateTo('/area-cliente')
+}
+
 onMounted(async () => {
   if (user.value === null) await init()
   if (user.value) navigateTo('/area-cliente')
@@ -108,6 +115,11 @@ useHead({
       </div>
 
       <p v-if="error" class="pa-erro" role="alert">{{ error }}</p>
+
+      <div v-if="emDemo" class="pa-caixa">
+        <p>Modo demonstração: as telas usam os contratos de exemplo do /gestao, sem banco e sem senha.</p>
+        <button class="pa-btn" type="button" @click="entrarNaDemo">Entrar na demonstração</button>
+      </div>
 
       <button class="pa-btn" type="submit" :disabled="loading">
         {{ loading ? 'Entrando…' : 'Entrar' }}
