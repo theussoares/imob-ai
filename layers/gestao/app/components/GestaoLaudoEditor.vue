@@ -1,7 +1,17 @@
 <script setup lang="ts">
 import type { CampoItem, ItemVistoria, LaudoVistoria } from '../../domain/types'
 import type { LaudoVigente } from '../../domain/vistoria-laudo'
-import { AMBIENTES_PADRAO, novoAmbiente, numeracao, OPCOES_ESTADO, OPCOES_MATERIAL, OPCOES_PINTURA, type OpcaoVistoria } from '../../domain/vistoria-modelo'
+import {
+  ambienteParaAbrir,
+  AMBIENTES_PADRAO,
+  novoAmbiente,
+  numeracao,
+  OPCOES_ESTADO,
+  OPCOES_MATERIAL,
+  OPCOES_PINTURA,
+  progressoDoAmbiente,
+  type OpcaoVistoria,
+} from '../../domain/vistoria-modelo'
 
 /**
  * Laudo por ambientes e itens, com a numeração «1.1» derivada da posição (nunca guardada). Serve à revisão no
@@ -70,11 +80,46 @@ function definirCampo(ia: number, ii: number, c: CampoItem | 'observacao' | 'nom
   })
 }
 
+// Ambientes recolhidos, com um só aberto: a lista padrão tem 272 campos e, toda aberta, dava uns 26.500 px de
+// rolagem num celular de 375 px; o vistoriador perdia o lugar a cada foto. Abre o primeiro ambiente ainda
+// incompleto, para continuar de onde parou. A escolha é feita UMA vez, quando o laudo chega: refazê-la a cada
+// mudança fecharia o ambiente na cara de quem acabou de preencher o último item dele.
+const abertos = ref(new Set<string>())
+let abriuInicial = false
+watch(
+  () => props.modelValue,
+  (l) => {
+    if (abriuInicial || !l.ambientes.length) return
+    abriuInicial = true
+    const id = ambienteParaAbrir(l)
+    if (id) abertos.value = new Set([id])
+  },
+  { immediate: true },
+)
+function alternar(id: string, aberto: boolean) {
+  if (aberto === abertos.value.has(id)) return
+  const s = new Set(abertos.value)
+  if (aberto) s.add(id)
+  else s.delete(id)
+  abertos.value = s
+}
+const progresso = computed(() => new Map(props.modelValue.ambientes.map((a) => [a.id, progressoDoAmbiente(a)])))
+
+// O atalho só aparece com mais de 3 ambientes: com poucos, a lista recolhida já cabe na tela e o select é ruído.
+async function pularPara(id: string) {
+  if (!id) return
+  alternar(id, true)
+  await nextTick()
+  document.getElementById(`laudo-ambiente-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+}
+
 const novoNomeAmbiente = ref('')
 function adicionarAmbiente() {
   const nome = novoNomeAmbiente.value.trim()
   if (!nome) return
-  mudar((l) => l.ambientes.push(novoAmbiente(nome, novoId)))
+  const novo = novoAmbiente(nome, novoId)
+  mudar((l) => l.ambientes.push(novo))
+  alternar(novo.id, true)
   novoNomeAmbiente.value = ''
 }
 const removerAmbiente = (ia: number) => mudar((l) => l.ambientes.splice(ia, 1))
@@ -95,17 +140,34 @@ const btnPequeno =
 
 <template>
   <div class="[display:grid] gap-3" data-testid="laudo-editor">
+    <label v-if="modelValue.ambientes.length > 3" class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
+      Pular para o ambiente
+      <select :class="campo" value="" data-testid="laudo-pular-ambiente" @change="pularPara(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
+        <option value="">Escolha…</option>
+        <option v-for="a in modelValue.ambientes" :key="a.id" :value="a.id">
+          {{ numeros.get(a.id) }} {{ a.nome }} ({{ progresso.get(a.id)?.avaliados }}/{{ progresso.get(a.id)?.total }})
+        </option>
+      </select>
+    </label>
+
     <details
       v-for="(a, ia) in modelValue.ambientes"
+      :id="`laudo-ambiente-${a.id}`"
       :key="a.id"
-      open
-      class="rounded-[14px] border border-[var(--line)] bg-[var(--paper)]"
+      :open="abertos.has(a.id)"
+      class="scroll-mt-4 rounded-[14px] border border-[var(--line)] bg-[var(--paper)]"
       data-testid="laudo-ambiente"
+      @toggle="alternar(a.id, ($event.target as HTMLDetailsElement).open)"
     >
       <summary class="flex min-h-12 cursor-pointer items-center gap-2 px-4 font-bold">
         <span class="text-[var(--ink-soft)]">{{ numeros.get(a.id) }}</span>
         <span class="flex-1 uppercase">{{ a.nome }}</span>
-        <span class="text-[length:var(--fs-caption)] font-semibold text-[var(--ink-soft)]">{{ a.itens.length }} {{ a.itens.length === 1 ? 'item' : 'itens' }}</span>
+        <span
+          class="text-[length:var(--fs-caption)] font-semibold tabular-nums"
+          :class="progresso.get(a.id)?.avaliados === progresso.get(a.id)?.total && a.itens.length ? 'text-[var(--ok)]' : 'text-[var(--ink-soft)]'"
+          :aria-label="`${progresso.get(a.id)?.avaliados} de ${progresso.get(a.id)?.total} itens avaliados`"
+          data-testid="laudo-ambiente-progresso"
+        >{{ progresso.get(a.id)?.avaliados }}/{{ progresso.get(a.id)?.total }}</span>
       </summary>
 
       <div class="[display:grid] gap-3 border-t border-[var(--line)] p-4">

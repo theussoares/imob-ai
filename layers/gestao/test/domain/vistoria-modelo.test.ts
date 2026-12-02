@@ -12,6 +12,8 @@ import {
   laudoPadrao,
   novoAmbiente,
   numeracao,
+  progressoDoAmbiente,
+  ambienteParaAbrir,
 } from '../../domain/vistoria-modelo'
 import type { LaudoVistoria } from '../../domain/types'
 import { laudoVigente } from '../../domain/vistoria-laudo'
@@ -255,5 +257,44 @@ describe('linhasDaComparacao: entrada × saída na tela', () => {
     expect(com.ambientes).toEqual(sem.ambientes)
     expect(sem.ocorrencias).toEqual([])
     expect(ocorrencias.map((o) => o.id)).toEqual(['o2', 'o1'])
+  })
+})
+
+
+describe('progresso do ambiente no campo', () => {
+  // O campo abre com os ambientes recolhidos (a lista padrão passa de 270 campos), e a contagem no resumo é o que
+  // diz ao vistoriador onde ainda falta. A ameaça é a contagem mentir: um ambiente «8/8» com item sem estado
+  // seria fechado e esquecido, e o laudo publicado sairia com o item em branco.
+  const amb = (itens: LaudoVistoria['ambientes'][number]['itens']) => ({ id: 'a', nome: 'Sala', itens })
+  const item = (o: Partial<LaudoVistoria['ambientes'][number]['itens'][number]> = {}) => ({ id: Math.random().toString(36), nome: 'Porta', campos: ['material', 'estado'] as const, observacao: '', ...o }) as LaudoVistoria['ambientes'][number]['itens'][number]
+
+  it('conta o item pelo estado, não pelos outros campos', () => {
+    expect(progressoDoAmbiente(amb([item({ estado: 'bom' }), item({ material: 'madeira' }), item()]))).toEqual({ avaliados: 1, total: 3 })
+  })
+
+  it('observação sozinha não conta: o estado é o que o laudo afirma', () => {
+    expect(progressoDoAmbiente(amb([item({ observacao: 'riscada' })]))).toEqual({ avaliados: 0, total: 1 })
+  })
+
+  it('item sem campo de estado (medidor) conta quando os campos dele estão preenchidos', () => {
+    const medidor = (o = {}) => item({ nome: 'Relógio de luz', campos: ['leitura'], ...o })
+    expect(progressoDoAmbiente(amb([medidor({ leitura: 0 }), medidor()]))).toEqual({ avaliados: 1, total: 2 })
+  })
+
+  it('item sem campo nenhum conta como avaliado: não há o que preencher', () => {
+    expect(progressoDoAmbiente(amb([item({ campos: [] })]))).toEqual({ avaliados: 1, total: 1 })
+  })
+
+  it('ambiente vazio é 0/0', () => {
+    expect(progressoDoAmbiente(amb([]))).toEqual({ avaliados: 0, total: 0 })
+  })
+
+  it('abre o primeiro ambiente ainda incompleto; com tudo completo, o primeiro; sem ambiente, nenhum', () => {
+    const l = (ambientes: LaudoVistoria['ambientes']): LaudoVistoria => ({ ambientes })
+    const completo = (id: string) => ({ id, nome: id, itens: [item({ estado: 'bom' })] })
+    const falta = (id: string) => ({ id, nome: id, itens: [item({ estado: 'bom' }), item()] })
+    expect(ambienteParaAbrir(l([completo('a'), falta('b'), falta('c')]))).toBe('b')
+    expect(ambienteParaAbrir(l([completo('a'), completo('b')]))).toBe('a')
+    expect(ambienteParaAbrir(l([]))).toBeNull()
   })
 })

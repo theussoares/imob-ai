@@ -178,6 +178,30 @@ function valorImpresso(campo: CampoItem, valor: unknown): string {
 const marcaAdendo = (item: ItemVigente, campo: CampoCorrigivel) => (item.origem[campo] ? ` (adendo ${item.origem[campo]!.adendo})` : '')
 
 /**
+ * Quantos itens do ambiente já foram avaliados, para o resumo «3/8» do campo. O campo abre recolhido (a lista
+ * padrão passa de 270 campos) e é esta conta que diz ao vistoriador onde ainda falta.
+ *
+ * Avaliado é o item com `estado`, quando o item tem esse campo: é o que o laudo afirma sobre ele, e o que se
+ * discute na devolução. Material, cor e observação sem estado não bastam. Item sem campo de estado (medidor) é
+ * avaliado com todos os campos dele preenchidos. Contar «qualquer campo preenchido» foi descartado: o material
+ * da porta se anota de longe, e o ambiente sairia «8/8» com o estado da porta em branco.
+ */
+export function progressoDoAmbiente(a: AmbienteVistoria): { avaliados: number; total: number } {
+  const preenchido = (i: ItemVistoria, c: CampoItem) => i[c] !== undefined && i[c] !== ''
+  const avaliado = (i: ItemVistoria) => (i.campos.includes('estado') ? preenchido(i, 'estado') : i.campos.every((c) => preenchido(i, c)))
+  return { avaliados: a.itens.filter(avaliado).length, total: a.itens.length }
+}
+
+/** O ambiente que o campo abre ao entrar: o primeiro com item por avaliar, para o vistoriador continuar de onde parou. */
+export function ambienteParaAbrir(laudo: LaudoVistoria): string | null {
+  const incompleto = laudo.ambientes.find((a) => {
+    const p = progressoDoAmbiente(a)
+    return p.avaliados < p.total
+  })
+  return (incompleto ?? laudo.ambientes[0])?.id ?? null
+}
+
+/**
  * Uma linha por item no laudo impresso, no formato que a Olmi já usa no papel
  * («Porta : material - metal; pintura - conservada; …. Observações: …»): quem compara entrada e saída
  * lado a lado lê as duas no mesmo formato. Campo corrigido por adendo leva «(adendo N)» ao lado, porque o
