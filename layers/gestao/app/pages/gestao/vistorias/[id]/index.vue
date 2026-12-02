@@ -118,6 +118,7 @@ function devolver() {
   void agir('devolver', { motivo: motivo.value.trim() })
 }
 
+const podeReatribuir = computed(() => !!vistoria.value?.acoes.includes('reatribuir') && vistoriadores.value.length > 0)
 function reatribuir() {
   if (!novoVistoriador.value || novoVistoriador.value === gestao.value?.vistoriadorId) return
   void agir('reatribuir', { vistoriadorId: novoVistoriador.value })
@@ -253,22 +254,36 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
         <strong>Devolvida pela revisão:</strong> {{ motivoDevolucao }}
       </p>
 
-      <dl v-if="gestao" class="m-0 [display:grid] gap-3 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="vistoria-resumo">
-        <div><dt :class="dt">Vistoriador</dt><dd class="m-0">{{ gestao.vistoriadorNome ?? '—' }}</dd></div>
-        <div><dt :class="dt">Publicada em</dt><dd class="m-0">{{ gestao.publicadaEm ? rotuloQuando(gestao.publicadaEm) : '—' }}</dd></div>
-        <div>
-          <dt :class="dt">Prazo do inquilino</dt>
-          <dd class="m-0" data-testid="vistoria-prazo">
-            {{ gestao.prazoAte ? `até ${rotuloQuando(gestao.prazoAte)}` : gestao.publicadaEm ? 'Não começou: o e-mail não saiu' : '—' }}
-          </dd>
-        </div>
-        <div>
-          <dt :class="dt">O inquilino abriu?</dt>
-          <dd class="m-0" data-testid="vistoria-abriu">{{ abertaEm ? `Sim, em ${rotuloQuando(abertaEm)}` : gestao.publicadaEm ? 'Ainda não' : '—' }}</dd>
-        </div>
-      </dl>
+      <div v-if="gestao" class="[display:grid] gap-3 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4" data-testid="vistoria-resumo">
+        <dl class="m-0 [display:grid] gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div><dt :class="dt">Vistoriador</dt><dd class="m-0">{{ gestao.vistoriadorNome ?? '—' }}</dd></div>
+          <div><dt :class="dt">Publicada em</dt><dd class="m-0">{{ gestao.publicadaEm ? rotuloQuando(gestao.publicadaEm) : '—' }}</dd></div>
+          <div>
+            <dt :class="dt">Prazo do inquilino</dt>
+            <dd class="m-0" data-testid="vistoria-prazo">
+              {{ gestao.prazoAte ? `até ${rotuloQuando(gestao.prazoAte)}` : gestao.publicadaEm ? 'Não começou: o e-mail não saiu' : '—' }}
+            </dd>
+          </div>
+          <div>
+            <dt :class="dt">O inquilino abriu?</dt>
+            <dd class="m-0" data-testid="vistoria-abriu">{{ abertaEm ? `Sim, em ${rotuloQuando(abertaEm)}` : gestao.publicadaEm ? 'Ainda não' : '—' }}</dd>
+          </div>
+        </dl>
+        <!-- A troca mora no cartão de quem ela troca, numa linha de rodapé. Na barra de ações ocupava uma faixa
+             inteira com a metade esquerda vazia sempre que era a única ação (vistoria em campo), e parecia o passo
+             seguinte da revisão, quando é a exceção. Dentro da célula do nome o select não cabia: com quatro
+             colunas, sobravam uns 150 px e ele aparecia como «Rea». -->
+        <form v-if="podeReatribuir" class="flex flex-wrap items-center gap-2 border-t border-[var(--line)] pt-3" data-testid="vistoria-reatribuir-form" @submit.prevent="reatribuir">
+          <label for="vistoria-reatribuir" class="text-[length:var(--fs-label)] font-semibold text-[var(--ink-soft)]">Trocar o vistoriador</label>
+          <select id="vistoria-reatribuir" v-model="novoVistoriador" class="min-h-9 max-w-full rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3 text-[length:var(--fs-label)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand)]" data-testid="vistoria-reatribuir-select">
+            <option value="">Escolha…</option>
+            <option v-for="v in vistoriadores" :key="v.id" :value="v.id" :disabled="v.id === gestao?.vistoriadorId">{{ v.nome }}</option>
+          </select>
+          <button type="submit" :class="btn" class="min-h-9 px-3 text-[length:var(--fs-label)]" :disabled="ocupado || !novoVistoriador" data-testid="vistoria-reatribuir">Reatribuir</button>
+        </form>
+      </div>
 
-      <div v-if="vistoria.acoes.length || vistoria.podeEditar" class="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-3" data-testid="vistoria-acoes">
+      <div v-if="vistoria.acoes.some((a) => a !== 'reatribuir') || vistoria.podeEditar" class="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-3" data-testid="vistoria-acoes">
         <button v-if="vistoria.podeEditar" type="button" :class="btnPrimario" :disabled="ocupado || !sujo" data-testid="vistoria-salvar" @click="salvarLaudo">
           {{ sujo ? 'Salvar laudo' : 'Laudo salvo' }}
         </button>
@@ -276,14 +291,6 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
         <button v-if="vistoria.acoes.includes('devolver')" type="button" :class="btn" :disabled="ocupado" data-testid="vistoria-devolver" @click="devolvendo = !devolvendo">Devolver ao vistoriador</button>
         <button v-if="vistoria.acoes.includes('publicar')" type="button" :class="btnPrimario" :disabled="ocupado" data-testid="vistoria-publicar" @click="agir('publicar')">Publicar</button>
         <button v-if="vistoria.acoes.includes('reenviarEmail')" type="button" :class="btn" :disabled="ocupado" data-testid="vistoria-reenviar" @click="agir('reenviarEmail')">Reenviar e-mail ao inquilino</button>
-        <form v-if="vistoria.acoes.includes('reatribuir') && vistoriadores.length" class="ml-auto flex flex-wrap items-center gap-2" @submit.prevent="reatribuir">
-          <label class="sr-only" for="vistoria-reatribuir">Reatribuir a</label>
-          <select id="vistoria-reatribuir" v-model="novoVistoriador" :class="campo" class="w-auto" data-testid="vistoria-reatribuir-select">
-            <option value="">Reatribuir a…</option>
-            <option v-for="v in vistoriadores" :key="v.id" :value="v.id" :disabled="v.id === gestao?.vistoriadorId">{{ v.nome }}</option>
-          </select>
-          <button type="submit" :class="btn" :disabled="ocupado || !novoVistoriador" data-testid="vistoria-reatribuir">Reatribuir</button>
-        </form>
         <form v-if="devolvendo" class="[display:grid] w-full gap-2" @submit.prevent="devolver">
           <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
             O que precisa ser refeito
