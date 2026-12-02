@@ -17,6 +17,8 @@ import { qualifyingNeighborhoods } from "~~/shared/utils/neighborhood";
 import { realEstateAgentJsonLd } from "~~/shared/utils/tenant-jsonld";
 import { hubPath } from "~~/shared/utils/hub-local";
 import { loteDoCatalogo } from "~~/shared/utils/catalog-lote";
+import { resolveSeoText } from "~~/shared/utils/seo-pages";
+import { homeSeoPadrao } from "~~/shared/utils/seo-padrao";
 import {
   CATALOG_QUERY_KEYS,
   catalogFiltersFromQuery,
@@ -162,10 +164,46 @@ function scrollToResults() {
   resultsEl.value?.scrollIntoView({ behavior: "smooth" });
 }
 
+// Sem texto próprio e sem cidade, o título e a descrição saem como sempre
+// saíram (heroTitle e o fallback do app.vue); com cidade, o padrão passa a ser
+// o do hub local, para a home também responder "imobiliária em <cidade>".
+const homeSeoCidade = computed(() =>
+  homeSeoPadrao(
+    { name: tenant.value?.name || "Imóveis", city: tenant.value?.city ?? null, state: tenant.value?.state ?? null },
+    list.value.length,
+  ),
+);
+const homeSeo = computed(() =>
+  resolveSeoText(
+    tenant.value?.seoPages?.home,
+    homeSeoCidade.value ?? {
+      title: tenant.value?.heroTitle || "Imóveis à venda e para alugar",
+      description:
+        tenant.value?.heroSubtitle ||
+        "Casas, apartamentos e terrenos à venda e para alugar. Fale direto com o corretor.",
+    },
+    list.value.length,
+  ),
+);
+
+// Título próprio já vem completo: o `titleTemplate` do app.vue acrescentaria a
+// marca de novo. `'%s'` no nível da página sobrepõe o do app (unhead resolve
+// pelo mais específico); `undefined` deixa o do app valer.
+useHead(() => ({ titleTemplate: homeSeo.value.titleProprio ? "%s" : undefined }));
+
+// og:title legado ("<marca> · Imóveis à venda e para alugar") só vale quando
+// nada novo se aplica; título próprio e padrão com cidade já levam o texto final.
 useSeoMeta({
-  title: () => tenant.value?.heroTitle || "Imóveis à venda e para alugar",
+  title: () => homeSeo.value.title,
+  description: () => homeSeo.value.description,
   ogTitle: () =>
-    `${tenant.value?.name || "Imóveis"} · Imóveis à venda e para alugar`,
+    homeSeo.value.titleProprio || homeSeoCidade.value
+      ? homeSeo.value.title
+      : `${tenant.value?.name || "Imóveis"} · Imóveis à venda e para alugar`,
+  ogDescription: () =>
+    homeSeoCidade.value || tenant.value?.seoPages?.home?.description
+      ? homeSeo.value.description
+      : tenant.value?.heroSubtitle || "Encontre o imóvel certo e fale direto com o corretor.",
 });
 
 // O app.vue já define um card padrão para toda página, mas ali a versão (`?v=`)

@@ -5,6 +5,7 @@ import {
   propertiesInNeighborhood,
 } from "~~/shared/utils/neighborhood";
 import { loteDoCatalogo } from "~~/shared/utils/catalog-lote";
+import { resolveSeoText } from "~~/shared/utils/seo-pages";
 
 const route = useRoute();
 const tenant = useTenant();
@@ -46,12 +47,29 @@ const heading = computed(() => `Imóveis em ${neighborhood.value?.label}${cityLa
 
 const canonical = `${url.origin}/imoveis/bairro/${bairroSlug}`;
 
+// Sem texto próprio, tudo sai como antes. O título próprio vem completo, então
+// o titleTemplate do app.vue é anulado para a marca não sair duas vezes.
+const seo = computed(() =>
+  resolveSeoText(
+    tenant.value?.seoPages?.[`bairro:${bairroSlug}`],
+    {
+      title: heading.value,
+      description:
+        `${heading.value}: ${inNeighborhood.value.length} ${inNeighborhood.value.length === 1 ? "opção" : "opções"} disponíveis` +
+        `${tenant.value?.name ? " na " + tenant.value.name : ""}. Veja fotos, valores e fale direto com o corretor.`,
+      h1: heading.value,
+    },
+    inNeighborhood.value.length,
+  ),
+);
+
+useHead(() => ({ titleTemplate: seo.value.titleProprio ? "%s" : undefined }));
+
 useSeoMeta({
-  title: () => heading.value,
-  description: () =>
-    `${heading.value}: ${inNeighborhood.value.length} ${inNeighborhood.value.length === 1 ? "opção" : "opções"} disponíveis` +
-    `${tenant.value?.name ? " na " + tenant.value.name : ""}. Veja fotos, valores e fale direto com o corretor.`,
-  ogTitle: () => `${heading.value}${tenant.value?.name ? " · " + tenant.value.name : ""}`,
+  title: () => seo.value.title,
+  description: () => seo.value.description,
+  ogTitle: () =>
+    `${seo.value.title}${!seo.value.titleProprio && tenant.value?.name ? " · " + tenant.value.name : ""}`,
   ogType: "website",
 });
 
@@ -82,8 +100,11 @@ useHead(() => ({
         <span aria-current="page">{{ heading }}</span>
       </nav>
 
-      <h1>{{ heading }}</h1>
-      <p class="cat-intro">
+      <h1>{{ seo.h1 }}</h1>
+      <template v-if="seo.intro.length">
+        <p v-for="(par, i) in seo.intro" :key="i" class="cat-intro">{{ par }}</p>
+      </template>
+      <p v-else class="cat-intro">
         {{ inNeighborhood.length }}
         {{ inNeighborhood.length === 1 ? "imóvel disponível" : "imóveis disponíveis" }}
         <template v-if="tenant?.name">na {{ tenant.name }}</template
