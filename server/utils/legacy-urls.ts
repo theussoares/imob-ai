@@ -30,7 +30,9 @@ export function legacyRedirectFor(
   // "Imobiliária em …" do title da home (perderia o termo onde ele rende mais).
   // Vale para qualquer slug, não só o da cidade do tenant: slug desconhecido
   // dava 404, e mandar para a home é a decisão. Dois segmentos não são nossos.
-  if (path.startsWith('/imobiliaria-') && !path.slice(1).includes('/')) {
+  // Uma barra final é aceita: link externo antigo costuma vir com ela, e cair em
+  // 404 ali jogava fora justamente o tráfego que o redirect existe para manter.
+  if (path.startsWith('/imobiliaria-') && !path.slice(1).replace(/\/$/, '').includes('/')) {
     return withQuery('/', query)
   }
 

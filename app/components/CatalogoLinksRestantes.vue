@@ -16,7 +16,7 @@ defineProps<{ itens: PropertyCard[] }>()
     buscador.
   -->
   <details v-if="itens.length" class="links-restantes">
-    <summary>Todos os imóveis desta lista ({{ itens.length }})</summary>
+    <summary>Mais imóveis desta lista ({{ itens.length }})</summary>
     <ul>
       <li v-for="p in itens" :key="p.id">
         <NuxtLink :to="propertyPath(p)">{{ p.title }}</NuxtLink>

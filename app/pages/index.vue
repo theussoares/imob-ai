@@ -182,15 +182,19 @@ const homeSeo = computed(() =>
 // pelo mais específico); `undefined` deixa o do app valer.
 useHead(() => ({ titleTemplate: homeSeo.value.titleProprio ? "%s" : undefined }));
 
-// og:title legado ("<marca> · Imóveis à venda e para alugar") só vale quando
-// nada novo se aplica; título próprio e padrão com cidade já levam o texto final.
+// O `titleTemplate` do app.vue não se aplica ao og:title, então a marca entra à
+// mão, como nas listagens (` · <marca>`). Só o título próprio do tenant vai
+// como foi escrito: ele já decide se leva marca. Sem cidade o título padrão
+// segue o texto legado "<marca> · Imóveis à venda e para alugar".
 useSeoMeta({
   title: () => homeSeo.value.title,
   description: () => homeSeo.value.description,
   ogTitle: () =>
-    homeSeo.value.titleProprio || homeSeoCidade.value
+    homeSeo.value.titleProprio
       ? homeSeo.value.title
-      : `${tenant.value?.name || "Imóveis"} · Imóveis à venda e para alugar`,
+      : homeSeoCidade.value
+        ? `${homeSeo.value.title}${tenant.value?.name ? " · " + tenant.value.name : ""}`
+        : `${tenant.value?.name || "Imóveis"} · Imóveis à venda e para alugar`,
   ogDescription: () =>
     homeSeoCidade.value || tenant.value?.seoPages?.home?.description
       ? homeSeo.value.description

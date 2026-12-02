@@ -71,6 +71,12 @@ describe('legacyRedirectFor', () => {
     expect(legacyRedirectFor('/imobiliaria-qualquer', {}, () => null)).toBe('/')
   })
 
+  test('/imobiliaria-<cidade>/ com barra final também vai para a home', () => {
+    expect(legacyRedirectFor('/imobiliaria-tres-lagoas/', {}, () => null)).toBe('/')
+    expect(legacyRedirectFor('/imobiliaria-tres-lagoas/', { fbclid: 'x' }, () => null)).toBe('/?fbclid=x')
+    expect(legacyRedirectFor('/imobiliaria-a/b/', {}, () => null)).toBeNull()
+  })
+
   test('/imobiliaria-<cidade> preserva a query (utm, fbclid)', () => {
     expect(legacyRedirectFor('/imobiliaria-tres-lagoas', { utm_source: 'x' }, () => null)).toBe('/?utm_source=x')
   })
