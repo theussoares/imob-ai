@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { ROTULO_SITUACAO_CLIENTE, proximoRepasse, resumoFiador, valorDoRepasse } from '~~/shared/utils/portal-financeiro'
-import { primeiroNome, proximoAluguel } from '~~/shared/utils/portal-visao'
+import { ROTULO_PAPEL, type PapelPortal } from '~~/shared/models/portal-gestao'
+import { alvoAoTrocarPapel, papeisDaLista } from '~~/shared/utils/portal-selecao'
+import { acessosRapidos, primeiroNome, proximoAluguel } from '~~/shared/utils/portal-visao'
 
 definePageMeta({ layout: 'portal', middleware: 'portal' })
 useHead({ title: 'Visão geral · Área do Cliente', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
 /**
- * Visão geral: o imóvel, o número que importa para o papel (próximo aluguel, próximo repasse ou a situação
- * do fiador) e o que mudou por último. Tudo vem do detalhe que o layout já carregou (`usePortalLocacao`);
+ * Visão geral: o número que importa para o papel (próximo aluguel, próximo repasse ou a situação do fiador),
+ * o «Acesso rápido» com o estado de cada assunto, e o que mudou por último. Tudo vem do detalhe que o layout já carregou (`usePortalLocacao`);
  * esta tela não chama o servidor, para trocar de papel no seletor não custar uma ida a mais.
  */
 const tenant = useTenant()
 const { nome, carregar } = usePortalNome()
-const { selecionada, detalhe } = usePortalLocacao()
+const { lista, selecionada, detalhe, trocar } = usePortalLocacao()
 onMounted(() => carregar(tenant.value?.id))
 
 const titulo = computed(() => {
@@ -21,10 +23,21 @@ const titulo = computed(() => {
 })
 const query = computed(() => (selecionada.value ? { l: selecionada.value.id, p: selecionada.value.papel } : undefined))
 
-const local = computed(() => {
-  const i = detalhe.value?.imovel
-  return i ? [i.bairro, i.cidade].filter(Boolean).join(', ') : ''
-})
+/*
+ * Perfis em botões na própria tela, como no portal de referência (spec 2026-12-02), mas só com mais de um
+ * papel: um botão sozinho não é escolha. O `<select>` do cabeçalho continua, porque também troca de imóvel
+ * e aparece em todas as páginas; os dois trocam pela mesma regra (`alvoAoTrocarPapel`).
+ */
+const papeis = computed(() => papeisDaLista(lista.value))
+const ICONE_PAPEL: Record<PapelPortal, string> = { inquilino: 'home', proprietario: 'key', fiador: 'user' }
+function trocarPapel(papel: PapelPortal) {
+  if (papel === selecionada.value?.papel) return
+  const alvo = alvoAoTrocarPapel(lista.value, papel, selecionada.value?.id)
+  if (alvo) void trocar(alvo.id, alvo.papel)
+}
+const subtitulo = computed(() => (papeis.value.length > 1 ? 'Escolha um perfil para ver seus acessos rápidos.' : 'Que bom ter você por aqui.'))
+
+const acessos = computed(() => (detalhe.value ? acessosRapidos(detalhe.value) : []))
 
 /** O cartão do papel, montado aqui num formato só para o template não ter três ramos de marcação. */
 const cartao = computed(() => {
@@ -51,51 +64,56 @@ const atividades = computed(() => detalhe.value?.atividades.slice(0, 5) ?? [])
 </script>
 
 <template>
-  <PortalPagina :titulo="titulo" subtitulo="Que bom ter você por aqui.">
+  <PortalPagina :titulo="titulo" :subtitulo="subtitulo">
+    <div v-if="papeis.length > 1 && selecionada" class="vg-perfis" role="group" aria-label="Perfil">
+      <button
+        v-for="p in papeis"
+        :key="p"
+        type="button"
+        class="vg-perfil"
+        :aria-pressed="p === selecionada.papel"
+        :data-testid="`perfil-${p}`"
+        @click="trocarPapel(p)"
+      >
+        <AppIcon :name="ICONE_PAPEL[p]" />
+        {{ ROTULO_PAPEL[p] }}
+      </button>
+    </div>
+
     <div v-if="detalhe" class="vg">
       <div class="vg-principal">
         <p v-if="detalhe.encerrada" class="vg-encerrada" role="status">
           Esta locação foi encerrada. Você ainda pode consultar os dados e baixar os documentos por um tempo.
         </p>
 
-        <div class="vg-cartoes">
-          <NuxtLink :to="{ path: '/area-cliente/imovel', query }" class="vg-cartao">
-            <span class="vg-ic" aria-hidden="true"><AppIcon name="home" /></span>
-            <small>Meu imóvel</small>
-            <b class="vg-valor">{{ detalhe.imovel.titulo }}</b>
-            <span class="vg-linha">{{ local || detalhe.imovel.endereco }}</span>
-            <span class="vg-rodape">
-              <span>{{ detalhe.encerrada ? 'Contrato encerrado' : 'Contrato ativo' }}</span>
-              <span class="vg-ver">Ver imóvel <AppIcon name="arrow-right" /></span>
-            </span>
-          </NuxtLink>
-
-          <NuxtLink v-if="cartao" :to="{ path: '/area-cliente/financeiro', query }" :class="['vg-cartao', { 'vg-alerta': cartao.alerta }]">
-            <span class="vg-ic" aria-hidden="true"><AppIcon :name="detalhe.papel === 'fiador' ? (cartao.alerta ? 'alert' : 'check') : 'calendar'" /></span>
+        <NuxtLink v-if="cartao" :to="{ path: '/area-cliente/financeiro', query }" :class="['vg-cartao', { 'vg-alerta': cartao.alerta }]">
+          <span class="vg-ic" aria-hidden="true"><AppIcon :name="detalhe.papel === 'fiador' ? (cartao.alerta ? 'alert' : 'check') : 'calendar'" /></span>
+          <span class="vg-cartao-texto">
             <small>{{ cartao.rotulo }}</small>
             <b class="vg-valor">{{ cartao.valor }}</b>
             <span class="vg-linha">{{ cartao.linha }}</span>
-            <span class="vg-rodape">
-              <span>{{ cartao.estado }}</span>
-              <span class="vg-ver">Ver financeiro <AppIcon name="arrow-right" /></span>
-            </span>
-          </NuxtLink>
-        </div>
+          </span>
+          <span class="vg-rodape">
+            <span>{{ cartao.estado }}</span>
+            <span class="vg-ver">Ver financeiro <AppIcon name="arrow-right" /></span>
+          </span>
+        </NuxtLink>
 
         <section aria-labelledby="vg-rapido">
-          <h2 id="vg-rapido" class="vg-h2">O que você precisa hoje?</h2>
-          <div class="vg-rapidos">
-            <NuxtLink :to="{ path: '/area-cliente/documentos', query }" class="vg-rapido">
-              <span class="vg-ic" aria-hidden="true"><AppIcon name="notes" /></span>
-              <span><b>Meus documentos</b><small>Contrato, vistoria e outros arquivos</small></span>
-              <AppIcon name="chevron-right" />
-            </NuxtLink>
-            <NuxtLink :to="{ path: '/area-cliente/solicitacoes', query }" class="vg-rapido">
-              <span class="vg-ic" aria-hidden="true"><AppIcon name="mail" /></span>
-              <span><b>Falar com a imobiliária</b><small>WhatsApp e e-mail</small></span>
-              <AppIcon name="chevron-right" />
-            </NuxtLink>
-          </div>
+          <h2 id="vg-rapido" class="vg-h2 vg-h2-rapido">
+            Acesso rápido
+            <span class="vg-papel">{{ ROTULO_PAPEL[detalhe.papel] }}</span>
+          </h2>
+          <ul class="vg-atalhos">
+            <li v-for="a in acessos" :key="a.chave">
+              <NuxtLink :to="{ path: a.rota, query, hash: a.hash }" :class="['vg-atalho', { 'vg-alerta': a.alerta }]" :data-testid="`atalho-${a.chave}`">
+                <span class="vg-ic" aria-hidden="true"><AppIcon :name="a.icone" /></span>
+                <b>{{ a.titulo }}</b>
+                <span class="vg-linha">{{ a.linha }}</span>
+                <span class="vg-seta" aria-hidden="true"><AppIcon name="arrow-right" /></span>
+              </NuxtLink>
+            </li>
+          </ul>
         </section>
       </div>
 
@@ -150,16 +168,43 @@ const atividades = computed(() => detalhe.value?.atividades.slice(0, 5) ?? [])
   font-size: var(--fs-ui);
   color: var(--ink-soft);
 }
-.vg-cartoes,
-.vg-rapidos {
-  display: grid;
-  gap: 14px;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+.vg-perfis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+.vg-perfil {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--paper);
+  font: inherit;
+  font-size: var(--fs-ui);
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+.vg-perfil[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.vg-perfil:focus-visible,
+.vg-cartao:focus-visible,
+.vg-atalho:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .vg-cartao {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 16px;
   padding: 18px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -168,14 +213,22 @@ const atividades = computed(() => detalhe.value?.atividades.slice(0, 5) ?? [])
   text-decoration: none;
   transition: border-color 0.15s ease;
 }
-.vg-cartao:hover,
-.vg-rapido:hover {
-  border-color: var(--line-2);
+.vg-cartao-texto {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
-.vg-cartao:focus-visible,
-.vg-rapido:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
+.vg-cartao .vg-ic {
+  margin: 0;
+}
+.vg-cartao small {
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
+}
+.vg-cartao:hover,
+.vg-atalho:hover {
+  border-color: var(--line-2);
 }
 .vg-alerta {
   border-color: var(--danger-line);
@@ -186,7 +239,6 @@ const atividades = computed(() => detalhe.value?.atividades.slice(0, 5) ?? [])
   flex: none;
   width: 40px;
   height: 40px;
-  margin-bottom: 10px;
   border-radius: 10px;
   background: var(--brand-ghost);
   font-size: 20px;
@@ -194,10 +246,6 @@ const atividades = computed(() => detalhe.value?.atividades.slice(0, 5) ?? [])
 .vg-alerta .vg-ic {
   background: var(--danger-ghost);
   color: var(--danger);
-}
-.vg-cartao small {
-  font-size: var(--fs-label);
-  color: var(--ink-soft);
 }
 .vg-valor {
   font-size: var(--fs-title);
@@ -209,11 +257,12 @@ const atividades = computed(() => detalhe.value?.atividades.slice(0, 5) ?? [])
   color: var(--ink-soft);
 }
 .vg-rodape {
+  grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 6px;
-  margin-top: 12px;
+  margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
   font-size: var(--fs-label);
@@ -231,30 +280,83 @@ const atividades = computed(() => detalhe.value?.atividades.slice(0, 5) ?? [])
   font-size: var(--fs-body);
   font-weight: 800;
 }
-.vg-rapido {
+.vg-h2-rapido {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
+}
+.vg-papel {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--brand-ghost);
+  font-size: var(--fs-caption);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+/*
+ * Cartão baixo e grade que se ajusta, e não quatro colunas de cartões altos como na referência: no notebook
+ * dela (1366x768) a segunda linha de atalhos ficava abaixo da dobra, justamente «Solicitar serviço».
+ */
+.vg-atalhos {
+  display: grid;
   gap: 12px;
-  min-height: 64px;
-  padding: 12px 16px;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 479px) {
+  .vg-atalhos {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+.vg-atalho {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 100%;
+  padding: 16px;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--paper);
   color: var(--ink);
   text-decoration: none;
+  transition: border-color 0.15s ease;
 }
-.vg-rapido .vg-ic {
-  margin: 0;
+.vg-atalho .vg-ic {
+  margin-bottom: 10px;
 }
-.vg-rapido > span:nth-child(2) {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
+.vg-atalho b {
+  font-size: var(--fs-ui);
+  overflow-wrap: anywhere;
 }
-.vg-rapido small {
+.vg-atalho .vg-linha {
   font-size: var(--fs-label);
+}
+.vg-atalho.vg-alerta .vg-linha {
+  font-weight: 700;
+  color: var(--danger);
+}
+.vg-seta {
+  position: absolute;
+  top: 16px;
+  right: 16px;
   color: var(--ink-soft);
+  transition: transform 0.15s ease;
+}
+.vg-atalho:hover .vg-seta {
+  transform: translateX(2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vg-cartao,
+  .vg-atalho,
+  .vg-seta {
+    transition: none;
+  }
 }
 .vg-bloco {
   padding: 18px;

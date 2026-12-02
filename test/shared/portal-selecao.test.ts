@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ResumoLocacaoPortal } from '~~/shared/models/portal-gestao'
-import { chaveLocacao, detalheDaChave, escolherLocacao, respostaVale } from '~~/shared/utils/portal-selecao'
+import { alvoAoTrocarPapel, chaveLocacao, detalheDaChave, escolherLocacao, papeisDaLista, respostaVale } from '~~/shared/utils/portal-selecao'
 
 const L = (id: string, papel: ResumoLocacaoPortal['papel'], encerrada = false): ResumoLocacaoPortal => ({ id, papel, imovel: id, encerrada })
 const lista = [L('L-1', 'inquilino', true), L('L-2', 'inquilino'), L('L-3', 'proprietario')]
@@ -51,5 +51,26 @@ describe('respostaVale', () => {
   test('resposta da chave atual vale; chave vazia não', () => {
     expect(respostaVale('L-3:proprietario', 'L-3:proprietario')).toBe(true)
     expect(respostaVale('', '')).toBe(false)
+  })
+})
+
+describe('alvoAoTrocarPapel e papeisDaLista', () => {
+  // O seletor do cabeçalho e os botões de perfil da Visão geral trocam de papel pela mesma regra; se
+  // divergirem, o mesmo clique leva a locações diferentes conforme o lugar da tela.
+  const mista = [L('L-1', 'inquilino', true), L('L-2', 'inquilino'), L('L-1', 'fiador'), L('L-3', 'proprietario')]
+
+  test('fica na mesma locação quando ela existe no outro papel', () => {
+    expect(alvoAoTrocarPapel(mista, 'fiador', 'L-1')).toEqual(mista[2])
+  })
+  test('senão, a primeira não encerrada do papel', () => {
+    expect(alvoAoTrocarPapel(mista, 'inquilino', 'L-3')).toEqual(mista[1])
+  })
+  test('só encerradas: a primeira mesmo assim; papel ausente: nenhuma', () => {
+    expect(alvoAoTrocarPapel([L('L-9', 'fiador', true)], 'fiador', undefined)?.id).toBe('L-9')
+    expect(alvoAoTrocarPapel(mista, 'fiador', undefined)?.id).toBe('L-1')
+    expect(alvoAoTrocarPapel([L('L-9', 'fiador')], 'proprietario', 'L-9')).toBeNull()
+  })
+  test('papéis sem repetição, na ordem fixa e não na ordem da lista', () => {
+    expect(papeisDaLista([L('a', 'fiador'), L('b', 'inquilino'), L('c', 'fiador')])).toEqual(['inquilino', 'fiador'])
   })
 })

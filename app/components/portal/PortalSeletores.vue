@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ROTULO_PAPEL, type PapelPortal } from '~~/shared/models/portal-gestao'
+import { alvoAoTrocarPapel, papeisDaLista } from '~~/shared/utils/portal-selecao'
 
 /**
  * «Visualizando como» (papel) e «Imóvel» (locação).
@@ -17,16 +18,13 @@ import { ROTULO_PAPEL, type PapelPortal } from '~~/shared/models/portal-gestao'
  */
 const { lista, selecionada, trocar } = usePortalLocacao()
 
-const papeis = computed(() => [...new Set(lista.value.map((l) => l.papel))])
+const papeis = computed(() => papeisDaLista(lista.value))
 const doPapel = computed(() => lista.value.filter((l) => l.papel === selecionada.value?.papel))
 const mostrar = computed(() => papeis.value.length > 1 || doPapel.value.length > 1)
 
 function aoTrocarPapel(e: Event) {
   const papel = (e.target as HTMLSelectElement).value as PapelPortal
-  const alvo =
-    lista.value.find((l) => l.papel === papel && l.id === selecionada.value?.id) ??
-    lista.value.find((l) => l.papel === papel && !l.encerrada) ??
-    lista.value.find((l) => l.papel === papel)
+  const alvo = alvoAoTrocarPapel(lista.value, papel, selecionada.value?.id)
   if (alvo) void trocar(alvo.id, alvo.papel)
 }
 

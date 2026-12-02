@@ -61,6 +61,9 @@ const icons: Record<string, string> = {
   // Área do Cliente: copiar Pix/código de barras e baixar documento.
   copy: 'tabler:copy',
   download: 'tabler:download',
+  // Acesso rápido da Visão geral: boletos/repasses e «Solicitar serviço».
+  receipt: 'tabler:receipt',
+  tool: 'tabler:tool',
 }
 
 const icon = computed(() => icons[props.name] ?? '')
