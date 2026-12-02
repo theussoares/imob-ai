@@ -11,6 +11,7 @@ import {
   OPCOES_MATERIAL,
   OPCOES_PINTURA,
   progressoDoAmbiente,
+  progressoDoLaudo,
   type OpcaoVistoria,
 } from '../../domain/vistoria-modelo'
 
@@ -108,6 +109,13 @@ function alternar(id: string, aberto: boolean) {
   abertos.value = s
 }
 const progresso = computed(() => new Map(props.modelValue.ambientes.map((a) => [a.id, progressoDoAmbiente(a)])))
+const completo = (id: string) => {
+  const p = progresso.value.get(id)
+  return !!p && p.avaliados === p.total
+}
+// Barra geral no topo, como nos apps de vistoria de campo («8 de 10 cômodos · 80%»): com tudo recolhido, a
+// contagem por ambiente diz onde falta, e só esta diz quanto falta.
+const geral = computed(() => progressoDoLaudo(props.modelValue))
 
 // O atalho só aparece com mais de 3 ambientes: com poucos, a lista recolhida já cabe na tela e o select é ruído.
 async function pularPara(id: string) {
@@ -144,6 +152,23 @@ const btnPequeno =
 
 <template>
   <div class="[display:grid] gap-3" data-testid="laudo-editor">
+    <div v-if="editavel && modelValue.ambientes.length" class="[display:grid] gap-1.5" data-testid="laudo-progresso-geral">
+      <div class="flex items-baseline justify-between gap-2 text-[length:var(--fs-label)] font-bold">
+        <span>{{ geral.ambientesCompletos }} de {{ geral.ambientes }} ambientes completos</span>
+        <span class="tabular-nums" :class="geral.percentual === 100 ? 'text-[var(--ok)]' : 'text-[var(--ink-soft)]'">{{ geral.percentual }}% dos itens</span>
+      </div>
+      <div
+        class="h-2 overflow-hidden rounded-full bg-[var(--line)]"
+        role="progressbar"
+        aria-label="Itens avaliados no laudo"
+        :aria-valuenow="geral.percentual"
+        aria-valuemin="0"
+        aria-valuemax="100"
+      >
+        <div class="h-full rounded-full transition-[width]" :class="geral.percentual === 100 ? 'bg-[var(--ok)]' : 'bg-[var(--brand)]'" :style="{ width: `${geral.percentual}%` }" />
+      </div>
+    </div>
+
     <label v-if="modelValue.ambientes.length > 3" class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
       Pular para o ambiente
       <select :class="campo" value="" data-testid="laudo-pular-ambiente" @change="pularPara(($event.target as HTMLSelectElement).value); ($event.target as HTMLSelectElement).value = ''">
@@ -166,9 +191,10 @@ const btnPequeno =
       <summary class="flex min-h-12 cursor-pointer items-center gap-2 px-4 font-bold">
         <span class="text-[var(--ink-soft)]">{{ numeros.get(a.id) }}</span>
         <span class="flex-1 uppercase">{{ a.nome }}</span>
+        <span v-if="editavel && completo(a.id) && a.itens.length" class="text-[var(--ok)]" aria-hidden="true">✓</span>
         <span
           class="text-[length:var(--fs-caption)] font-semibold tabular-nums"
-          :class="progresso.get(a.id)?.avaliados === progresso.get(a.id)?.total && a.itens.length ? 'text-[var(--ok)]' : 'text-[var(--ink-soft)]'"
+          :class="completo(a.id) && a.itens.length ? 'text-[var(--ok)]' : 'text-[var(--ink-soft)]'"
           :aria-label="`${progresso.get(a.id)?.avaliados} de ${progresso.get(a.id)?.total} itens avaliados`"
           data-testid="laudo-ambiente-progresso"
         >{{ progresso.get(a.id)?.avaliados }}/{{ progresso.get(a.id)?.total }}</span>

@@ -192,6 +192,23 @@ export function progressoDoAmbiente(a: AmbienteVistoria): { avaliados: number; t
   return { avaliados: a.itens.filter(avaliado).length, total: a.itens.length }
 }
 
+/**
+ * A barra do topo do campo: «3 de 10 ambientes · 45%». O percentual é por item, não por ambiente: o banheiro tem
+ * 12 itens e os medidores 3, e pela conta de ambientes a barra diria que falta pouco com o banheiro em branco.
+ * Arredonda para baixo, para 100% só aparecer com tudo avaliado. Ambiente sem item conta como completo, como em
+ * `ambienteParaAbrir`: não há nada nele por fazer.
+ */
+export function progressoDoLaudo(laudo: LaudoVistoria): { ambientesCompletos: number; ambientes: number; percentual: number } {
+  const ps = laudo.ambientes.map(progressoDoAmbiente)
+  const avaliados = ps.reduce((n, p) => n + p.avaliados, 0)
+  const total = ps.reduce((n, p) => n + p.total, 0)
+  return {
+    ambientesCompletos: ps.filter((p) => p.avaliados === p.total).length,
+    ambientes: ps.length,
+    percentual: total ? Math.floor((avaliados * 100) / total) : 0,
+  }
+}
+
 /** O ambiente que o campo abre ao entrar: o primeiro com item por avaliar, para o vistoriador continuar de onde parou. */
 export function ambienteParaAbrir(laudo: LaudoVistoria): string | null {
   const incompleto = laudo.ambientes.find((a) => {

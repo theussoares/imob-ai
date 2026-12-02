@@ -14,6 +14,7 @@ import {
   numeracao,
   progressoDoAmbiente,
   ambienteParaAbrir,
+  progressoDoLaudo,
 } from '../../domain/vistoria-modelo'
 import type { LaudoVistoria } from '../../domain/types'
 import { laudoVigente } from '../../domain/vistoria-laudo'
@@ -296,5 +297,31 @@ describe('progresso do ambiente no campo', () => {
     expect(ambienteParaAbrir(l([completo('a'), falta('b'), falta('c')]))).toBe('b')
     expect(ambienteParaAbrir(l([completo('a'), completo('b')]))).toBe('a')
     expect(ambienteParaAbrir(l([]))).toBeNull()
+  })
+
+  describe('progresso do laudo inteiro, na barra do topo', () => {
+    const l = (ambientes: LaudoVistoria['ambientes']): LaudoVistoria => ({ ambientes })
+    const com = (id: string, avaliados: number, total: number) => ({
+      id,
+      nome: id,
+      itens: Array.from({ length: total }, (_, k) => item(k < avaliados ? { estado: 'bom' } : {})),
+    })
+
+    it('conta ambientes completos, e o percentual sai dos itens', () => {
+      // Pelo número de ambientes, o banheiro de 12 itens e os medidores de 3 valeriam o mesmo, e a barra diria que
+      // falta pouco com o banheiro inteiro em branco.
+      expect(progressoDoLaudo(l([com('a', 12, 12), com('b', 0, 3)]))).toEqual({ ambientesCompletos: 1, ambientes: 2, percentual: 80 })
+    })
+
+    it('arredonda para baixo: 100% só com tudo avaliado', () => {
+      // 199 de 200 é 99,5%: arredondado, a barra diria 100% com um item em branco.
+      expect(progressoDoLaudo(l([com('a', 199, 200)])).percentual).toBe(99)
+      expect(progressoDoLaudo(l([com('a', 200, 200)])).percentual).toBe(100)
+    })
+
+    it('laudo sem item nenhum é 0%, não divisão por zero', () => {
+      expect(progressoDoLaudo(l([]))).toEqual({ ambientesCompletos: 0, ambientes: 0, percentual: 0 })
+      expect(progressoDoLaudo(l([com('a', 0, 0)]))).toEqual({ ambientesCompletos: 1, ambientes: 1, percentual: 0 })
+    })
   })
 })
