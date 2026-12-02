@@ -30,12 +30,17 @@ import { HttpImoveisRepository } from '../services/HttpImoveisRepository'
 import { paginaDeImoveis as paginarImoveisEmMemoria, type FiltroListaImoveis, type PaginaImoveis } from '../../domain/imoveis-lista'
 import type { ArmazemGestao, ArquivoGestao, DadosGestao, GestaoRepository, Mudanca, Resultado, TipoAlvo } from '../services/GestaoRepository'
 import type { ImoveisRepository } from '../services/ImoveisRepository'
-import { MockGestaoRepository } from '../services/MockGestaoRepository'
+import { MockGestaoRepository, type VistoriaDemo } from '../services/MockGestaoRepository'
+import type { FiltroVistorias, NovaVistoria } from '../services/GestaoRepository'
+import type { LaudoVistoria } from '../../domain/types'
+import type { AcaoNaTela } from '../../domain/vistoria-respostas'
 import { MockImoveisRepository } from '../services/MockImoveisRepository'
 
 // v5: o imóvel ganhou os campos do catálogo (preço, bairro, fotos, corretor vendedor…); o v4 guardado
 // traria o cadastro de 6 campos. (v4: o seed da locação passou a ser ancorado em «hoje».)
 const CHAVE = 'gestao-demo-v5'
+/** Vistorias do demo à parte: têm laudo inteiro e não entram no blob do painel, que já beira o limite com fotos. */
+const CHAVE_VISTORIAS = 'gestao-vistorias-demo-v1'
 
 /** Quantos processos a página «Documentos» carrega em `http` (não há listagem global; é uma chamada por processo). */
 const LIMITE_DOCUMENTOS_GLOBAIS = 50
@@ -133,6 +138,16 @@ export function useGestaoStore() {
 
   const ator = () => ({ nome: sessao.value?.nome ?? 'Sistema' })
 
+  const vistoriasDemo = useState<VistoriaDemo[]>('gestao:vistorias-demo', () => {
+    if (http || !import.meta.client) return []
+    try {
+      const v = JSON.parse(localStorage.getItem(CHAVE_VISTORIAS) ?? '[]') as unknown
+      return Array.isArray(v) ? (v as VistoriaDemo[]) : []
+    } catch {
+      return []
+    }
+  })
+
   const api = http ? useGestaoApi() : null
   const repo: GestaoRepository = api
     ? new HttpGestaoRepository(api, { ler: (k) => versoes.value[k], gravar: (k, v) => void (versoes.value[k] = v) }, () => sessao.value?.perfil ?? null)
@@ -144,6 +159,21 @@ export function useGestaoStore() {
           $fetch<{ data: MatrizPermissoes }>('/api/gestao/permissoes'),
         ])
         return { processos: p.data, documentos: d.data, locacoes: l.data, matriz: m.data }
+      }, undefined, {
+        vistorias: {
+          ler: () => vistoriasDemo.value,
+          gravar(lista) {
+            vistoriasDemo.value = lista
+            try {
+              localStorage.setItem(CHAVE_VISTORIAS, JSON.stringify(lista))
+            } catch {
+              /* sem persistência: o demo segue em memória até recarregar */
+            }
+            return true
+          },
+        },
+        // A «conta ativada» do demo é o acesso liberado ao locatário na locação (o demo não tem login de cliente).
+        inquilinoComAcesso: (id) => (vinculosDemo.value[id] ?? []).some((v) => v.pessoaRef === 'locatario'),
       })
 
   const imoveisRepo: ImoveisRepository = api
@@ -511,6 +541,35 @@ export function useGestaoStore() {
     }
   }
 
+  /**
+   * `http`: o módulo de vistorias está ligado (`tenant_features`)? Mesmo desenho de `portalLigado`: uma pergunta
+   * por sessão do SPA, falha de rede não vira estado e esconde o item. `mock`: ligado, para o demo mostrar.
+   */
+  const vistoriasAtivas = useState<boolean | null>('gestao:vistorias-ativas', () => null)
+  async function vistoriasLigadas(): Promise<boolean> {
+    if (!api) return true
+    if (vistoriasAtivas.value !== null) return vistoriasAtivas.value
+    try {
+      vistoriasAtivas.value = (await api.get<{ ativo: boolean }>('/api/gestao/recursos/vistorias')).ativo === true
+      return vistoriasAtivas.value
+    } catch {
+      return false
+    }
+  }
+
+  // Vistorias não entram no estado do painel (tabela própria; o vistoriador não lê as fatias): cada tela lê e
+  // guarda a sua. O store só escolhe o repositório.
+  const vistorias = {
+    listar: (filtro?: FiltroVistorias) => repo.listarVistorias(filtro),
+    obter: (id: string) => repo.obterVistoria(id),
+    criar: (dados: NovaVistoria) => repo.criarVistoria(dados),
+    gravarLaudo: (id: string, laudo: LaudoVistoria, versao: number) => repo.gravarLaudo(id, laudo, versao),
+    agir: (id: string, acao: AcaoNaTela, versao: number, dados?: Record<string, unknown>) => repo.acaoVistoria(id, acao, versao, dados),
+    vistoriadores: () => repo.listarVistoriadores(),
+    midias: (id: string) => repo.midiasDaVistoria(id),
+    urlMidia: (id: string, midiaId: string) => repo.urlMidiaVistoria(id, midiaId),
+  }
+
   async function acessosPortal(locacaoId: string): Promise<({ ok: true; acessos: AcessoPortal[] }) | Falha> {
     if (api) {
       try {
@@ -704,6 +763,8 @@ export function useGestaoStore() {
     restaurarDocumento,
     baixarDocumento,
     portalLigado,
+    vistoriasLigadas,
+    vistorias,
     acessosPortal,
     liberarAcessoPortal,
     revogarAcessoPortal,

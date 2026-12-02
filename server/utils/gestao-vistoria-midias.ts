@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { z } from 'zod'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
 import type { EstadoVistoria, Locacao, MidiaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
+import type { MidiaDaVistoria } from '~~/layers/gestao/domain/vistoria-respostas'
 import { buscarLocacao } from '~~/server/repositories/gestao-locacao.repository'
 import {
   buscarMidia,
@@ -52,20 +53,7 @@ const URL_LEITURA_SEGUNDOS = 60
 
 const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
 
-/** O que sai para a tela e para o laudo. Sem `storagePath` (é endereço do bucket) e sem o remetente. */
-export interface MidiaDaVistoria {
-  id: string
-  vistoriaId: string | null
-  alvoTipo: MidiaVistoria['alvoTipo']
-  alvoId: string
-  tipo: MidiaVistoria['tipo']
-  mime: string
-  tamanho: number
-  sha256: string | null
-  capturadaEm: string | null
-  recebidaEm: string | null
-  confirmada: boolean
-}
+export type { MidiaDaVistoria } from '~~/layers/gestao/domain/vistoria-respostas'
 
 const paraTela = (m: MidiaVistoria): MidiaDaVistoria => ({
   id: m.id,

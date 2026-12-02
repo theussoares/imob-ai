@@ -7,6 +7,7 @@ import type { EstadoVistoria, LaudoVistoria, Locacao, TipoVistoria, VistoriaModu
 import { estadoEfetivo, podeGravarLaudo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
 import { laudoSaidaDe, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { laudoPadrao } from '~~/layers/gestao/domain/vistoria-modelo'
+import { permissoesNaVistoria, type ResumoVistoria, type VistoriaDaGestao, type VistoriaDoVistoriador } from '~~/layers/gestao/domain/vistoria-respostas'
 import { ehIdDeLocacao, ehUuid } from '~~/server/mappers/gestao-locacao'
 import type { VistoriaVersionada } from '~~/server/mappers/gestao-vistoria'
 import { laudoSchema } from '~~/server/mappers/gestao-vistoria'
@@ -90,45 +91,9 @@ function corpoInvalido(e: z.ZodError): never {
 }
 
 // ---- Respostas ---------------------------------------------------------------
+// Os tipos moram em `layers/gestao/domain/vistoria-respostas.ts`, que a tela também importa.
 
-/** O que o vistoriador recebe. A lista de campos é fechada: nada da locação além do endereço e do código. */
-export interface VistoriaDoVistoriador {
-  id: string
-  tipo: TipoVistoria
-  estado: EstadoVistoria
-  locacaoId: string
-  imovel: { endereco: string }
-  laudo: LaudoVistoria
-  versao: number
-  entradaVigente?: LaudoVigente
-  motivoDevolucao?: string
-}
-
-export type VistoriaDaGestao = Omit<VistoriaDoVistoriador, 'motivoDevolucao'> & {
-  vistoriadorId: string | null
-  vistoriadorNome: string | null
-  publicadaEm: string | null
-  emailEnviadoEm: string | null
-  prazoAte: string | null
-  adendos: VistoriaModulo['adendos']
-  criadaEm: string
-  eventos: Awaited<ReturnType<typeof listarEventos>>
-}
-
-export interface ResumoVistoria {
-  id: string
-  tipo: TipoVistoria
-  estado: EstadoVistoria
-  locacaoId: string
-  imovel: { endereco: string }
-  versao: number
-  /** Só para a gestão. */
-  vistoriadorId?: string | null
-  vistoriadorNome?: string | null
-  publicadaEm?: string | null
-  prazoAte?: string | null
-  criadaEm?: string
-}
+export type { ResumoVistoria, VistoriaDaGestao, VistoriaDoVistoriador } from '~~/layers/gestao/domain/vistoria-respostas'
 
 // ---- Leitura -----------------------------------------------------------------
 
@@ -163,14 +128,18 @@ async function nomesDosMembros(ctx: CtxVistorias): Promise<Map<string, string>> 
 
 async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: Locacao }): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
   const v = c.vistoria
+  const agora = new Date()
+  // O ciclo com o estado EFETIVO: publicada de prazo vencido já não oferece nada, como na ação.
+  const permissoes = permissoesNaVistoria({ ...v, estado: estadoEfetivo(v, agora) }, ator(ctx), agora, locacaoFechada(c.locacao))
   const base: VistoriaDoVistoriador = {
     id: v.id,
     tipo: v.tipo,
-    estado: estadoEfetivo(v, new Date()),
+    estado: estadoEfetivo(v, agora),
     locacaoId: v.locacaoId,
     imovel: { endereco: c.locacao.imovel },
     laudo: v.laudo,
     versao: c.versao,
+    ...permissoes,
   }
   const entrada = await entradaVigenteDe(ctx, v)
   if (entrada) base.entradaVigente = entrada

@@ -199,6 +199,23 @@ export function criarServidorFalso(opts: { tokenValido?: string } = {}) {
       return r.ok ? out(r.documento) : comoErro(r)
     }
 
+    // vistorias: o mock decide, e a falha vira o código do servidor real (409 na versão, 422 na regra).
+    const vistoria = <R extends object>(r: ({ ok: true } & R) | { ok: false; erro: string; conflito?: boolean }, pegar: (x: R) => unknown) => {
+      if (!r.ok) throw new ErroFetchFalso(r.conflito ? 409 : /não encontrada/.test(r.erro) ? 404 : 422, r.erro)
+      return out(pegar(r))
+    }
+    if (metodo === 'GET' && rota === 'vistorias') return vistoria(await repo.listarVistorias(q as never), (x) => x.vistorias)
+    if (metodo === 'POST' && rota === 'vistorias') return vistoria(await repo.criarVistoria(corpo as never), (x) => x.vistoria)
+    if (metodo === 'GET' && rota === 'vistorias/vistoriadores') return vistoria(await repo.listarVistoriadores(), (x) => x.vistoriadores)
+    m = /^vistorias\/([^/]+)(?:\/(laudo|acoes|midias))?$/.exec(rota)
+    if (m) {
+      const id = decodeURIComponent(m[1]!)
+      if (metodo === 'GET' && !m[2]) return vistoria(await repo.obterVistoria(id), (x) => x.vistoria)
+      if (metodo === 'PUT' && m[2] === 'laudo') return vistoria(await repo.gravarLaudo(id, corpo.laudo, corpo.versao), (x) => x.vistoria)
+      if (metodo === 'POST' && m[2] === 'acoes') return vistoria(await repo.acaoVistoria(id, corpo.acao, corpo.versao, corpo.dados), (x) => x.vistoria)
+      if (metodo === 'GET' && m[2] === 'midias') return vistoria(await repo.midiasDaVistoria(id), (x) => x.midias)
+    }
+
     if (metodo === 'PUT' && rota === 'matriz') return out(await repo.salvarMatriz(corpo.matriz))
     if (metodo === 'PUT' && rota === 'configuracoes') return out(await repo.salvarConfig(corpo.config))
     if (metodo === 'POST' && rota === 'consultas') {

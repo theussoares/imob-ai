@@ -7,8 +7,10 @@ import { type FiltroListaDocumentos, type PaginaDocumentos, queryDosDocumentos }
 import type { ResumoDashboard } from '../../domain/dashboard'
 import type { RespostaFinanceiro, RespostaFinanceiroCobrancas } from '../../domain/financeiro'
 import type { PaginaComContagens } from '../../domain/paginacao'
-import { type ClienteGestao, ErroGestao, paraFalha } from './clienteGestao'
-import type { ArquivoGestao, DadosGestao, EscopoCarga, GestaoRepository, Mudanca, Resultado, TipoAlvo } from './GestaoRepository'
+import { type ClienteGestao, ErroGestao, paraFalha, traduzirErro } from './clienteGestao'
+import type { LaudoVistoria } from '../../domain/types'
+import type { AcaoNaTela, MidiaDaVistoria, ResumoVistoria, VistoriaDaSessao, Vistoriador } from '../../domain/vistoria-respostas'
+import type { ArquivoGestao, DadosGestao, EscopoCarga, FiltroVistorias, GestaoRepository, Mudanca, NovaVistoria, Resultado, TipoAlvo } from './GestaoRepository'
 import { subirParaUrlAssinada, type Subir } from '~~/shared/utils/upload-assinado'
 
 /** Onde ficam as versões lidas (`useState`, compartilhado entre componentes): `venda:V-…` / `locacao:L-…`. */
@@ -338,5 +340,57 @@ export class HttpGestaoRepository implements GestaoRepository {
 
   consultar(entrada: EntradaConsulta) {
     return this.tentar(() => this.api.post<{ consulta: ConsultaFeita }>('/api/gestao/consultas', entrada))
+  }
+
+  /**
+   * O servidor de vistorias usa 409 também para «publicada não muda», «locação encerrada» e «inquilino sem
+   * acesso». `paraFalha` trata todo 409 como versão e trocaria essas frases por «alterado por outra pessoa»,
+   * mandando recarregar quem precisa é ativar a Área do Cliente. Só o 409 de versão (o texto diz «alterada»)
+   * vira conflito aqui.
+   */
+  private async tentarVistoria<T extends object>(fn: () => Promise<T>): Promise<Resultado<T>> {
+    try {
+      return { ok: true, ...(await fn()) }
+    } catch (e) {
+      const t = traduzirErro(e)
+      if (t.status === 409 && !/alterad[oa]/i.test(t.message)) return { ok: false, erro: t.message, ...(t.extra.motivo !== undefined && { motivo: t.extra.motivo }) }
+      return paraFalha(e)
+    }
+  }
+
+  private rotaVistoria(id: string, resto = '') {
+    return `/api/gestao/vistorias/${encodeURIComponent(id)}${resto}`
+  }
+
+  listarVistorias(filtro: FiltroVistorias = {}) {
+    return this.tentarVistoria(async () => ({ vistorias: await this.api.get<ResumoVistoria[]>('/api/gestao/vistorias', { ...filtro }) }))
+  }
+
+  obterVistoria(id: string) {
+    return this.tentarVistoria(async () => ({ vistoria: await this.api.get<VistoriaDaSessao>(this.rotaVistoria(id)) }))
+  }
+
+  criarVistoria(dados: NovaVistoria) {
+    return this.tentarVistoria(async () => ({ vistoria: await this.api.post<VistoriaDaSessao>('/api/gestao/vistorias', dados) }))
+  }
+
+  gravarLaudo(id: string, laudo: LaudoVistoria, versao: number) {
+    return this.tentarVistoria(async () => ({ vistoria: await this.api.put<VistoriaDaSessao>(this.rotaVistoria(id, '/laudo'), { laudo, versao }) }))
+  }
+
+  acaoVistoria(id: string, acao: AcaoNaTela, versao: number, dados: Record<string, unknown> = {}) {
+    return this.tentarVistoria(async () => ({ vistoria: await this.api.post<VistoriaDaSessao>(this.rotaVistoria(id, '/acoes'), { acao, versao, dados }) }))
+  }
+
+  listarVistoriadores() {
+    return this.tentarVistoria(async () => ({ vistoriadores: await this.api.get<Vistoriador[]>('/api/gestao/vistorias/vistoriadores') }))
+  }
+
+  midiasDaVistoria(id: string) {
+    return this.tentarVistoria(async () => ({ midias: await this.api.get<MidiaDaVistoria[]>(this.rotaVistoria(id, '/midias')) }))
+  }
+
+  urlMidiaVistoria(id: string, midiaId: string) {
+    return this.tentarVistoria(async () => ({ url: (await this.api.get<{ url: string }>(this.rotaVistoria(id, `/midias/${encodeURIComponent(midiaId)}`))).url }))
   }
 }

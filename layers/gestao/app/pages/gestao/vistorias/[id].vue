@@ -1,0 +1,256 @@
+<script setup lang="ts">
+import { rotuloQuando } from '../../../../domain/fuso'
+import type { LaudoVistoria } from '../../../../domain/types'
+import { numeracao } from '../../../../domain/vistoria-modelo'
+import {
+  ehVistoriaDaGestao,
+  inquilinoAbriu,
+  rotuloEvento,
+  ROTULO_TIPO_VISTORIA,
+  type AcaoNaTela,
+  type MidiaDaVistoria,
+  type VistoriaDaSessao,
+  type Vistoriador,
+} from '../../../../domain/vistoria-respostas'
+
+// Revisão (gestão) ou preenchimento (vistoriador) de uma vistoria. Os botões vêm prontos na resposta
+// (`podeEditar`, `acoes`), calculados pelo servidor com a mesma máquina de estados da ação: a tela não
+// adivinha pelo perfil. Nenhuma fatia do store é pedida aqui, pelo mesmo motivo da lista.
+definePageMeta({ layout: 'gestao', middleware: 'gestao' })
+
+const route = useRoute()
+const store = useGestaoStore()
+const toast = useToast()
+const id = computed(() => String(route.params.id))
+
+const vistoria = ref<VistoriaDaSessao | null>(null)
+const laudo = ref<LaudoVistoria>({ ambientes: [] })
+const sujo = ref(false)
+const erro = ref('')
+const ocupado = ref(false)
+const midias = ref<MidiaDaVistoria[]>([])
+const vistoriadores = ref<Vistoriador[]>([])
+const novoVistoriador = ref('')
+const motivo = ref('')
+const devolvendo = ref(false)
+
+const gestao = computed(() => (vistoria.value && ehVistoriaDaGestao(vistoria.value) ? vistoria.value : null))
+// Só a resposta do vistoriador traz o motivo solto; a gestão o lê no histórico, junto de quem devolveu.
+const motivoDevolucao = computed(() => (vistoria.value && !ehVistoriaDaGestao(vistoria.value) ? vistoria.value.motivoDevolucao : undefined))
+useHead({ title: () => (vistoria.value ? `Vistoria de ${ROTULO_TIPO_VISTORIA[vistoria.value.tipo].toLowerCase()} · Gestão` : 'Vistoria · Gestão') })
+
+function aplicar(v: VistoriaDaSessao) {
+  vistoria.value = v
+  laudo.value = v.laudo
+  sujo.value = false
+}
+
+async function carregar() {
+  erro.value = ''
+  if (!(await store.vistoriasLigadas())) return void (erro.value = 'O módulo de vistorias não está ativo para esta imobiliária.')
+  const r = await store.vistorias.obter(id.value)
+  if (!r.ok) return void (erro.value = r.erro)
+  aplicar(r.vistoria)
+  const m = await store.vistorias.midias(id.value)
+  if (m.ok) midias.value = m.midias
+  if (r.vistoria.acoes.includes('reatribuir')) {
+    const vs = await store.vistorias.vistoriadores()
+    if (vs.ok) vistoriadores.value = vs.vistoriadores
+  }
+}
+onMounted(carregar)
+
+/** 409 de versão: outra pessoa (ou o aparelho do vistoriador) gravou. Recarrega para a próxima tentativa valer. */
+async function tratarFalha(r: { erro: string; conflito?: boolean }) {
+  toast.error(r.erro)
+  if (r.conflito) await carregar()
+}
+
+async function salvarLaudo() {
+  if (!vistoria.value || ocupado.value) return
+  ocupado.value = true
+  try {
+    const r = await store.vistorias.gravarLaudo(vistoria.value.id, laudo.value, vistoria.value.versao)
+    if (!r.ok) return void (await tratarFalha(r))
+    aplicar(r.vistoria)
+    toast.success('Laudo salvo.')
+  } finally {
+    ocupado.value = false
+  }
+}
+
+const SUCESSO: Record<AcaoNaTela, string> = {
+  enviarRevisao: 'Vistoria enviada para revisão.',
+  devolver: 'Vistoria devolvida ao vistoriador.',
+  publicar: 'Vistoria publicada.',
+  reenviarEmail: 'E-mail reenviado. O prazo começou a correr.',
+  reatribuir: 'Vistoria reatribuída.',
+}
+
+async function agir(acao: AcaoNaTela, dados?: Record<string, unknown>) {
+  if (!vistoria.value || ocupado.value) return
+  // Ação com laudo por salvar perderia a edição: o servidor só vê o laudo gravado.
+  if (sujo.value) return void toast.error('Salve o laudo antes de continuar.')
+  if (acao === 'publicar' && !confirm('Publicar envia o laudo ao inquilino e abre o prazo de ciência. Depois disso, só adendo muda o laudo. Publicar?')) return
+  ocupado.value = true
+  try {
+    const r = await store.vistorias.agir(vistoria.value.id, acao, vistoria.value.versao, dados)
+    if (!r.ok) return void (await tratarFalha(r))
+    aplicar(r.vistoria)
+    devolvendo.value = false
+    motivo.value = ''
+    toast.success(SUCESSO[acao])
+    // Publicar pode ter falhado só no e-mail: a vistoria vale, mas o prazo não abriu. A gestão precisa saber.
+    if (acao === 'publicar' && ehVistoriaDaGestao(r.vistoria) && !r.vistoria.prazoAte) toast.error('O e-mail ao inquilino não saiu. Veja o histórico e reenvie.')
+  } finally {
+    ocupado.value = false
+  }
+}
+
+function devolver() {
+  if (!motivo.value.trim()) return void toast.error('Diga o que precisa ser refeito.')
+  void agir('devolver', { motivo: motivo.value.trim() })
+}
+
+function reatribuir() {
+  if (!novoVistoriador.value || novoVistoriador.value === gestao.value?.vistoriadorId) return
+  void agir('reatribuir', { vistoriadorId: novoVistoriador.value })
+}
+
+const atualizarLaudo = (l: LaudoVistoria) => {
+  laudo.value = l
+  sujo.value = true
+}
+
+// Avisa antes de sair com o laudo por salvar (trocar de página no menu descartaria a edição).
+onBeforeRouteLeave(() => (sujo.value ? confirm('O laudo tem alterações não salvas. Sair mesmo assim?') : true))
+
+const abertaEm = computed(() => (gestao.value ? inquilinoAbriu(gestao.value.eventos) : null))
+const eventos = computed(() => [...(gestao.value?.eventos ?? [])].reverse())
+
+/** Mídias por item, para o editor mostrar a contagem; a lista abaixo leva a numeração «1.1». */
+const contagem = computed(() => {
+  const c: Record<string, number> = {}
+  for (const m of midias.value) if (m.confirmada) c[m.alvoId] = (c[m.alvoId] ?? 0) + 1
+  return c
+})
+const numeros = computed(() => numeracao(laudo.value))
+const nomeDoAlvo = (alvoId: string) => {
+  for (const a of laudo.value.ambientes) for (const i of a.itens) if (i.id === alvoId) return `${numeros.value.get(i.id)} - ${i.nome.toUpperCase()}`
+  return 'Outro'
+}
+async function abrirMidia(m: MidiaDaVistoria) {
+  if (!vistoria.value) return
+  const r = await store.vistorias.urlMidia(vistoria.value.id, m.id)
+  if (!r.ok) return void toast.error(r.erro)
+  if (!r.url) return void toast.success('No demo os arquivos não são guardados: não há o que abrir.')
+  window.open(r.url, '_blank', 'noopener')
+}
+
+const btn =
+  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-4 font-bold text-[var(--ink)] no-underline hover:bg-[var(--brand-ghost)] disabled:cursor-wait disabled:opacity-60'
+const btnPrimario =
+  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] bg-[var(--gestao-amarelo)] px-4 font-bold text-[var(--brand)] hover:opacity-90 disabled:cursor-wait disabled:opacity-60'
+const campo =
+  'min-h-11 w-full rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3 text-[length:var(--fs-ui)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand)]'
+const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
+</script>
+
+<template>
+  <section class="[display:grid] gap-4">
+    <NuxtLink to="/gestao/vistorias" class="w-fit font-semibold text-[var(--brand)]">← Vistorias</NuxtLink>
+
+    <p v-if="erro" role="alert" class="m-0 rounded-lg border border-[var(--danger-line)] bg-[var(--danger-ghost)] px-3 py-2 font-bold text-[var(--danger)]" data-testid="vistoria-erro">{{ erro }}</p>
+    <div v-else-if="!vistoria" class="[display:grid] gap-2" aria-busy="true"><GestaoSkeletonCard v-for="n in 2" :key="n" /></div>
+
+    <template v-else>
+      <header class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 class="m-0 text-[length:var(--fs-title)] leading-tight font-bold">Vistoria de {{ ROTULO_TIPO_VISTORIA[vistoria.tipo].toLowerCase() }}</h1>
+          <p class="mt-1 text-[var(--ink-soft)]">
+            {{ vistoria.imovel.endereco }} ·
+            <NuxtLink v-if="gestao" :to="`/gestao/locacao/${vistoria.locacaoId}`" class="font-semibold text-[var(--brand)]">{{ vistoria.locacaoId }}</NuxtLink>
+            <span v-else>{{ vistoria.locacaoId }}</span>
+          </p>
+        </div>
+        <GestaoVistoriaEstado :estado="vistoria.estado" />
+      </header>
+
+      <p v-if="motivoDevolucao" class="m-0 rounded-lg border border-[var(--danger-line)] bg-[var(--danger-ghost)] px-3 py-2 text-[var(--danger)]" data-testid="vistoria-motivo-devolucao">
+        <strong>Devolvida pela revisão:</strong> {{ motivoDevolucao }}
+      </p>
+
+      <dl v-if="gestao" class="m-0 [display:grid] gap-3 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4 sm:grid-cols-2 lg:grid-cols-4" data-testid="vistoria-resumo">
+        <div><dt :class="dt">Vistoriador</dt><dd class="m-0">{{ gestao.vistoriadorNome ?? '—' }}</dd></div>
+        <div><dt :class="dt">Publicada em</dt><dd class="m-0">{{ gestao.publicadaEm ? rotuloQuando(gestao.publicadaEm) : '—' }}</dd></div>
+        <div>
+          <dt :class="dt">Prazo do inquilino</dt>
+          <dd class="m-0" data-testid="vistoria-prazo">
+            {{ gestao.prazoAte ? `até ${rotuloQuando(gestao.prazoAte)}` : gestao.publicadaEm ? 'Não começou: o e-mail não saiu' : '—' }}
+          </dd>
+        </div>
+        <div>
+          <dt :class="dt">O inquilino abriu?</dt>
+          <dd class="m-0" data-testid="vistoria-abriu">{{ abertaEm ? `Sim, em ${rotuloQuando(abertaEm)}` : gestao.publicadaEm ? 'Ainda não' : '—' }}</dd>
+        </div>
+      </dl>
+
+      <div v-if="vistoria.acoes.length || vistoria.podeEditar" class="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-3" data-testid="vistoria-acoes">
+        <button v-if="vistoria.podeEditar" type="button" :class="btnPrimario" :disabled="ocupado || !sujo" data-testid="vistoria-salvar" @click="salvarLaudo">
+          {{ sujo ? 'Salvar laudo' : 'Laudo salvo' }}
+        </button>
+        <button v-if="vistoria.acoes.includes('enviarRevisao')" type="button" :class="btn" :disabled="ocupado" data-testid="vistoria-enviar" @click="agir('enviarRevisao')">Enviar para revisão</button>
+        <button v-if="vistoria.acoes.includes('devolver')" type="button" :class="btn" :disabled="ocupado" data-testid="vistoria-devolver" @click="devolvendo = !devolvendo">Devolver ao vistoriador</button>
+        <button v-if="vistoria.acoes.includes('publicar')" type="button" :class="btnPrimario" :disabled="ocupado" data-testid="vistoria-publicar" @click="agir('publicar')">Publicar</button>
+        <button v-if="vistoria.acoes.includes('reenviarEmail')" type="button" :class="btn" :disabled="ocupado" data-testid="vistoria-reenviar" @click="agir('reenviarEmail')">Reenviar e-mail ao inquilino</button>
+        <form v-if="vistoria.acoes.includes('reatribuir') && vistoriadores.length" class="ml-auto flex flex-wrap items-center gap-2" @submit.prevent="reatribuir">
+          <label class="sr-only" for="vistoria-reatribuir">Reatribuir a</label>
+          <select id="vistoria-reatribuir" v-model="novoVistoriador" :class="campo" class="w-auto" data-testid="vistoria-reatribuir-select">
+            <option value="">Reatribuir a…</option>
+            <option v-for="v in vistoriadores" :key="v.id" :value="v.id" :disabled="v.id === gestao?.vistoriadorId">{{ v.nome }}</option>
+          </select>
+          <button type="submit" :class="btn" :disabled="ocupado || !novoVistoriador" data-testid="vistoria-reatribuir">Reatribuir</button>
+        </form>
+        <form v-if="devolvendo" class="[display:grid] w-full gap-2" @submit.prevent="devolver">
+          <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
+            O que precisa ser refeito
+            <textarea v-model="motivo" rows="2" maxlength="1000" :class="campo" class="py-2" data-testid="vistoria-motivo" />
+            <span class="text-[length:var(--fs-caption)] font-normal text-[var(--ink-soft)]">O vistoriador lê este texto.</span>
+          </label>
+          <div class="flex justify-end gap-2">
+            <button type="button" :class="btn" @click="devolvendo = false">Cancelar</button>
+            <button type="submit" :class="btn" :disabled="ocupado" data-testid="vistoria-devolver-confirmar">Devolver</button>
+          </div>
+        </form>
+      </div>
+      <p v-else class="m-0 text-[var(--ink-soft)]" data-testid="vistoria-somente-leitura">
+        {{ ['rascunho', 'devolvida', 'em_revisao'].includes(vistoria.estado) ? 'Nada a fazer aqui agora: a vistoria está com outra pessoa.' : 'Laudo publicado: só muda por adendo.' }}
+      </p>
+
+      <GestaoLaudoEditor :model-value="laudo" :editavel="vistoria.podeEditar" :entrada="vistoria.entradaVigente" :contagem-midias="contagem" @update:model-value="atualizarLaudo" />
+
+      <section class="[display:grid] gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4" aria-labelledby="vistoria-midias-titulo">
+        <h2 id="vistoria-midias-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Fotos e vídeos</h2>
+        <p v-if="!midias.length" class="m-0 text-[var(--ink-soft)]" data-testid="vistoria-sem-midias">Nenhuma foto ou vídeo ainda. O vistoriador envia pelo celular, no campo.</p>
+        <ul v-else class="m-0 [display:grid] list-none gap-1 p-0" data-testid="vistoria-midias">
+          <li v-for="m in midias" :key="m.id" class="flex flex-wrap items-center gap-2">
+            <button type="button" class="cursor-pointer font-semibold text-[var(--brand)] underline" @click="abrirMidia(m)">{{ nomeDoAlvo(m.alvoId) }}</button>
+            <span class="text-[length:var(--fs-caption)] text-[var(--ink-soft)]">
+              {{ m.tipo === 'video' ? 'Vídeo' : 'Foto' }} · {{ m.capturadaEm ? rotuloQuando(m.capturadaEm) : 'sem hora do aparelho' }}{{ m.confirmada ? '' : ' · enviando' }}
+            </span>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="gestao" class="[display:grid] gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4" aria-labelledby="vistoria-hist-titulo">
+        <h2 id="vistoria-hist-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Histórico</h2>
+        <ol class="m-0 [display:grid] list-none gap-2 p-0" data-testid="vistoria-eventos">
+          <li v-for="e in eventos" :key="e.id" class="[display:grid] gap-0.5 border-l-[3px] border-[var(--line-2)] pl-3">
+            <span>{{ rotuloEvento(e) }}</span>
+            <span class="text-[length:var(--fs-caption)] text-[var(--ink-soft)]">{{ rotuloQuando(e.criadoEm) }} · {{ e.ator.nome }}</span>
+          </li>
+        </ol>
+      </section>
+    </template>
+  </section>
+</template>

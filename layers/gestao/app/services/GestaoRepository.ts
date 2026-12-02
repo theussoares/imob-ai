@@ -2,7 +2,8 @@ import type { NovoProcesso } from '../../domain/acoes'
 import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import type { ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
-import type { CategoriaDocumento, Corretor, Documento, Locacao, MatrizPermissoes, Processo } from '../../domain/types'
+import type { CategoriaDocumento, Corretor, Documento, EstadoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, Processo, TipoVistoria } from '../../domain/types'
+import type { AcaoNaTela, MidiaDaVistoria, ResumoVistoria, VistoriaDaSessao, Vistoriador } from '../../domain/vistoria-respostas'
 import type { Falha } from './clienteGestao'
 
 export type { Falha } from './clienteGestao'
@@ -77,6 +78,29 @@ export interface GestaoRepository {
   salvarMatriz(matriz: MatrizPermissoes): Promise<Resultado<{ matriz: MatrizPermissoes }>>
   salvarConfig(config: ConfiguracoesGestao): Promise<Resultado<{ config: ConfiguracoesGestao }>>
   consultar(entrada: EntradaConsulta): Promise<Resultado<{ consulta: ConsultaFeita }>>
+
+  // Vistorias (spec 2026-12-02). Não passam pelo `carregar`: a vistoria tem tabela própria e o vistoriador
+  // não lê nenhuma das fatias. A `versao` vem na própria vistoria e volta na escrita (409 se outro gravou).
+  listarVistorias(filtro?: FiltroVistorias): Promise<Resultado<{ vistorias: ResumoVistoria[] }>>
+  obterVistoria(id: string): Promise<Resultado<{ vistoria: VistoriaDaSessao }>>
+  criarVistoria(dados: NovaVistoria): Promise<Resultado<{ vistoria: VistoriaDaSessao }>>
+  gravarLaudo(id: string, laudo: LaudoVistoria, versao: number): Promise<Resultado<{ vistoria: VistoriaDaSessao }>>
+  acaoVistoria(id: string, acao: AcaoNaTela, versao: number, dados?: Record<string, unknown>): Promise<Resultado<{ vistoria: VistoriaDaSessao }>>
+  listarVistoriadores(): Promise<Resultado<{ vistoriadores: Vistoriador[] }>>
+  midiasDaVistoria(id: string): Promise<Resultado<{ midias: MidiaDaVistoria[] }>>
+  /** `http`: URL assinada de 60 s. `mock`: sem URL (o demo não guarda arquivo). */
+  urlMidiaVistoria(id: string, midiaId: string): Promise<Resultado<{ url: string | null }>>
+}
+
+export interface FiltroVistorias {
+  estado?: EstadoVistoria
+  locacaoId?: string
+}
+
+export interface NovaVistoria {
+  locacaoId: string
+  tipo: TipoVistoria
+  vistoriadorId: string
 }
 
 /** Onde o mock guarda os dados. `gravar` devolve `false` quando não coube (localStorage cheio). */

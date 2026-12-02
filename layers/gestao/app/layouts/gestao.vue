@@ -10,8 +10,18 @@ const toast = useToast()
 
 await store.carregar(false, ['base'])
 
+// Vistorias só entra no menu com a flag ligada: a permissão existe na matriz de todo tenant, mas o módulo
+// sai para um cliente por vez. Sem a flag a tela diria «não está ativo», um item de menu que leva a um aviso.
+// Começa desligado (sem piscar o item) e liga depois da consulta, que no mock responde na hora.
+const vistoriasLigadas = ref(false)
+onMounted(async () => {
+  vistoriasLigadas.value = await store.vistoriasLigadas()
+})
+
 const itens = computed(() =>
-  sessao.value ? MENU.filter((m) => menuVisivel(store.matriz.value, sessao.value!.perfil, m.chave)) : [],
+  sessao.value
+    ? MENU.filter((m) => (m.chave !== 'vistorias' || vistoriasLigadas.value) && menuVisivel(store.matriz.value, sessao.value!.perfil, m.chave))
+    : [],
 )
 
 // '/gestao' (dashboard) só fica ativo exato; as demais por prefixo.
@@ -30,7 +40,7 @@ async function restaurarDados() {
 // Grupos do menu. Item sem grupo conhecido cai em Administração, para uma
 // chave nova nunca sumir do menu.
 const GRUPOS: { nome: string; chaves: string[] }[] = [
-  { nome: 'Operação', chaves: ['dashboard', 'imoveis', 'vendas', 'locacao'] },
+  { nome: 'Operação', chaves: ['dashboard', 'imoveis', 'vendas', 'locacao', 'vistorias'] },
   { nome: 'Financeiro', chaves: ['financeiro', 'consulta'] },
 ]
 const grupos = computed(() => {
@@ -46,6 +56,7 @@ const ICONES: Record<string, string> = {
   imoveis: 'M3 11 12 3l9 8M5 10v10h14V10M10 20v-5h4v5',
   vendas: 'M6 3h9l3 3v15H6V3Zm3 7h6M9 14h6M9 18h4',
   locacao: 'M15 7a4 4 0 1 1-3.9 5L3 20v-3l2-1v-2h2l1-1 3.1-.1A4 4 0 0 1 15 7Z',
+  vistorias: 'M9 4h6v3H9V4ZM7 5H5v16h14V5h-2M8 12l2 2 4-4M8 17h8',
   financeiro: 'M4 20V10m6 10V4m6 16v-7m4 7H2',
   consulta: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4-4',
   arquivados: 'M4 5h16v4H4V5Zm1 4v11h14V9M10 13h4',

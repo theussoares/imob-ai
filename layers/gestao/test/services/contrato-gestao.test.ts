@@ -3,6 +3,7 @@ import { criarClienteGestao } from '../../app/services/clienteGestao'
 import type { GestaoRepository } from '../../app/services/GestaoRepository'
 import { HttpGestaoRepository, type Subir } from '../../app/services/HttpGestaoRepository'
 import { MockGestaoRepository } from '../../app/services/MockGestaoRepository'
+import { ehVistoriaDaGestao } from '../../domain/vistoria-respostas'
 import { armazemEmMemoria, criarServidorFalso, MSG_409 } from '../helpers/servidor-falso'
 
 /**
@@ -144,6 +145,61 @@ describe.each(fabricas)('GestaoRepository — $nome', ({ criar }) => {
     expect(q.ok && q.consulta.documentoMascarado).not.toContain('529.982.247')
     const ruim = await repo.consultar({ documento: '123', finalidade: 'Locação' })
     expect(ruim.ok).toBe(false)
+  })
+
+  it('vistoria: cria, lista, lê, grava o laudo pela versão, envia e devolve', async () => {
+    const { repo } = criar()
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const locacaoId = aberta.ok ? aberta.locacao!.id : ''
+    const vs = await repo.listarVistoriadores()
+    expect(vs.ok && vs.vistoriadores.length).toBeGreaterThan(0)
+    // O primeiro da lista é quem está no painel («ou a si mesmo», spec): é o que deixa o demo percorrer o ciclo.
+    const eu = vs.ok ? vs.vistoriadores[0]!.id : ''
+
+    const criada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: eu })
+    expect(criada.ok).toBe(true)
+    const v = criada.ok ? criada.vistoria : null!
+    expect(v).toMatchObject({ tipo: 'entrada', estado: 'rascunho', locacaoId, podeEditar: true })
+    expect(v.laudo.ambientes.length).toBeGreaterThan(0)
+
+    const lista = await repo.listarVistorias({ locacaoId })
+    expect(lista.ok && lista.vistorias.map((x) => x.id)).toEqual([v.id])
+    const lida = await repo.obterVistoria(v.id)
+    expect(lida.ok && lida.vistoria.versao).toBe(v.versao)
+
+    const laudo = { ambientes: v.laudo.ambientes.slice(0, 1) }
+    const velha = await repo.gravarLaudo(v.id, laudo, v.versao - 1)
+    expect(velha).toMatchObject({ ok: false, conflito: true })
+    const gravada = await repo.gravarLaudo(v.id, laudo, v.versao)
+    expect(gravada.ok && gravada.vistoria.laudo.ambientes).toHaveLength(1)
+    const versao = gravada.ok ? gravada.vistoria.versao : 0
+    expect(versao).toBe(v.versao + 1)
+
+    const enviada = await repo.acaoVistoria(v.id, 'enviarRevisao', versao)
+    expect(enviada.ok && enviada.vistoria.estado).toBe('em_revisao')
+    const devolvida = await repo.acaoVistoria(v.id, 'devolver', versao + 1, { motivo: 'Faltou a cozinha.' })
+    expect(devolvida.ok && devolvida.vistoria.estado).toBe('devolvida')
+    expect(devolvida.ok && ehVistoriaDaGestao(devolvida.vistoria) && devolvida.vistoria.eventos.map((e) => e.tipo)).toEqual(['criada', 'enviada_revisao', 'devolvida'])
+  })
+
+  it('vistoria: publicar sem inquilino com acesso é recusado com a frase, não como conflito', async () => {
+    const { repo } = criar()
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const locacaoId = aberta.ok ? aberta.locacao!.id : ''
+    const vs = await repo.listarVistoriadores()
+    const criada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
+    const v = criada.ok ? criada.vistoria : null!
+    const r = await repo.acaoVistoria(v.id, 'publicar', v.versao)
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.erro).toMatch(/Área do Cliente/)
+    expect(!r.ok && r.conflito).toBeFalsy()
+    // Segunda vistoria de entrada na mesma locação: a regra «uma por tipo» chega como frase.
+    const outra = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
+    expect(!outra.ok && outra.erro).toMatch(/já tem uma vistoria de entrada/)
+    const midias = await repo.midiasDaVistoria(v.id)
+    expect(midias).toEqual({ ok: true, midias: [] })
   })
 })
 
@@ -314,5 +370,46 @@ describe('GestaoRepository — http: erros e concorrência', () => {
     const d = await repo.carregar()
     const r = await repo.enviarDocumento({ tipo: 'venda', id: d.processos[0]!.id }, { name: 'RG.pdf', size: 4 }, { categoria: 'pessoas' })
     expect(r).toMatchObject({ ok: false, erro: 'Escolha um arquivo.' })
+  })
+
+  it('vistoria: 409 que não é de versão (inquilino sem acesso, publicada) mantém a frase do servidor', async () => {
+    const api = criarClienteGestao({
+      fetcher: async () => {
+        throw Object.assign(new Error('x'), { status: 409, data: { statusCode: 409, statusMessage: 'O inquilino precisa ativar a Área do Cliente antes da publicação.' } })
+      },
+      token: () => 'tok',
+    })
+    const repo = new HttpGestaoRepository(api, { ler: () => undefined, gravar: () => {} }, () => 'dono')
+    const r = await repo.acaoVistoria('v-1', 'publicar', 3)
+    expect(r).toEqual({ ok: false, erro: 'O inquilino precisa ativar a Área do Cliente antes da publicação.' })
+  })
+
+  it('vistoria: 409 de versão continua sendo conflito', async () => {
+    const api = criarClienteGestao({
+      fetcher: async () => {
+        throw Object.assign(new Error('x'), { status: 409, data: { statusCode: 409, statusMessage: 'Esta vistoria foi alterada em outro lugar. Recarregue.' } })
+      },
+      token: () => 'tok',
+    })
+    const repo = new HttpGestaoRepository(api, { ler: () => undefined, gravar: () => {} }, () => 'dono')
+    const r = await repo.gravarLaudo('v-1', { ambientes: [] }, 3)
+    expect(r).toMatchObject({ ok: false, conflito: true, erro: 'Esta vistoria foi alterada em outro lugar. Recarregue.' })
+  })
+})
+
+describe('GestaoRepository — mock: vistoria publicada no demo', () => {
+  it('com o acesso do inquilino liberado, publicar abre o prazo e marca a locação (etapa 6)', async () => {
+    const armazem = armazemEmMemoria()
+    const repo = new MockGestaoRepository(armazem, () => ({ nome: 'Helena' }), async () => { throw new Error('sem semente') }, () => '17/11/2026 10:00', { inquilinoComAcesso: () => true })
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const locacaoId = aberta.ok ? aberta.locacao!.id : ''
+    const vs = await repo.listarVistoriadores()
+    const criada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
+    const v = criada.ok ? criada.vistoria : null!
+    const r = await repo.acaoVistoria(v.id, 'publicar', v.versao)
+    expect(r.ok && r.vistoria).toMatchObject({ estado: 'publicada', acoes: [] })
+    expect(r.ok && ehVistoriaDaGestao(r.vistoria) && r.vistoria.prazoAte).toBeTruthy()
+    expect(armazem.atual().locacoes.find((l) => l.id === locacaoId)!.vistoriaEntradaPublicada?.vistoriaId).toBe(v.id)
   })
 })

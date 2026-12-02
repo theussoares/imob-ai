@@ -226,7 +226,8 @@ describe('o que o vistoriador vê', () => {
     const alheia = vistoria({ vistoriadorId: V2 })
     semear({ gestao_vistorias: [linhaVistoria(minha), linhaVistoria(alheia)] })
     const r = await obterParaSessao(vist(), minha.id)
-    expect(Object.keys(r).sort()).toEqual(['estado', 'id', 'imovel', 'laudo', 'locacaoId', 'tipo', 'versao'])
+    // `acoes` e `podeEditar` são derivados da sessão dele (botões), não dado da locação.
+    expect(Object.keys(r).sort()).toEqual(['acoes', 'estado', 'id', 'imovel', 'laudo', 'locacaoId', 'podeEditar', 'tipo', 'versao'])
     expect(chavesProibidas(r)).toEqual([])
     expect((await falha(obterParaSessao(vist(), alheia.id)))?.statusCode).toBe(404)
   })
@@ -560,6 +561,16 @@ describe('endpoints', () => {
     expect((await (await rota('[id]/acoes.post'))({})).estado).toBe('em_revisao')
   })
 
+  test('recursos/vistorias diz à tela se o módulo está ligado, sem cache (o suporte liga e vale na hora)', async () => {
+    const headers: Record<string, string> = {}
+    vi.stubGlobal('setHeader', (_e: unknown, k: string, v: string) => void (headers[k] = v))
+    const h = (await import('~~/server/api/gestao/recursos/vistorias.get')).default as Handler
+    expect(await h({})).toEqual({ ativo: true })
+    fronteira.flag = false
+    expect(await h({})).toEqual({ ativo: false })
+    expect(headers['Cache-Control']).toBe('no-store')
+  })
+
   test('id malformado é 400 antes de qualquer consulta', async () => {
     params = { id: '../x' }
     for (const k of ['[id].get', '[id]/laudo.put', '[id]/acoes.post']) expect(await codigo((await rota(k))({})), k).toBe(400)
@@ -606,5 +617,30 @@ describe('e-mail de publicação', () => {
     expect((await falha(agirNaVistoria(vist(), pub.id, { acao: 'reenviarEmail', versao: 1 })))?.statusCode).toBe(403)
     expect((await falha(agirNaVistoria(gestor(), rev.id, { acao: 'reenviarEmail', versao: 1 })))?.statusCode).toBe(409)
     expect(aviso.chamadas).toHaveLength(0)
+  })
+})
+
+describe('botões que a resposta traz', () => {
+  // A sessão do painel não tem o id do membro: sem isto a tela não saberia se é a vistoriadora atribuída, e
+  // ofereceria «editar» ou «publicar» para quem leva 403 (ou esconderia de quem pode).
+  test('o vistoriador atribuído edita e envia o rascunho; a gestão vê publicar e reatribuir', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect(await obterParaSessao(vist(), v.id)).toMatchObject({ podeEditar: true, acoes: ['enviarRevisao'] })
+    expect(await obterParaSessao(gestor(), v.id)).toMatchObject({ podeEditar: false, acoes: ['publicar', 'reatribuir'] })
+  })
+
+  test('em revisão os papéis se invertem, e a gravação devolve os botões do estado novo', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect(await obterParaSessao(vist(), v.id)).toMatchObject({ podeEditar: false, acoes: [] })
+    const r = await agirNaVistoria(gestor(), v.id, { acao: 'devolver', versao: 1, dados: { motivo: 'Refazer a sala.' } })
+    expect(r).toMatchObject({ estado: 'devolvida', podeEditar: false, acoes: ['publicar', 'reatribuir'] })
+  })
+
+  test('locação encerrada: nenhum botão, como o 409 que o servidor daria', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)], gestao_locacoes: [linhaLocacao({ ...locacao(COM_CONTRATO, true), status: 'Encerrada' })] })
+    expect(await obterParaSessao(gestor(), v.id)).toMatchObject({ podeEditar: false, acoes: [] })
   })
 })

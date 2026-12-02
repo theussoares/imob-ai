@@ -334,7 +334,7 @@ const btn =
             <GestaoAcessoPortal v-if="acessoDe(`fiador:${indice}` as PessoaRefPortal)" :acesso="acessoDe(`fiador:${indice}` as PessoaRefPortal)!" :ocupado="ocupadoPortal" @liberar="liberarAcesso(`fiador:${indice}` as PessoaRefPortal)" @revogar="revogarAcesso(acessoDe(`fiador:${indice}` as PessoaRefPortal)!)" />
           </template>
         </GestaoLocacaoGarantia>
-        <GestaoLocacaoVistoria v-else-if="etapaVista === 6" :key="locacao.updated" titulo="Vistoria de entrada" :vistoria="locacao.vistoriaEntrada" :pode-editar="podeEditar" :demo="demo" @salvar="salvarVistoria('entrada', $event)" />
+        <GestaoLocacaoVistoria v-else-if="etapaVista === 6" :key="locacao.updated" titulo="Vistoria de entrada" :vistoria="locacao.vistoriaEntrada" :locacao-id="locacao.id" tipo="entrada" :pode-editar="podeEditar" :demo="demo" @salvar="salvarVistoria('entrada', $event)" />
 
         <template v-else-if="etapaVista === 7">
           <p v-if="!podeVerContrato && !caps?.cobrancasAluguel" class="m-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 text-[var(--ink-soft)]" data-testid="etapa-sem-valores">
@@ -383,6 +383,8 @@ const btn =
             :key="locacao.updated"
             titulo="Vistoria de saída"
             :vistoria="locacao.vistoriaSaida"
+            :locacao-id="locacao.id"
+            tipo="saida"
             :pode-editar="podeEditar"
             :demo="demo"
             @salvar="salvarVistoria('saida', $event)"
