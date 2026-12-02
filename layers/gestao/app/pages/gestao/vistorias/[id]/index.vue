@@ -148,7 +148,7 @@ const contestacao = computed(() => {
         itemId: ci.itemId,
         rotulo: item ? `${numeros.value.get(item.id)} ${item.nome}` : 'Item que não está mais no laudo',
         // A linha do PDF sem o «Porta :» do começo, que o rótulo acima já diz.
-        noLaudo: item ? linhaDoItem(item).slice(item.nome.length + 3).replace(/^\. /, '') : '',
+        noLaudo: item ? linhaDoItem(item).slice(item.nome.length + 3) : '',
         fotosDoItem: midias.value.filter((m) => m.alvoTipo === 'item' && m.alvoId === ci.itemId && m.confirmada),
         texto: ci.texto,
         fotosDoInquilino: ci.midiaIds.map((id) => porId.get(id)).filter((m): m is MidiaDaVistoria => !!m),

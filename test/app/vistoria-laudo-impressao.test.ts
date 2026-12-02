@@ -45,4 +45,24 @@ describe('linhaDoItem', () => {
     expect(linha).toBe('Água : leitura - 1234,5')
     expect(linhaDoItem(porta({ cor: undefined, observacao: '' }))).toBe('Porta : material - metal; pintura - conservada; estado - bom')
   })
+
+  // «Porta :» sem nada depois parecia falha de impressão, e um espaço em branco no papel pode ser preenchido à
+  // caneta depois da assinatura. O item continua no laudo: sumir com ele diria que a porta não existe.
+  it('item sem nada anotado sai «não vistoriado», não some e não fica em branco', () => {
+    const vazio = porta({ material: undefined, pintura: undefined, cor: undefined, estado: undefined, observacao: '' })
+    expect(linhaDoItem(vazio)).toBe('Porta : não vistoriado')
+  })
+
+  it('observação em branco só de espaços conta como nada anotado', () => {
+    expect(linhaDoItem({ id: 'i3', nome: 'Tomada', campos: ['estado'], observacao: '   ', origem: {} })).toBe('Tomada : não vistoriado')
+  })
+
+  it('item só com observação sai sem o ponto solto antes dela', () => {
+    const so = porta({ material: undefined, pintura: undefined, cor: undefined, estado: undefined, observacao: 'sem acesso, cômodo trancado' })
+    expect(linhaDoItem(so)).toBe('Porta : Observações: sem acesso, cômodo trancado')
+  })
+
+  it('leitura zero é anotação, não item vazio', () => {
+    expect(linhaDoItem({ id: 'i4', nome: 'Gás', campos: ['leitura'], leitura: 0, observacao: '', origem: {} })).toBe('Gás : leitura - 0')
+  })
 })

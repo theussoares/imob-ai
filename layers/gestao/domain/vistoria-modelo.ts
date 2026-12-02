@@ -214,8 +214,14 @@ export function linhaDoItem(item: ItemVigente): string {
   const partes = item.campos
     .filter((c) => item[c] !== undefined && item[c] !== '')
     .map((c) => `${c} - ${valorImpresso(c, item[c])}${marcaAdendo(item, c)}`)
-  const obs = item.observacao.trim() ? `. Observações: ${item.observacao.trim()}${marcaAdendo(item, 'observacao')}` : ''
-  return `${item.nome} : ${partes.join('; ')}${obs}`
+  const obs = item.observacao.trim() ? `Observações: ${item.observacao.trim()}${marcaAdendo(item, 'observacao')}` : ''
+  // Item sem anotação nenhuma sai «não vistoriado», e não «—» nem em branco. Num laudo, o traço lê como «nada a
+  // declarar», que o inquilino entende como «sem defeito»; o branco parece falha de impressão e pode ser
+  // completado à caneta depois da assinatura. «Não vistoriado» afirma só o que o laudo de fato registra: nada
+  // sobre aquele item, então nenhum estado se presume dele na devolução. É diferente do item AUSENTE (removido do
+  // laudo), que não sai na impressão e aparece na comparação como «fora da saída».
+  if (!partes.length && !obs) return `${item.nome} : não vistoriado`
+  return `${item.nome} : ${[partes.join('; '), obs].filter(Boolean).join('. ')}`
 }
 
 export interface LinhaDaComparacao {
