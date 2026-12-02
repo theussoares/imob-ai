@@ -178,6 +178,7 @@ export function useGestaoStore() {
           },
         },
         ocorrencias: { ler: () => ocorrenciasDemo.value, gravar: (l) => ((ocorrenciasDemo.value = l), true) },
+        semearVistorias: true,
         online: () => navigator.onLine,
         // A «conta ativada» do demo é o acesso liberado ao locatário na locação (o demo não tem login de cliente).
         inquilinoComAcesso: (id) => (vinculosDemo.value[id] ?? []).some((v) => v.pessoaRef === 'locatario'),

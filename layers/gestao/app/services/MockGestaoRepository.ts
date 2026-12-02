@@ -19,6 +19,7 @@ import type { CategoriaDocumento, CorrecaoItem, Documento, EventoVistoria, Laudo
 import { locacaoFinal } from '../../domain/locacao-status'
 import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vistoria-estados'
 import { erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
+import { vistoriasDoDemo } from '../../domain/vistoria-demo'
 import { laudoDaNovaVistoria, MSG_ORIGEM_NAO_CONTESTADA, MSG_VINCULADA_EM_ANDAMENTO, regraDaNovaVistoria, VISTORIA_EM_CAMPO as EDITAVEIS } from '../../domain/vistoria-criacao'
 import { permissoesNaVistoria, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
@@ -118,6 +119,11 @@ export interface DemoVistorias {
   inquilinoComAcesso?: (locacaoId: string) => boolean
   /** «Tem sinal?» para a fila do aparelho. No navegador é `navigator.onLine`: o modo avião vale no demo também. */
   online?: () => boolean
+  /**
+   * Armazém vazio ganha as vistorias fictícias de `vistoriasDoDemo`. Opção, e não padrão, porque os testes do
+   * mock contam a partir de lista vazia («criou uma, lista tem uma»).
+   */
+  semearVistorias?: boolean
 }
 
 /** Quem está no painel do demo. Ele é também o primeiro vistoriador da lista («ou a si mesmo», spec). */
@@ -300,7 +306,36 @@ export class MockGestaoRepository implements GestaoRepository {
     // No navegador a fonte é um `useState`, e `ler()` devolve Proxy: `laudoVigente` (structuredClone) recusa
     // Proxy e a vistoria de saída quebrava. Cópia JSON a cada leitura, em vez de `toRaw`, porque o mock não
     // deve depender de como o store guarda; o volume de um demo torna a cópia irrelevante.
-    return { ler: () => JSON.parse(JSON.stringify(fonte.ler())) as VistoriaDemo[], gravar: (l) => fonte.gravar(l) }
+    return {
+      ler: () => {
+        let lista = fonte.ler()
+        if (!lista.length && this.demo.semearVistorias) {
+          const semente = this.sementeDeVistorias()
+          if (semente.length && fonte.gravar(semente)) lista = semente
+        }
+        return JSON.parse(JSON.stringify(lista)) as VistoriaDemo[]
+      },
+      gravar: (l) => fonte.gravar(l),
+    }
+  }
+
+  /**
+   * As vistorias do demo e, para as publicadas, a marca na locação, como o servidor faz ao publicar: sem ela a
+   * locação diria «vistoria de entrada pendente» ao lado de um laudo aceito.
+   */
+  private sementeDeVistorias(): VistoriaDemo[] {
+    const d = this.armazem.ler()
+    const semente = vistoriasDoDemo(d.locacoes, new Date(), novoId, { id: ID_MEMBRO_DEMO, nome: this.ator().nome })
+    let atual = d
+    for (const { vistoria: v } of semente) {
+      if (!v.publicadaEm) continue
+      const m = loc.marcarVistoriaPublicada(this.estado(atual), v.locacaoId, { tipo: v.tipo, vistoriaId: v.id, publicadaEm: v.publicadaEm }, this.ator(), this.agora())
+      if (m.ok) atual = { ...atual, ...m.estado }
+    }
+    if (atual !== d) this.armazem.gravar(atual)
+    // O armazém guarda da mais nova para a mais antiga (`gravarVistoria` põe a criada na frente), e a lista
+    // da tela segue essa ordem.
+    return semente.sort((a, b) => b.vistoria.criadaEm.localeCompare(a.vistoria.criadaEm))
   }
 
   private atorVistoria(): AtorVistoria {
@@ -530,16 +565,18 @@ export class MockGestaoRepository implements GestaoRepository {
   }
 
   /**
-   * Lista vazia ganha um relato fictício numa locação em andamento, de preferência uma que já tenha vistoria no
-   * demo: é lá que a saída vai mostrá-lo ao lado da comparação. Semeia de novo se a lista esvaziar, o que no
+   * Lista vazia ganha um relato fictício numa locação em andamento, de preferência uma que já tenha saída (e,
+   * sem saída, qualquer vistoria) no demo: é lá que a saída vai mostrá-lo ao lado da comparação. Semeia de novo se a lista esvaziar, o que no
    * demo só acontece num armazém novo: não há como apagar relato, nem no servidor.
    */
   private ocorrenciasDemo(): OcorrenciaDaGestao[] {
     const atual = this.armazemOcorrencias.ler()
     if (atual.length) return JSON.parse(JSON.stringify(atual)) as OcorrenciaDaGestao[]
-    const comVistoria = new Set(this.vistorias.ler().map((r) => r.vistoria.locacaoId))
+    const vs = this.vistorias.ler().map((r) => r.vistoria)
+    const comSaida = new Set(vs.filter((v) => v.tipo === 'saida').map((v) => v.locacaoId))
+    const comVistoria = new Set(vs.map((v) => v.locacaoId))
     const emAndamento = this.armazem.ler().locacoes.filter((x) => !locacaoFinal(x.status) && !x.arquivado)
-    const l = emAndamento.find((x) => comVistoria.has(x.id)) ?? emAndamento[0]
+    const l = emAndamento.find((x) => comSaida.has(x.id)) ?? emAndamento.find((x) => comVistoria.has(x.id)) ?? emAndamento[0]
     if (!l) return []
     const semente: OcorrenciaDaGestao = {
       id: novoId(),
