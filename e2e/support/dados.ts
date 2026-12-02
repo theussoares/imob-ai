@@ -40,8 +40,12 @@ export const VISIVEIS_NA_LOCACAO_A = (Object.keys(DOCUMENTOS) as ChaveDoc[]).fil
 
 export const LOCACAO_A = 'L-2026-9001'
 export const LOCACAO_B = 'L-2026-9002'
-export const COBRANCA_ATRASADA = 'cb-e2e-atrasada'
-export const COBRANCA_PAGA = 'cb-e2e-paga'
+/**
+ * No formato `cb-AAAA-MM` que o domínio usa e que `portal-arquivos.ts` confere ANTES do vínculo. Um id fora
+ * do formato dá 404 na regex — o teste do fiador passaria pelo motivo errado, e o do inquilino cairia.
+ */
+export const COBRANCA_ATRASADA = 'cb-2026-02'
+export const COBRANCA_PAGA = 'cb-2026-01'
 /** Rótulo de tela do imóvel da A, usado para achar a locação no seletor e nos títulos. */
 export const IMOVEL_A = 'Apartamento E2E · Rua de Teste, 1'
 
