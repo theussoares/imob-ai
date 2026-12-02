@@ -10,7 +10,9 @@ import tailwindcss from '@tailwindcss/vite'
  *    (`additionalManifestEntries`), já renderizado para o host de quem instalou.
  *  - vazio: comportamento de hoje.
  */
-const SPIKE_SHELL = process.env.SPIKE_SHELL || ''
+// Padrão `b`: o preview da Vercel não recebe SPIKE_SHELL, e é a forma que o celular vai medir.
+// `SPIKE_SHELL=` (vazio) volta ao comportamento de hoje.
+const SPIKE_SHELL = process.env.SPIKE_SHELL ?? 'b'
 const SPIKE_REV = String(Date.now())
 const SPIKE_PRERENDER =
   SPIKE_SHELL === 'a' ? ['/gestao/vistorias'] : SPIKE_SHELL === 'b' ? ['/gestao/shell-offline'] : []
