@@ -285,7 +285,12 @@ export class MockGestaoRepository implements GestaoRepository {
   private memoria?: ArmazemVistoriasDemo
   // Getter, não campo: inicializador de campo roda antes das propriedades do construtor (`demo` ainda vazio).
   private get vistorias(): ArmazemVistoriasDemo {
-    return this.demo.vistorias ?? (this.memoria ??= vistoriasEmMemoria())
+    const fonte = this.demo.vistorias
+    if (!fonte) return (this.memoria ??= vistoriasEmMemoria())
+    // No navegador a fonte é um `useState`, e `ler()` devolve Proxy: `laudoVigente` (structuredClone) recusa
+    // Proxy e a vistoria de saída quebrava. Cópia JSON a cada leitura, em vez de `toRaw`, porque o mock não
+    // deve depender de como o store guarda; o volume de um demo torna a cópia irrelevante.
+    return { ler: () => JSON.parse(JSON.stringify(fonte.ler())) as VistoriaDemo[], gravar: (l) => fonte.gravar(l) }
   }
 
   private atorVistoria(): AtorVistoria {

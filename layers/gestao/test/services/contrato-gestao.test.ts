@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { ref } from 'vue'
 import { criarClienteGestao } from '../../app/services/clienteGestao'
 import type { GestaoRepository } from '../../app/services/GestaoRepository'
 import { HttpGestaoRepository, type Subir } from '../../app/services/HttpGestaoRepository'
-import { MockGestaoRepository } from '../../app/services/MockGestaoRepository'
+import { MockGestaoRepository, type VistoriaDemo } from '../../app/services/MockGestaoRepository'
 import { ehVistoriaDaGestao } from '../../domain/vistoria-respostas'
 import { armazemEmMemoria, criarServidorFalso, MSG_409 } from '../helpers/servidor-falso'
 
@@ -411,5 +412,33 @@ describe('GestaoRepository — mock: vistoria publicada no demo', () => {
     expect(r.ok && r.vistoria).toMatchObject({ estado: 'publicada', acoes: [] })
     expect(r.ok && ehVistoriaDaGestao(r.vistoria) && r.vistoria.prazoAte).toBeTruthy()
     expect(armazem.atual().locacoes.find((l) => l.id === locacaoId)!.vistoriaEntradaPublicada?.vistoriaId).toBe(v.id)
+  })
+})
+
+describe('GestaoRepository — mock: vistorias guardadas em estado reativo', () => {
+  // No navegador o armazém do demo é um `useState`: `ler()` devolve Proxy, e o `structuredClone` de
+  // `laudoVigente` recusa Proxy (DataCloneError). Foi assim que a vistoria de saída quebrou o demo depois da
+  // entrada publicada; o armazém em array puro dos outros testes não pega isso.
+  it('cria a saída a partir da entrada publicada e devolve a entrada vigente', async () => {
+    const armazem = armazemEmMemoria()
+    const estado = ref<VistoriaDemo[]>([])
+    const vistorias = { ler: () => estado.value, gravar: (l: VistoriaDemo[]) => ((estado.value = l), true) }
+    const repo = new MockGestaoRepository(armazem, () => ({ nome: 'Helena' }), async () => { throw new Error('sem semente') }, () => '17/11/2026 10:00', { vistorias, inquilinoComAcesso: () => true })
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const locacaoId = aberta.ok ? aberta.locacao!.id : ''
+    const vs = await repo.listarVistoriadores()
+    const vistoriadorId = vs.ok ? vs.vistoriadores[0]!.id : ''
+    const entrada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId })
+    const e = entrada.ok ? entrada.vistoria : null!
+    expect((await repo.acaoVistoria(e.id, 'publicar', e.versao)).ok).toBe(true)
+    // A saída só abre com o contrato concluído (etapa 7); o atalho aqui é o que a tela faria em várias etapas.
+    const d = armazem.atual()
+    armazem.gravar({ ...d, locacoes: d.locacoes.map((l) => (l.id === locacaoId ? { ...l, concluidas: l.concluidas.map(() => true) } : l)) })
+
+    const saida = await repo.criarVistoria({ locacaoId, tipo: 'saida', vistoriadorId })
+    expect(saida.ok).toBe(true)
+    const lida = await repo.obterVistoria(saida.ok ? saida.vistoria.id : '')
+    expect(lida.ok && lida.vistoria.entradaVigente?.ambientes.length).toBeGreaterThan(0)
   })
 })
