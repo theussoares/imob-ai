@@ -1,0 +1,277 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type {
+  AtorEvento,
+  EstadoVistoria,
+  EventoVistoria,
+  MidiaVistoria,
+  OcorrenciaVistoria,
+  RemetenteMidia,
+  VistoriaModulo,
+} from '~~/layers/gestao/domain/types'
+import {
+  toEvento,
+  toMidia,
+  toOcorrencia,
+  toVistoria,
+  toVistoriaRow,
+  type GestaoVistoriaEventoRow,
+  type GestaoVistoriaMidiaRow,
+  type GestaoVistoriaOcorrenciaRow,
+  type GestaoVistoriaRow,
+  type VistoriaVersionada,
+} from '~~/server/mappers/gestao-vistoria'
+
+/**
+ * `gestao_vistorias`, `gestao_vistoria_midias`, `gestao_vistoria_eventos` e `gestao_vistoria_ocorrencias` (0066).
+ *
+ * Client sem o tipo `Database`: `shared/types/database.types.ts` é gerado do banco e estas tabelas só passam a
+ * existir nele depois que a migration for aplicada. O Zod do mapper faz o papel do tipo.
+ *
+ * Toda query leva `tenant_id` no where (ou na linha, no insert): o client é a service role, que ignora RLS, e
+ * estas tabelas guardam fotos de dentro de casa habitada (CLAUDE.md, invariante 2). Colunas sempre listadas.
+ *
+ * O repository não decide quem pode o quê: o recorte do vistoriador, do inquilino e do proprietário mora no
+ * serviço. Aqui só não existe caminho que leia sem o tenant.
+ */
+
+const COLUNAS_VISTORIA =
+  'tenant_id, id, locacao_id, tipo, estado, vistoriador_member_id, origem_id, entrada_id, publicada_em, email_enviado_em, prazo_ate, laudo, adendos, versao, created_at'
+const COLUNAS_MIDIA =
+  'tenant_id, id, vistoria_id, locacao_id, alvo_tipo, alvo_id, tipo, storage_path, mime, tamanho, sha256, capturada_em, recebida_em, enviado_por_member, enviado_por_portal_user, confirmada, created_at'
+const COLUNAS_EVENTO = 'tenant_id, id, vistoria_id, locacao_id, tipo, ator_member_id, ator_portal_user_id, ator_nome, dados, criado_em'
+const COLUNAS_OCORRENCIA = 'tenant_id, id, locacao_id, texto, portal_user_id, criado_em, visto_por_member, visto_em'
+
+/** Teto por lista: protege a resposta. Uma locação tem poucas vistorias; mídias por vistoria, centenas no máximo. */
+export const LIMITE_LISTA_VISTORIAS = 200
+export const LIMITE_LISTA_MIDIAS = 2000
+
+function falha(error: { message?: string } | null, o: string): never {
+  throw createError({ statusCode: 500, statusMessage: `Falha ao ${o}.`, message: error?.message })
+}
+
+// ---- Vistorias ---------------------------------------------------------------
+
+export async function inserirVistoria(db: SupabaseClient, tenantId: string, v: VistoriaModulo, createdBy: string): Promise<VistoriaVersionada> {
+  const { data, error } = await db
+    .from('gestao_vistorias')
+    .insert({ ...toVistoriaRow(v, tenantId), versao: 1, created_by: createdBy })
+    .select(COLUNAS_VISTORIA)
+    .single()
+  if (error || !data) falha(error, 'criar a vistoria')
+  return toVistoria(data as GestaoVistoriaRow)
+}
+
+export async function buscarVistoria(db: SupabaseClient, tenantId: string, id: string): Promise<VistoriaVersionada | null> {
+  const { data, error } = await db.from('gestao_vistorias').select(COLUNAS_VISTORIA).eq('tenant_id', tenantId).eq('id', id).maybeSingle()
+  if (error) falha(error, 'ler a vistoria')
+  return data ? toVistoria(data as GestaoVistoriaRow) : null
+}
+
+export interface FiltroVistorias {
+  estado?: EstadoVistoria
+  locacaoId?: string
+  /**
+   * Ausente = qualquer vistoriador (visão da gestão). `null` explícito = membro sem vínculo de vistoriador:
+   * lista vazia, nunca «todas» por esquecimento do filtro (mesma regra de `listarLocacoes`).
+   */
+  vistoriadorId?: string | null
+}
+
+export async function listarVistorias(db: SupabaseClient, tenantId: string, filtro: FiltroVistorias): Promise<VistoriaVersionada[]> {
+  // '' também: um vínculo vazio não pode virar «sem filtro» no `if` abaixo.
+  if (filtro.vistoriadorId === null || filtro.vistoriadorId === '') return []
+  let q = db.from('gestao_vistorias').select(COLUNAS_VISTORIA).eq('tenant_id', tenantId)
+  if (filtro.estado) q = q.eq('estado', filtro.estado)
+  if (filtro.locacaoId) q = q.eq('locacao_id', filtro.locacaoId)
+  if (filtro.vistoriadorId !== undefined) q = q.eq('vistoriador_member_id', filtro.vistoriadorId)
+  const { data, error } = await q.order('created_at', { ascending: false }).order('id', { ascending: false }).limit(LIMITE_LISTA_VISTORIAS)
+  if (error) falha(error, 'listar as vistorias')
+  return ((data ?? []) as GestaoVistoriaRow[]).map(toVistoria)
+}
+
+/**
+ * Grava a vistoria inteira se a versão no banco ainda for `versaoEsperada`. Zero linhas = alguém gravou antes
+ * (o aparelho do vistoriador e o revisor no escritório): `'conflito'`, e o serviço devolve 409. Erro do banco
+ * não vira conflito: um 409 faria o app recarregar e tentar de novo uma escrita que nunca vai passar.
+ */
+export async function gravarVistoria(db: SupabaseClient, tenantId: string, v: VistoriaModulo, versaoEsperada: number): Promise<'ok' | 'conflito'> {
+  // tenant_id e id ficam fora do SET: a linha é achada por eles, não reescrita. Locação, tipo, origem e entrada
+  // nascem com a vistoria e não mudam: no SET, um serviço que montasse `{ ...atual, ...corpo }` deixaria o
+  // vistoriador virar a entrada em saída ou trocar a entrada da comparação que decide a caução.
+  const { tenant_id: _t, id: _i, locacao_id: _l, tipo: _tp, origem_id: _o, entrada_id: _e, ...campos } = toVistoriaRow(v, tenantId)
+  const { data, error } = await db
+    .from('gestao_vistorias')
+    .update({ ...campos, versao: versaoEsperada + 1 })
+    .eq('tenant_id', tenantId)
+    .eq('id', v.id)
+    .eq('versao', versaoEsperada)
+    .select('id')
+  if (error) falha(error, 'gravar a vistoria')
+  return (data ?? []).length ? 'ok' : 'conflito'
+}
+
+// ---- Eventos -----------------------------------------------------------------
+
+export interface NovoEvento {
+  vistoriaId: string | null
+  locacaoId: string
+  tipo: string
+  /** Sai da sessão no serviço, nunca do corpo da requisição. */
+  ator: AtorEvento
+  dados: Record<string, unknown>
+}
+
+export async function registrarEvento(db: SupabaseClient, tenantId: string, e: NovoEvento): Promise<void> {
+  const { error } = await db.from('gestao_vistoria_eventos').insert({
+    tenant_id: tenantId,
+    vistoria_id: e.vistoriaId,
+    locacao_id: e.locacaoId,
+    tipo: e.tipo,
+    ator_member_id: e.ator.tipo === 'membro' ? e.ator.id : null,
+    ator_portal_user_id: e.ator.tipo === 'portal_user' ? e.ator.id : null,
+    ator_nome: e.ator.nome,
+    dados: e.dados,
+  })
+  if (error) falha(error, 'registrar o evento da vistoria')
+}
+
+export async function listarEventos(db: SupabaseClient, tenantId: string, vistoriaId: string): Promise<EventoVistoria[]> {
+  const { data, error } = await db
+    .from('gestao_vistoria_eventos')
+    .select(COLUNAS_EVENTO)
+    .eq('tenant_id', tenantId)
+    .eq('vistoria_id', vistoriaId)
+    .order('criado_em', { ascending: true })
+    .limit(LIMITE_LISTA_MIDIAS)
+  if (error) falha(error, 'listar os eventos da vistoria')
+  return ((data ?? []) as GestaoVistoriaEventoRow[]).map(toEvento)
+}
+
+// ---- Mídias ------------------------------------------------------------------
+
+export interface MidiaPendente {
+  id: string
+  vistoriaId: string | null
+  locacaoId: string
+  alvoTipo: MidiaVistoria['alvoTipo']
+  alvoId: string
+  tipo: MidiaVistoria['tipo']
+  storagePath: string
+  mime: string
+  tamanho: number
+  capturadaEm: string | null
+  enviadoPor: RemetenteMidia
+}
+
+/**
+ * Reserva a linha da mídia antes do upload. `ignoreDuplicates`: o reenvio da fila offline (mesmo id do
+ * aparelho) não pode sobrescrever a linha que já existe, nem desconfirmar uma mídia confirmada. Devolve
+ * `'existente'` para o serviço reler a linha e decidir (mesmo dono? já confirmada?).
+ */
+export async function upsertMidiaPendente(db: SupabaseClient, tenantId: string, m: MidiaPendente): Promise<'criada' | 'existente'> {
+  const { data, error } = await db
+    .from('gestao_vistoria_midias')
+    .upsert(
+      {
+        tenant_id: tenantId,
+        id: m.id,
+        vistoria_id: m.vistoriaId,
+        locacao_id: m.locacaoId,
+        alvo_tipo: m.alvoTipo,
+        alvo_id: m.alvoId,
+        tipo: m.tipo,
+        storage_path: m.storagePath,
+        mime: m.mime,
+        tamanho: m.tamanho,
+        capturada_em: m.capturadaEm,
+        enviado_por_member: m.enviadoPor.tipo === 'membro' ? m.enviadoPor.id : null,
+        enviado_por_portal_user: m.enviadoPor.tipo === 'portal_user' ? m.enviadoPor.id : null,
+        confirmada: false,
+      },
+      { onConflict: 'tenant_id,id', ignoreDuplicates: true },
+    )
+    .select('id')
+  if (error) falha(error, 'reservar a mídia')
+  return (data ?? []).length ? 'criada' : 'existente'
+}
+
+export async function buscarMidia(db: SupabaseClient, tenantId: string, id: string): Promise<MidiaVistoria | null> {
+  const { data, error } = await db.from('gestao_vistoria_midias').select(COLUNAS_MIDIA).eq('tenant_id', tenantId).eq('id', id).maybeSingle()
+  if (error) falha(error, 'ler a mídia')
+  return data ? toMidia(data as GestaoVistoriaMidiaRow) : null
+}
+
+/**
+ * Confirma a mídia depois que o servidor abriu o objeto e calculou o hash. Só pega a pendente: confirmar de
+ * novo não troca o `sha256` nem a `recebida_em` da primeira vez, que são a prova. `null` = não havia pendente
+ * (já confirmada ou não existe); o serviço relê para saber qual.
+ */
+export async function confirmarMidia(db: SupabaseClient, tenantId: string, id: string, sha256: string, tamanho: number): Promise<MidiaVistoria | null> {
+  const { data, error } = await db
+    .from('gestao_vistoria_midias')
+    .update({ confirmada: true, sha256, tamanho, recebida_em: new Date().toISOString() })
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .eq('confirmada', false)
+    .select(COLUNAS_MIDIA)
+    .maybeSingle()
+  if (error) falha(error, 'confirmar a mídia')
+  return data ? toMidia(data as GestaoVistoriaMidiaRow) : null
+}
+
+/** Mídias confirmadas e pendentes da vistoria; o serviço escolhe o que mostrar. */
+export async function listarMidias(db: SupabaseClient, tenantId: string, vistoriaId: string): Promise<MidiaVistoria[]> {
+  const { data, error } = await db
+    .from('gestao_vistoria_midias')
+    .select(COLUNAS_MIDIA)
+    .eq('tenant_id', tenantId)
+    .eq('vistoria_id', vistoriaId)
+    .order('created_at', { ascending: true })
+    .limit(LIMITE_LISTA_MIDIAS)
+  if (error) falha(error, 'listar as mídias')
+  return ((data ?? []) as GestaoVistoriaMidiaRow[]).map(toMidia)
+}
+
+// ---- Ocorrências -------------------------------------------------------------
+
+export interface NovaOcorrencia {
+  locacaoId: string
+  texto: string
+  /** Sai da sessão da Área do Cliente, nunca do corpo. */
+  portalUserId: string
+}
+
+export async function inserirOcorrencia(db: SupabaseClient, tenantId: string, o: NovaOcorrencia): Promise<OcorrenciaVistoria> {
+  const { data, error } = await db
+    .from('gestao_vistoria_ocorrencias')
+    .insert({ tenant_id: tenantId, locacao_id: o.locacaoId, texto: o.texto, portal_user_id: o.portalUserId })
+    .select(COLUNAS_OCORRENCIA)
+    .single()
+  if (error || !data) falha(error, 'registrar o problema')
+  return toOcorrencia(data as GestaoVistoriaOcorrenciaRow)
+}
+
+export async function listarOcorrencias(db: SupabaseClient, tenantId: string, filtro: { locacaoId?: string; naoVistas?: boolean }): Promise<OcorrenciaVistoria[]> {
+  let q = db.from('gestao_vistoria_ocorrencias').select(COLUNAS_OCORRENCIA).eq('tenant_id', tenantId)
+  if (filtro.locacaoId) q = q.eq('locacao_id', filtro.locacaoId)
+  if (filtro.naoVistas) q = q.is('visto_em', null)
+  const { data, error } = await q.order('criado_em', { ascending: false }).limit(LIMITE_LISTA_VISTORIAS)
+  if (error) falha(error, 'listar os problemas relatados')
+  return ((data ?? []) as GestaoVistoriaOcorrenciaRow[]).map(toOcorrencia)
+}
+
+/**
+ * Marca visto só se ainda não foi: quem viu primeiro e quando é o que a vistoria de saída mostra, e um
+ * segundo clique não pode trocar isso. `'nao_encontrada'` cobre também «já vista»; o serviço não distingue.
+ */
+export async function marcarOcorrenciaVista(db: SupabaseClient, tenantId: string, id: string, memberId: string): Promise<'ok' | 'nao_encontrada'> {
+  const { data, error } = await db
+    .from('gestao_vistoria_ocorrencias')
+    .update({ visto_por_member: memberId, visto_em: new Date().toISOString() })
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .is('visto_em', null)
+    .select('id')
+  if (error) falha(error, 'marcar o problema como visto')
+  return (data ?? []).length ? 'ok' : 'nao_encontrada'
+}

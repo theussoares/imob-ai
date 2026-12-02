@@ -3,6 +3,8 @@
  * importam daqui. Nomes de domínio em português, como no protótipo.
  */
 
+import type { CicloVistoria } from './vistoria-estados'
+
 /**
  * `vistoriador` (spec 2026-12-02) só preenche as vistorias atribuídas a ele: não tem corretor nem
  * processos, e todas as chaves antigas da matriz ficam travadas em `nao` para ele (`valorFixo`).
@@ -313,6 +315,73 @@ export interface AdendoVistoria {
   numero: number
   publicadoEm: string
   correcoes: CorrecaoItem[]
+}
+
+/**
+ * Vistoria como o servidor a guarda (`gestao_vistorias`, 0066). O ciclo (estado, vistoriador, prazos) é o de
+ * `vistoria-estados`, e não uma cópia: as transições recebem e devolvem exatamente estes campos.
+ */
+export type VistoriaModulo = CicloVistoria & {
+  id: string
+  locacaoId: string
+  tipo: TipoVistoria
+  /** Vistoria contestada que esta substitui. */
+  origemId: string | null
+  /** Só na saída: a entrada com que ela é comparada. */
+  entradaId: string | null
+  laudo: LaudoVistoria
+  adendos: AdendoVistoria[]
+  criadaEm: string
+}
+
+/** Quem subiu o arquivo: membro do painel ou inquilino pela Área do Cliente. Sempre um dos dois (check da 0066). */
+export type RemetenteMidia = { tipo: 'membro'; id: string } | { tipo: 'portal_user'; id: string }
+
+export interface MidiaVistoria {
+  /** Gerado no aparelho: o reenvio da fila offline cai na mesma linha. */
+  id: string
+  /** Nulo só para mídia de problema relatado, que é da locação e não de uma vistoria. */
+  vistoriaId: string | null
+  locacaoId: string
+  alvoTipo: 'item' | 'adendo' | 'contestacao' | 'ocorrencia'
+  alvoId: string
+  tipo: 'foto' | 'video'
+  storagePath: string
+  mime: string
+  tamanho: number
+  /** Preenchido na confirmação, quando o servidor abre o objeto: prova que o arquivo do PDF é o guardado. */
+  sha256: string | null
+  /** Relógio do aparelho (o que o laudo mostra); `recebidaEm` é o do servidor, a contraprova. */
+  capturadaEm: string | null
+  recebidaEm: string | null
+  enviadoPor: RemetenteMidia
+  confirmada: boolean
+}
+
+export type AtorEvento =
+  | { tipo: 'membro'; id: string; nome: string }
+  | { tipo: 'portal_user'; id: string; nome: string }
+  | { tipo: 'sistema'; id: null; nome: string }
+
+export interface EventoVistoria {
+  id: string
+  /** Nulo nos eventos de problema relatado, que são da locação. */
+  vistoriaId: string | null
+  locacaoId: string
+  tipo: string
+  ator: AtorEvento
+  dados: Record<string, unknown>
+  criadoEm: string
+}
+
+export interface OcorrenciaVistoria {
+  id: string
+  locacaoId: string
+  texto: string
+  portalUserId: string
+  criadaEm: string
+  vistoPor: string | null
+  vistoEm: string | null
 }
 
 export interface ContratoLocacao {
