@@ -75,6 +75,24 @@ export interface Property {
   ownerPhone?: string | null
 }
 
+/** Estados em que o imóvel não está mais à venda/aluguel e a página responde 410. */
+export type PropertyEncerradoStatus = 'sold' | 'rented' | 'draft'
+
+/**
+ * O que a página de um imóvel encerrado pode mostrar. Sem preço, título,
+ * descrição e fotos: o valor de um negócio fechado não é dado de vitrine, e
+ * rascunho nunca foi publicado. Tipo e localização são `null` no rascunho.
+ */
+export interface PropertyEncerrado {
+  code: string
+  status: PropertyEncerradoStatus
+  purpose: PropertyPurpose
+  type: PropertyType | null
+  bedrooms: number | null
+  neighborhood: string | null
+  city: string | null
+}
+
 /**
  * Subconjunto de Property servido na listagem do catálogo. Só o que o card
  * realmente usa (inclusive pra filtrar e ordenar) + a imagem de capa — o modelo

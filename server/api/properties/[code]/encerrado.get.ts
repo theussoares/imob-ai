@@ -1,0 +1,34 @@
+import { getPropertyEncerradoByCode, listActivePropertyCards } from '~~/server/repositories/property.repository'
+import { enxugarCards } from '~~/shared/utils/card-photos'
+import { similarProperties } from '~~/shared/utils/similar-properties'
+
+/**
+ * Imóvel vendido, alugado ou em rascunho, para a página que responde 410.
+ *
+ * `/api/properties/:code` só enxerga imóvel ativo e dá 404 para o resto, o que
+ * diz ao Google "nunca existiu". Aqui o servidor devolve o mínimo para a página
+ * se explicar e oferecer alternativas. O `price` lido do banco serve apenas
+ * para escolher os semelhantes e não sai na resposta: o valor de um negócio
+ * fechado não é dado de vitrine. Rascunho não ganha semelhantes, porque o
+ * mapper já escondeu tipo e bairro dele e usá-los aqui vazaria o que se omitiu.
+ * Imóvel apagado de vez não tem linha e continua 404.
+ */
+export default defineEventHandler(async (event) => {
+  const tenant = useTenantContext(event)
+  const code = getRouterParam(event, 'code')
+  if (!code) throw createError({ statusCode: 400, statusMessage: 'Código inválido.' })
+
+  const encerrado = await cached(
+    tenantCacheKey(tenant.id, `property-encerrado:${code.toLowerCase()}`),
+    () => getPropertyEncerradoByCode(serviceSupabase(), tenant.id, code),
+  )
+  if (!encerrado) throw createError({ statusCode: 404, statusMessage: 'Imóvel não encontrado.' })
+
+  const { imovel, referencia } = encerrado
+  if (imovel.status === 'draft') return { imovel, semelhantes: [] }
+
+  const catalogo = await cached(tenantCacheKey(tenant.id, 'properties:cards'), () =>
+    listActivePropertyCards(serviceSupabase(), tenant.id),
+  )
+  return { imovel, semelhantes: enxugarCards(similarProperties(referencia, catalogo)) }
+})

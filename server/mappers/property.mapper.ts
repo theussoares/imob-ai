@@ -1,5 +1,5 @@
 import type { Database } from '~~/shared/types/database.types'
-import type { Property, PropertyCard, PropertyImage, PropertyInput } from '~~/shared/models/property'
+import type { Property, PropertyCard, PropertyEncerrado, PropertyEncerradoStatus, PropertyImage, PropertyInput } from '~~/shared/models/property'
 import type { Broker } from '~~/shared/models/broker'
 import { displayNeighborhood } from '~~/shared/utils/neighborhood'
 import { onlyDigits } from '~~/shared/utils/phone'
@@ -211,5 +211,29 @@ export function toPropertyRow(input: PropertyInput, tenantId: string): PropertyI
     broker_id: input.brokerId ?? null,
     owner_name: input.ownerName ?? null,
     owner_phone: input.ownerPhone ?? null,
+  }
+}
+
+/** Colunas lidas para um imóvel encerrado. `price` só serve para escolher semelhantes. */
+export type PropertyEncerradoRow = Pick<
+  PropertyRow,
+  'code' | 'status' | 'purpose' | 'type' | 'bedrooms' | 'neighborhood' | 'city' | 'price'
+>
+
+/**
+ * Recorte público do imóvel encerrado. Rascunho zera os campos descritivos:
+ * ele nunca foi publicado, e tipo e bairro revelariam um imóvel que o site
+ * jamais anunciou. `price` não entra de propósito.
+ */
+export function toPropertyEncerrado(row: PropertyEncerradoRow): PropertyEncerrado {
+  const rascunho = row.status === 'draft'
+  return {
+    code: row.code,
+    status: row.status as PropertyEncerradoStatus,
+    purpose: row.purpose,
+    type: rascunho ? null : row.type,
+    bedrooms: rascunho ? null : row.bedrooms,
+    neighborhood: rascunho || row.neighborhood == null ? null : displayNeighborhood(row.neighborhood),
+    city: rascunho ? null : row.city,
   }
 }

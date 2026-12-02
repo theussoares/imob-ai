@@ -6,6 +6,7 @@ import {
   listActivePropertyCards,
   getPropertyByCode,
   getPropertyByCodeWithCaptador,
+  getPropertyEncerradoByCode,
 } from '~~/server/repositories/property.repository'
 import { getTenantBySlug } from '~~/server/repositories/tenant.repository'
 import { fakeSupabase } from '../helpers/fake-supabase'
@@ -269,5 +270,55 @@ describe('leitura pública não usa select(*)', () => {
     `
 
     expect(functionsUsingSelectAll(source)).toEqual(['comSelectAll'])
+  })
+})
+
+describe('imóvel encerrado (vendido, alugado, rascunho)', () => {
+  const PROIBIDAS = [...INTERNAL_MODEL_KEYS, 'price', 'description', 'images', 'title']
+
+  test('vendido devolve só identidade e tipo, sem preço, texto, fotos nem coluna interna', async () => {
+    const { client } = fakeSupabase({
+      properties: { data: [fullPropertyRow({ status: 'sold' })], error: null },
+    })
+
+    const r = await getPropertyEncerradoByCode(client, 't1', 'NC-0231')
+
+    const keys = Object.keys(r?.imovel ?? {})
+    expect(keys.filter((k) => PROIBIDAS.includes(k))).toEqual([])
+    expect(r?.imovel.type).toBe('casa')
+    expect(r?.imovel.status).toBe('sold')
+    expect(JSON.stringify(r?.imovel)).not.toContain('350000')
+    // `price` só vive em `referencia`, para escolher semelhantes.
+    expect(r?.referencia.price).toBe(350000)
+  })
+
+  test('rascunho zera tipo, quartos, bairro e cidade', async () => {
+    const { client } = fakeSupabase({
+      properties: { data: [fullPropertyRow({ status: 'draft' })], error: null },
+    })
+
+    const r = await getPropertyEncerradoByCode(client, 't1', 'NC-0231')
+
+    expect(r?.imovel).toMatchObject({ status: 'draft', type: null, bedrooms: null, neighborhood: null, city: null })
+  })
+
+  test('query escopada por tenant, só status encerrados, código escapado e colunas explícitas', async () => {
+    const { client, calls } = fakeSupabase({
+      properties: { data: [fullPropertyRow({ status: 'rented' })], error: null },
+    })
+
+    await getPropertyEncerradoByCode(client, 't1', 'a%b_c')
+
+    expect(calls).toContainEqual({ table: 'properties', method: 'eq', args: ['tenant_id', 't1'] })
+    expect(calls).toContainEqual({ table: 'properties', method: 'in', args: ['status', ['sold', 'rented', 'draft']] })
+    expect(calls).toContainEqual({ table: 'properties', method: 'ilike', args: ['code', 'a\\%b\\_c'] })
+    const select = calls.find((c) => c.method === 'select')
+    expect(select?.args[0]).toBe('code, status, purpose, type, bedrooms, neighborhood, city, price')
+  })
+
+  test('sem linha devolve null', async () => {
+    const { client } = fakeSupabase({ properties: { data: [], error: null } })
+
+    expect(await getPropertyEncerradoByCode(client, 't1', 'NC-0231')).toBeNull()
   })
 })
