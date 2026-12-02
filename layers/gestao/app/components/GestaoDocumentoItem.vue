@@ -122,9 +122,16 @@ const acao =
         class="size-5 cursor-pointer accent-[var(--brand)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]"
         :checked="doc.visivelCliente === true"
         :aria-label="`Visível ao cliente: ${doc.nome}`"
+        :aria-describedby="`visivel-quem-${doc.id}`"
         @change="mudouVisibilidade"
       />
       Visível ao cliente
+      <!--
+        A chave vale para TODOS os clientes da locação, não para um papel (decisão de 02/12, spec
+        2026-12-02-portal-acesso-rapido). Quem liga precisa saber disso na hora: um contrato com o CPF de
+        todas as partes, liberado, chega também ao fiador.
+      -->
+      <span :id="`visivel-quem-${doc.id}`" class="font-normal text-[var(--ink-soft)]">· inquilino, proprietário e fiador</span>
     </label>
 
     <div v-if="lixeira" class="[display:grid] grid-cols-2 gap-2 md:flex md:flex-none">

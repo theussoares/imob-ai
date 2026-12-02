@@ -78,3 +78,16 @@ desliza.
 | Botão "Pular abertura", clique e qualquer tecla encerram | Sem como pular | 1,8 s é pouco na primeira vez e muito na décima |
 | O valor contado vai em `aria-hidden`, com o valor final para leitor de tela | Contar no texto lido | O leitor de tela anunciaria números intermediários |
 | Rede de segurança só em CSS: se o JavaScript não subir, o palco some sozinho em 5 s | Depender do JavaScript para tirar o palco | Um erro de hidratação não pode deixar o cliente olhando um palco preto |
+
+## Visibilidade de documento por papel (decidido em 02/12)
+
+A revisão de segurança da branch apontou que «visível ao cliente» vale por **documento**, não por papel:
+um documento liberado chega ao inquilino, ao proprietário e ao fiador da locação ao mesmo tempo. Um
+contrato com o CPF de todas as partes, liberado, mostra ao fiador os dados de todos.
+
+| Decisão | Alternativa descartada | Motivo |
+|---|---|---|
+| **Fica como está**: a imobiliária decide o que libera, e não libera documento com dado de terceiro que um dos papéis não deva ver | Escolher, na chave do /gestao, quais papéis veem cada documento (coluna nova e tela nova no painel) | Decisão do usuário. A regra simples é a que a equipe entende de primeira; a por papel fica para quando um caso real pedir |
+
+Consequência: o texto de ajuda da chave «visível ao cliente» no /gestao precisa continuar dizendo que **todos
+os clientes vinculados à locação** veem o documento.
