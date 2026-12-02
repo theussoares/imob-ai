@@ -9,9 +9,9 @@ export function useContact() {
   // Aceita o modelo completo (página de detalhe) ou o enxuto do card — a mensagem
   // usa só campos que os dois têm.
   function whatsappLink(property?: Property | PropertyCard | null): string {
-    // Sempre o número da imobiliária: o corretor captador aparece na página
-    // do imóvel, mas a conversa é intermediada pela imobiliária. Mandar para o
-    // telefone pessoal dele tirava o lead do histórico e da roleta do painel.
+    // Sempre o número da imobiliária: a conversa é intermediada por ela, mesmo
+    // quando o imóvel tem corretor captador. Mandar para o telefone pessoal
+    // dele tirava o lead do histórico e da roleta do painel.
     const wa = onlyDigits(tenant.value?.whatsapp)
     let msg: string
     if (property) {
