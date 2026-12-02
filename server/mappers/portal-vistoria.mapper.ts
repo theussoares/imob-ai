@@ -1,10 +1,9 @@
 import { z } from 'zod'
 import type { EventoVistoria, MidiaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
-import { estadoEfetivo } from '~~/layers/gestao/domain/vistoria-estados'
+import { desfechoDe, estadoEfetivo } from '~~/layers/gestao/domain/vistoria-estados'
 import type { LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { laudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import type {
-  DesfechoVistoriaPortal,
   ItemContestadoPortal,
   MidiaVistoriaPortal,
   PapelVistoriaPortal,
@@ -66,19 +65,6 @@ export function midiaParaPortal(m: MidiaVistoria): MidiaVistoriaPortal {
   }
 }
 
-/**
- * Data do desfecho: o último evento `aceita` ou `aprovada_por_decurso` (o estado não guarda quando mudou).
- * Publicada de prazo vencido, antes de o cron gravar, usa o próprio prazo: é o instante em que o decurso valeu.
- */
-function desfechoDe(v: VistoriaModulo, eventos: EventoVistoria[], agora: Date): DesfechoVistoriaPortal | null {
-  const efetivo = estadoEfetivo(v, agora)
-  if (efetivo !== 'aceita' && efetivo !== 'aprovada_por_decurso') return null
-  const tipoEvento = efetivo === 'aceita' ? 'aceita' : 'aprovada_por_decurso'
-  const ev = eventos.filter((e) => e.tipo === tipoEvento).at(-1)
-  const em = ev?.criadoEm ?? (efetivo === 'aprovada_por_decurso' ? v.prazoAte : null)
-  return em ? { tipo: efetivo === 'aceita' ? 'aceite' : 'decurso', em } : null
-}
-
 /** Forma fechada dos `dados` da contestação: o que mais estiver no jsonb (hoje nada) não sai daqui. */
 const itensContestados = z.array(z.object({ itemId: z.string(), texto: z.string(), midiaIds: z.array(z.string()) }).strip())
 
@@ -109,6 +95,7 @@ export function vistoriaParaPortal(v: VistoriaModulo, papel: PapelVistoriaPortal
     original: structuredClone(v.laudo),
     adendos: structuredClone(v.adendos),
     midias: x.midias.filter((m) => midiaVisivelNoPortal(m, papel, x.portalUserId, anexadas)).map(midiaParaPortal),
+    // A regra da data (prazo no decurso, evento no aceite) é a do domínio, a mesma do laudo do gestão.
     desfecho: desfechoDe(v, x.eventos, x.agora),
   }
   if (x.entrada) comum.entrada = x.entrada

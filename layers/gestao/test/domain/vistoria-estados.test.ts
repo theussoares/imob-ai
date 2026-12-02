@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   PRAZO_CIENCIA_DIAS,
+  desfechoDe,
   estadoEfetivo,
   podeGravarLaudo,
   prazoDe,
@@ -179,6 +180,31 @@ describe('estadoEfetivo', () => {
 
   it('aceita continua aceita mesmo com o prazo vencido', () => {
     expect(estadoEfetivo(ciclo({ estado: 'aceita', prazoAte: PRAZO }), minutos(PRAZO, 60))).toBe('aceita')
+  })
+})
+
+describe('desfechoDe: a data que o laudo impresso registra', () => {
+  // A data do decurso é o prazo, e não a hora em que o cron gravou: a ciência valeu no instante em que o
+  // prazo venceu. Usar o evento faria a data mudar depois do cron rodar (a tela mostrava o prazo antes) e
+  // sumir do laudo se o evento falhasse depois de o estado ter sido gravado (o cron não volta à linha).
+  const ev = (tipo: string, criadoEm: string) => ({ tipo, criadoEm })
+
+  it('decurso, gravado ou só efetivo, data no prazo mesmo com o evento do cron dias depois', () => {
+    const tarde = minutos(PRAZO, 3 * 24 * 60).toISOString()
+    expect(desfechoDe(ciclo({ estado: 'aprovada_por_decurso', prazoAte: PRAZO }), [ev('aprovada_por_decurso', tarde)], AGORA)).toEqual({ tipo: 'decurso', em: PRAZO })
+    expect(desfechoDe(ciclo({ estado: 'aprovada_por_decurso', prazoAte: PRAZO }), [], AGORA)).toEqual({ tipo: 'decurso', em: PRAZO })
+    expect(desfechoDe(ciclo({ estado: 'publicada', prazoAte: PRAZO }), [], minutos(PRAZO, 1))).toEqual({ tipo: 'decurso', em: PRAZO })
+  })
+
+  it('aceite: a data do último evento `aceita`; sem evento, sem data inventada', () => {
+    const c = ciclo({ estado: 'aceita', prazoAte: PRAZO })
+    expect(desfechoDe(c, [ev('aberta_pelo_inquilino', '2026-12-03T10:00:00.000Z'), ev('aceita', '2026-12-04T10:00:00.000Z')], AGORA)).toEqual({ tipo: 'aceite', em: '2026-12-04T10:00:00.000Z' })
+    expect(desfechoDe(c, [], AGORA)).toBeNull()
+  })
+
+  it('publicada no prazo ou contestada: sem desfecho', () => {
+    expect(desfechoDe(ciclo({ estado: 'publicada', prazoAte: PRAZO }), [], minutos(PRAZO, -1))).toBeNull()
+    expect(desfechoDe(ciclo({ estado: 'contestada', prazoAte: PRAZO }), [ev('contestada', PRAZO)], AGORA)).toBeNull()
   })
 })
 

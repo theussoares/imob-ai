@@ -50,15 +50,37 @@ export function prazoDe(emailEnviadoEm: string): string {
 }
 
 /** O instante exato do prazo ainda vale: vencido é estritamente depois. */
-const prazoVencido = (c: CicloVistoria, agora: Date) => c.prazoAte !== null && agora.getTime() > new Date(c.prazoAte).getTime()
+const prazoVencido = (c: Pick<CicloVistoria, 'prazoAte'>, agora: Date) => c.prazoAte !== null && agora.getTime() > new Date(c.prazoAte).getTime()
 
 /**
  * Estado que a tela mostra. O cron que materializa o decurso é diário; sem isto, o inquilino veria
  * «aguardando sua resposta» por até um dia depois do prazo. Sem `prazoAte` (e-mail não saiu) nunca
  * vence: o prazo não corre para quem não foi avisado.
  */
-export function estadoEfetivo(c: CicloVistoria, agora: Date): EstadoVistoria {
+export function estadoEfetivo(c: Pick<CicloVistoria, 'estado' | 'prazoAte'>, agora: Date): EstadoVistoria {
   return c.estado === 'publicada' && prazoVencido(c, agora) ? 'aprovada_por_decurso' : c.estado
+}
+
+/**
+ * Desfecho que o laudo impresso registra, com a data: aceite expresso ou decurso do prazo. Fonte única para o
+ * gestão e para a Área do Cliente, que antes calculavam cada um o seu e discordavam da data.
+ *
+ * A data do decurso é o `prazoAte`, e não o `criado_em` do evento que o cron grava: a ciência valeu no
+ * instante em que o prazo venceu. Com a data do evento, a tela mostrava o prazo até o cron rodar e a hora do
+ * cron depois (cron parado alguns dias afastaria a data na mesma medida); e um evento que falhasse depois de
+ * o estado ter sido gravado deixaria o laudo sem desfecho para sempre, porque o cron não volta a uma linha
+ * que já não está publicada. O aceite não tem prazo que o date: a data é a do último evento `aceita`.
+ */
+export function desfechoDe(
+  c: Pick<CicloVistoria, 'estado' | 'prazoAte'>,
+  eventos: readonly { tipo: string; criadoEm: string }[],
+  agora: Date,
+): { tipo: 'aceite' | 'decurso'; em: string } | null {
+  const efetivo = estadoEfetivo(c, agora)
+  if (efetivo === 'aprovada_por_decurso') return c.prazoAte ? { tipo: 'decurso', em: c.prazoAte } : null
+  if (efetivo !== 'aceita') return null
+  const ev = eventos.filter((e) => e.tipo === 'aceita').at(-1)
+  return ev ? { tipo: 'aceite', em: ev.criadoEm } : null
 }
 
 const ehVistoriadorAtribuido = (c: CicloVistoria, a: AtorVistoria) => a.tipo === 'membro' && c.vistoriadorId !== null && a.id === c.vistoriadorId

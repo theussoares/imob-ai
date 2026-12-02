@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FotoDoLaudo } from '~/components/VistoriaLaudoImpressao.vue'
-import type { EventoVistoria } from '../../../../../domain/types'
+import { desfechoDe } from '../../../../../domain/vistoria-estados'
 import { laudoVigente, type LaudoVigente } from '../../../../../domain/vistoria-laudo'
 import { ehVistoriaDaGestao, type VistoriaDaSessao } from '../../../../../domain/vistoria-respostas'
 
@@ -20,13 +20,9 @@ const carregandoFotos = ref(true)
 
 useHead({ title: 'Laudo de vistoria · Gestão' })
 
-/** O desfecho vem do evento, não do estado: o rodapé precisa da data, e o estado não guarda quando mudou. */
-function desfechoDe(eventos: EventoVistoria[]) {
-  const e = [...eventos].reverse().find((x) => x.tipo === 'aceita' || x.tipo === 'aprovada_por_decurso')
-  return e ? { tipo: e.tipo === 'aceita' ? ('aceite' as const) : ('decurso' as const), em: e.criadoEm } : null
-}
 const gestao = computed(() => (vistoria.value && ehVistoriaDaGestao(vistoria.value) ? vistoria.value : null))
-const desfecho = computed(() => (gestao.value ? desfechoDe(gestao.value.eventos) : null))
+// A mesma regra da Área do Cliente (`desfechoDe` do domínio): decurso datado pelo prazo, aceite pelo evento.
+const desfecho = computed(() => (gestao.value ? desfechoDe(gestao.value, gestao.value.eventos, new Date()) : null))
 
 onMounted(async () => {
   // A fatia `base` é a que o layout do gestão carrega para todo perfil; sem layout, a página carrega por conta

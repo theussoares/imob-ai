@@ -9,11 +9,14 @@ import type {
   VistoriaModulo,
 } from '~~/layers/gestao/domain/types'
 import {
+  toCicloComPrazo,
   toEvento,
   toMidia,
   toOcorrencia,
   toVistoria,
   toVistoriaRow,
+  type CicloComPrazoVencido,
+  type GestaoVistoriaCicloRow,
   type GestaoVistoriaEventoRow,
   type GestaoVistoriaMidiaRow,
   type GestaoVistoriaOcorrenciaRow,
@@ -107,6 +110,51 @@ export async function gravarVistoria(db: SupabaseClient, tenantId: string, v: Vi
     .eq('versao', versaoEsperada)
     .select('id')
   if (error) falha(error, 'gravar a vistoria')
+  return (data ?? []).length ? 'ok' : 'conflito'
+}
+
+// ---- Decurso (cron) ----------------------------------------------------------
+
+const COLUNAS_CICLO = 'tenant_id, id, locacao_id, estado, vistoriador_member_id, publicada_em, email_enviado_em, prazo_ate, versao'
+
+/**
+ * Publicadas de prazo vencido, de TODOS os tenants: a única leitura deste arquivo sem `tenant_id`, e só o cron
+ * do decurso a chama (o cron não tem tenant, como em `locacoesParaExpurgo`). Toda escrita que vem depois usa o
+ * `tenantId` devolvido aqui, que é o da linha.
+ *
+ * Cursor por id, e não «as N mais antigas»: a linha que o cron pula (tenant com a flag desligada, falha)
+ * continuaria voltando no topo, e com N delas a vistoria N + 1 nunca decorreria. Sem o laudo: o decurso não o
+ * lê, e um laudo malformado numa linha não pode impedir o prazo de valer.
+ */
+export async function ciclosComPrazoVencido(
+  db: SupabaseClient,
+  agora: string,
+  depoisDe: string | null,
+  limite: number,
+): Promise<CicloComPrazoVencido[]> {
+  let q = db.from('gestao_vistorias').select(COLUNAS_CICLO).eq('estado', 'publicada').lt('prazo_ate', agora)
+  if (depoisDe) q = q.gt('id', depoisDe)
+  const { data, error } = await q.order('id', { ascending: true }).limit(limite)
+  if (error) falha(error, 'listar as vistorias de prazo vencido')
+  return ((data ?? []) as GestaoVistoriaCicloRow[]).map(toCicloComPrazo)
+}
+
+/**
+ * Grava o decurso: só `estado` e `versao`, e só se a versão ainda for a lida E o estado ainda for `publicada`.
+ * `gravarVistoria` foi descartado aqui porque reescreve o laudo inteiro passando pelo schema, e o laudo
+ * publicado é prova: qualquer normalização seria uma alteração feita por ninguém. Zero linhas = o inquilino
+ * respondeu (ou outra execução gravou) no meio: `'conflito'`, e o cron desiste.
+ */
+export async function gravarDecurso(db: SupabaseClient, tenantId: string, id: string, versaoEsperada: number): Promise<'ok' | 'conflito'> {
+  const { data, error } = await db
+    .from('gestao_vistorias')
+    .update({ estado: 'aprovada_por_decurso', versao: versaoEsperada + 1 })
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .eq('versao', versaoEsperada)
+    .eq('estado', 'publicada')
+    .select('id')
+  if (error) falha(error, 'gravar o decurso')
   return (data ?? []).length ? 'ok' : 'conflito'
 }
 

@@ -7,6 +7,7 @@ import type {
   OcorrenciaVistoria,
   VistoriaModulo,
 } from '~~/layers/gestao/domain/types'
+import type { CicloVistoria } from '~~/layers/gestao/domain/vistoria-estados'
 import { OPCOES_ESTADO, OPCOES_MATERIAL, OPCOES_PINTURA, type OpcaoVistoria } from '~~/layers/gestao/domain/vistoria-modelo'
 
 /**
@@ -93,6 +94,44 @@ export interface GestaoVistoriaRow {
 export interface VistoriaVersionada {
   vistoria: VistoriaModulo
   versao: number
+}
+
+/** Só o ciclo da vistoria, sem o laudo: o que o cron do decurso lê. */
+export interface GestaoVistoriaCicloRow {
+  tenant_id: string
+  id: string
+  locacao_id: string
+  estado: string
+  vistoriador_member_id: string | null
+  publicada_em: string | null
+  email_enviado_em: string | null
+  prazo_ate: string | null
+  versao: number
+}
+
+export interface CicloComPrazoVencido {
+  /** O tenant DA LINHA: o cron não tem outro, e é com ele que toda escrita seguinte filtra. */
+  tenantId: string
+  id: string
+  locacaoId: string
+  versao: number
+  ciclo: CicloVistoria
+}
+
+export function toCicloComPrazo(row: GestaoVistoriaCicloRow): CicloComPrazoVencido {
+  return {
+    tenantId: row.tenant_id,
+    id: row.id,
+    locacaoId: row.locacao_id,
+    versao: row.versao,
+    ciclo: {
+      estado: estadoVistoria.parse(row.estado),
+      vistoriadorId: row.vistoriador_member_id,
+      publicadaEm: row.publicada_em,
+      emailEnviadoEm: row.email_enviado_em,
+      prazoAte: row.prazo_ate,
+    },
+  }
 }
 
 export function toVistoria(row: GestaoVistoriaRow): VistoriaVersionada {

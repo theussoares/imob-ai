@@ -177,6 +177,16 @@ describe('o que aparece', () => {
     const r = await detalheVistoriaPortal(ctx(), OUTRA_LOC, 'inquilino', vencida.id)
     expect(r).toMatchObject({ estado: 'aprovada_por_decurso', desfecho: { tipo: 'decurso', em: PASSADO }, podeResponder: false })
   })
+
+  test('decurso já gravado pelo cron depois: a data continua a do prazo, não a do evento', async () => {
+    Object.assign(linhaDe(vencida.id), { estado: 'aprovada_por_decurso' })
+    m.tabelas.gestao_vistoria_eventos!.push({
+      tenant_id: T, id: gerarId(), vistoria_id: vencida.id, locacao_id: OUTRA_LOC, tipo: 'aprovada_por_decurso',
+      ator_member_id: null, ator_portal_user_id: null, ator_nome: 'Sistema', dados: { prazoAte: PASSADO }, criado_em: new Date(AGORA).toISOString(),
+    })
+    const r = await detalheVistoriaPortal(ctx(), OUTRA_LOC, 'inquilino', vencida.id)
+    expect(r.desfecho).toEqual({ tipo: 'decurso', em: PASSADO })
+  })
 })
 
 describe('abertura pelo inquilino', () => {
