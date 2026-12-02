@@ -1,63 +1,73 @@
-# Captador e acompanhamento de negociação no painel de gestão
+# Cadastro de imóvel pelo corretor, com revisão, captador e negociação
 
 ## Motivo
 
-A Olmi Imóveis (cliente) mantém uma planilha do Google ("Cadastro e controle de captação") em paralelo ao
-painel. Em 02/12/2026 ela explicou o uso: **todos os corretores acompanharem o que já está no site**, saber
-**quais imóveis têm nome de captador** e **quais estão em negociação**, "porque muitas vezes eles deixam de
-me passar as informações".
+A Olmi Imóveis (cliente) mantém uma planilha do Google ("Cadastro e controle de captação") e um grupo de
+WhatsApp em paralelo ao painel. Em 02/12/2026 ela explicou, e confirmou, o porquê:
 
-O problema não é cadastro: é visibilidade e a informação que o corretor não repassa. O painel já cobre
-cadastro, corretor com login (`gestao_membros`, escopo "próprio") e situação do imóvel, mas:
+- **Ela é a única responsável por cadastrar no site.** Os corretores captam e mandam no grupo um texto pronto
+  de captação; ela copia, sobe as fotos e preenche.
+- Ela não tem o endereço, então criou a planilha para o corretor preencher. **Eles não preenchem 100%.**
+- Ela usa a planilha para todos verem o que já está no site, quais têm captador e quais estão em negociação,
+  porque os corretores deixam de passar as informações.
+- O código (`VD-235`) é como os corretores buscam o imóvel no site. A busca por código já existe
+  (`getPropertyByCode`, sem diferenciar caixa).
 
-1. **Captador não existe** (`2026-11-17-gestao-imoveis-espelho-design.md` deixou de fora «até a regra existir»).
-   A Olmi já tem a regra: o captador é quem trouxe o imóvel, com código `VD-nnn` e data de captação.
-2. **«Em negociação» só nasce de contrato.** `situacaoPorContratos` deriva a situação de locações ativas e
-   vendas não arquivadas. Quem negocia mas ainda não abriu o processo continua «Disponível» no painel, e é
-   exatamente o que a planilha cobre.
+O problema não é o cadastro em si: é o **gargalo numa pessoa** e a **informação incompleta**. Planilha e grupo
+são dois remendos para isso. O painel `/gestao` já tem corretor com login por convite e escopo "próprio", mas
+os corretores da Olmi não têm acesso, e o captador foi deixado de fora (`2026-11-17-gestao-imoveis-espelho-design.md`).
 
 ## Escopo
 
-1. **Captador** (`captadorId`, FK composta com `tenant_id` para `brokers`, como o corretor vendedor) e
-   **data da captação** no imóvel. Quem cadastra o imóvel é o padrão, e dono, recepção e jurídico podem trocar.
-2. **Negociação informada pelo corretor**: marca «em negociação» no imóvel, com quem negocia (texto livre curto)
-   e desde quando. Uma ação de um toque, no celular (PWA), sem abrir contrato.
-3. **Visão única**: filtros «Meus captados» e «Em negociação» na lista de imóveis; coluna do captador e selo
-   da negociação. O dono vê quem tem negociação parada (sem atualização há N dias).
-4. **Importação da planilha atual** (CSV: código, data, proprietário, telefone, endereço), para ela abandonar a planilha
-   sem redigitar. Cria como rascunho, nunca publica no site.
+1. **Corretor cadastra o imóvel** pelo celular no `/gestao`. Nasce como **rascunho pendente de revisão**, nunca
+   publicado. A Olmi revisa, completa o que faltar e aprova; só então vai ao site.
+2. **Campos obrigatórios para enviar**: tipo, finalidade, preço, bairro, **endereço completo**, proprietário e
+   telefone, **captador** e ao menos uma foto. O formulário recusa o envio incompleto: é o que a planilha não fazia.
+3. **Colar o texto de captação**: campo que recebe o texto do WhatsApp e preenche o que conseguir (tipo, bairro,
+   preço, quartos, vagas), reaproveitando a descrição por IA existente. O corretor confere e completa.
+4. **Fotos pelo celular** no mesmo formulário (mesma redução de imagem do `/admin`).
+5. **Captador** (`captadorId`, FK composta com `tenant_id`) e **data da captação**. Padrão: quem cadastra.
+   Dono, recepção e jurídico trocam.
+6. **Negociação informada pelo corretor**: marca "em negociação" com um toque, com quem negocia e desde quando.
+7. **Visão única**: filtros "Meus captados", "Em negociação" e "Pendentes de revisão"; negociação parada há
+   N dias aparece para o dono.
+8. **Importação da planilha atual** (CSV), uma vez, como rascunho.
 
 ## Fora do escopo por decisão
 
-- Comissão do captador (`capturedBy` com percentual): a regra de divisão não foi dita.
-- Notificar o dono quando o corretor marca negociação (aviso por e-mail/WhatsApp): depois da primeira versão.
-- Sincronizar com a planilha em duas vias: a planilha é só entrada, uma vez.
-- Mostrar captador ou negociação no site público: dado interno.
+- Comissão do captador: a regra de divisão não foi dita.
+- Aviso por e-mail/WhatsApp quando o corretor envia ou marca negociação: depois da primeira versão.
+- Sincronização em duas vias com a planilha: ela é só entrada, uma vez.
+- Captador ou negociação no site público: dado interno.
+- Publicar sem revisão: o corretor nunca publica sozinho.
 
 ## Decisões
 
 | Decisão | Alternativa descartada | Motivo |
 |---|---|---|
-| Negociação informada é um campo próprio do imóvel, e a situação final mostra o maior entre ela e o contrato | Obrigar abrir uma venda para marcar negociação | O corretor deixa de informar justamente por burocracia; um toque resolve |
-| Situação derivada continua em `situacaoPorContratos`; a marca manual entra como parâmetro dela | Gravar a situação | Estado gravado diverge do contrato (mesma razão da cobrança) |
-| Captador separado do corretor vendedor | Reusar `brokerId` | Quem capta nem sempre vende; misturar quebra o escopo «próprio» |
-| Captador some do payload público (guardrail, invariante 3) | Expor no site | Dado interno; entra nas constantes de `public-payload-guardrail.test.ts` |
-| Importação cria rascunho | Importar já publicado | Planilha tem dado sujo; publicar errado vai ao ar |
-| Telefone do proprietário vem mascarado na lista e inteiro só na ficha | Mostrar na lista como a planilha | LGPD e escopo do corretor |
+| Corretor cadastra, a dona revisa e publica | Manter ela como única a cadastrar | É o gargalo que gerou o grupo e a planilha |
+| Campos obrigatórios no formulário | Campo opcional com cobrança manual | A planilha já provou que opcional não é preenchido |
+| Colar o texto do WhatsApp preenche o formulário | Pedir para redigitar | Eles já escrevem esse texto; dar o passo mais curto |
+| Negociação é campo próprio e a situação final soma com `situacaoPorContratos` | Exigir abrir uma venda | O corretor deixa de informar por burocracia; um toque resolve |
+| Captador separado do corretor vendedor | Reusar `brokerId` | Quem capta nem sempre vende; misturar quebra o escopo "próprio" |
+| Captador, proprietário e endereço completo fora do payload público (guardrail, invariante 3) | Expor no site | Dado interno; entra nas constantes de `public-payload-guardrail.test.ts` |
+| Importação cria rascunho | Importar já publicado | Planilha tem dado sujo |
+| Telefone do proprietário mascarado na lista e inteiro só na ficha | Mostrar na lista como a planilha | LGPD e escopo do corretor |
 
 ## Perguntas em aberto (para a Olmi)
 
 - O captador é sempre um corretor cadastrado, ou há captador externo (indicação)?
-- Quem pode marcar negociação: qualquer corretor ou só o captador/vendedor do imóvel?
-- A negociação some sozinha depois de N dias sem atualização, ou só alguém desmarca?
-- O código `VD-nnn` é sequencial por imobiliária? Já existe o campo `code` no imóvel.
+- Quem pode marcar negociação: qualquer corretor ou só o captador/vendedor?
+- A negociação some sozinha depois de N dias sem atualização, ou alguém desmarca?
+- O código `VD-nnn` é sequencial por imobiliária? Quem o gera: o sistema ou o corretor?
+- Quantos corretores têm hoje? Todos têm celular com internet para usar o painel?
 
 ## Impacto técnico (resumo)
 
-- Migration nova: colunas `captador_id`, `captado_em`, `negociacao_*` em `properties`, FK composta,
+- Migration nova: `captador_id`, `captado_em`, `negociacao_*` e estado de revisão em `properties`, FK composta,
   `revoke select` antes do `grant select (...)` para o anon, idempotente.
 - `shared/models/property.ts` + mapper + guardrail público; `layers/gestao/domain/imoveis.ts`
-  (`situacaoPorContratos` ganha o parâmetro) com testes em Node puro.
-- Endpoint gestão para marcar/limpar negociação, escopado por `tenant.id` da sessão; fora do escopo
-  do corretor responde 404.
-- Importação: endpoint de CSV com validação e teto de linhas; sem coluna de proprietário no retorno.
+  (`situacaoPorContratos` ganha a marca manual) e validação de envio completo, testes em Node puro.
+- Endpoints gestão escopados por `tenant.id` da sessão; fora do escopo do corretor responde 404. Aprovar
+  e publicar exigem perfil de dono/recepção.
+- Importação: endpoint de CSV com validação e teto de linhas.
