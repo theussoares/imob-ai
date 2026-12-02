@@ -272,6 +272,7 @@ useHead(() => ({
             Mostrando {{ lote.visiveis.length }} de {{ filtered.length }}
           </p>
         </div>
+        <CatalogoLinksRestantes :itens="lote.ocultos" />
       </template>
       <div v-else class="cat-vazio">
         <p>

@@ -251,7 +251,7 @@ useHead(() => ({
           <PropertySearch :filters="filters" @search="scrollToResults" />
         </div>
     <HomeDestaques v-if="filters.purpose === 'venda'" :properties="list" purpose="venda" />
-    <LazyHomeDestaques v-if="filters.purpose === 'aluguel'"ßß :properties="list" purpose="aluguel" />
+    <LazyHomeDestaques v-if="filters.purpose === 'aluguel'" :properties="list" purpose="aluguel" />
 
     <div ref="resultsEl" class="wrap">
       <div class="res-head">
@@ -342,6 +342,9 @@ useHead(() => ({
           />
         </div>
       </div>
+      <!-- Fora da cadeia v-if/v-else-if acima: ali o botão e o estado vazio são
+           alternativos, e os links dependem só de haver ocultos. -->
+      <CatalogoLinksRestantes :itens="lote.ocultos" />
 
       <!--
         Depois da lista, e como links de TEXTO: antes eram duas fileiras de

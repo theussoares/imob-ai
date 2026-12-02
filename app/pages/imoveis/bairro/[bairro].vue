@@ -134,6 +134,7 @@ useHead(() => ({
           Mostrando {{ lote.visiveis.length }} de {{ inNeighborhood.length }}
         </p>
       </div>
+      <CatalogoLinksRestantes :itens="lote.ocultos" />
     </div>
   </div>
 </template>

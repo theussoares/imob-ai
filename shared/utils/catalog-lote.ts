@@ -16,6 +16,12 @@ export const CARDS_POR_LOTE = 12
 export interface LoteDoCatalogo<T> {
   /** Os cards a renderizar agora. */
   visiveis: T[]
+  /**
+   * O resto da lista, na mesma ordem. Não vira card, mas precisa virar link:
+   * sem isso, só os 12 do lote tinham `<a>` no HTML e o Search Console listou
+   * 18 páginas como "detectadas, mas não indexadas".
+   */
+  ocultos: T[]
   /** Quantos ficaram de fora. Zero significa que não há botão a mostrar. */
   restantes: number
   /** Quantos o próximo clique revela — para o rótulo do botão não mentir. */
@@ -47,5 +53,5 @@ export function loteDoCatalogo<T>(lista: T[], lotes: number): LoteDoCatalogo<T> 
   const visiveis = lista.slice(0, ate)
   const restantes = lista.length - visiveis.length
 
-  return { visiveis, restantes, proximoLote: Math.min(restantes, CARDS_POR_LOTE) }
+  return { visiveis, ocultos: lista.slice(ate), restantes, proximoLote: Math.min(restantes, CARDS_POR_LOTE) }
 }
