@@ -39,6 +39,12 @@ export type VistoriaDaGestao = Omit<VistoriaDoVistoriador, 'motivoDevolucao'> & 
   adendos: AdendoVistoria[]
   criadaEm: string
   eventos: EventoVistoria[]
+  /** A contestada que esta refaz. */
+  origemId: string | null
+  /** Na saída, a entrada com que ela é comparada: a tela abre por aqui as fotos de lá. */
+  entradaId: string | null
+  /** A nova vistoria vinculada que refaz esta, enquanto não foi substituída. */
+  vinculadaId: string | null
 }
 
 export type VistoriaDaSessao = VistoriaDoVistoriador | VistoriaDaGestao
@@ -153,6 +159,8 @@ export function rotuloEvento(e: EventoVistoria): string {
       return 'O inquilino contestou o laudo'
     case 'aprovada_por_decurso':
       return 'Aprovada por decurso do prazo'
+    case 'substituida':
+      return 'Substituída pela nova vistoria vinculada'
     case 'adendo_publicado':
       return typeof e.dados.numero === 'number' ? `Adendo ${e.dados.numero} publicado` : 'Adendo publicado'
     default:

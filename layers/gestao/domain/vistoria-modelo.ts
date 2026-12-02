@@ -7,7 +7,7 @@
  * depois não muda laudo já feito.
  */
 import type { AdendoVistoria, AmbienteVistoria, CampoCorrigivel, CampoItem, ItemVistoria, LaudoVistoria } from './types'
-import type { ItemVigente } from './vistoria-laudo'
+import { compararLaudos, type DiferencaItem, type ItemVigente, type LaudoVigente } from './vistoria-laudo'
 
 export interface OpcaoVistoria {
   valor: string
@@ -192,6 +192,49 @@ export function linhaDoItem(item: ItemVigente): string {
     .map((c) => `${c} - ${valorImpresso(c, item[c])}${marcaAdendo(item, c)}`)
   const obs = item.observacao.trim() ? `. Observações: ${item.observacao.trim()}${marcaAdendo(item, 'observacao')}` : ''
   return `${item.nome} : ${partes.join('; ')}${obs}`
+}
+
+export interface LinhaDaComparacao {
+  tipo: DiferencaItem['tipo']
+  nome: string
+  /** No formato do laudo impresso, sem o nome; '' quando o lado não tem o item. */
+  entrada: string
+  saida: string
+  campos: string[]
+}
+
+/**
+ * A comparação como a tela a desenha, a mesma para a gestão e para o inquilino: cada um vê a diferença com as
+ * mesmas palavras, e é sobre ela que a caução se negocia. O lado da entrada leva a marca «(adendo N)» do
+ * vigente; o da saída é o laudo dela. O removido entra no ambiente de onde saiu (`compararLaudos`), porque a
+ * leitura por item («Na entrada: …») não tem onde mostrá-lo.
+ */
+export function linhasDaComparacao(entrada: LaudoVigente, saida: LaudoVistoria): {
+  ambientes: { ambiente: string; itens: LinhaDaComparacao[] }[]
+  resumo: Record<DiferencaItem['tipo'], number>
+} {
+  const semNome = (i: ItemVigente) => linhaDoItem(i).slice(i.nome.length + 3).replace(/^\. /, '')
+  const resumo = { igual: 0, mudou: 0, novo: 0, removido: 0 }
+  const ambientes = compararLaudos(entrada, saida).map((g) => ({
+    ambiente: g.ambiente,
+    itens: g.itens.map((d) => {
+      resumo[d.tipo]++
+      return {
+        tipo: d.tipo,
+        nome: (d.saida ?? d.entrada)!.nome,
+        entrada: d.entrada ? semNome(d.entrada) : '',
+        saida: d.saida ? semNome({ ...d.saida, origem: {} }) : '',
+        campos: d.campos,
+      }
+    }),
+  }))
+  return { ambientes, resumo }
+}
+
+/** O resumo da comparação numa frase, igual na gestão e no portal. */
+export function resumoDaComparacao(r: Record<DiferencaItem['tipo'], number>): string {
+  const n = (q: number, um: string, varios: string) => `${q} ${q === 1 ? um : varios}`
+  return [n(r.mudou, 'mudou', 'mudaram'), n(r.novo, 'novo', 'novos'), n(r.removido, 'fora da saída', 'fora da saída'), n(r.igual, 'igual', 'iguais')].join(' · ')
 }
 
 export interface LinhasDeAdendo {

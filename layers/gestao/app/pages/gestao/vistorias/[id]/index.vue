@@ -56,7 +56,8 @@ async function carregar() {
   aplicar(r.vistoria)
   const m = await store.vistorias.midias(id.value)
   if (m.ok) midias.value = m.midias
-  if (r.vistoria.acoes.includes('reatribuir')) {
+  // Reatribuir e a nova vinculada (que nasce na contestada, junto do adendo) pedem a lista de vistoriadores.
+  if (r.vistoria.acoes.includes('reatribuir') || r.vistoria.acoes.includes('publicarAdendo')) {
     const vs = await store.vistorias.vistoriadores()
     if (vs.ok) vistoriadores.value = vs.vistoriadores
   }
@@ -156,6 +157,31 @@ const contestacao = computed(() => {
   }
 })
 const podeAdendo = computed(() => !!vistoria.value?.acoes.includes('publicarAdendo'))
+/** Com a vinculada em campo, as duas respostas não andam juntas: o servidor recusa o adendo, e a tela nem o oferece. */
+const respondeComAdendo = computed(() => podeAdendo.value && !gestao.value?.vinculadaId)
+
+const vistoriadorDaVinculada = ref('')
+watch(gestao, (g) => void (vistoriadorDaVinculada.value ||= g?.vistoriadorId ?? ''), { immediate: true })
+
+/**
+ * A outra resposta à contestação: o laudo é refeito em campo. Nasce como cópia do laudo vigente e a original
+ * segue valendo até a nova ser publicada, quando vira «substituída»; por isso o confirm fala do que NÃO muda já.
+ */
+async function criarVinculada() {
+  const g = gestao.value
+  if (!g || ocupado.value) return
+  if (!vistoriadorDaVinculada.value) return void toast.error('Escolha o vistoriador da nova vistoria.')
+  if (!confirm('A nova vistoria começa do laudo atual e vai a campo. Esta continua valendo até a nova ser publicada, e enquanto isso não recebe adendo. Criar?')) return
+  ocupado.value = true
+  try {
+    const r = await store.vistorias.criar({ locacaoId: g.locacaoId, tipo: g.tipo, vistoriadorId: vistoriadorDaVinculada.value, origemId: g.id })
+    if (!r.ok) return void toast.error(r.erro)
+    toast.success('Nova vistoria vinculada criada.')
+    await navigateTo(`/gestao/vistorias/${r.vistoria.id}`)
+  } finally {
+    ocupado.value = false
+  }
+}
 
 const atualizarLaudo = (l: LaudoVistoria) => {
   laudo.value = l
@@ -271,7 +297,13 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
         </form>
       </div>
       <p v-else class="m-0 text-[var(--ink-soft)]" data-testid="vistoria-somente-leitura">
-        {{ ['rascunho', 'devolvida', 'em_revisao'].includes(vistoria.estado) ? 'Nada a fazer aqui agora: a vistoria está com outra pessoa.' : 'Laudo publicado: só muda por adendo.' }}
+        {{
+          ['rascunho', 'devolvida', 'em_revisao'].includes(vistoria.estado)
+            ? 'Nada a fazer aqui agora: a vistoria está com outra pessoa.'
+            : vistoria.estado === 'substituida'
+              ? 'Laudo substituído: o que vale é o da nova vistoria vinculada.'
+              : 'Laudo publicado: só muda por adendo.'
+        }}
       </p>
 
  <section v-if="contestacao" class="[display:grid] gap-3 rounded-[14px] border border-[var(--danger-line)] bg-[var(--paper)] p-4" aria-labelledby="vistoria-contestacao-titulo" data-testid="vistoria-contestacao">
@@ -299,8 +331,38 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
         </article>
       </section>
 
+      <p v-if="gestao?.origemId" class="m-0 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2" data-testid="vistoria-e-vinculada">
+        Esta vistoria refaz uma vistoria contestada pelo inquilino. Publicada, ela substitui a original.
+        <NuxtLink :to="`/gestao/vistorias/${gestao.origemId}`" class="font-semibold text-[var(--brand)]">Abrir a original</NuxtLink>
+      </p>
+      <p v-if="gestao?.vinculadaId" class="m-0 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2" data-testid="vistoria-tem-vinculada">
+        {{ vistoria.estado === 'substituida' ? 'Substituída pela nova vistoria vinculada.' : 'Há uma nova vistoria vinculada em andamento: esta continua valendo até ela ser publicada.' }}
+        <NuxtLink :to="`/gestao/vistorias/${gestao.vinculadaId}`" class="font-semibold text-[var(--brand)]">Abrir a nova vistoria</NuxtLink>
+      </p>
+
+      <form
+        v-if="respondeComAdendo && gestao"
+        class="flex flex-wrap items-end gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4"
+        aria-labelledby="vinculada-titulo"
+        data-testid="vistoria-vinculada"
+        @submit.prevent="criarVinculada"
+      >
+        <div class="w-full">
+          <h2 id="vinculada-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Nova vistoria vinculada</h2>
+          <p class="m-0 text-[var(--ink-soft)]">Quando o laudo precisa ser refeito em campo, e não só corrigido item a item. Começa do laudo atual, sem as fotos.</p>
+        </div>
+        <label class="[display:grid] min-w-56 flex-1 gap-1 text-[length:var(--fs-label)] font-semibold">
+          Vistoriador
+          <select v-model="vistoriadorDaVinculada" :class="campo" data-testid="vinculada-vistoriador">
+            <option value="">Escolha…</option>
+            <option v-for="v in vistoriadores" :key="v.id" :value="v.id">{{ v.nome }}</option>
+          </select>
+        </label>
+        <button type="submit" :class="btn" :disabled="ocupado" data-testid="vinculada-criar">Criar nova vistoria</button>
+      </form>
+
       <GestaoAdendoEditor
-        v-if="podeAdendo && gestao"
+        v-if="respondeComAdendo && gestao"
         :original="laudo"
         :vigente="vigente"
         :sugeridos="contestacao?.itens.map((i) => i.itemId) ?? []"
@@ -318,6 +380,8 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
           </ul>
         </div>
       </section>
+
+      <GestaoComparacaoVistoria v-if="vistoria.tipo === 'saida' && vistoria.entradaVigente" :entrada="vistoria.entradaVigente" :saida="laudoNaTela" :entrada-id="gestao?.entradaId" />
 
       <GestaoLaudoEditor :model-value="laudoNaTela" :editavel="vistoria.podeEditar" :entrada="vistoria.entradaVigente" :contagem-midias="contagem" @update:model-value="atualizarLaudo" />
 

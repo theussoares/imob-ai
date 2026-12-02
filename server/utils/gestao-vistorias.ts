@@ -3,10 +3,18 @@ import { z } from 'zod'
 import { agora as agoraTexto } from '~~/layers/gestao/domain/acoes'
 import { marcarVistoriaPublicada } from '~~/layers/gestao/domain/acoes-locacao'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
-import type { AdendoVistoria, CorrecaoItem, EstadoVistoria, LaudoVistoria, Locacao, TipoVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
+import type { AdendoVistoria, CorrecaoItem, LaudoVistoria, Locacao, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { estadoEfetivo, podeGravarLaudo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
-import { erroNasCorrecoes, laudoSaidaDe, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
-import { laudoPadrao } from '~~/layers/gestao/domain/vistoria-modelo'
+import { erroNasCorrecoes, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
+import {
+  laudoDaNovaVistoria,
+  MSG_ORIGEM_NAO_CONTESTADA,
+  MSG_VINCULADA_EM_ANDAMENTO,
+  regraDaNovaVistoria,
+  rotuloTipoVistoria as rotuloTipo,
+  ENTRADA_VALIDA,
+  VISTORIA_EM_CAMPO as EDITAVEIS,
+} from '~~/layers/gestao/domain/vistoria-criacao'
 import { permissoesNaVistoria, type ResumoVistoria, type VistoriaDaGestao, type VistoriaDoVistoriador } from '~~/layers/gestao/domain/vistoria-respostas'
 import { ehIdDeLocacao, ehUuid } from '~~/server/mappers/gestao-locacao'
 import type { VistoriaVersionada } from '~~/server/mappers/gestao-vistoria'
@@ -62,10 +70,8 @@ const MSG_INQUILINO = 'O inquilino precisa ativar a Área do Cliente antes da pu
 const MSG_VISTORIADOR = 'Escolha um vistoriador desta imobiliária.'
 const MSG_ESTADO = 'Esta ação não vale para a vistoria no estado atual.'
 
-/** Estados em que o laudo ainda é rascunho de alguém. Fora deles o laudo é prova e só muda por adendo. */
-const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
-/** Entrada que serve de base para a saída: a que o inquilino recebeu e não foi substituída. */
-const ENTRADA_VALIDA: EstadoVistoria[] = ['publicada', 'aceita', 'aprovada_por_decurso', 'contestada']
+// `EDITAVEIS` (de `vistoria-criacao`): estados em que o laudo ainda é rascunho de alguém. Fora deles o laudo é
+// prova e só muda por adendo.
 
 const naoEncontrada = () => createError({ statusCode: 404, statusMessage: MSG_NAO_ENCONTRADA })
 const MSG_LOCACAO_FECHADA = 'A locação desta vistoria está encerrada ou arquivada.'
@@ -157,6 +163,9 @@ async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: 
   const nomes = await nomesDosMembros(ctx)
   return {
     ...base,
+    origemId: v.origemId,
+    entradaId: v.entradaId,
+    vinculadaId: (await vinculadaEmCurso(ctx, v))?.id ?? null,
     vistoriadorId: v.vistoriadorId,
     vistoriadorNome: v.vistoriadorId ? (nomes.get(v.vistoriadorId) ?? null) : null,
     publicadaEm: v.publicadaEm,
@@ -166,6 +175,16 @@ async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: 
     criadaEm: v.criadaEm,
     eventos,
   }
+}
+
+/**
+ * A nova vistoria vinculada a esta que ainda não foi substituída por outra. Uma consulta a mais na resposta da
+ * gestão (as vistorias da locação, poucas): guardar o id na original seria uma segunda escrita na criação, e a
+ * original poderia ficar apontando para uma vinculada que nunca chegou a ser gravada.
+ */
+async function vinculadaEmCurso(ctx: CtxVistorias, v: VistoriaModulo): Promise<VistoriaModulo | null> {
+  const daLocacao = await listarVistorias(ctx.db, ctx.membro.tenantId, { locacaoId: v.locacaoId })
+  return daLocacao.map((x) => x.vistoria).find((x) => x.origemId === v.id && x.estado !== 'substituida') ?? null
 }
 
 export async function obterParaSessao(ctx: CtxVistorias, id: string): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
@@ -256,47 +275,34 @@ async function evento(ctx: CtxVistorias, v: VistoriaModulo, tipo: string, dados:
   }
 }
 
-const rotuloTipo = (t: TipoVistoria) => (t === 'entrada' ? 'de entrada' : 'de saída')
-
 const criarSchema = z.object({
   locacaoId: z.string().refine(ehIdDeLocacao, 'Locação inválida.'),
   tipo: z.enum(['entrada', 'saida']),
   vistoriadorId: z.string(),
+  // Sem `.uuid()`: id malformado é «origem não encontrada» (404), como o de outra locação, em vez de um 422 que
+  // separaria «não existe» de «existe e não é sua».
+  origemId: z.string().max(64).optional(),
 })
-
-/** A entrada mais recente que o inquilino recebeu: é dela que a saída copia os itens. */
-async function entradaBase(ctx: CtxVistorias, locacaoId: string): Promise<VistoriaModulo | null> {
-  const entradas = (await listarVistorias(ctx.db, ctx.membro.tenantId, { locacaoId }))
-    .map((x) => x.vistoria)
-    .filter((v) => v.tipo === 'entrada' && ENTRADA_VALIDA.includes(v.estado) && v.publicadaEm)
-  entradas.sort((a, b) => (b.publicadaEm ?? '').localeCompare(a.publicadaEm ?? ''))
-  return entradas[0] ?? null
-}
 
 export async function criarVistoria(ctx: CtxVistorias, corpo: unknown): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
   // 403 pela matriz antes do banco: não depende de a locação existir, então não revela nada.
   if (!gereVistorias(ctx)) throw erro(403, MSG_SEM_GESTAO)
   const c = criarSchema.safeParse(corpo)
   if (!c.success) corpoInvalido(c.error)
-  const { locacaoId, tipo, vistoriadorId } = c.data
+  const { locacaoId, tipo, vistoriadorId, origemId } = c.data
   const t = ctx.membro.tenantId
   const loc = await buscarLocacao(ctx.db, t, locacaoId, escopo(ctx))
   if (!loc || loc.locacao.arquivado) throw createError({ statusCode: 404, statusMessage: 'Locação não encontrada.' })
   if (locacaoFinal(loc.locacao.status)) throw erro(409, 'Esta locação está encerrada e só aceita consulta.')
   if (tipo === 'saida' && !loc.locacao.concluidas[6]) throw erro(422, 'A vistoria de saída só vale depois do contrato.')
   await exigirVistoriador(ctx, vistoriadorId)
-  // Uma vistoria por tipo: duas entradas valendo dariam ao inquilino dois prazos de ciência e à locação duas
-  // marcas que discordam. A substituída sai da conta; a «nova vistoria vinculada» da contestação (Fase 4)
-  // nasce por outro caminho, com `origemId`.
-  const existentes = await listarVistorias(ctx.db, t, { locacaoId })
-  if (existentes.some((x) => x.vistoria.tipo === tipo && x.vistoria.estado !== 'substituida')) {
-    throw erro(409, `Esta locação já tem uma vistoria ${rotuloTipo(tipo)}.`)
-  }
-
-  // Saída sem entrada do módulo (locação vistoriada pelo registro antigo, ou antes do sistema) começa da
-  // lista padrão, sem comparação: travar a saída aqui deixaria a locação sem como encerrar.
-  const entrada = tipo === 'saida' ? await entradaBase(ctx, locacaoId) : null
-  const laudo = entrada ? laudoSaidaDe(laudoVigente(entrada.laudo, entrada.adendos), randomUUID) : laudoPadrao(randomUUID)
+  // A lista é desta locação e deste tenant: a origem procurada só nela é o escopo da vinculada. Uma por tipo, a
+  // exceção da vinculada e a espera pela entrada moram em `regraDaNovaVistoria`, que o demo usa também.
+  const daLocacao = (await listarVistorias(ctx.db, t, { locacaoId })).map((x) => x.vistoria)
+  const regra = regraDaNovaVistoria(daLocacao, { tipo, origemId })
+  if (!regra.ok) throw erro(regra.status, regra.erro)
+  const { origem, entrada } = regra
+  const laudo = laudoDaNovaVistoria(origem, entrada, randomUUID)
   const nova: VistoriaModulo = {
     id: randomUUID(),
     locacaoId,
@@ -306,15 +312,16 @@ export async function criarVistoria(ctx: CtxVistorias, corpo: unknown): Promise<
     publicadaEm: null,
     emailEnviadoEm: null,
     prazoAte: null,
-    origemId: null,
-    entradaId: entrada?.id ?? null,
+    origemId: origem?.id ?? null,
+    // A vinculada herda a entrada da original: a saída refeita é comparada com a mesma entrada.
+    entradaId: origem ? origem.entradaId : (entrada?.id ?? null),
     laudo,
     adendos: [],
     criadaEm: new Date().toISOString(),
   }
   const gravada = await inserirVistoria(ctx.db, t, nova, ctx.membro.id)
-  await evento(ctx, nova, 'criada', { tipo, vistoriadorId })
-  await auditar(ctx, `Criou a vistoria ${rotuloTipo(tipo)}`, locacaoId)
+  await evento(ctx, nova, 'criada', origem ? { tipo, vistoriadorId, origemId: origem.id } : { tipo, vistoriadorId })
+  await auditar(ctx, origem ? `Criou nova vistoria ${rotuloTipo(tipo)} vinculada à contestada` : `Criou a vistoria ${rotuloTipo(tipo)}`, locacaoId)
   return paraSessao(ctx, { ...gravada, locacao: loc.locacao })
 }
 
@@ -429,6 +436,7 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
   if (nome === 'reenviarEmail') return reenviarEmail(ctx, atual, c.data.versao, agora)
   let nova: VistoriaModulo
   let dadosEvento: Record<string, unknown> = {}
+  let origem: VersionadaComTransicao | null = null
   if (nome === 'reatribuir') {
     if (!EDITAVEIS.includes(v.estado)) throw erro(409, MSG_ESTADO)
     if (atual.versao !== c.data.versao) throw erro(409, MSG_VERSAO)
@@ -441,6 +449,9 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     if (!r.ok) throw erro(r.status, r.erro)
     if (atual.versao !== c.data.versao) throw erro(409, MSG_VERSAO)
     if (nome === 'publicarAdendo') {
+      // Com a vinculada em campo, o adendo corrigiria um laudo que a nova vai substituir ao ser publicada, e o
+      // inquilino tomaria ciência de uma correção que dura até a outra sair. A gestão escolhe uma das respostas.
+      if (await vinculadaEmCurso(ctx, v)) throw erro(409, MSG_VINCULADA_EM_ANDAMENTO)
       const correcoes = dados.correcoes as CorrecaoItem[]
       const problema = erroNasCorrecoes(v.laudo, correcoes)
       if (problema) throw erro(422, problema)
@@ -449,6 +460,7 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     }
     // O adendo reabre o prazo de ciência, com a mesma exigência da publicação: sem inquilino com acesso ativo, o
     // prazo novo correria para quem não consegue ler a correção.
+    if (nome === 'publicar' && v.origemId) origem = await origemAindaContestada(ctx, v)
     if (nome === 'publicar' || nome === 'publicarAdendo') await exigirInquilinoAtivo(ctx, v.locacaoId)
     nova = { ...v, ...r.ciclo }
     if (nome === 'devolver') dadosEvento = { motivo: dados.motivo }
@@ -483,6 +495,7 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     return obterParaSessao(ctx, id)
   }
   if (nome === 'publicar') {
+    if (origem) await substituirOrigem(ctx, origem, nova)
     await marcarNaLocacao(ctx, nova)
     // O e-mail abre o prazo e grava a vistoria de novo (versão + 1): a resposta sai relida. Falha de e-mail não
     // desfaz a publicação; vira evento `email_falhou`, e a gestão reenvia.
@@ -492,6 +505,44 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
   // Depois de reatribuir, quem agiu pode ter deixado de enxergar a vistoria (o vistoriador não reatribui, mas
   // a gestão sempre enxerga): a resposta é montada com a linha já gravada, sem reler pelo escopo.
   return paraSessao(ctx, { vistoria: nova, versao: atual.versao + 1, locacao: atual.locacao })
+}
+
+type VersionadaComTransicao = { vistoria: VistoriaModulo; versao: number; substituida: VistoriaModulo }
+
+/**
+ * A original da vinculada, conferida ANTES de a nova ser gravada como publicada: se um adendo a tirou de
+ * `contestada` (o inquilino recebeu a correção), publicar a nova poria duas vistorias do mesmo tipo valendo.
+ * Recusar aqui deixa as duas como estavam; conferir depois exigiria desfazer uma publicação.
+ *
+ * Trocar o laudo que o inquilino contestou é decisão da gestão (`substituir` só aceita quem gere): o vistoriador
+ * que publica direto recebe o 403 aqui, antes de qualquer gravação, e não com a nova já publicada.
+ */
+async function origemAindaContestada(ctx: CtxVistorias, v: VistoriaModulo): Promise<VersionadaComTransicao> {
+  const achada = await buscarVistoria(ctx.db, ctx.membro.tenantId, v.origemId!)
+  if (!achada || achada.vistoria.locacaoId !== v.locacaoId) throw erro(409, MSG_ORIGEM_NAO_CONTESTADA)
+  const r = transicionar(achada.vistoria, 'substituir', ator(ctx), new Date())
+  if (!r.ok) throw erro(r.status, r.status === 403 ? r.erro : MSG_ORIGEM_NAO_CONTESTADA)
+  return { ...achada, substituida: { ...achada.vistoria, ...r.ciclo } }
+}
+
+/**
+ * Depois da nova publicada. Falha aqui não desfaz a publicação (o e-mail ao inquilino vem logo depois): fica no
+ * log, e a original segue `contestada` ao lado de uma `vinculadaId` já publicada, que a tela mostra. Gravar as
+ * duas numa transação pediria uma RPC só para isto; o conflito de versão é a gestão agindo na original no mesmo
+ * segundo, e a recusa do adendo com vinculada em campo já fecha o caminho comum.
+ */
+async function substituirOrigem(ctx: CtxVistorias, origem: VersionadaComTransicao, nova: VistoriaModulo): Promise<void> {
+  try {
+    if ((await gravarVistoria(ctx.db, ctx.membro.tenantId, origem.substituida, origem.versao)) === 'conflito') {
+      logError('gestao.vistoria.origem_nao_substituida', { vistoria: origem.vistoria.id, por: nova.id, erro: 'conflito de versão' })
+      return
+    }
+  } catch (e) {
+    logError('gestao.vistoria.origem_nao_substituida', { vistoria: origem.vistoria.id, por: nova.id, erro: errMessage(e) })
+    return
+  }
+  await evento(ctx, origem.substituida, 'substituida', { por: nova.id })
+  await auditar(ctx, `Substituiu a vistoria ${rotuloTipo(nova.tipo)} contestada pela nova vinculada`, nova.locacaoId)
 }
 
 /**

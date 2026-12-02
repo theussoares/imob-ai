@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { linhaDoItem, linhasDosAdendos, numeracao } from '~~/layers/gestao/domain/vistoria-modelo'
+import { linhaDoItem, linhasDaComparacao, linhasDosAdendos, numeracao, resumoDaComparacao } from '~~/layers/gestao/domain/vistoria-modelo'
 import type { ItemVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { MAX_FOTOS_POR_ITEM, type MidiaVistoriaPortal, type VistoriaPortal } from '~~/shared/models/portal-vistoria'
 import { classificarFalha } from '~~/shared/utils/session-error'
@@ -80,6 +80,16 @@ const linhaEntrada = (i: ItemVigente) => {
   const e = i.refEntradaId ? entrada.value.get(i.refEntradaId) : undefined
   return e ? linhaDoItem(e) : ''
 }
+/**
+ * Na saída, só o que difere da entrada. A linha por item («Na entrada: …») já mostra o resto; o que só este
+ * bloco mostra é o item que não está mais na saída, que lá não teria onde aparecer e é o que pesa na caução.
+ */
+const ROTULO_DIFERENCA = { igual: 'igual', mudou: 'mudou', novo: 'novo na saída', removido: 'não está na saída' } as const
+const diferencas = computed(() => {
+  if (!v.value?.entrada) return null
+  const c = linhasDaComparacao(v.value.entrada, v.value.laudo)
+  return { resumo: c.resumo, ambientes: c.ambientes.map((g) => ({ ...g, itens: g.itens.filter((i) => i.tipo !== 'igual') })).filter((g) => g.itens.length) }
+})
 const verOriginal = ref(new Set<string>())
 const alternarOriginal = (id: string) => {
   const s = new Set(verOriginal.value)
@@ -305,6 +315,21 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
               <b>{{ i.item }}</b>
               <p class="vi-texto">Passou a {{ i.mudancas }}.</p>
               <p class="vi-meta">Por quê: {{ i.justificativa }}</p>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <section v-if="diferencas" class="vi-bloco" aria-labelledby="vi-dif" data-testid="vistoria-comparacao">
+        <h2 id="vi-dif">O que mudou desde a entrada</h2>
+        <p class="vi-meta">{{ resumoDaComparacao(diferencas.resumo) }}</p>
+        <div v-for="g in diferencas.ambientes" :key="g.ambiente">
+          <p class="vi-meta"><b>{{ g.ambiente }}</b></p>
+          <ul class="vi-itens">
+            <li v-for="(i, n) in g.itens" :key="n" class="vi-item" data-testid="comparacao-item">
+              <p class="vi-linha"><b>{{ i.nome }}</b> <span class="vi-tag">{{ ROTULO_DIFERENCA[i.tipo] }}</span></p>
+              <p class="vi-meta">Na entrada: {{ i.entrada || '—' }}</p>
+              <p class="vi-meta">Na saída: {{ i.saida || '—' }}</p>
             </li>
           </ul>
         </div>

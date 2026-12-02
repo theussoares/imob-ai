@@ -37,6 +37,8 @@ vi.mock('~~/server/utils/vistoria-avisos', () => ({
 }))
 
 import { agirNaVistoria, criarVistoria, gravarLaudo, listarParaSessao, listarVistoriadores, obterParaSessao } from '~~/server/utils/gestao-vistorias'
+import { iniciarEnvio } from '~~/server/utils/gestao-documentos'
+import { agir as agirNaLocacao } from '~~/server/utils/gestao-locacao-servico'
 
 const T = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const OUTRO_TENANT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -779,5 +781,187 @@ describe('adendo', () => {
     const v = contestada()
     cenario(v)
     expect((await obterParaSessao(gestor(), v.id)).acoes).toContain('publicarAdendo')
+  })
+})
+
+describe('nova vistoria vinculada', () => {
+  /**
+   * A outra resposta à contestação: o laudo é refeito em campo, inteiro, e a original sai de cena só quando a
+   * nova é publicada. As ameaças: duas vistorias do mesmo tipo valendo ao mesmo tempo (dois prazos, duas marcas
+   * na locação), uma vinculada pendurada em vistoria de outra locação ou imobiliária, e a original corrigida por
+   * adendo enquanto a nova está em campo (a nova publicaria por cima de uma correção que o inquilino já aceitou).
+   */
+  const PUB = '2026-12-02T10:00:00.000Z'
+  const contestada = (o: Partial<VistoriaModulo> = {}) =>
+    vistoria({ estado: 'contestada', publicadaEm: PUB, emailEnviadoEm: PUB, prazoAte: '2026-12-07T10:00:00.000Z', ...o })
+  const comInquilino = (vs: VistoriaModulo[], extra: Record<string, Record<string, unknown>[]> = {}) =>
+    semear({ gestao_vistorias: vs.map((v) => linhaVistoria(v)), portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()], ...extra })
+  const pedido = (origemId: string, o: Record<string, unknown> = {}) => ({ locacaoId: COM_CONTRATO, tipo: 'entrada', vistoriadorId: V1, origemId, ...o })
+
+  beforeEach(() => {
+    aviso.chamadas = []
+    aviso.enviado = true
+  })
+
+  test('só a partir de vistoria contestada: 409 e nada gravado', async () => {
+    for (const estado of ['rascunho', 'em_revisao', 'publicada', 'aceita', 'aprovada_por_decurso', 'substituida'] as const) {
+      const o = contestada({ estado })
+      comInquilino([o])
+      const e = await falha(criarVistoria(gestor(), pedido(o.id)))
+      expect(e, estado).toMatchObject({ statusCode: 409, statusMessage: 'Só a vistoria contestada pode ser refeita por uma nova vistoria vinculada.' })
+      expect(m.tabelas.gestao_vistorias, estado).toHaveLength(1)
+    }
+  })
+
+  test('origem de outra locação ou de outra imobiliária é 404; de outro tipo, 422', async () => {
+    const deOutraLocacao = contestada({ locacaoId: SEM_CONTRATO })
+    const deOutroTenant = contestada()
+    const saida = contestada({ tipo: 'saida' })
+    semear({ gestao_vistorias: [linhaVistoria(deOutraLocacao), linhaVistoria(deOutroTenant, 1, OUTRO_TENANT), linhaVistoria(saida)] })
+    expect(await falha(criarVistoria(gestor(), pedido(deOutraLocacao.id)))).toMatchObject({ statusCode: 404, statusMessage: 'Vistoria de origem não encontrada.' })
+    expect(await falha(criarVistoria(gestor(), pedido(deOutroTenant.id)))).toMatchObject({ statusCode: 404, statusMessage: 'Vistoria de origem não encontrada.' })
+    expect(await falha(criarVistoria(gestor(), pedido(saida.id)))).toMatchObject({ statusCode: 422, statusMessage: 'A nova vistoria vinculada é do mesmo tipo da original.' })
+    expect(await falha(criarVistoria(gestor(), pedido('nao-e-uuid')))).toMatchObject({ statusCode: 404 })
+    expect(m.tabelas.gestao_vistorias).toHaveLength(3)
+  })
+
+  test('nasce do laudo vigente da original, com ids novos, apontando para ela', async () => {
+    const o = contestada({ entradaId: null })
+    const item = o.laudo.ambientes[0]!.itens.find((i) => i.campos.includes('estado'))!
+    item.estado = 'bom'
+    o.adendos = [{ id: gerarId(), numero: 1, publicadoEm: '2026-12-03T10:00:00.000Z', correcoes: [{ itemId: item.id, campos: { estado: 'regular' }, justificativa: 'x' }] }]
+    comInquilino([o])
+    const r = await criarVistoria(gestor(), pedido(o.id))
+    expect(r.estado).toBe('rascunho')
+    expect(linhaDe(r.id)).toMatchObject({ origem_id: o.id, tipo: 'entrada', tenant_id: T })
+    const copia = r.laudo.ambientes[0]!.itens.find((i) => i.nome === item.nome)!
+    // O ponto de partida é o que vale hoje (com o adendo), e o vistoriador confere em campo.
+    expect(copia.estado).toBe('regular')
+    expect(copia.id).not.toBe(item.id)
+    expect(r.laudo.ambientes[0]!.id).not.toBe(o.laudo.ambientes[0]!.id)
+    expect(eventos('criada').at(-1)!.dados).toMatchObject({ origemId: o.id })
+  })
+
+  test('saída vinculada mantém a entrada da original e a referência de cada item', async () => {
+    const entrada = vistoria({ estado: 'aceita', publicadaEm: '2026-01-02T10:00:00.000Z' })
+    const o = contestada({ tipo: 'saida', entradaId: entrada.id })
+    o.laudo.ambientes[0]!.itens[0]!.refEntradaId = entrada.laudo.ambientes[0]!.itens[0]!.id
+    comInquilino([entrada, o])
+    const r = await criarVistoria(gestor(), pedido(o.id, { tipo: 'saida' }))
+    expect(linhaDe(r.id).entrada_id).toBe(entrada.id)
+    expect(r.laudo.ambientes[0]!.itens[0]!.refEntradaId).toBe(entrada.laudo.ambientes[0]!.itens[0]!.id)
+  })
+
+  test('uma vinculada por vez: a segunda é 409', async () => {
+    const o = contestada()
+    comInquilino([o])
+    await criarVistoria(gestor(), pedido(o.id))
+    expect(await falha(criarVistoria(gestor(), pedido(o.id)))).toMatchObject({ statusCode: 409, statusMessage: 'Esta locação já tem uma vistoria de entrada.' })
+  })
+
+  test('sem `origemId`, a contestada ainda conta: não nasce uma segunda entrada solta', async () => {
+    comInquilino([contestada()])
+    expect((await falha(criarVistoria(gestor(), { locacaoId: COM_CONTRATO, tipo: 'entrada', vistoriadorId: V1 })))?.statusCode).toBe(409)
+  })
+
+  test('publicada a vinculada, a original vira substituída e a locação aponta para a nova', async () => {
+    const o = contestada()
+    const nova = vistoria({ estado: 'em_revisao', origemId: o.id, publicadaEm: null })
+    comInquilino([o, nova])
+    const r = await agirNaVistoria(gestor(), nova.id, { acao: 'publicar', versao: 1 })
+    expect(r.estado).toBe('publicada')
+    expect(linhaDe(o.id)).toMatchObject({ estado: 'substituida', versao: 2 })
+    expect(eventos('substituida')).toEqual([expect.objectContaining({ vistoria_id: o.id, tenant_id: T, dados: { por: nova.id } })])
+    const loc = m.tabelas.gestao_locacoes!.find((l) => l.id === COM_CONTRATO && l.tenant_id === T)!
+    expect((loc.dados as Locacao).vistoriaEntradaPublicada?.vistoriaId).toBe(nova.id)
+  })
+
+  test('a original deixou de estar contestada (adendo publicado antes): a vinculada não publica', async () => {
+    const o = contestada({ estado: 'publicada' })
+    const nova = vistoria({ estado: 'em_revisao', origemId: o.id })
+    comInquilino([o, nova])
+    const e = await falha(agirNaVistoria(gestor(), nova.id, { acao: 'publicar', versao: 1 }))
+    expect(e).toMatchObject({ statusCode: 409, statusMessage: 'A vistoria original não está mais contestada: esta nova vistoria não tem mais o que substituir.' })
+    expect(linhaDe(nova.id)).toMatchObject({ estado: 'em_revisao', versao: 1 })
+    expect(linhaDe(o.id)).toMatchObject({ estado: 'publicada', versao: 1 })
+  })
+
+  test('o vistoriador que publica direto não publica a vinculada: trocar o laudo contestado é da gestão', async () => {
+    const o = contestada()
+    const nova = vistoria({ origemId: o.id })
+    comInquilino([o, nova])
+    const v = vist() as unknown as { matriz: Record<string, Record<string, string>> }
+    v.matriz.publicarVistoria!.vistoriador = 'sim'
+    const e = await falha(agirNaVistoria(v as never, nova.id, { acao: 'publicar', versao: 1 }))
+    expect(e).toMatchObject({ statusCode: 403 })
+    expect(linhaDe(nova.id)).toMatchObject({ estado: 'rascunho', versao: 1 })
+    expect(linhaDe(o.id)).toMatchObject({ estado: 'contestada', versao: 1 })
+  })
+
+  test('com a vinculada em campo, a original não recebe adendo', async () => {
+    const o = contestada()
+    const item = o.laudo.ambientes[0]!.itens.find((i) => i.campos.includes('estado'))!
+    comInquilino([o, vistoria({ origemId: o.id })])
+    const e = await falha(agirNaVistoria(gestor(), o.id, { acao: 'publicarAdendo', versao: 1, dados: { correcoes: [{ itemId: item.id, campos: { estado: 'ruim' }, justificativa: 'x' }] } }))
+    expect(e).toMatchObject({ statusCode: 409, statusMessage: 'Há uma nova vistoria vinculada em andamento para esta vistoria. Publique-a, ou responda pelo adendo antes de criá-la.' })
+    expect(linhaDe(o.id)).toMatchObject({ estado: 'contestada', versao: 1 })
+  })
+
+  test('a gestão vê a ligação dos dois lados', async () => {
+    const o = contestada()
+    comInquilino([o])
+    const nova = await criarVistoria(gestor(), pedido(o.id))
+    expect(await obterParaSessao(gestor(), o.id)).toMatchObject({ origemId: null, vinculadaId: nova.id })
+    expect(await obterParaSessao(gestor(), nova.id)).toMatchObject({ origemId: o.id, vinculadaId: null })
+  })
+})
+
+describe('saída comparada com a entrada', () => {
+  const PUB = '2026-01-02T10:00:00.000Z'
+
+  test('nasce do laudo VIGENTE da entrada: a correção do adendo aparece na saída', async () => {
+    const entrada = vistoria({ estado: 'aceita', publicadaEm: PUB })
+    const item = entrada.laudo.ambientes[0]!.itens.find((i) => i.campos.includes('material'))!
+    item.material = 'madeira'
+    entrada.adendos = [{ id: gerarId(), numero: 1, publicadoEm: '2026-01-05T10:00:00.000Z', correcoes: [{ itemId: item.id, campos: { material: 'metal' }, justificativa: 'x' }] }]
+    semear({ gestao_vistorias: [linhaVistoria(entrada)] })
+    const r = await criarVistoria(gestor(), { locacaoId: COM_CONTRATO, tipo: 'saida', vistoriadorId: V1 })
+    const naSaida = r.laudo.ambientes.flatMap((a) => a.itens).find((i) => i.refEntradaId === item.id)!
+    expect(naSaida.material).toBe('metal')
+    // A gestão abre a entrada pela comparação (as fotos dela moram lá); o vistoriador não recebe o id.
+    expect(r).toMatchObject({ entradaId: entrada.id })
+    expect(await obterParaSessao(vist(), r.id)).not.toHaveProperty('entradaId')
+    expect(r.entradaVigente?.ambientes.flatMap((a) => a.itens).find((i) => i.id === item.id)?.material).toBe('metal')
+  })
+
+  test('com a entrada do módulo ainda em campo ou em revisão, a saída espera: 409', async () => {
+    for (const estado of ['rascunho', 'em_revisao', 'devolvida'] as const) {
+      semear({ gestao_vistorias: [linhaVistoria(vistoria({ estado }))] })
+      const e = await falha(criarVistoria(gestor(), { locacaoId: COM_CONTRATO, tipo: 'saida', vistoriadorId: V1 }))
+      expect(e, estado).toMatchObject({ statusCode: 409, statusMessage: 'Publique a vistoria de entrada antes de criar a de saída: a saída é comparada com ela.' })
+      expect(m.tabelas.gestao_vistorias, estado).toHaveLength(1)
+    }
+  })
+
+  test('sem entrada no módulo: lista padrão, sem comparação, e o laudo antigo entra como documento da locação', async () => {
+    const r = await criarVistoria(gestor(), { locacaoId: COM_CONTRATO, tipo: 'saida', vistoriadorId: V1 })
+    expect(linhaDe(r.id).entrada_id).toBeNull()
+    expect(r.laudo.ambientes.flatMap((a) => a.itens).every((i) => !i.refEntradaId)).toBe(true)
+    expect(r.entradaVigente).toBeUndefined()
+    // O laudo de entrada de antes do sistema vai em Documentos, categoria «vistoria»: é o que a gestão compara à mão.
+    const envio = await iniciarEnvio(ctx(GESTOR, 'dono'), { alvo: `locacao:${COM_CONTRATO}`, nome: 'laudo-entrada-2025.pdf', tamanho: 8, mime: 'application/pdf', categoria: 'vistoria' })
+    expect(m.tabelas.gestao_documentos!.find((d) => d.id === envio.documentoId)).toMatchObject({ tenant_id: T, categoria: 'vistoria' })
+  })
+
+  test('encerrar a locação: a saída do módulo publicada basta, de ponta a ponta', async () => {
+    semear({ portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()] })
+    const versaoLocacao = () => m.tabelas.gestao_locacoes!.find((l) => l.id === COM_CONTRATO && l.tenant_id === T)!.versao as number
+    const encerrar = () => agirNaLocacao(ctx(GESTOR, 'dono'), COM_CONTRATO, { acao: 'encerrarLocacao', dados: {}, versao: versaoLocacao() })
+
+    expect(await falha(encerrar())).toMatchObject({ statusMessage: 'Registre a vistoria de saída antes de encerrar.' })
+    const saida = await criarVistoria(gestor(), { locacaoId: COM_CONTRATO, tipo: 'saida', vistoriadorId: V1 })
+    await agirNaVistoria(gestor(), saida.id, { acao: 'publicar', versao: 1 })
+    const r = await encerrar()
+    expect(r.locacao.status).toBe('Encerrada')
   })
 })

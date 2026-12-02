@@ -109,6 +109,8 @@ export interface NovaVistoria {
   locacaoId: string
   tipo: TipoVistoria
   vistoriadorId: string
+  /** Contestada que esta nova vistoria refaz em campo; publicada a nova, a original vira `substituida`. */
+  origemId?: string
 }
 
 /** Onde o mock guarda os dados. `gravar` devolve `false` quando não coube (localStorage cheio). */

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   diferencasLaudo,
   linhasDosAdendos,
+  linhasDaComparacao,
+  resumoDaComparacao,
   duracaoVideoOk,
   AMBIENTES_PADRAO,
   OPCOES_ESTADO,
@@ -12,6 +14,7 @@ import {
   numeracao,
 } from '../../domain/vistoria-modelo'
 import type { LaudoVistoria } from '../../domain/types'
+import { laudoVigente } from '../../domain/vistoria-laudo'
 
 /** Gerador de id previsível: o modelo nunca inventa id sozinho, porque no campo ele vem do aparelho. */
 function contador(prefixo = 'id') {
@@ -186,5 +189,55 @@ describe('linhasDosAdendos: o que o inquilino lê antes da nova ciência', () =>
       { numero: 1, publicadoEm: '2026-12-04T10:00:00.000Z', itens: [{ item: `1.1 ${porta.nome}`, mudancas: 'estado - regular; pintura - desgastada', justificativa: 'Fotos do inquilino.' }] },
       { numero: 2, publicadoEm: '2026-12-06T10:00:00.000Z', itens: [{ item: `1.2 ${piso.nome}`, mudancas: 'observações - trinca perto da janela', justificativa: 'Vista na revisita.' }] },
     ])
+  })
+})
+
+describe('linhasDaComparacao: entrada × saída na tela', () => {
+  /**
+   * A gestão e o inquilino leem a mesma comparação. A ameaça é o item que some: removido da saída, ele não tem
+   * linha no laudo e a tela por item («Na entrada: …») nunca o mostra, justamente o que vale caução.
+   */
+  const entrada: LaudoVistoria = {
+    ambientes: [
+      {
+        id: 'a1',
+        nome: 'Sala',
+        itens: [
+          { id: 'e1', nome: 'Piso', campos: ['material', 'estado'], material: 'ceramica', estado: 'bom', observacao: '' },
+          { id: 'e2', nome: 'Porta', campos: ['material', 'estado'], material: 'madeira', estado: 'bom', observacao: '' },
+          { id: 'e3', nome: 'Janela', campos: ['estado'], estado: 'bom', observacao: '' },
+        ],
+      },
+    ],
+  }
+  const saida: LaudoVistoria = {
+    ambientes: [
+      {
+        id: 's1',
+        nome: 'Sala',
+        itens: [
+          { id: 's11', nome: 'Piso', campos: ['material', 'estado'], material: 'ceramica', estado: 'ruim', observacao: 'riscado', refEntradaId: 'e1' },
+          { id: 's12', nome: 'Porta', campos: ['material', 'estado'], material: 'madeira', estado: 'bom', observacao: '', refEntradaId: 'e2' },
+          { id: 's13', nome: 'Ar-condicionado', campos: ['estado'], estado: 'bom', observacao: '' },
+        ],
+      },
+    ],
+  }
+
+  it('cada item com o que mudou, o novo e o removido, e as contas do resumo', () => {
+    const r = linhasDaComparacao(laudoVigente(entrada, []), saida)
+    expect(r.resumo).toEqual({ igual: 1, mudou: 1, novo: 1, removido: 1 })
+    expect(resumoDaComparacao(r.resumo)).toBe('1 mudou · 1 novo · 1 fora da saída · 1 igual')
+    expect(resumoDaComparacao({ igual: 0, mudou: 2, novo: 3, removido: 0 })).toBe('2 mudaram · 3 novos · 0 fora da saída · 0 iguais')
+    const itens = r.ambientes[0]!.itens
+    expect(itens.find((i) => i.nome === 'Piso')).toMatchObject({ tipo: 'mudou', campos: ['estado'], entrada: 'material - cerâmica; estado - bom', saida: 'material - cerâmica; estado - ruim. Observações: riscado' })
+    expect(itens.find((i) => i.nome === 'Ar-condicionado')).toMatchObject({ tipo: 'novo', entrada: '', saida: 'estado - bom' })
+    expect(itens.find((i) => i.nome === 'Janela')).toMatchObject({ tipo: 'removido', entrada: 'estado - bom', saida: '' })
+  })
+
+  it('o lado da entrada é o vigente: a correção do adendo aparece marcada', () => {
+    const vig = laudoVigente(entrada, [{ id: 'ad', numero: 1, publicadoEm: '2026-01-05T12:00:00.000Z', correcoes: [{ itemId: 'e1', campos: { estado: 'regular' }, justificativa: 'x' }] }])
+    const piso = linhasDaComparacao(vig, saida).ambientes[0]!.itens.find((i) => i.nome === 'Piso')!
+    expect(piso.entrada).toMatch(/estado - regular \(adendo 1\)/)
   })
 })

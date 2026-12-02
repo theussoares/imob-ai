@@ -15,11 +15,11 @@ import { completarProcesso } from '../../domain/novo-processo'
 import { matrizPadrao } from '../../domain/permissions'
 import { CORRETORES, documentosSeedCompleto, processosSeed } from '../../domain/seed'
 import { locacoesSeed } from '../../domain/locacao-seed'
-import type { CategoriaDocumento, CorrecaoItem, Documento, EstadoVistoria, EventoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, TipoVistoria, VistoriaModulo } from '../../domain/types'
+import type { CategoriaDocumento, CorrecaoItem, Documento, EventoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, VistoriaModulo } from '../../domain/types'
 import { locacaoFinal } from '../../domain/locacao-status'
 import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vistoria-estados'
-import { erroNasCorrecoes, laudoSaidaDe, laudoVigente } from '../../domain/vistoria-laudo'
-import { laudoPadrao } from '../../domain/vistoria-modelo'
+import { erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
+import { laudoDaNovaVistoria, MSG_ORIGEM_NAO_CONTESTADA, MSG_VINCULADA_EM_ANDAMENTO, regraDaNovaVistoria, VISTORIA_EM_CAMPO as EDITAVEIS } from '../../domain/vistoria-criacao'
 import { permissoesNaVistoria, type AcaoNaTela, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
   ArmazemGestao,
@@ -124,9 +124,6 @@ function vistoriasEmMemoria(): ArmazemVistoriasDemo {
 
 const MSG_VISTORIA_NAO_ENCONTRADA = 'Vistoria não encontrada.'
 const MSG_VERSAO_VISTORIA = 'Esta vistoria foi alterada em outro lugar. Recarregue.'
-const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
-const ENTRADA_VALIDA: EstadoVistoria[] = ['publicada', 'aceita', 'aprovada_por_decurso', 'contestada']
-const rotuloTipo = (t: TipoVistoria) => (t === 'entrada' ? 'de entrada' : 'de saída')
 const novoId = () => globalThis.crypto.randomUUID()
 const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida' }
 
@@ -333,7 +330,14 @@ export class MockGestaoRepository implements GestaoRepository {
       adendos: v.adendos,
       criadaEm: v.criadaEm,
       eventos: r.eventos,
+      origemId: v.origemId,
+      entradaId: v.entradaId,
+      vinculadaId: this.vinculadaEmCurso(v)?.id ?? null,
     }
+  }
+
+  private vinculadaEmCurso(v: VistoriaModulo): VistoriaModulo | undefined {
+    return this.vistorias.ler().map((x) => x.vistoria).find((x) => x.origemId === v.id && x.estado !== 'substituida')
   }
 
   private evento(v: VistoriaModulo, tipo: string, dados: Record<string, unknown> = {}): EventoVistoria {
@@ -355,6 +359,11 @@ export class MockGestaoRepository implements GestaoRepository {
     return { ok: true, vistorias }
   }
 
+  private obterVistoriaSincrona(id: string): Resultado<{ vistoria: VistoriaDaGestao }> {
+    const r = this.vistorias.ler().find((x) => x.vistoria.id === id)
+    return r ? { ok: true, vistoria: this.paraTela(r) } : { ok: false, erro: MSG_VISTORIA_NAO_ENCONTRADA }
+  }
+
   async obterVistoria(id: string): Promise<Resultado<{ vistoria: VistoriaDaGestao }>> {
     const r = this.vistorias.ler().find((x) => x.vistoria.id === id)
     return r ? { ok: true, vistoria: this.paraTela(r) } : { ok: false, erro: MSG_VISTORIA_NAO_ENCONTRADA }
@@ -371,10 +380,9 @@ export class MockGestaoRepository implements GestaoRepository {
     if (dados.tipo === 'saida' && !l.concluidas[6]) return { ok: false, erro: 'A vistoria de saída só vale depois do contrato.' }
     if (!this.vistoriadoresDemo().some((x) => x.id === dados.vistoriadorId)) return { ok: false, erro: 'Escolha um vistoriador desta imobiliária.' }
     const daLocacao = this.vistorias.ler().map((x) => x.vistoria).filter((v) => v.locacaoId === dados.locacaoId)
-    if (daLocacao.some((v) => v.tipo === dados.tipo && v.estado !== 'substituida')) return { ok: false, erro: `Esta locação já tem uma vistoria ${rotuloTipo(dados.tipo)}.` }
-    const entrada = dados.tipo === 'saida'
-      ? daLocacao.filter((v) => v.tipo === 'entrada' && ENTRADA_VALIDA.includes(v.estado) && v.publicadaEm).sort((a, b) => (b.publicadaEm ?? '').localeCompare(a.publicadaEm ?? ''))[0]
-      : undefined
+    const regra = regraDaNovaVistoria(daLocacao, { tipo: dados.tipo, origemId: dados.origemId })
+    if (!regra.ok) return { ok: false, erro: regra.erro }
+    const { origem, entrada } = regra
     const v: VistoriaModulo = {
       id: novoId(),
       locacaoId: dados.locacaoId,
@@ -384,13 +392,14 @@ export class MockGestaoRepository implements GestaoRepository {
       publicadaEm: null,
       emailEnviadoEm: null,
       prazoAte: null,
-      origemId: null,
-      entradaId: entrada?.id ?? null,
-      laudo: entrada ? laudoSaidaDe(laudoVigente(entrada.laudo, entrada.adendos), novoId) : laudoPadrao(novoId),
+      origemId: origem?.id ?? null,
+      entradaId: origem ? origem.entradaId : (entrada?.id ?? null),
+      laudo: laudoDaNovaVistoria(origem, entrada, novoId),
       adendos: [],
       criadaEm: new Date().toISOString(),
     }
-    return this.gravarVistoria({ vistoria: v, versao: 1, eventos: [this.evento(v, 'criada', { tipo: v.tipo, vistoriadorId: v.vistoriadorId })] })
+    const dadosEvento = origem ? { tipo: v.tipo, vistoriadorId: v.vistoriadorId, origemId: origem.id } : { tipo: v.tipo, vistoriadorId: v.vistoriadorId }
+    return this.gravarVistoria({ vistoria: v, versao: 1, eventos: [this.evento(v, 'criada', dadosEvento)] })
   }
 
   /** Mesma ordem do servidor: existe, locação aberta; a versão é conferida depois da regra. */
@@ -434,10 +443,20 @@ export class MockGestaoRepository implements GestaoRepository {
       if (a.r.versao !== versao) return { ok: false, erro: MSG_VERSAO_VISTORIA, conflito: true }
       const correcoes = (Array.isArray(dados.correcoes) ? dados.correcoes : []) as CorrecaoItem[]
       if (acao === 'publicarAdendo') {
+        if (this.vinculadaEmCurso(v)) return { ok: false, erro: MSG_VINCULADA_EM_ANDAMENTO }
         // As mesmas recusas do servidor (o zod de lá cobre a justificativa vazia; `erroNasCorrecoes`, o resto).
         if (correcoes.some((c) => !String(c?.justificativa ?? '').trim())) return { ok: false, erro: 'Diga por que cada item foi corrigido.' }
         const erro = erroNasCorrecoes(v.laudo, correcoes)
         if (erro) return { ok: false, erro }
+      }
+      // A original da vinculada, conferida antes de gravar a nova, como no servidor.
+      let origem: VistoriaDemo | undefined
+      if (acao === 'publicar' && v.origemId) {
+        origem = this.vistorias.ler().find((x) => x.vistoria.id === v.origemId)
+        const s = origem && transicionar(origem.vistoria, 'substituir', this.atorVistoria(), agora)
+        if (!origem || !s?.ok) return { ok: false, erro: s && !s.ok && s.status === 403 ? s.erro : MSG_ORIGEM_NAO_CONTESTADA }
+        origem = { ...origem, vistoria: { ...origem.vistoria, ...s.ciclo }, versao: origem.versao + 1 }
+        origem.eventos = [...origem.eventos, this.evento(origem.vistoria, 'substituida', { por: v.id })]
       }
       if ((acao === 'publicar' || acao === 'publicarAdendo') && !(this.demo.inquilinoComAcesso?.(v.locacaoId) ?? false)) {
         return { ok: false, erro: 'O inquilino precisa ativar a Área do Cliente antes da publicação.' }
@@ -469,6 +488,12 @@ export class MockGestaoRepository implements GestaoRepository {
         const d = this.armazem.ler()
         const m = loc.marcarVistoriaPublicada(this.estado(d), v.locacaoId, { tipo: v.tipo, vistoriaId: v.id, publicadaEm: nova.publicadaEm! }, this.ator(), this.agora())
         if (m.ok) this.armazem.gravar({ ...d, ...m.estado })
+      }
+      if (origem) {
+        const gravada = this.gravarVistoria({ vistoria: nova, versao: versao + 1, eventos })
+        if (!gravada.ok) return gravada
+        const o = this.gravarVistoria(origem)
+        return o.ok ? this.obterVistoriaSincrona(id) : o
       }
     }
     return this.gravarVistoria({ vistoria: nova, versao: versao + 1, eventos })
