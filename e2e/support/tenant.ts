@@ -69,9 +69,22 @@ async function criarConta(email: string): Promise<Conta> {
  * mede é o portal servindo o que o vínculo permite.
  */
 export async function criarAmbiente(): Promise<Ambiente> {
+  const slug = `${PREFIXO}${randomUUID().slice(0, 8)}`
+  try {
+    return await montarAmbiente(slug)
+  } catch (erro) {
+    // Falha no meio deixa tenant, contas e arquivos para trás, e o `afterAll` dos specs não limpa: ele só
+    // conhece o `amb` que o `beforeAll` não chegou a devolver. Foi o que aconteceu na primeira execução
+    // desta suíte (02/12), com a 0065 ainda fora do banco: seis tenants presos até a varredura de uma hora.
+    // A limpeza aqui é melhor-esforço; se ela também falhar, o erro original é o que importa no relatório.
+    await apagarAmbiente(slug).catch((e) => console.error(`não limpei "${slug}" depois da falha:`, e))
+    throw erro
+  }
+}
+
+async function montarAmbiente(slug: string): Promise<Ambiente> {
   const sb = service()
-  const runId = randomUUID().slice(0, 8)
-  const slug = `${PREFIXO}${runId}`
+  const runId = slug.slice(PREFIXO.length)
 
   const { data: tenant, error: erroTenant } = await sb
     .from('tenants')
