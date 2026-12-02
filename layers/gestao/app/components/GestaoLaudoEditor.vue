@@ -4,6 +4,7 @@ import type { LaudoVigente } from '../../domain/vistoria-laudo'
 import {
   ambienteParaAbrir,
   AMBIENTES_PADRAO,
+  linhaDoItem,
   novoAmbiente,
   numeracao,
   OPCOES_ESTADO,
@@ -84,15 +85,18 @@ function definirCampo(ia: number, ii: number, c: CampoItem | 'observacao' | 'nom
 // rolagem num celular de 375 px; o vistoriador perdia o lugar a cada foto. Abre o primeiro ambiente ainda
 // incompleto, para continuar de onde parou. A escolha é feita UMA vez, quando o laudo chega: refazê-la a cada
 // mudança fecharia o ambiente na cara de quem acabou de preencher o último item dele.
+// Em modo leitura abre tudo: o texto corrido cabe em poucas linhas por item, e quem lê um laudo percorre o laudo.
 const abertos = ref(new Set<string>())
 let abriuInicial = false
 watch(
-  () => props.modelValue,
-  (l) => {
-    if (abriuInicial || !l.ambientes.length) return
+  () => [props.modelValue, props.editavel] as const,
+  ([l, editavel], antes) => {
+    if (!l.ambientes.length) return
+    const virouLeitura = !!antes?.[1] && !editavel
+    if (abriuInicial && !virouLeitura) return
     abriuInicial = true
     const id = ambienteParaAbrir(l)
-    if (id) abertos.value = new Set([id])
+    abertos.value = new Set(editavel ? (id ? [id] : []) : l.ambientes.map((a) => a.id))
   },
   { immediate: true },
 )
@@ -179,72 +183,88 @@ const btnPequeno =
 
         <p v-if="!a.itens.length" class="m-0 text-[var(--ink-soft)]">Nenhum item neste ambiente.</p>
 
-        <fieldset
-          v-for="(item, ii) in a.itens"
-          :key="item.id"
-          class="m-0 [display:grid] gap-2 rounded-[10px] border border-[var(--line)] p-3"
-          data-testid="laudo-item"
-        >
-          <legend class="px-1 font-bold">
-            {{ numeros.get(item.id) }} · {{ item.nome }}
-            <span v-if="contagemMidias?.[item.id]" class="ml-1 text-[length:var(--fs-caption)] font-semibold text-[var(--ink-soft)]">
-              ({{ contagemMidias[item.id] }} {{ contagemMidias[item.id] === 1 ? 'mídia' : 'mídias' }})
+        <!-- Laudo travado sai como texto, no formato da impressão, e não como 272 campos desabilitados: campo
+             cinza ainda parece campo, e quem abre a revisão tenta clicar antes de entender que não pode. A linha
+             é a mesma do PDF, então o que a gestão lê aqui é o que o inquilino recebe. -->
+        <ol v-if="!editavel && a.itens.length" class="m-0 [display:grid] list-none gap-2 p-0" data-testid="laudo-leitura">
+          <li v-for="item in a.itens" :key="item.id" class="[display:grid] gap-1 leading-snug" data-testid="laudo-item-leitura">
+            <span>
+              <span class="font-bold">{{ numeros.get(item.id) }}</span> {{ linhaDoItem({ ...item, origem: {} }) }}
+              <span v-if="contagemMidias?.[item.id]" class="text-[length:var(--fs-caption)] font-semibold text-[var(--ink-soft)]">
+                ({{ contagemMidias[item.id] }} {{ contagemMidias[item.id] === 1 ? 'mídia' : 'mídias' }})
+              </span>
             </span>
-          </legend>
-          <p v-if="item.refEntradaId && resumoEntrada(item.refEntradaId)" class="m-0 rounded-lg bg-[var(--surface)] px-3 py-2 text-[length:var(--fs-label)] text-[var(--ink-soft)]" data-testid="laudo-na-entrada">
-            Na entrada: {{ resumoEntrada(item.refEntradaId) }}
-          </p>
-          <label v-if="editavel" class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
-            Nome do item
-            <input :value="item.nome" :class="campo" maxlength="120" @change="definirCampo(ia, ii, 'nome', ($event.target as HTMLInputElement).value)" />
-          </label>
-          <div class="[display:grid] gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            <label v-for="c in item.campos" :key="c" class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
-              {{ ROTULO_CAMPO[c] }}
-              <select
-                v-if="OPCOES[c]"
-                :value="item[c] ?? ''"
-                :disabled="!editavel"
+            <span v-if="item.refEntradaId && resumoEntrada(item.refEntradaId)" class="text-[length:var(--fs-label)] text-[var(--ink-soft)]" data-testid="laudo-na-entrada">
+              Na entrada: {{ resumoEntrada(item.refEntradaId) }}
+            </span>
+          </li>
+        </ol>
+
+        <template v-if="editavel">
+          <fieldset
+            v-for="(item, ii) in a.itens"
+            :key="item.id"
+            class="m-0 [display:grid] gap-2 rounded-[10px] border border-[var(--line)] p-3"
+            data-testid="laudo-item"
+          >
+            <legend class="px-1 font-bold">
+              {{ numeros.get(item.id) }} · {{ item.nome }}
+              <span v-if="contagemMidias?.[item.id]" class="ml-1 text-[length:var(--fs-caption)] font-semibold text-[var(--ink-soft)]">
+                ({{ contagemMidias[item.id] }} {{ contagemMidias[item.id] === 1 ? 'mídia' : 'mídias' }})
+              </span>
+            </legend>
+            <p v-if="item.refEntradaId && resumoEntrada(item.refEntradaId)" class="m-0 rounded-lg bg-[var(--surface)] px-3 py-2 text-[length:var(--fs-label)] text-[var(--ink-soft)]" data-testid="laudo-na-entrada">
+              Na entrada: {{ resumoEntrada(item.refEntradaId) }}
+            </p>
+            <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
+              Nome do item
+              <input :value="item.nome" :class="campo" maxlength="120" @change="definirCampo(ia, ii, 'nome', ($event.target as HTMLInputElement).value)" />
+            </label>
+            <div class="[display:grid] gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <label v-for="c in item.campos" :key="c" class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
+                {{ ROTULO_CAMPO[c] }}
+                <select
+                  v-if="OPCOES[c]"
+                  :value="item[c] ?? ''"
+                  :class="campo"
+                  :data-testid="`laudo-campo-${c}`"
+                  @change="definirCampo(ia, ii, c, ($event.target as HTMLSelectElement).value)"
+                >
+                  <option value="">—</option>
+                  <option v-for="o in OPCOES[c]" :key="o.valor" :value="o.valor">{{ o.rotulo }}</option>
+                </select>
+                <input
+                  v-else
+                  :value="item[c] ?? ''"
+                  :inputmode="c === 'cor' ? 'text' : 'decimal'"
+                  :maxlength="c === 'cor' ? 60 : undefined"
+                  :class="campo"
+                  :data-testid="`laudo-campo-${c}`"
+                  @change="definirCampo(ia, ii, c, ($event.target as HTMLInputElement).value)"
+                />
+              </label>
+            </div>
+            <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
+              Observações
+              <textarea
+                :value="item.observacao"
+                rows="2"
+                maxlength="4000"
                 :class="campo"
-                :data-testid="`laudo-campo-${c}`"
-                @change="definirCampo(ia, ii, c, ($event.target as HTMLSelectElement).value)"
-              >
-                <option value="">—</option>
-                <option v-for="o in OPCOES[c]" :key="o.valor" :value="o.valor">{{ o.rotulo }}</option>
-              </select>
-              <input
-                v-else
-                :value="item[c] ?? ''"
-                :disabled="!editavel"
-                :inputmode="c === 'cor' ? 'text' : 'decimal'"
-                :maxlength="c === 'cor' ? 60 : undefined"
-                :class="campo"
-                :data-testid="`laudo-campo-${c}`"
-                @change="definirCampo(ia, ii, c, ($event.target as HTMLInputElement).value)"
+                class="py-2"
+                data-testid="laudo-observacao"
+                @change="definirCampo(ia, ii, 'observacao', ($event.target as HTMLTextAreaElement).value)"
               />
             </label>
-          </div>
-          <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
-            Observações
-            <textarea
-              :value="item.observacao"
-              :disabled="!editavel"
-              rows="2"
-              maxlength="4000"
-              :class="campo"
-              class="py-2"
-              data-testid="laudo-observacao"
-              @change="definirCampo(ia, ii, 'observacao', ($event.target as HTMLTextAreaElement).value)"
-            />
-          </label>
-          <div v-if="editavel" class="flex justify-end">
-            <button type="button" :class="btnPequeno" class="text-[var(--danger)]" @click="removerItem(ia, ii)">Remover item</button>
-          </div>
-        </fieldset>
+            <div class="flex justify-end">
+              <button type="button" :class="btnPequeno" class="text-[var(--danger)]" @click="removerItem(ia, ii)">Remover item</button>
+            </div>
+          </fieldset>
 
-        <div v-if="editavel">
-          <button type="button" :class="btnPequeno" data-testid="laudo-adicionar-item" @click="adicionarItem(ia)">+ Item</button>
-        </div>
+          <div>
+            <button type="button" :class="btnPequeno" data-testid="laudo-adicionar-item" @click="adicionarItem(ia)">+ Item</button>
+          </div>
+        </template>
       </div>
     </details>
 
