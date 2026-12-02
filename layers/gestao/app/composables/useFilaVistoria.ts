@@ -1,5 +1,6 @@
 import {
   aplicarResposta,
+  baseDoLaudo,
   descartarRetido as descartarNoEstado,
   enfileirarLaudo,
   enfileirarMidia,
@@ -8,11 +9,14 @@ import {
   podeFinalizar as podeFinalizarNoEstado,
   proximo,
   resolverConflito as resolverNoEstado,
+  sinalVoltou,
   type ChaveItem,
   type EstadoFila,
   type MotivoRetencao,
 } from '../../domain/fila-vistoria'
+import { copiaParaAparelho } from '../../domain/campo-offline'
 import type { LaudoVistoria } from '../../domain/types'
+import type { VistoriaDaSessao } from '../../domain/vistoria-respostas'
 import { abrirFilaIdb, type FilaIdb, type MidiaLocal, type RascunhoLocal } from '../services/filaVistoriaIdb'
 
 /**
@@ -73,7 +77,7 @@ export function useFilaVistoria() {
       // Pede ao navegador para não despejar esta origem por falta de espaço. Não é garantia (o iOS decide
       // sozinho), por isso o aviso na tela continua: não desinstalar nem limpar dados até tudo subir.
       void navigator.storage?.persist?.().catch(() => false)
-      window.addEventListener('online', () => void processar())
+      window.addEventListener('online', () => void aoVoltarSinal())
       document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && void processar())
       setInterval(() => void processar(), INTERVALO_MS)
     }
@@ -93,6 +97,11 @@ export function useFilaVistoria() {
     return { fila: estado.value.fila.filter((i) => i.dono === d), retidos: estado.value.retidos.filter((r) => r.item.dono === d) }
   }
 
+  async function aoVoltarSinal() {
+    if (estado.value.fila.some((i) => i.proximaEm > Date.now())) await mudar(sinalVoltou(estado.value, Date.now()))
+    await processar()
+  }
+
   async function adicionarMidia(m: MidiaLocal) {
     const d = dono()
     const f = await db()
@@ -106,29 +115,37 @@ export function useFilaVistoria() {
     const d = dono()
     const f = await db()
     const anterior = await f.lerRascunho(vistoriaId)
-    // A base é a do rascunho que ainda não subiu: a tela pode ter relido o servidor no meio (versão nova),
-    // mas a edição pendente foi feita sobre a antiga, e é sobre ela que o servidor tem de conferir.
     const pendente = doMembro().fila.some((i) => i.tipo === 'laudo' && i.vistoriaId === vistoriaId)
-    const versao = pendente && anterior ? anterior.versao : versaoBase
-    await f.gravarRascunho({ vistoriaId, laudo, versao, gravadoEm: Date.now() })
+    const versao = baseDoLaudo(anterior, pendente, versaoBase)
+    await f.gravarRascunho({ ...anterior, vistoriaId, laudo, versao, gravadoEm: Date.now() })
     await mudar(enfileirarLaudo(estado.value, { vistoriaId, versaoBase: versao, dono: d }, Date.now()))
     void processar()
   }
 
   const rascunho = async (vistoriaId: string): Promise<RascunhoLocal | null> => (await abrir())?.lerRascunho(vistoriaId) ?? null
 
-  /** Guarda a cópia do servidor para abrir sem rede, sem enfileirar nada. Não passa por cima de edição pendente. */
-  async function guardarCopia(vistoriaId: string, laudo: LaudoVistoria, versao: number) {
+  /**
+   * Guarda a vistoria (só a visão do vistoriador, `copiaParaAparelho`) para abrir sem rede, sem enfileirar nada. Com edição pendente ou retida (de
+   * qualquer membro), o laudo e a versão do aparelho ficam: só o cabeçalho é atualizado.
+   */
+  async function guardarCopia(v: VistoriaDaSessao) {
     const f = await abrir()
-    if (!f || !podeFinalizarNoEstado(estado.value, vistoriaId)) return
-    await f.gravarRascunho({ vistoriaId, laudo, versao, gravadoEm: Date.now() })
+    if (!f) return
+    const anterior = await f.lerRascunho(v.id)
+    const livre = podeFinalizarNoEstado(estado.value, v.id)
+    await f.gravarRascunho(
+      livre || !anterior
+        ? { vistoriaId: v.id, laudo: v.laudo, versao: v.versao, gravadoEm: Date.now(), vistoria: copiaParaAparelho(v) }
+        : { ...anterior, vistoria: copiaParaAparelho(v) },
+    )
   }
 
   async function processar() {
     if (processando || !import.meta.client) return
     const f = await abrir()
     const d = membroAtual()
-    if (!f || !d) return
+    // Sessão vinda da marca do aparelho, sem token: enviar daria 401, que derruba a sessão (`useCampoOffline`).
+    if (!f || !d || useState<boolean>('gestao:sem-rede').value) return
     processando = true
     try {
       for (let item = proximo(estado.value, Date.now(), d); item; item = proximo(estado.value, Date.now(), d)) {
@@ -172,7 +189,7 @@ export function useFilaVistoria() {
     if (!atual.ok) return { ok: false, erro: atual.erro }
     const f = await db()
     if (escolha === 'servidor') {
-      await f.gravarRascunho({ vistoriaId, laudo: atual.vistoria.laudo, versao: atual.vistoria.versao, gravadoEm: Date.now() })
+      await f.gravarRascunho({ vistoriaId, laudo: atual.vistoria.laudo, versao: atual.vistoria.versao, gravadoEm: Date.now(), vistoria: copiaParaAparelho(atual.vistoria) })
       await mudar(resolverNoEstado(estado.value, vistoriaId, { escolha: 'servidor' }, Date.now()))
     } else {
       await mudar(resolverNoEstado(estado.value, vistoriaId, { escolha: 'minha', versaoServidor: atual.vistoria.versao, dono: dono() }, Date.now()))
@@ -203,6 +220,11 @@ export function useFilaVistoria() {
     pendentes: (vistoriaId: string) => pendentesNoEstado(doMembro(), vistoriaId),
     podeFinalizar: (vistoriaId: string) => podeFinalizarNoEstado(doMembro(), vistoriaId),
     retidos: (vistoriaId: string) => doMembro().retidos.filter((r) => r.item.vistoriaId === vistoriaId),
+    /** Fotos e vídeos deste membro que ainda estão no aparelho (na fila), para a contagem por item. */
+    midiasNoAparelho: async (vistoriaId: string) => {
+      const ids = new Set(doMembro().fila.flatMap((i) => (i.tipo === 'midia' && i.vistoriaId === vistoriaId ? [i.midiaId] : [])))
+      return ((await (await abrir())?.midiasDaVistoria(vistoriaId)) ?? []).filter((m) => ids.has(m.midiaId)).map((m) => ({ alvoId: m.alvoId }))
+    },
     midiasRetidas: async (vistoriaId: string) => {
       const ids = new Set(doMembro().retidos.flatMap((r) => (r.item.tipo === 'midia' && r.item.vistoriaId === vistoriaId ? [r.item.midiaId] : [])))
       return ((await (await abrir())?.midiasDaVistoria(vistoriaId)) ?? []).filter((m) => ids.has(m.midiaId))

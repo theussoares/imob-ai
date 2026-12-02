@@ -193,3 +193,41 @@ export function linhaDoItem(item: ItemVigente): string {
   const obs = item.observacao.trim() ? `. Observações: ${item.observacao.trim()}${marcaAdendo(item, 'observacao')}` : ''
   return `${item.nome} : ${partes.join('; ')}${obs}`
 }
+
+/**
+ * Limite do vídeo da vistoria. O vídeo sobe como o aparelho gravou (transcodificar foi descartado na spec pelo
+ * custo de infraestrutura), então a duração é o que segura o tamanho. Duração que o navegador não leu (`NaN`,
+ * `Infinity`) é recusada: deixar passar seria aceitar o vídeo de 10 minutos que a regra existe para barrar.
+ */
+export const VIDEO_MAX_SEGUNDOS = 60
+/** Espelho do `file_size_limit` do bucket (0066) e de `TAMANHO_MAX_MIDIA` no servidor: barrar aqui evita levar à fila o que o servidor vai recusar. */
+export const MIDIA_MAX_BYTES = 50 * 1024 * 1024
+export const duracaoVideoOk = (segundos: number): boolean => Number.isFinite(segundos) && segundos >= 0 && segundos <= VIDEO_MAX_SEGUNDOS
+
+/**
+ * O que muda entre a cópia do aparelho e a do servidor, item a item, para a tela de conflito: o vistoriador
+ * escolhe uma cópia inteira (sem mescla, decisão da spec), e escolher sem ver o que muda é escolher às cegas.
+ * Ambiente que só existe de um lado aparece como tal; numeração é a da cópia `local`.
+ */
+/** JSON com as chaves em ordem: o `jsonb` do Postgres devolve o objeto reordenado, e a ordem não é diferença. */
+const canonico = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x))
+
+export function diferencasLaudo(local: LaudoVistoria, servidor: LaudoVistoria): string[] {
+  const nums = numeracao(local)
+  const doServidor = new Map(servidor.ambientes.map((a) => [a.id, a]))
+  const out: string[] = []
+  for (const a of local.ambientes) {
+    const s = doServidor.get(a.id)
+    if (!s) {
+      out.push(`${nums.get(a.id)} ${a.nome} (só no aparelho)`)
+      continue
+    }
+    const itensS = new Map(s.itens.map((i) => [i.id, i]))
+    for (const i of a.itens) if (canonico(i) !== canonico(itensS.get(i.id))) out.push(`${nums.get(i.id)} ${i.nome}`)
+    for (const i of s.itens) if (!a.itens.some((x) => x.id === i.id)) out.push(`${i.nome} (só no servidor)`)
+  }
+  const locais = new Set(local.ambientes.map((a) => a.id))
+  for (const a of servidor.ambientes) if (!locais.has(a.id)) out.push(`${a.nome} (só no servidor)`)
+  return out
+}

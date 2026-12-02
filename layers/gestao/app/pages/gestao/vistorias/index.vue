@@ -11,6 +11,9 @@ definePageMeta({ layout: 'gestao', middleware: 'gestao' })
 
 const store = useGestaoStore()
 const { sessao } = useGestaoSessao()
+const campo = useCampoOffline()
+/** Sem rede (sessão vinda da marca do aparelho): a lista é a das vistorias que este aparelho abriu com sinal. */
+const noAparelho = ref<{ id: string; rotulo: string }[]>([])
 const vistoriador = computed(() => sessao.value?.perfil === 'vistoriador')
 useHead({ title: () => (vistoriador.value ? 'Minhas vistorias · Gestão' : 'Vistorias · Gestão') })
 
@@ -30,6 +33,7 @@ async function carregar() {
   carregando.value = true
   erro.value = ''
   try {
+    if (campo.semRede.value) return void (noAparelho.value = campo.vistorias())
     ligado.value = await store.vistoriasLigadas()
     if (!ligado.value) return
     const r = await store.vistorias.listar()
@@ -40,6 +44,13 @@ async function carregar() {
   }
 }
 onMounted(carregar)
+// A rede voltou com a lista aberta: refaz a sessão pelo cookie e troca a lista do aparelho pela do servidor.
+async function aoVoltarRede() {
+  if (campo.semRede.value && (await campo.reconectar()) === 'ok') await carregar()
+}
+onMounted(() => window.addEventListener('online', aoVoltarRede))
+onBeforeUnmount(() => window.removeEventListener('online', aoVoltarRede))
+const EDITAVEIS_NO_CAMPO: EstadoVistoria[] = ['rascunho', 'devolvida']
 
 // Contagem por aba sobre a lista inteira (o servidor devolve até 200, o volume de uma imobiliária pequena).
 const contagens = computed(() => {
@@ -80,7 +91,17 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
       </button>
     </header>
 
-    <p v-if="ligado === false" class="m-0 rounded-[14px] border border-dashed border-[var(--line-2)] bg-[var(--paper)] p-5 text-[var(--ink-soft)]" data-testid="vistorias-desligado">
+    <section v-if="campo.semRede.value" class="[display:grid] gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4" data-testid="vistorias-no-aparelho">
+      <h2 class="m-0 text-[length:var(--fs-title-sm)] font-bold">Sem conexão: vistorias guardadas neste aparelho</h2>
+      <p v-if="!noAparelho.length" class="m-0 text-[var(--ink-soft)]">Nenhuma. Abra a vistoria com sinal antes de ir ao imóvel.</p>
+      <ul v-else class="m-0 [display:grid] list-none gap-1 p-0">
+        <li v-for="v in noAparelho" :key="v.id">
+          <NuxtLink :to="`/gestao/vistorias/${v.id}/campo`" class="font-bold text-[var(--brand)]">{{ v.rotulo }}</NuxtLink>
+        </li>
+      </ul>
+    </section>
+
+    <p v-else-if="ligado === false" class="m-0 rounded-[14px] border border-dashed border-[var(--line-2)] bg-[var(--paper)] p-5 text-[var(--ink-soft)]" data-testid="vistorias-desligado">
       O módulo de vistorias não está ativo para esta imobiliária. Fale com o suporte para ativar.
     </p>
 
@@ -130,6 +151,13 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
               <td :class="td">
                 <NuxtLink :to="`/gestao/vistorias/${v.id}`" class="font-bold text-[var(--brand)]">{{ v.imovel.endereco }}</NuxtLink>
                 <div class="text-[length:var(--fs-caption)] text-[var(--ink-soft)]">{{ v.locacaoId }}</div>
+                <NuxtLink
+                  v-if="vistoriador && EDITAVEIS_NO_CAMPO.includes(v.estado)"
+                  :to="`/gestao/vistorias/${v.id}/campo`"
+                  class="mt-1 inline-flex font-semibold text-[var(--brand)]"
+                  data-testid="vistorias-abrir-campo"
+                  >Abrir no campo</NuxtLink
+                >
               </td>
               <td :class="td">{{ ROTULO_TIPO_VISTORIA[v.tipo] }}</td>
               <td :class="td"><GestaoVistoriaEstado :estado="v.estado" /></td>

@@ -13,7 +13,10 @@ import { MENU, menuVisivel, rotaInicial } from '../../domain/permissions'
  * volta ao login — a tela de código não pode ser um ponto de entrada.
  */
 export default defineNuxtRouteMiddleware(async (to) => {
-  if (!(await gestaoLigada())) {
+  const ligada = await gestaoLigada()
+  // Servidor sem resposta (sem rede): só a lista e o campo das vistorias que este aparelho abriu com rede.
+  if (ligada === null && import.meta.client && useCampoOffline().entrarSemRede(to.path)) return
+  if (!ligada) {
     throw createError({ statusCode: 404, statusMessage: 'Página não encontrada', fatal: true })
   }
   if (import.meta.server) return
@@ -54,8 +57,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
 /**
  * Pergunta uma vez por sessão do SPA. Falha de rede NÃO vira estado (mesma regra de
  * `useAdminFeatures`): um 502 passageiro não pode trancar o painel pelo resto da sessão.
+ * `null`: o servidor não respondeu (sem rede), diferente de responder «desligado».
  */
-async function gestaoLigada(): Promise<boolean> {
+async function gestaoLigada(): Promise<boolean | null> {
   if (useRuntimeConfig().public.gestaoEnabled) return true
   const ligado = useState<boolean | null>('gestao:recurso', () => null)
   if (ligado.value !== null) return ligado.value
@@ -64,7 +68,7 @@ async function gestaoLigada(): Promise<boolean> {
     const r = await useRequestFetch()<{ ativo: boolean }>('/api/recursos/gestao')
     ligado.value = r.ativo === true
     return ligado.value
-  } catch {
-    return false
+  } catch (e) {
+    return (e as { response?: unknown })?.response === undefined ? null : false
   }
 }

@@ -21,6 +21,7 @@ definePageMeta({ layout: 'gestao', middleware: 'gestao' })
 const route = useRoute()
 const store = useGestaoStore()
 const toast = useToast()
+const { sessao } = useGestaoSessao()
 const id = computed(() => String(route.params.id))
 
 const vistoria = ref<VistoriaDaSessao | null>(null)
@@ -160,7 +161,11 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
   <section class="[display:grid] gap-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <NuxtLink to="/gestao/vistorias" class="w-fit font-semibold text-[var(--brand)]">← Vistorias</NuxtLink>
-      <NuxtLink v-if="vistoria" :to="`/gestao/vistorias/${vistoria.id}/laudo`" class="font-semibold text-[var(--brand)]" data-testid="vistoria-laudo-impressao">Laudo para impressão</NuxtLink>
+      <div v-if="vistoria" class="flex flex-wrap gap-4">
+        <!-- O vistoriador preenche pelo campo (fila no aparelho, abre sem rede); aqui ele só lê o que já subiu. -->
+        <NuxtLink v-if="sessao?.perfil === 'vistoriador' && vistoria.podeEditar" :to="`/gestao/vistorias/${vistoria.id}/campo`" class="font-semibold text-[var(--brand)]" data-testid="vistoria-campo">Abrir no campo</NuxtLink>
+        <NuxtLink :to="`/gestao/vistorias/${vistoria.id}/laudo`" class="font-semibold text-[var(--brand)]" data-testid="vistoria-laudo-impressao">Laudo para impressão</NuxtLink>
+      </div>
     </div>
 
     <p v-if="erro" role="alert" class="m-0 rounded-lg border border-[var(--danger-line)] bg-[var(--danger-ghost)] px-3 py-2 font-bold text-[var(--danger)]" data-testid="vistoria-erro">{{ erro }}</p>

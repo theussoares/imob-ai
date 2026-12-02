@@ -1,9 +1,11 @@
 import type { Estado } from '../../domain/acoes'
 import { type EstadoAuth, estadoAuthVazio } from '../../domain/auth'
+import { CHAVE_MARCA_CAMPO } from '../../domain/campo-offline'
 import { configuracoesPadrao, type ConfiguracoesGestao } from '../../domain/configuracoes'
 import { matrizPadrao, PERFIS, sessaoDoPerfil } from '../../domain/permissions'
 import type { MatrizPermissoes, Perfil, Sessao } from '../../domain/types'
 import { limparTokens, renovarSessao, tokenAtual } from '../services/tokensGestao'
+import { esquecerMarcaDeOutro } from './useCampoOffline'
 
 const CHAVE = 'gestao-sessao'
 
@@ -27,6 +29,7 @@ function zerarEstadoDaSessao() {
   useState<string | null>('gestao:2fa-pendente').value = null
   useState<number>('gestao:reenvio-em').value = 0
   useState<string | null>('gestao:membro-id').value = null
+  useState<boolean>('gestao:sem-rede').value = false
   // A fila do aparelho fica no IndexedDB (fotos que não subiram não se apagam ao sair); só os avisos dela,
   // que falam da vistoria de quem saiu, não podem aparecer para o próximo.
   useState<unknown[]>('gestao:fila-avisos').value = []
@@ -85,6 +88,7 @@ export function useGestaoSessao() {
       })
       sessao.value = r.sessao
       membroId.value = r.membro.id
+      esquecerMarcaDeOutro(r.membro.id)
       useState<MatrizPermissoes | null>('gestao:matriz').value = r.matriz
     } catch {
       /* sem 2º fator (401) ou removido: fica deslogado */
@@ -109,6 +113,12 @@ export function useGestaoSessao() {
   async function sair() {
     sessao.value = null
     if (http) {
+      // Quem sai de propósito não continua «entrando» sem rede neste aparelho (`domain/campo-offline`).
+      try {
+        localStorage.removeItem(CHAVE_MARCA_CAMPO)
+      } catch {
+        /* localStorage bloqueado: não havia marca */
+      }
       await limparTokens()
       zerarEstadoDaSessao()
       return

@@ -16,7 +16,7 @@ let acesso: string | null = null
 /** Epoch em segundos em que `acesso` vence (null = desconhecido). */
 let venceEm: number | null = null
 /** Renovação em andamento: chamadas simultâneas esperam a mesma, para não rotacionar o refresh duas vezes. */
-let renovando: Promise<boolean> | null = null
+let renovando: Promise<'ok' | 'recusada' | 'sem-rede'> | null = null
 
 /** Renova antes de vencer, com folga para a requisição não chegar com o token já expirado. */
 const FOLGA_S = 60
@@ -29,16 +29,27 @@ export async function guardarTokens(t: { accessToken: string; expiresAt?: number
 }
 
 /** Troca o cookie de refresh por um token de acesso novo. `false` = sem sessão (nunca lança). */
-export function renovarSessao(): Promise<boolean> {
+export const renovarSessao = async (): Promise<boolean> => (await renovar()) === 'ok'
+
+/**
+ * A renovação dizendo POR QUE falhou: `recusada` (o servidor respondeu: cookie vencido, sessão revogada) ou
+ * `sem-rede`. O app de campo reaberto sem rede precisa da diferença: na primeira manda ao login, na segunda
+ * espera o sinal firmar.
+ */
+export function renovar(): Promise<'ok' | 'recusada' | 'sem-rede'> {
   renovando ??= (async () => {
     try {
       const r = await $fetch<{ accessToken: string; expiresAt: number | null }>('/api/gestao/auth/renovar', { method: 'POST' })
       await guardarTokens(r)
-      return true
-    } catch {
+      return 'ok' as const
+    } catch (e) {
+      // Só a resposta do servidor apaga o token. Sem rede o token antigo fica: o vistoriador sem sinal no
+      // subsolo perderia a sessão e cairia no login com 2º fator ao achar sinal, no meio da vistoria. Se o
+      // token já venceu, o servidor responde 401 e o caminho normal segue.
+      if ((e as { response?: unknown })?.response === undefined) return 'sem-rede' as const
       acesso = null
       venceEm = null
-      return false
+      return 'recusada' as const
     } finally {
       renovando = null
     }
@@ -50,6 +61,12 @@ export async function tokenVigente(): Promise<string | null> {
   if (!acesso) return null
   if (venceEm !== null && venceEm - Date.now() / 1000 < FOLGA_S) await renovarSessao()
   return acesso
+}
+
+/** Esquece o token desta aba sem revogar a sessão no servidor: ver `reconectarSessao` (a sessão é de outra pessoa). */
+export function soltarToken(): void {
+  acesso = null
+  venceEm = null
 }
 
 export async function limparTokens(): Promise<void> {

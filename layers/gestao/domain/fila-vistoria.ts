@@ -145,3 +145,21 @@ export function pendentes(e: EstadoFila, vistoriaId: string): { midias: number; 
     retidos: e.retidos.filter((r) => r.item.vistoriaId === vistoriaId).length,
   }
 }
+
+/**
+ * A versão do servidor sobre a qual a edição nova foi feita. Com edição pendente, é a base dela (o servidor
+ * confere sobre a versão que o vistoriador viu ao começar). Sem pendência, a mais nova entre a que a tela leu
+ * e a que o aparelho recebeu no último envio: a tela não relê o servidor a cada sincronização, e a versão dela
+ * ficaria para trás — o vistoriador entraria em conflito consigo mesmo.
+ */
+export function baseDoLaudo(rascunho: { versao: number } | null, pendente: boolean, versaoDaTela: number): number {
+  if (!rascunho) return versaoDaTela
+  return pendente ? rascunho.versao : Math.max(rascunho.versao, versaoDaTela)
+}
+
+/**
+ * O sinal voltou (`online`): tudo fica vencido agora, com as tentativas preservadas. A espera crescente é para
+ * não martelar servidor com erro; sem rede ela só acumulou minutos, e o sinal na porta do prédio pode durar
+ * menos que o resto da espera.
+ */
+export const sinalVoltou = (e: EstadoFila, agora: number): EstadoFila => ({ ...e, fila: e.fila.map((i) => (i.proximaEm > agora ? { ...i, proximaEm: agora } : i)) })

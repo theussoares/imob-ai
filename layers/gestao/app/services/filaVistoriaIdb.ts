@@ -1,5 +1,6 @@
 import { filaVazia, type EstadoFila } from '../../domain/fila-vistoria'
 import type { LaudoVistoria } from '../../domain/types'
+import type { VistoriaDoVistoriador } from '../../domain/vistoria-respostas'
 
 /**
  * Onde a fila do vistoriador mora no aparelho: IndexedDB nativo, sem biblioteca (o plano descartou `idb` e
@@ -23,8 +24,12 @@ export type MidiaLocal = {
   bytes: ArrayBuffer
 }
 
-/** O laudo como o vistoriador deixou no aparelho, e a versão do servidor sobre a qual ele foi editado. */
-export type RascunhoLocal = { vistoriaId: string; laudo: LaudoVistoria; versao: number; gravadoEm: number }
+/**
+ * O laudo como o vistoriador deixou no aparelho, e a versão do servidor sobre a qual ele foi editado.
+ * `vistoria`: a última resposta do servidor (endereço, estado, ações, entrada vigente), para a tela de campo
+ * abrir sem rede com o mesmo cabeçalho. Só o que o próprio membro já leu.
+ */
+export type RascunhoLocal = { vistoriaId: string; laudo: LaudoVistoria; versao: number; gravadoEm: number; vistoria?: VistoriaDoVistoriador }
 
 export interface FilaIdb {
   lerEstado(): Promise<EstadoFila>
@@ -45,6 +50,14 @@ const ESTADO = 'estado'
 const MIDIAS = 'midias'
 const RASCUNHOS = 'rascunhos'
 const CHAVE_ESTADO = 'fila'
+
+/**
+ * Cópia sem Proxy para o estado e o rascunho, que chegam do `useState`/`ref` da tela: o structured clone do
+ * IndexedDB recusa o Proxy reativo do Vue, e a gravação falhava com a foto já na fila da tela (medido no
+ * navegador). JSON basta: os dois são JSON por construção (o laudo vai assim ao servidor). A mídia não passa
+ * por aqui: o `ArrayBuffer` não é JSON, e ela é montada como objeto puro na captura.
+ */
+const semProxy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T
 
 const pedido = <T>(r: IDBRequest<T>) =>
   new Promise<T>((ok, falha) => {
@@ -83,7 +96,7 @@ function envolver(db: IDBDatabase): FilaIdb {
     async lerEstado() {
       return ((await pedido(loja(ESTADO, 'readonly').get(CHAVE_ESTADO))) as EstadoFila | undefined) ?? filaVazia()
     },
-    gravarEstado: (e) => gravar(ESTADO, (s) => s.put(e, CHAVE_ESTADO)),
+    gravarEstado: (e) => gravar(ESTADO, (s) => s.put(semProxy(e), CHAVE_ESTADO)),
     gravarMidia: (m) => gravar(MIDIAS, (s) => s.put(m)),
     async lerMidia(id) {
       return ((await pedido(loja(MIDIAS, 'readonly').get(id))) as MidiaLocal | undefined) ?? null
@@ -92,7 +105,7 @@ function envolver(db: IDBDatabase): FilaIdb {
       return (await pedido(loja(MIDIAS, 'readonly').index('vistoriaId').getAll(vistoriaId))) as MidiaLocal[]
     },
     apagarMidia: (id) => gravar(MIDIAS, (s) => s.delete(id)),
-    gravarRascunho: (r) => gravar(RASCUNHOS, (s) => s.put(r)),
+    gravarRascunho: (r) => gravar(RASCUNHOS, (s) => s.put(semProxy(r))),
     async lerRascunho(vistoriaId) {
       return ((await pedido(loja(RASCUNHOS, 'readonly').get(vistoriaId))) as RascunhoLocal | undefined) ?? null
     },

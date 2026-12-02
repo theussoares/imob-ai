@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  diferencasLaudo,
+  duracaoVideoOk,
   AMBIENTES_PADRAO,
   OPCOES_ESTADO,
   OPCOES_MATERIAL,
@@ -118,5 +120,48 @@ describe('opções de escolha', () => {
 
   it('estado traz a escala da spec, do novo ao que não funciona', () => {
     expect(OPCOES_ESTADO.map((o) => o.rotulo)).toEqual(['Novo', 'Bom', 'Regular', 'Ruim', 'Não funciona'])
+  })
+})
+
+describe('vídeo da vistoria', () => {
+  // O vídeo sobe como o aparelho gravou (sem transcodificar, decisão da spec): o limite de duração é o que
+  // segura o tamanho, e um vídeo de vários minutos travaria a fila em 4G.
+  it('aceita até 60 s e recusa acima', () => {
+    expect(duracaoVideoOk(60)).toBe(true)
+    expect(duracaoVideoOk(61)).toBe(false)
+  })
+
+  it('recusa duração que o navegador não conseguiu ler', () => {
+    expect(duracaoVideoOk(Number.NaN)).toBe(false)
+    expect(duracaoVideoOk(Number.POSITIVE_INFINITY)).toBe(false)
+  })
+})
+
+describe('diferença entre a cópia do aparelho e a do servidor', () => {
+  // No conflito o vistoriador escolhe entre as duas cópias inteiras; escolher sem ver o que muda é escolher
+  // às cegas qual trabalho jogar fora.
+  const base = (): LaudoVistoria => ({
+    ambientes: [
+      { id: 'a1', nome: 'Sala', itens: [{ id: 'i1', nome: 'Piso', campos: ['estado'], estado: 'bom', observacao: '' }, { id: 'i2', nome: 'Teto', campos: ['estado'], observacao: '' }] },
+    ],
+  })
+
+  it('cópias iguais não têm diferença', () => {
+    expect(diferencasLaudo(base(), base())).toEqual([])
+  })
+
+  it('a ordem das chaves não conta (o jsonb do Postgres devolve reordenado)', () => {
+    const servidor = base()
+    const [i1] = servidor.ambientes[0]!.itens
+    servidor.ambientes[0]!.itens[0] = { observacao: i1!.observacao, estado: i1!.estado, campos: i1!.campos, nome: i1!.nome, id: i1!.id }
+    expect(diferencasLaudo(base(), servidor)).toEqual([])
+  })
+
+  it('aponta o item alterado com a numeração, e o ambiente que só existe de um lado', () => {
+    const local = base()
+    local.ambientes[0]!.itens[0]!.estado = 'ruim'
+    local.ambientes.push({ id: 'a2', nome: 'Cozinha', itens: [] })
+    expect(diferencasLaudo(local, base())).toEqual(['1.1 Piso', '2 Cozinha (só no aparelho)'])
+    expect(diferencasLaudo(base(), local)).toEqual(['1.1 Piso', 'Cozinha (só no servidor)'])
   })
 })

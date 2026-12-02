@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ATRASO_MAX_MS,
   aplicarResposta,
+  baseDoLaudo,
   descartarRetido,
   enfileirarLaudo,
   enfileirarMidia,
@@ -10,6 +11,7 @@ import {
   podeFinalizar,
   proximo,
   resolverConflito,
+  sinalVoltou,
   type EstadoFila,
 } from '../../domain/fila-vistoria'
 
@@ -207,5 +209,35 @@ describe('aparelho compartilhado', () => {
     e = aplicarResposta(e, proximo(e, T0, A)!, { ok: false, status: 409 }, T0).estado
     e = resolverConflito(e, V, { escolha: 'minha', versaoServidor: 5, dono: A }, T0 + 1)
     expect(proximo(e, T0 + 1, A)).toMatchObject({ tipo: 'laudo', dono: A })
+  })
+})
+
+describe('versão sobre a qual a edição nova é feita', () => {
+  // A tela lê a versão do servidor uma vez; o aparelho sincroniza por baixo dela. Usar a versão da tela depois
+  // de um envio bem-sucedido faria o vistoriador entrar em conflito consigo mesmo.
+  it('sem nada pendente, a mais nova entre a da tela e a do rascunho já sincronizado', () => {
+    expect(baseDoLaudo({ versao: 4 }, false, 3)).toBe(4)
+    expect(baseDoLaudo({ versao: 4 }, false, 6)).toBe(6)
+  })
+
+  it('com edição pendente, a base do rascunho, mesmo que a tela tenha relido versão mais nova', () => {
+    expect(baseDoLaudo({ versao: 4 }, true, 6)).toBe(4)
+  })
+
+  it('sem rascunho, a da tela', () => {
+    expect(baseDoLaudo(null, false, 3)).toBe(3)
+  })
+})
+
+describe('volta do sinal', () => {
+  // A espera crescente existe para não martelar um servidor com erro. Sem rede, o vistoriador acumulou
+  // tentativas e esperas de minutos; quando o sinal volta (às vezes por instantes, na porta do prédio), esperar
+  // o resto do prazo desperdiça a janela.
+  it('torna tudo vencido agora, sem perder a contagem de tentativas', () => {
+    let e = comMidia(filaVazia(), 'm-1')
+    for (let i = 0; i < 4; i++) e = aplicarResposta(e, e.fila[0]!, { ok: false, status: 0 }, T0).estado
+    expect(proximo(e, T0 + 1, A)).toBeNull()
+    e = sinalVoltou(e, T0 + 1)
+    expect(proximo(e, T0 + 1, A)).toMatchObject({ midiaId: 'm-1', tentativas: 4 })
   })
 })

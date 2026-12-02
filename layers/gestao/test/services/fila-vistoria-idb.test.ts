@@ -1,5 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
+import { reactive } from 'vue'
 import { abrirFilaIdb } from '../../app/services/filaVistoriaIdb'
 import { enfileirarMidia, filaVazia } from '../../domain/fila-vistoria'
 
@@ -45,5 +46,18 @@ describe('retomaFilaDoIndexedDB', () => {
     expect(await f.lerMidia('m-1')).toBeNull()
     expect(await f.lerMidia('m-2')).not.toBeNull()
     expect((await f.midiasDaVistoria('v-1')).map((x) => x.midiaId)).toEqual(['m-2'])
+  })
+
+  // Medido no navegador: a tela grava o estado e o laudo direto do `useState`/`ref`, que são Proxy do Vue, e o
+  // structured clone do IndexedDB recusa Proxy («could not be cloned»). A foto entrava na fila da tela e o
+  // estado não chegava ao disco: ao reabrir o app, a fila voltava vazia com os bytes órfãos no banco.
+  it('aceita estado e rascunho vindos de objeto reativo do Vue', async () => {
+    const f = await abrirFilaIdb(new IDBFactory())
+    const estado = reactive(enfileirarMidia(filaVazia(), { midiaId: 'm-1', vistoriaId: 'v-1', dono: 'membro-a' }, 1000))
+    await f.gravarEstado({ ...estado, fila: [...estado.fila] })
+    const laudo = reactive({ ambientes: [{ id: 'a1', nome: 'Sala', itens: [] }] })
+    await f.gravarRascunho({ vistoriaId: 'v-1', laudo, versao: 1, gravadoEm: 1 })
+    expect((await f.lerEstado()).fila).toHaveLength(1)
+    expect((await f.lerRascunho('v-1'))?.laudo.ambientes[0]?.nome).toBe('Sala')
   })
 })
