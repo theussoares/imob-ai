@@ -299,7 +299,7 @@ describe('imóvel encerrado (vendido, alugado, rascunho)', () => {
 
     const r = await getPropertyEncerradoByCode(client, 't1', 'NC-0231')
 
-    expect(r?.imovel).toMatchObject({ status: 'draft', type: null, bedrooms: null, neighborhood: null, city: null })
+    expect(r?.imovel).toMatchObject({ status: 'draft', purpose: null, type: null, bedrooms: null, neighborhood: null, city: null })
   })
 
   test('query escopada por tenant, só status encerrados, código escapado e colunas explícitas', async () => {

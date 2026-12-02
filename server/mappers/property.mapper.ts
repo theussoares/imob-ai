@@ -223,14 +223,16 @@ export type PropertyEncerradoRow = Pick<
 /**
  * Recorte público do imóvel encerrado. Rascunho zera os campos descritivos:
  * ele nunca foi publicado, e tipo e bairro revelariam um imóvel que o site
- * jamais anunciou. `price` não entra de propósito.
+ * jamais anunciou. `price` não entra de propósito. O que o rascunho ainda
+ * revela, de caso pensado, é só "este código existe e não está publicado"
+ * (`status`): a página 410 precisa disso para o título genérico.
  */
 export function toPropertyEncerrado(row: PropertyEncerradoRow): PropertyEncerrado {
   const rascunho = row.status === 'draft'
   return {
     code: row.code,
     status: row.status as PropertyEncerradoStatus,
-    purpose: row.purpose,
+    purpose: rascunho ? null : row.purpose,
     type: rascunho ? null : row.type,
     bedrooms: rascunho ? null : row.bedrooms,
     neighborhood: rascunho || row.neighborhood == null ? null : displayNeighborhood(row.neighborhood),

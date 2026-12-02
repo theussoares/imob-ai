@@ -1,5 +1,6 @@
 import { getPropertyEncerradoByCode, listActivePropertyCards } from '~~/server/repositories/property.repository'
 import { enxugarCards } from '~~/shared/utils/card-photos'
+import { codigoImovelValido } from '~~/shared/utils/property-code'
 import { similarProperties } from '~~/shared/utils/similar-properties'
 
 /**
@@ -17,6 +18,8 @@ export default defineEventHandler(async (event) => {
   const tenant = useTenantContext(event)
   const code = getRouterParam(event, 'code')
   if (!code) throw createError({ statusCode: 400, statusMessage: 'Código inválido.' })
+  // Antes do cache e do banco: o cache guarda até `null`, então código aleatório custaria query e entrada.
+  if (!codigoImovelValido(code)) throw createError({ statusCode: 404, statusMessage: 'Imóvel não encontrado.' })
 
   const encerrado = await cached(
     tenantCacheKey(tenant.id, `property-encerrado:${code.toLowerCase()}`),

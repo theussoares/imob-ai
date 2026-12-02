@@ -86,7 +86,8 @@ export type PropertyEncerradoStatus = 'sold' | 'rented' | 'draft'
 export interface PropertyEncerrado {
   code: string
   status: PropertyEncerradoStatus
-  purpose: PropertyPurpose
+  /** `null` no rascunho: venda ou aluguel de um imóvel não publicado não é dado público. */
+  purpose: PropertyPurpose | null
   type: PropertyType | null
   bedrooms: number | null
   neighborhood: string | null
