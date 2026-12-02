@@ -640,3 +640,69 @@ export function emailConviteGestao(d: DadosConviteGestao): CorpoEmail {
   ].join('\n')
   return { assunto: `${d.nomeImobiliaria} · convite para o painel de gestão`, html, texto }
 }
+
+export interface DadosVistoriaPublicada {
+  imobiliaria: string
+  imovel: string
+  tipo: 'entrada' | 'saida'
+  /** Já formatado no fuso da imobiliária («dd/mm/aaaa hh:mm»): o template não sabe de fuso. */
+  prazoAte: string
+  link: string
+}
+
+/**
+ * Vistoria publicada para o inquilino conferir. É este e-mail que abre o prazo de ciência, então ele diz
+ * o prazo com data e hora: «5 dias» sem data deixaria o inquilino contando a partir de quando abriu.
+ *
+ * Sem nome de ninguém: o endereço do e-mail é o do vínculo, mas a caixa pode ser compartilhada, e o laudo
+ * (com as partes) mora atrás do login. Imóvel e prazo são o mínimo para reconhecer e agir.
+ */
+export function emailVistoriaPublicada(d: DadosVistoriaPublicada): CorpoEmail {
+  const qual = d.tipo === 'entrada' ? 'de entrada' : 'de saída'
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">A <b>${esc(d.imobiliaria)}</b> publicou a vistoria ${qual} do imóvel <b>${esc(d.imovel)}</b>.</p>`,
+      `<p style="margin:0 0 14px">Confira as fotos e a descrição de cada cômodo. Você pode aceitar ou contestar até <b>${esc(d.prazoAte)}</b>`,
+      ' (horário de Mato Grosso do Sul). Sem resposta até lá, a vistoria é considerada aprovada.</p>',
+      botao(d.link, 'Conferir a vistoria'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    `Você recebeu este e-mail porque tem acesso à Área do Cliente da ${esc(d.imobiliaria)}.` +
+      ' Se não reconhece este contato, responda a este e-mail.',
+  )
+  const texto = [
+    `A ${d.imobiliaria} publicou a vistoria ${qual} do imóvel ${d.imovel}.`,
+    '',
+    `Confira as fotos e a descrição de cada cômodo. Você pode aceitar ou contestar até ${d.prazoAte} (horário de Mato Grosso do Sul).`,
+    'Sem resposta até lá, a vistoria é considerada aprovada.',
+    '',
+    d.link,
+    '',
+    `Você recebeu este e-mail porque tem acesso à Área do Cliente da ${d.imobiliaria}.`,
+    'Se não reconhece este contato, responda a este e-mail.',
+  ].join('\n')
+  return { assunto: `Vistoria ${qual} publicada: confira até ${d.prazoAte.slice(0, 10)}`, html, texto }
+}
+
+export interface DadosAvisoVistoriaImobiliaria {
+  tipo: 'contestacao' | 'ocorrencia'
+  imovel: string
+  link: string
+}
+
+/**
+ * Para a imobiliária: o inquilino contestou a vistoria ou relatou um problema no imóvel. Sem o nome dele e sem
+ * o texto do relato: o e-mail da imobiliária costuma ser uma caixa de vários; o detalhe fica no /gestao.
+ */
+export function emailAvisoVistoriaImobiliaria(d: DadosAvisoVistoriaImobiliaria): CorpoEmail {
+  const frase = d.tipo === 'contestacao' ? 'O inquilino contestou a vistoria do imóvel' : 'O inquilino relatou um problema no imóvel'
+  const html = moldura(
+    [`<p style="margin:0 0 14px">${frase} <b>${esc(d.imovel)}</b>.</p>`, botao(d.link, 'Abrir a locação')].join(''),
+    'Aviso automático da Área do Cliente.',
+  )
+  const texto = [`${frase} ${d.imovel}.`, '', d.link].join('\n')
+  const assunto = d.tipo === 'contestacao' ? `Vistoria contestada: ${d.imovel}` : `Problema relatado: ${d.imovel}`
+  return { assunto, html, texto }
+}

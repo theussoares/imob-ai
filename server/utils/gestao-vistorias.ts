@@ -25,6 +25,7 @@ import {
 import type { ContextoGestao } from '~~/server/utils/gestao-auth'
 import { escopo } from '~~/server/utils/gestao-locacao-servico'
 import { vistoriasAtiva } from '~~/server/utils/entitlement'
+import { avisarPublicacao } from '~~/server/utils/vistoria-avisos'
 
 /**
  * Casos de uso do módulo de vistorias no `/gestao` (spec 2026-12-02). Os endpoints de
@@ -368,9 +369,10 @@ const acaoSchema = z.object({
   dados: z.unknown().optional(),
 })
 
-/** Ações do gestão. `reenviarEmail` entra com o aviso por e-mail (Task 9). */
+/** Ações do gestão. */
 const DADOS: Record<string, z.ZodTypeAny> = {
   enviarRevisao: z.object({}).passthrough(),
+  reenviarEmail: z.object({}).passthrough(),
   devolver: z.object({ motivo: z.string().trim().min(1, 'Diga o que precisa ser refeito.').max(1000) }),
   publicar: z.object({}).passthrough(),
   reatribuir: z.object({ vistoriadorId: z.string() }),
@@ -448,6 +450,7 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
   // encerrado abriria prazo de ciência para um inquilino que já saiu.
   if (locacaoFechada(atual.locacao)) throw erro(409, MSG_LOCACAO_FECHADA)
   const agora = new Date()
+  if (nome === 'reenviarEmail') return reenviarEmail(ctx, atual, c.data.versao, agora)
   let nova: VistoriaModulo
   let dadosEvento: Record<string, unknown> = {}
   if (nome === 'reatribuir') {
@@ -475,8 +478,34 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     reatribuir: `Reatribuiu a vistoria ${rotuloTipo(v.tipo)}`,
   }
   await auditar(ctx, rotulo[nome]!, v.locacaoId)
-  if (nome === 'publicar') await marcarNaLocacao(ctx, nova)
+  if (nome === 'publicar') {
+    await marcarNaLocacao(ctx, nova)
+    // O e-mail abre o prazo e grava a vistoria de novo (versão + 1): a resposta sai relida. Falha de e-mail não
+    // desfaz a publicação; vira evento `email_falhou`, e a gestão reenvia.
+    await avisarPublicacao(ctx, nova)
+    return obterParaSessao(ctx, id)
+  }
   // Depois de reatribuir, quem agiu pode ter deixado de enxergar a vistoria (o vistoriador não reatribui, mas
   // a gestão sempre enxerga): a resposta é montada com a linha já gravada, sem reler pelo escopo.
   return paraSessao(ctx, { vistoria: nova, versao: atual.versao + 1, locacao: atual.locacao })
+}
+
+/**
+ * Só com o prazo ainda fechado (`registrarEmail` recusa com prazo aberto): reenviar depois esticaria o prazo do
+ * inquilino sem ninguém decidir isso. A regra roda aqui também, antes do envio, para a recusa não gastar e-mail.
+ */
+async function reenviarEmail(
+  ctx: CtxVistorias,
+  atual: VistoriaVersionada & { locacao: Locacao },
+  versao: number,
+  agora: Date,
+): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
+  const v = atual.vistoria
+  const r = transicionar(v, 'registrarEmail', ator(ctx), agora)
+  if (!r.ok) throw erro(r.status, r.erro)
+  if (atual.versao !== versao) throw erro(409, MSG_VERSAO)
+  const { enviado } = await avisarPublicacao(ctx, v)
+  if (!enviado) throw erro(502, 'O e-mail não saiu. Tente de novo em alguns minutos.')
+  await auditar(ctx, `Reenviou o e-mail da vistoria ${rotuloTipo(v.tipo)}`, v.locacaoId)
+  return obterParaSessao(ctx, v.id)
 }

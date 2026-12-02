@@ -27,6 +27,15 @@ vi.mock('~~/server/utils/entitlement', async (original) => ({
   vistoriasAtiva: async () => fronteira.flag,
 }))
 
+// O e-mail tem teste próprio (vistoria-avisos.test.ts); aqui só importa QUANDO o serviço chama e o que faz com o resultado.
+const aviso = vi.hoisted(() => ({ chamadas: [] as { id: string; estado: string }[], enviado: true }))
+vi.mock('~~/server/utils/vistoria-avisos', () => ({
+  avisarPublicacao: async (_ctx: unknown, v: { id: string; estado: string }) => {
+    aviso.chamadas.push({ id: v.id, estado: v.estado })
+    return { enviado: aviso.enviado }
+  },
+}))
+
 import { agirNaVistoria, criarVistoria, gravarLaudo, listarParaSessao, listarVistoriadores, obterParaSessao } from '~~/server/utils/gestao-vistorias'
 
 const T = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -437,7 +446,8 @@ describe('achados da revisão', () => {
   test('marca que falhou duas vezes é refeita quando a gestão abre a vistoria', async () => {
     const v = vistoria({ estado: 'em_revisao' })
     semear({ gestao_vistorias: [linhaVistoria(v)], portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()] })
-    await agirNaVistoria(ctx(GESTOR, 'dono', locacaoInstavel(2, 'conflito')), v.id, { acao: 'publicar', versao: 1 })
+    // Quatro conflitos: as duas tentativas do publicar e as duas da releitura com que o publicar responde.
+    await agirNaVistoria(ctx(GESTOR, 'dono', locacaoInstavel(4, 'conflito')), v.id, { acao: 'publicar', versao: 1 })
     expect(refEntrada()).toBeUndefined()
     await obterParaSessao(gestor(), v.id)
     expect(refEntrada()?.vistoriaId).toBe(v.id)
@@ -554,5 +564,47 @@ describe('endpoints', () => {
     params = { id: '../x' }
     for (const k of ['[id].get', '[id]/laudo.put', '[id]/acoes.post']) expect(await codigo((await rota(k))({})), k).toBe(400)
     expect(m.consultas).toHaveLength(0)
+  })
+})
+
+describe('e-mail de publicação', () => {
+  beforeEach(() => {
+    aviso.chamadas = []
+    aviso.enviado = true
+  })
+  const comInquilino = (v: VistoriaModulo) => semear({ gestao_vistorias: [linhaVistoria(v)], portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()] })
+
+  test('publicar avisa o inquilino depois de gravar; e-mail que falha não desfaz a publicação', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    comInquilino(v)
+    aviso.enviado = false
+    const r = await agirNaVistoria(gestor(), v.id, { acao: 'publicar', versao: 1 })
+    expect(r.estado).toBe('publicada')
+    expect(aviso.chamadas).toEqual([{ id: v.id, estado: 'publicada' }])
+  })
+
+  test('reenviarEmail com prazo aberto → 409 e não envia', async () => {
+    const v = vistoria({ estado: 'publicada', publicadaEm: '2026-12-02T12:00:00.000Z', emailEnviadoEm: '2026-12-02T12:00:01.000Z', prazoAte: '2026-12-07T12:00:01.000Z' })
+    comInquilino(v)
+    expect((await falha(agirNaVistoria(gestor(), v.id, { acao: 'reenviarEmail', versao: 1 })))?.statusCode).toBe(409)
+    expect(aviso.chamadas).toHaveLength(0)
+  })
+
+  test('reenviarEmail com prazo nulo envia; se o provedor falhar de novo, 502', async () => {
+    const v = vistoria({ estado: 'publicada', publicadaEm: '2026-12-02T12:00:00.000Z' })
+    comInquilino(v)
+    await agirNaVistoria(gestor(), v.id, { acao: 'reenviarEmail', versao: 1 })
+    expect(aviso.chamadas).toHaveLength(1)
+    aviso.enviado = false
+    expect((await falha(agirNaVistoria(gestor(), v.id, { acao: 'reenviarEmail', versao: 1 })))?.statusCode).toBe(502)
+  })
+
+  test('reenviarEmail: vistoriador sem permissão de publicar → 403; vistoria não publicada → 409', async () => {
+    const pub = vistoria({ estado: 'publicada', publicadaEm: '2026-12-02T12:00:00.000Z' })
+    const rev = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(pub), linhaVistoria(rev)] })
+    expect((await falha(agirNaVistoria(vist(), pub.id, { acao: 'reenviarEmail', versao: 1 })))?.statusCode).toBe(403)
+    expect((await falha(agirNaVistoria(gestor(), rev.id, { acao: 'reenviarEmail', versao: 1 })))?.statusCode).toBe(409)
+    expect(aviso.chamadas).toHaveLength(0)
   })
 })
