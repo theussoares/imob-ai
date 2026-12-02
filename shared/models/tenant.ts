@@ -85,7 +85,7 @@ export interface Tenant {
   aboutContent: AboutPageContent
   /** Texto próprio por página (title, description, abertura). Só o que o cliente tem. */
   seoPages: SeoPages
-  /** Horário de atendimento, para o JSON-LD e a página de contato. */
+  /** Horário de atendimento, para o JSON-LD. */
   openingHours: OpeningHours[]
   /** Link do Perfil da Empresa no Google (https), ou null. */
   googleBusinessUrl: string | null

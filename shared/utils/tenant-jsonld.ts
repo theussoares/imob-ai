@@ -24,8 +24,7 @@ type CamposDaImobiliaria = Pick<
 >
 
 // O schema.org pede a URL completa do dia (`https://schema.org/Monday`); a
-// sigla de duas letras do cadastro é aceita por outros consumidores, mas não
-// pelo Google no `dayOfWeek`.
+// sigla de duas letras do cadastro não é o que o vocabulário documenta.
 const DIA_SCHEMA: Record<DiaDaSemana, string> = {
   Mo: 'https://schema.org/Monday',
   Tu: 'https://schema.org/Tuesday',
