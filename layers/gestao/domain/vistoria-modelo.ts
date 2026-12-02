@@ -6,7 +6,8 @@
  * imobiliária ficou fora desta entrega: o laudo guarda os campos que usou, então trocar a lista
  * depois não muda laudo já feito.
  */
-import type { AmbienteVistoria, CampoItem, ItemVistoria, LaudoVistoria } from './types'
+import type { AmbienteVistoria, CampoCorrigivel, CampoItem, ItemVistoria, LaudoVistoria } from './types'
+import type { ItemVigente } from './vistoria-laudo'
 
 export interface OpcaoVistoria {
   valor: string
@@ -163,4 +164,32 @@ export function numeracao(laudo: LaudoVistoria): Map<string, string> {
     a.itens.forEach((i, ii) => mapa.set(i.id, `${ia + 1}.${ii + 1}`))
   })
   return mapa
+}
+
+const OPCOES_POR_CAMPO: Partial<Record<CampoItem, OpcaoVistoria[]>> = { material: OPCOES_MATERIAL, pintura: OPCOES_PINTURA, estado: OPCOES_ESTADO }
+
+/** Valor como o laudo impresso escreve: rótulo da lista em minúscula, número com vírgula, texto livre como veio. */
+function valorImpresso(campo: CampoItem, valor: unknown): string {
+  if (typeof valor === 'number') return String(valor).replace('.', ',')
+  const rotulo = OPCOES_POR_CAMPO[campo]?.find((o) => o.valor === valor)?.rotulo
+  return rotulo ? rotulo.toLowerCase() : String(valor)
+}
+
+const marcaAdendo = (item: ItemVigente, campo: CampoCorrigivel) => (item.origem[campo] ? ` (adendo ${item.origem[campo]!.adendo})` : '')
+
+/**
+ * Uma linha por item no laudo impresso, no formato que a Olmi já usa no papel
+ * («Porta : material - metal; pintura - conservada; …. Observações: …»): quem compara entrada e saída
+ * lado a lado lê as duas no mesmo formato. Campo corrigido por adendo leva «(adendo N)» ao lado, porque o
+ * PDF é o que circula fora do sistema, e sem a marca a correção fica indistinguível do original.
+ *
+ * Só os campos que o item mede, e só os preenchidos: «cor - » em branco no papel parece campo esquecido
+ * na impressão, não na vistoria.
+ */
+export function linhaDoItem(item: ItemVigente): string {
+  const partes = item.campos
+    .filter((c) => item[c] !== undefined && item[c] !== '')
+    .map((c) => `${c} - ${valorImpresso(c, item[c])}${marcaAdendo(item, c)}`)
+  const obs = item.observacao.trim() ? `. Observações: ${item.observacao.trim()}${marcaAdendo(item, 'observacao')}` : ''
+  return `${item.nome} : ${partes.join('; ')}${obs}`
 }

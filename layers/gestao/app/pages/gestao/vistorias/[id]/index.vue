@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { rotuloQuando } from '../../../../domain/fuso'
-import type { LaudoVistoria } from '../../../../domain/types'
-import { numeracao } from '../../../../domain/vistoria-modelo'
+import { rotuloQuando } from '../../../../../domain/fuso'
+import type { LaudoVistoria } from '../../../../../domain/types'
+import { numeracao } from '../../../../../domain/vistoria-modelo'
 import {
   ehVistoriaDaGestao,
   inquilinoAbriu,
@@ -11,7 +11,7 @@ import {
   type MidiaDaVistoria,
   type VistoriaDaSessao,
   type Vistoriador,
-} from '../../../../domain/vistoria-respostas'
+} from '../../../../../domain/vistoria-respostas'
 
 // Revisão (gestão) ou preenchimento (vistoriador) de uma vistoria. Os botões vêm prontos na resposta
 // (`podeEditar`, `acoes`), calculados pelo servidor com a mesma máquina de estados da ação: a tela não
@@ -158,7 +158,10 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
 
 <template>
   <section class="[display:grid] gap-4">
-    <NuxtLink to="/gestao/vistorias" class="w-fit font-semibold text-[var(--brand)]">← Vistorias</NuxtLink>
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <NuxtLink to="/gestao/vistorias" class="w-fit font-semibold text-[var(--brand)]">← Vistorias</NuxtLink>
+      <NuxtLink v-if="vistoria" :to="`/gestao/vistorias/${vistoria.id}/laudo`" class="font-semibold text-[var(--brand)]" data-testid="vistoria-laudo-impressao">Laudo para impressão</NuxtLink>
+    </div>
 
     <p v-if="erro" role="alert" class="m-0 rounded-lg border border-[var(--danger-line)] bg-[var(--danger-ghost)] px-3 py-2 font-bold text-[var(--danger)]" data-testid="vistoria-erro">{{ erro }}</p>
     <div v-else-if="!vistoria" class="[display:grid] gap-2" aria-busy="true"><GestaoSkeletonCard v-for="n in 2" :key="n" /></div>
