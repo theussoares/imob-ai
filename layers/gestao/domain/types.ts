@@ -288,6 +288,27 @@ export interface LaudoVistoria {
   ambientes: AmbienteVistoria[]
 }
 
+/** Campo que um adendo pode corrigir num item. */
+export type CampoCorrigivel = 'material' | 'pintura' | 'cor' | 'estado' | 'leitura' | 'quantidade' | 'observacao'
+
+export interface CorrecaoItem {
+  itemId: string
+  campos: Partial<Pick<ItemVistoria, CampoCorrigivel>>
+  justificativa: string
+}
+
+/**
+ * Correção publicada sobre um laudo travado. Fica à parte (coluna `adendos`), nunca sobre o laudo: o
+ * original intacto mostra o que foi corrigido e por quê, e o vigente é original + adendos em ordem.
+ */
+export interface AdendoVistoria {
+  id: string
+  /** Sequencial a partir de 1; é a ordem de aplicação e o «adendo 1» do PDF. */
+  numero: number
+  publicadoEm: string
+  correcoes: CorrecaoItem[]
+}
+
 export interface ContratoLocacao {
   valor: number
   /** 1..28: dia 29 a 31 não existe em todo mês. */
