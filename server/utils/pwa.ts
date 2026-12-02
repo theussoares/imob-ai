@@ -1,3 +1,6 @@
+import { isAdminHost } from '~~/shared/utils/admin-host'
+import { SHELL_GESTAO } from '~~/shared/pwa-workbox'
+
 /**
  * Caminhos que o navegador busca na RAIZ da origem por conta do PWA.
  *
@@ -18,6 +21,27 @@ const WORKBOX_PREFIX = '/workbox-'
 export function isPwaPath(path: string): boolean {
   return PWA_PATHS.has(path) || path.startsWith(WORKBOX_PREFIX)
 }
+
+/**
+ * Manifest que o HTML do SERVIDOR declara nesta página, ou null.
+ *
+ * Só o painel. O do /gestao (`/gestao/manifest.webmanifest`) não sai daqui, mesmo sendo o mesmo domínio:
+ * quem o põe na página é o cliente, depois de ler a flag de vistorias autenticado
+ * (`shared/pwa-workbox.ts`). No HTML ele faria o navegador oferecer «instalar» o /gestao de todo tenant
+ * com o gestão, com ou sem o módulo.
+ */
+export function manifestDaPagina(hostname: string, _path: string): string | null {
+  return isAdminHost(hostname) ? '/manifest.webmanifest' : null
+}
+
+const ICONES = [
+  { src: '/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+  { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+  // Separado do "any" de propósito: o Android recorta até 20% de cada borda
+  // para aplicar a máscara dele, e um ícone desenhado para a borda sai com o
+  // conteúdo cortado. Este tem a área segura respeitada.
+  { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+]
 
 /** O rótulo embaixo do ícone é curto na tela inicial; o resto é cortado mesmo. */
 const SHORT_NAME_MAX = 12
@@ -50,13 +74,35 @@ export function buildPanelManifest(name: string | null, themeColor: string) {
     display: 'standalone',
     background_color: '#ffffff',
     theme_color: themeColor,
-    icons: [
-      { src: '/pwa-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: '/pwa-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
-      // Separado do "any" de propósito: o Android recorta até 20% de cada borda
-      // para aplicar a máscara dele, e um ícone desenhado para a borda sai com o
-      // conteúdo cortado. Este tem a área segura respeitada.
-      { src: '/pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-    ],
+    icons: ICONES,
   }
 }
+
+/**
+ * Manifest do app do vistoriador: o /gestao instalado no domínio público da imobiliária.
+ *
+ * App separado do painel (outro `id`), porque mora em outra origem e governa só `/gestao/`: o escopo na raiz
+ * faria o site público do cliente abrir dentro da janela do app. O `start_url` é a lista de vistorias, e não
+ * `/gestao/`: o app existe para a vistoria, e o vistoriador (o perfil que o instala) só tem essa tela — o
+ * middleware o mandaria para lá de qualquer jeito, depois de um salto a mais sem rede.
+ */
+export function buildGestaoManifest(name: string | null, themeColor: string) {
+  const nome = name?.trim() || null
+  return {
+    id: '/gestao/',
+    name: nome ? `Gestão · ${nome}` : 'Gestão',
+    short_name: 'Gestão',
+    description: nome ? `Vistorias e contratos de ${nome}` : 'Vistorias e contratos',
+    lang: 'pt-BR',
+    dir: 'ltr',
+    start_url: '/gestao/vistorias',
+    scope: '/gestao/',
+    display: 'standalone',
+    background_color: '#ffffff',
+    theme_color: themeColor,
+    icons: ICONES,
+  }
+}
+
+/** O shell é pré-renderizado no build, sem host de cliente: não pode depender do tenant (nem do banco). */
+export const ehShellGestao = (path: string) => path === SHELL_GESTAO

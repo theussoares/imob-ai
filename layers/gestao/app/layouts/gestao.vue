@@ -16,6 +16,8 @@ await store.carregar(false, ['base'])
 const vistoriasLigadas = ref(false)
 onMounted(async () => {
   vistoriasLigadas.value = await store.vistoriasLigadas()
+  // O app instalável do vistoriador vai junto com o módulo (ver `sincronizarPwaGestao`).
+  await sincronizarPwaGestao(store.vistoriasFlag())
 })
 
 const itens = computed(() =>

@@ -557,6 +557,9 @@ export function useGestaoStore() {
     }
   }
 
+  /** A flag como o servidor respondeu: `null` quando ainda não se sabe (sem rede). O mock responde ligado. */
+  const vistoriasFlag = (): boolean | null => (api ? vistoriasAtivas.value : true)
+
   // Vistorias não entram no estado do painel (tabela própria; o vistoriador não lê as fatias): cada tela lê e
   // guarda a sua. O store só escolhe o repositório.
   const vistorias = {
@@ -764,6 +767,7 @@ export function useGestaoStore() {
     baixarDocumento,
     portalLigado,
     vistoriasLigadas,
+    vistoriasFlag,
     vistorias,
     acessosPortal,
     liberarAcessoPortal,

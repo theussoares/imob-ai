@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { canonicalHostFor } from '~~/server/utils/canonical-host'
+import { canonicalHostFor, pulaHostCanonico } from '~~/server/utils/canonical-host'
 
 describe('canonicalHostFor', () => {
   test('host diferente do primário devolve o primário', () => {
@@ -59,5 +59,23 @@ describe('canonicalHostFor', () => {
   // `includes` frouxo.
   test('não confunde domínios que apenas se parecem', () => {
     expect(canonicalHostFor('www.exemplo.com', 'exemplo.com.br')).toBe('exemplo.com.br')
+  })
+})
+
+describe('caminhos que o redirect canônico não toca', () => {
+  // O shell offline do /gestao é pré-renderizado no BUILD com host `localhost`, que está cadastrado como
+  // domínio da tres-lagoas (0004). Com este middleware atuando ali, o build de produção gravaria um 301 para
+  // o domínio dela como `index.html` do shell — e o app offline de TODA imobiliária abriria esse redirect.
+  test('o shell offline do gestão nunca recebe redirect de host', () => {
+    expect(pulaHostCanonico('/gestao/shell-offline')).toBe(true)
+  })
+
+  test('o cron da Vercel não segue redirect', () => {
+    expect(pulaHostCanonico('/api/cron/leads-parados')).toBe(true)
+  })
+
+  test('páginas do site, inclusive do /gestao, continuam consolidadas no domínio oficial', () => {
+    expect(pulaHostCanonico('/')).toBe(false)
+    expect(pulaHostCanonico('/gestao/vistorias')).toBe(false)
   })
 })
