@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest'
+import {
+  PRAZO_CIENCIA_DIAS,
+  estadoEfetivo,
+  podeGravarLaudo,
+  prazoDe,
+  transicionar,
+  type AtorVistoria,
+  type CicloVistoria,
+} from '../../domain/vistoria-estados'
+
+const AGORA = new Date('2026-12-02T15:00:00.000Z')
+const PRAZO = '2026-12-07T15:00:00.000Z'
+
+function ciclo(o: Partial<CicloVistoria> = {}): CicloVistoria {
+  return { estado: 'rascunho', vistoriadorId: 'm-vist', publicadaEm: null, emailEnviadoEm: null, prazoAte: null, ...o }
+}
+
+const vistoriador: AtorVistoria = { tipo: 'membro', id: 'm-vist', podeGerir: false, podePublicarDireto: false }
+const vistoriadorConfiavel: AtorVistoria = { ...vistoriador, podePublicarDireto: true }
+const outroVistoriador: AtorVistoria = { tipo: 'membro', id: 'm-outro', podeGerir: false, podePublicarDireto: true }
+const recepcao: AtorVistoria = { tipo: 'membro', id: 'm-rec', podeGerir: true, podePublicarDireto: true }
+const recepcaoSemPublicarDireto: AtorVistoria = { tipo: 'membro', id: 'm-rec', podeGerir: true, podePublicarDireto: false }
+const inquilino: AtorVistoria = { tipo: 'inquilino', portalUserId: 'pu-1' }
+const sistema: AtorVistoria = { tipo: 'sistema' }
+
+const minutos = (iso: string, m: number) => new Date(new Date(iso).getTime() + m * 60_000)
+
+describe('transições do rascunho', () => {
+  it('enviarRevisao pelo vistoriador atribuído vai para em_revisao', () => {
+    const r = transicionar(ciclo(), 'enviarRevisao', vistoriador, AGORA)
+    expect(r).toEqual({ ok: true, ciclo: ciclo({ estado: 'em_revisao' }) })
+  })
+
+  it('enviarRevisao por outro membro, mesmo com gestão, é 403', () => {
+    for (const ator of [outroVistoriador, recepcao]) {
+      const r = transicionar(ciclo(), 'enviarRevisao', ator, AGORA)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.status).toBe(403)
+    }
+  })
+
+  it('a devolvida volta à revisão do mesmo jeito', () => {
+    const r = transicionar(ciclo({ estado: 'devolvida' }), 'enviarRevisao', vistoriador, AGORA)
+    expect(r.ok && r.ciclo.estado).toBe('em_revisao')
+  })
+
+  it('publicar direto exige podePublicarDireto', () => {
+    const sem = transicionar(ciclo(), 'publicar', vistoriador, AGORA)
+    expect(sem.ok === false && sem.status).toBe(403)
+    const com = transicionar(ciclo(), 'publicar', vistoriadorConfiavel, AGORA)
+    expect(com.ok && com.ciclo.estado).toBe('publicada')
+  })
+
+  it('publicar direto também exige ser quem escreve: outro vistoriador não publica o rascunho alheio', () => {
+    const r = transicionar(ciclo(), 'publicar', outroVistoriador, AGORA)
+    expect(r.ok === false && r.status).toBe(403)
+  })
+
+  it('quem gere sem podePublicarDireto não pula a revisão a partir do rascunho', () => {
+    const r = transicionar(ciclo(), 'publicar', recepcaoSemPublicarDireto, AGORA)
+    expect(r.ok === false && r.status).toBe(403)
+  })
+
+  it('inquilino não mexe em rascunho', () => {
+    const r = transicionar(ciclo(), 'enviarRevisao', inquilino, AGORA)
+    expect(r.ok === false && r.status).toBe(403)
+  })
+})
+
+describe('transições da revisão', () => {
+  const emRevisao = ciclo({ estado: 'em_revisao' })
+
+  it('devolver e publicar só com podeGerir', () => {
+    for (const acao of ['devolver', 'publicar'] as const) {
+      const negado = transicionar(emRevisao, acao, vistoriadorConfiavel, AGORA)
+      expect(negado.ok === false && negado.status).toBe(403)
+    }
+    const devolvida = transicionar(emRevisao, 'devolver', recepcaoSemPublicarDireto, AGORA)
+    expect(devolvida.ok && devolvida.ciclo.estado).toBe('devolvida')
+    const publicada = transicionar(emRevisao, 'publicar', recepcaoSemPublicarDireto, AGORA)
+    expect(publicada.ok && publicada.ciclo.estado).toBe('publicada')
+  })
+
+  it('ação que não vale para o estado é 409', () => {
+    const r = transicionar(emRevisao, 'aceitar', inquilino, AGORA)
+    expect(r.ok === false && r.status).toBe(409)
+  })
+})
+
+describe('publicação, e-mail e prazo', () => {
+  it('publicar grava publicadaEm e deixa o prazo nulo até o e-mail sair', () => {
+    const r = transicionar(ciclo({ estado: 'em_revisao' }), 'publicar', recepcao, AGORA)
+    expect(r.ok && r.ciclo).toEqual(ciclo({ estado: 'publicada', publicadaEm: AGORA.toISOString(), prazoAte: null, emailEnviadoEm: null }))
+  })
+
+  it('registrarEmail grava emailEnviadoEm e o prazo a partir dele', () => {
+    const publicada = ciclo({ estado: 'publicada', publicadaEm: AGORA.toISOString() })
+    const envio = minutos(AGORA.toISOString(), 3)
+    const r = transicionar(publicada, 'registrarEmail', recepcao, envio)
+    expect(r.ok && r.ciclo.emailEnviadoEm).toBe(envio.toISOString())
+    expect(r.ok && r.ciclo.prazoAte).toBe(prazoDe(envio.toISOString()))
+    expect(r.ok && r.ciclo.estado).toBe('publicada')
+  })
+
+  it('registrarEmail com o prazo já correndo é 409: reenviar não estica o prazo', () => {
+    const r = transicionar(ciclo({ estado: 'publicada', emailEnviadoEm: AGORA.toISOString(), prazoAte: PRAZO }), 'registrarEmail', recepcao, AGORA)
+    expect(r.ok === false && r.status).toBe(409)
+  })
+
+  it('prazo é 5 × 24 h depois do envio', () => {
+    expect(PRAZO_CIENCIA_DIAS).toBe(5)
+    expect(prazoDe('2026-12-02T15:00:00.000Z')).toBe('2026-12-07T15:00:00.000Z')
+  })
+})
+
+describe('ciência do inquilino', () => {
+  const publicada = ciclo({ estado: 'publicada', publicadaEm: AGORA.toISOString(), emailEnviadoEm: AGORA.toISOString(), prazoAte: PRAZO })
+
+  it('aceitar no limite do prazo: um minuto antes aceita, um depois é 409', () => {
+    const antes = transicionar(publicada, 'aceitar', inquilino, minutos(PRAZO, -1))
+    expect(antes.ok && antes.ciclo.estado).toBe('aceita')
+    const depois = transicionar(publicada, 'aceitar', inquilino, minutos(PRAZO, 1))
+    expect(depois).toEqual({ ok: false, erro: 'O prazo para responder terminou.', status: 409 })
+  })
+
+  it('contestar segue o mesmo prazo', () => {
+    const antes = transicionar(publicada, 'contestar', inquilino, minutos(PRAZO, -1))
+    expect(antes.ok && antes.ciclo.estado).toBe('contestada')
+    const depois = transicionar(publicada, 'contestar', inquilino, minutos(PRAZO, 1))
+    expect(depois.ok === false && depois.status).toBe(409)
+  })
+
+  it('só o inquilino aceita ou contesta', () => {
+    const r = transicionar(publicada, 'aceitar', recepcao, AGORA)
+    expect(r.ok === false && r.status).toBe(403)
+  })
+
+  it('decurso só depois do prazo', () => {
+    const cedo = transicionar(publicada, 'decurso', sistema, minutos(PRAZO, -1))
+    expect(cedo.ok === false && cedo.status).toBe(409)
+    const tarde = transicionar(publicada, 'decurso', sistema, minutos(PRAZO, 1))
+    expect(tarde.ok && tarde.ciclo.estado).toBe('aprovada_por_decurso')
+  })
+
+  it('decurso sem prazo (e-mail não saiu) é 409', () => {
+    const semEmail = ciclo({ estado: 'publicada', publicadaEm: AGORA.toISOString() })
+    const r = transicionar(semEmail, 'decurso', sistema, minutos(PRAZO, 60 * 24 * 30))
+    expect(r.ok === false && r.status).toBe(409)
+  })
+
+  it('contestada pode ser substituída por quem gere', () => {
+    const contestada = { ...publicada, estado: 'contestada' as const }
+    const r = transicionar(contestada, 'substituir', recepcao, AGORA)
+    expect(r.ok && r.ciclo.estado).toBe('substituida')
+    const negado = transicionar(contestada, 'substituir', vistoriadorConfiavel, AGORA)
+    expect(negado.ok === false && negado.status).toBe(403)
+  })
+
+  it('estados finais não aceitam mais nada', () => {
+    for (const estado of ['aceita', 'aprovada_por_decurso', 'substituida'] as const) {
+      const r = transicionar(ciclo({ estado, prazoAte: PRAZO }), 'contestar', inquilino, AGORA)
+      expect(r.ok === false && r.status).toBe(409)
+    }
+  })
+})
+
+describe('estadoEfetivo', () => {
+  it('publicada sem prazo (e-mail não saiu) nunca vira decurso', () => {
+    const c = ciclo({ estado: 'publicada', publicadaEm: AGORA.toISOString() })
+    expect(estadoEfetivo(c, new Date('2027-06-01T00:00:00.000Z'))).toBe('publicada')
+  })
+
+  it('publicada com prazo vencido é aprovada_por_decurso; antes do prazo continua publicada', () => {
+    const c = ciclo({ estado: 'publicada', prazoAte: PRAZO })
+    expect(estadoEfetivo(c, minutos(PRAZO, 1))).toBe('aprovada_por_decurso')
+    expect(estadoEfetivo(c, minutos(PRAZO, -1))).toBe('publicada')
+  })
+
+  it('aceita continua aceita mesmo com o prazo vencido', () => {
+    expect(estadoEfetivo(ciclo({ estado: 'aceita', prazoAte: PRAZO }), minutos(PRAZO, 60))).toBe('aceita')
+  })
+})
+
+describe('podeGravarLaudo: um escritor por estado', () => {
+  it('rascunho e devolvida: só o vistoriador atribuído', () => {
+    for (const estado of ['rascunho', 'devolvida'] as const) {
+      expect(podeGravarLaudo(ciclo({ estado }), vistoriador)).toBe(true)
+      expect(podeGravarLaudo(ciclo({ estado }), outroVistoriador)).toBe(false)
+      expect(podeGravarLaudo(ciclo({ estado }), recepcao)).toBe(false)
+    }
+  })
+
+  it('reatribuída: o vistoriador antigo perde o direito', () => {
+    expect(podeGravarLaudo(ciclo({ vistoriadorId: 'm-outro' }), vistoriador)).toBe(false)
+  })
+
+  it('em_revisao: só quem gere', () => {
+    expect(podeGravarLaudo(ciclo({ estado: 'em_revisao' }), recepcao)).toBe(true)
+    expect(podeGravarLaudo(ciclo({ estado: 'em_revisao' }), vistoriador)).toBe(false)
+  })
+
+  it('publicada e depois: ninguém', () => {
+    for (const estado of ['publicada', 'aceita', 'contestada', 'aprovada_por_decurso', 'substituida'] as const) {
+      for (const ator of [vistoriador, recepcao, inquilino]) expect(podeGravarLaudo(ciclo({ estado }), ator)).toBe(false)
+    }
+  })
+})

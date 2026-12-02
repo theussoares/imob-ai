@@ -1,0 +1,166 @@
+/**
+ * Ciclo da vistoria: quem pode levar de um estado a outro, quem escreve o laudo em cada estado e o
+ * prazo de ciência do inquilino.
+ *
+ * Domínio puro: o servidor chama `transicionar` antes de gravar e devolve o `status` dela. Assim a
+ * regra mora num lugar só, e o teste de Node cobre o que o endpoint vai recusar.
+ */
+import type { EstadoVistoria } from './types'
+
+/** Dias corridos para o inquilino aceitar ou contestar. Fixado com a Olmi; o contrato dela precisa prever. */
+export const PRAZO_CIENCIA_DIAS = 5
+
+const DIA_MS = 24 * 60 * 60 * 1000
+
+export interface CicloVistoria {
+  estado: EstadoVistoria
+  /** `gestao_members.id` do vistoriador atribuído; reatribuir troca e tira o direito do aparelho antigo. */
+  vistoriadorId: string | null
+  publicadaEm: string | null
+  /** Quando o provedor aceitou o e-mail de publicação. É daqui, e não do clique em publicar, que o prazo corre. */
+  emailEnviadoEm: string | null
+  prazoAte: string | null
+}
+
+export type AcaoVistoria =
+  | 'enviarRevisao'
+  | 'devolver'
+  | 'publicar'
+  | 'registrarEmail'
+  | 'aceitar'
+  | 'contestar'
+  | 'decurso'
+  | 'substituir'
+
+/**
+ * Quem age. `sistema` é o cron do decurso: ele não é membro nem inquilino, e fingir que é um dos dois
+ * deixaria o evento de auditoria com um autor que não fez nada.
+ */
+export type AtorVistoria =
+  | { tipo: 'membro'; id: string; podeGerir: boolean; podePublicarDireto: boolean }
+  | { tipo: 'inquilino'; portalUserId: string }
+  | { tipo: 'sistema' }
+
+export type ResultadoTransicao = { ok: true; ciclo: CicloVistoria } | { ok: false; erro: string; status: 403 | 409 }
+
+export const MSG_PRAZO_ENCERRADO = 'O prazo para responder terminou.'
+
+export function prazoDe(emailEnviadoEm: string): string {
+  return new Date(new Date(emailEnviadoEm).getTime() + PRAZO_CIENCIA_DIAS * DIA_MS).toISOString()
+}
+
+/** O instante exato do prazo ainda vale: vencido é estritamente depois. */
+const prazoVencido = (c: CicloVistoria, agora: Date) => c.prazoAte !== null && agora.getTime() > new Date(c.prazoAte).getTime()
+
+/**
+ * Estado que a tela mostra. O cron que materializa o decurso é diário; sem isto, o inquilino veria
+ * «aguardando sua resposta» por até um dia depois do prazo. Sem `prazoAte` (e-mail não saiu) nunca
+ * vence: o prazo não corre para quem não foi avisado.
+ */
+export function estadoEfetivo(c: CicloVistoria, agora: Date): EstadoVistoria {
+  return c.estado === 'publicada' && prazoVencido(c, agora) ? 'aprovada_por_decurso' : c.estado
+}
+
+const ehVistoriadorAtribuido = (c: CicloVistoria, a: AtorVistoria) => a.tipo === 'membro' && c.vistoriadorId !== null && a.id === c.vistoriadorId
+const gere = (a: AtorVistoria) => a.tipo === 'membro' && a.podeGerir
+
+/**
+ * Um escritor por estado: no campo, só o vistoriador atribuído; na revisão, só a imobiliária;
+ * publicada, ninguém. Evita mesclar o laudo do escritório com o do aparelho, que não tem protocolo.
+ */
+export function podeGravarLaudo(c: CicloVistoria, ator: AtorVistoria): boolean {
+  switch (c.estado) {
+    case 'rascunho':
+    case 'devolvida':
+      return ehVistoriadorAtribuido(c, ator)
+    case 'em_revisao':
+      return gere(ator)
+    default:
+      return false
+  }
+}
+
+interface Regra {
+  /** Mensagem do 403 quando o ator não pode; `null` = pode. */
+  negado: (c: CicloVistoria, ator: AtorVistoria) => string | null
+  /** Mensagem do 409 quando o momento não permite (prazo); `null` = permite. */
+  bloqueado?: (c: CicloVistoria, agora: Date) => string | null
+  efeito: (c: CicloVistoria, agora: Date) => CicloVistoria
+}
+
+const MSG_SO_VISTORIADOR = 'Só o vistoriador atribuído pode fazer isso nesta vistoria.'
+const MSG_SO_GESTAO = 'Você não tem permissão para revisar vistorias.'
+const MSG_SO_INQUILINO = 'Só o inquilino pode responder à vistoria.'
+
+const para = (estado: EstadoVistoria) => (c: CicloVistoria): CicloVistoria => ({ ...c, estado })
+
+const enviarRevisao: Regra = {
+  negado: (c, a) => (ehVistoriadorAtribuido(c, a) ? null : MSG_SO_VISTORIADOR),
+  efeito: para('em_revisao'),
+}
+
+const publicar = (c: CicloVistoria, agora: Date): CicloVistoria => ({
+  ...c,
+  estado: 'publicada',
+  publicadaEm: agora.toISOString(),
+  // O prazo só abre quando o e-mail sai (`registrarEmail`); publicar zera para não herdar prazo velho.
+  emailEnviadoEm: null,
+  prazoAte: null,
+})
+
+// Pular a revisão é o fluxo 1 da Olmi; quem escreve o rascunho é o vistoriador, então exigir também ser
+// o escritor impede outro vistoriador «confiável» de publicar o laudo alheio.
+const publicarDireto: Regra = {
+  negado: (c, a) => {
+    if (a.tipo !== 'membro' || !a.podePublicarDireto) return 'Você não tem permissão para publicar sem revisão.'
+    return ehVistoriadorAtribuido(c, a) || a.podeGerir ? null : MSG_SO_VISTORIADOR
+  },
+  efeito: publicar,
+}
+
+const respostaDoInquilino = (destino: EstadoVistoria): Regra => ({
+  negado: (_c, a) => (a.tipo === 'inquilino' ? null : MSG_SO_INQUILINO),
+  bloqueado: (c, agora) => (prazoVencido(c, agora) ? MSG_PRAZO_ENCERRADO : null),
+  efeito: para(destino),
+})
+
+const TRANSICOES: Record<EstadoVistoria, Partial<Record<AcaoVistoria, Regra>>> = {
+  rascunho: { enviarRevisao, publicar: publicarDireto },
+  devolvida: { enviarRevisao, publicar: publicarDireto },
+  em_revisao: {
+    devolver: { negado: (_c, a) => (gere(a) ? null : MSG_SO_GESTAO), efeito: para('devolvida') },
+    publicar: { negado: (_c, a) => (gere(a) ? null : MSG_SO_GESTAO), efeito: publicar },
+  },
+  publicada: {
+    registrarEmail: {
+      // Quem publicou dispara o e-mail: a imobiliária ou o vistoriador que publica direto.
+      negado: (_c, a) => (a.tipo === 'membro' && (a.podeGerir || a.podePublicarDireto) ? null : MSG_SO_GESTAO),
+      // Reenviar depois do prazo aberto esticaria o prazo do inquilino sem ninguém decidir isso.
+      bloqueado: (c) => (c.prazoAte !== null ? 'O e-mail desta vistoria já foi enviado e o prazo está correndo.' : null),
+      efeito: (c, agora) => ({ ...c, emailEnviadoEm: agora.toISOString(), prazoAte: prazoDe(agora.toISOString()) }),
+    },
+    aceitar: respostaDoInquilino('aceita'),
+    contestar: respostaDoInquilino('contestada'),
+    decurso: {
+      negado: (_c, a) => (a.tipo === 'inquilino' ? MSG_SO_GESTAO : null),
+      bloqueado: (c, agora) => (prazoVencido(c, agora) ? null : 'O prazo desta vistoria ainda não terminou.'),
+      efeito: para('aprovada_por_decurso'),
+    },
+  },
+  contestada: {
+    substituir: { negado: (_c, a) => (gere(a) ? null : MSG_SO_GESTAO), efeito: para('substituida') },
+  },
+  aceita: {},
+  aprovada_por_decurso: {},
+  substituida: {},
+}
+
+export function transicionar(c: CicloVistoria, acao: AcaoVistoria, ator: AtorVistoria, agora: Date): ResultadoTransicao {
+  const regra = TRANSICOES[c.estado][acao]
+  if (!regra) return { ok: false, erro: 'Esta ação não vale para a vistoria no estado atual.', status: 409 }
+  const negado = regra.negado(c, ator)
+  if (negado) return { ok: false, erro: negado, status: 403 }
+  const bloqueado = regra.bloqueado?.(c, agora)
+  if (bloqueado) return { ok: false, erro: bloqueado, status: 409 }
+  return { ok: true, ciclo: regra.efeito(c, agora) }
+}
