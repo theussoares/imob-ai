@@ -26,6 +26,7 @@ export interface ConsultaGravada {
  */
 export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
   const tabelas: Record<string, Row[]> = Object.fromEntries(Object.entries(inicial).map(([k, v]) => [k, v.map((r) => ({ ...r }))]))
+  const TABELAS_COM_CRIADO_EM = ['gestao_vistoria_eventos', 'gestao_vistoria_ocorrencias']
   const consultas: ConsultaGravada[] = []
   let relogio = Date.parse('2026-11-17T12:00:00Z')
 
@@ -102,7 +103,10 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         data = conflito!.ignorar ? [] : [existente]
       } else if (op === 'insert' || op === 'upsert') {
         const agora = new Date((relogio += 1000)).toISOString()
-        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...novo }
+        // `criado_em` só onde a 0066 tem esse default: nas outras tabelas a coluna não existe, e testes conferem o
+        // conjunto exato de colunas gravadas (ex.: `gestao_eventos` em portal-acoes.test.ts).
+        const criadoEm = TABELAS_COM_CRIADO_EM.includes(table) ? { criado_em: agora } : {}
+        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...criadoEm, ...novo }
         tabelas[table]!.push(linha)
         data = [linha]
       } else {

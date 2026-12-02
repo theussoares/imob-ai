@@ -32,13 +32,13 @@ import { errMessage, logError } from '~~/server/utils/log'
 export const BUCKET_GESTAO_VISTORIAS = 'gestao-vistorias'
 
 /** Espelho de `allowed_mime_types` do bucket na 0066: um mime fora daqui o Storage recusaria no upload. */
-const MIMES = {
+export const MIMES = {
   'image/jpeg': { tipo: 'foto', ext: 'jpg' },
   'image/webp': { tipo: 'foto', ext: 'webp' },
   'video/mp4': { tipo: 'video', ext: 'mp4' },
   'video/quicktime': { tipo: 'video', ext: 'mov' },
 } as const
-type MimeDeMidia = keyof typeof MIMES
+export type MimeDeMidia = keyof typeof MIMES
 
 /** O `file_size_limit` do bucket. Conferido aqui também para o 422 sair antes de gastar a URL. */
 export const TAMANHO_MAX_MIDIA = 50 * 1024 * 1024
@@ -49,7 +49,8 @@ export const TAMANHO_MAX_MIDIA = 50 * 1024 * 1024
  */
 const FUTURO_TOLERADO_MS = 5 * 60_000
 
-const URL_LEITURA_SEGUNDOS = 60
+/** Também a da Área do Cliente (`portal-vistorias.ts`): o mesmo bucket, a mesma regra de link curto. */
+export const URL_LEITURA_SEGUNDOS = 60
 
 const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
 
@@ -144,7 +145,7 @@ const pedidoSchema = z
 
 export type InicioDeMidia = { jaConfirmada: true } | { jaConfirmada: false; uploadUrl: string; token: string }
 
-function capturaPlausivel(iso: string | null | undefined): string | null {
+export function capturaPlausivel(iso: string | null | undefined): string | null {
   if (!iso) return null
   return Date.parse(iso) > Date.now() + FUTURO_TOLERADO_MS ? null : iso
 }
@@ -233,6 +234,23 @@ function familiaReal(b: Uint8Array): 'image/jpeg' | 'image/webp' | 'video' | nul
 const casa = (declarado: string, real: ReturnType<typeof familiaReal>) =>
   real !== null && (real === 'video' ? declarado.startsWith('video/') : declarado === real)
 
+/**
+ * Abre o objeto reservado, confere a família pelos bytes e devolve o hash. Formato que não bate sai do bucket:
+ * sem linha confirmada apontando para ele, o objeto não seria alcançado por ninguém. Compartilhado com a
+ * contestação da Área do Cliente: duas cópias desta conferência divergiriam no primeiro formato novo.
+ */
+export async function conferirObjeto(db: CtxVistorias['db'], m: Pick<MidiaVistoria, 'storagePath' | 'mime'>): Promise<{ sha256: string; tamanho: number }> {
+  const bucket = db.storage.from(BUCKET_GESTAO_VISTORIAS)
+  const { data: blob, error } = await bucket.download(m.storagePath)
+  if (error || !blob) throw recusa('O arquivo não chegou ao servidor. Envie de novo.')
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  if (!bytes.length || bytes.length > TAMANHO_MAX_MIDIA || !casa(m.mime, familiaReal(bytes))) {
+    await bucket.remove([m.storagePath])
+    throw createError({ statusCode: 422, statusMessage: 'O arquivo enviado não é a foto ou o vídeo declarado.', data: { motivo: 'formato' } })
+  }
+  return { sha256: createHash('sha256').update(bytes).digest('hex'), tamanho: bytes.length }
+}
+
 export async function confirmarMidia(ctx: CtxVistorias, vistoriaId: string, midiaId: string): Promise<MidiaDaVistoria> {
   const t = ctx.membro.tenantId
   const { v, locacao } = await direitoDeEnvio(ctx, vistoriaId)
@@ -244,17 +262,8 @@ export async function confirmarMidia(ctx: CtxVistorias, vistoriaId: string, midi
   // decide de qual tenant é o objeto que vamos abrir e, se recusado, apagar.
   if (!m.storagePath.startsWith(`${t}/${vistoriaId}/`)) throw naoEncontrada()
 
-  const bucket = ctx.db.storage.from(BUCKET_GESTAO_VISTORIAS)
-  const { data: blob, error } = await bucket.download(m.storagePath)
-  if (error || !blob) throw recusa('O arquivo não chegou ao servidor. Envie de novo.')
-  const bytes = new Uint8Array(await blob.arrayBuffer())
-  if (!bytes.length || bytes.length > TAMANHO_MAX_MIDIA || !casa(m.mime, familiaReal(bytes))) {
-    // Sem linha confirmada apontando para ele, o objeto não seria alcançado por ninguém: sai do bucket.
-    await bucket.remove([m.storagePath])
-    throw createError({ statusCode: 422, statusMessage: 'O arquivo enviado não é a foto ou o vídeo declarado.', data: { motivo: 'formato' } })
-  }
-  const sha256 = createHash('sha256').update(bytes).digest('hex')
-  const confirmada = await confirmarNoBanco(ctx.db, t, midiaId, sha256, bytes.length)
+  const { sha256, tamanho } = await conferirObjeto(ctx.db, m)
+  const confirmada = await confirmarNoBanco(ctx.db, t, midiaId, sha256, tamanho)
   if (confirmada) return paraTela(confirmada)
   // Outra confirmação do mesmo id ganhou a corrida: vale a dela, com o hash dela.
   const relida = await buscarMidia(ctx.db, t, midiaId)
@@ -273,7 +282,7 @@ async function vistoriasLegiveis(ctx: CtxVistorias, vistoriaId: string): Promise
 /**
  * Quem não gere vê só a mídia do laudo (item e adendo, o que `laudoVigente` mostra). A da contestação é a
  * resposta do inquilino, que `paraSessao` esconde do vistoriador (às vezes terceiro contratado); sem este
- * recorte, a URL da foto seria a porta dos fundos. Nada grava contestação ainda; a Fase 4 grava.
+ * recorte, a URL da foto seria a porta dos fundos. Quem grava contestação é o inquilino, por `portal-vistorias.ts`.
  */
 const ALVOS_DO_LAUDO: MidiaVistoria['alvoTipo'][] = ['item', 'adendo']
 const visivel = (ctx: CtxVistorias, m: MidiaVistoria) => gereVistorias(ctx) || ALVOS_DO_LAUDO.includes(m.alvoTipo)

@@ -185,6 +185,18 @@ describe('avisarImobiliaria', () => {
     expect(enviados[0]!.corpo.html).toContain(`https://imob.exemplo.test/gestao/locacao/${LOC}`)
   })
 
+  // O endereço do imóvel é digitado no painel e vai para o ASSUNTO: uma quebra de linha ali vira cabeçalho novo
+  // no provedor que monta o MIME à mão (o clássico `Bcc:` injetado), e no texto vira uma linha que parece do sistema.
+  test('endereço com quebra de linha ou caractere de controle: assunto e texto numa linha só', async () => {
+    const enviados: { para: string; corpo: CorpoEmail }[] = []
+    const imovel = 'Rua Exemplo, 1\r\nBcc: alguem@exemplo.test\u0007\u0000'
+    await avisarImobiliaria(tenant, { tipo: 'contestacao', locacaoId: LOC, imovel }, deps(enviados))
+    const { assunto, texto, html } = enviados[0]!.corpo
+    expect(assunto).toBe('Vistoria contestada: Rua Exemplo, 1 Bcc: alguem@exemplo.test')
+    expect(texto.split('\n')[0]).toBe('O inquilino contestou a vistoria do imóvel Rua Exemplo, 1 Bcc: alguem@exemplo.test.')
+    expect(`${assunto}${texto}${html}`).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f]/)
+  })
+
   test('sem e-mail cadastrado, ou provedor fora: não lança', async () => {
     const enviados: { para: string; corpo: CorpoEmail }[] = []
     await avisarImobiliaria({ ...(tenant as object), email: null } as never, { tipo: 'ocorrencia', locacaoId: LOC, imovel: 'x' }, deps(enviados))

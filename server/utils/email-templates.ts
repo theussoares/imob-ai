@@ -27,6 +27,12 @@ export function esc(v: string): string {
     .replace(/'/g, '&#39;')
 }
 
+/** Quebras viram espaço, os demais caracteres de controle somem, e espaços repetidos viram um. */
+export function umaLinha(v: string): string {
+  // eslint-disable-next-line no-control-regex
+  return v.replace(/[\r\n\t]+/g, ' ').replace(/[\u0000-\u001f\u007f]/g, '').replace(/ {2,}/g, ' ').trim()
+}
+
 export interface CorpoEmail {
   assunto: string
   html: string
@@ -697,12 +703,16 @@ export interface DadosAvisoVistoriaImobiliaria {
  * o texto do relato: o e-mail da imobiliária costuma ser uma caixa de vários; o detalhe fica no /gestao.
  */
 export function emailAvisoVistoriaImobiliaria(d: DadosAvisoVistoriaImobiliaria): CorpoEmail {
+  // O endereço é texto livre do painel e vai ao ASSUNTO: `esc` cuida do HTML, mas uma quebra de linha no
+  // assunto vira cabeçalho novo em provedor que monta o MIME à mão (`Bcc:` injetado). Uma linha só, sem
+  // caractere de controle, em todas as saídas — tirar só do assunto deixaria a linha falsa no texto.
+  const imovel = umaLinha(d.imovel)
   const frase = d.tipo === 'contestacao' ? 'O inquilino contestou a vistoria do imóvel' : 'O inquilino relatou um problema no imóvel'
   const html = moldura(
-    [`<p style="margin:0 0 14px">${frase} <b>${esc(d.imovel)}</b>.</p>`, botao(d.link, 'Abrir a locação')].join(''),
+    [`<p style="margin:0 0 14px">${frase} <b>${esc(imovel)}</b>.</p>`, botao(d.link, 'Abrir a locação')].join(''),
     'Aviso automático da Área do Cliente.',
   )
-  const texto = [`${frase} ${d.imovel}.`, '', d.link].join('\n')
-  const assunto = d.tipo === 'contestacao' ? `Vistoria contestada: ${d.imovel}` : `Problema relatado: ${d.imovel}`
+  const texto = [`${frase} ${imovel}.`, '', d.link].join('\n')
+  const assunto = d.tipo === 'contestacao' ? `Vistoria contestada: ${imovel}` : `Problema relatado: ${imovel}`
   return { assunto, html, texto }
 }

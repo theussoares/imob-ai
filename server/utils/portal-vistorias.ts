@@ -1,0 +1,389 @@
+import { z } from 'zod'
+import type { MidiaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
+import { transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
+import { laudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
+import { ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
+import type { VinculoPortal } from '~~/server/mappers/gestao-portal-vinculo'
+import {
+  midiaParaPortal,
+  midiasAnexadas,
+  midiaVisivelNoPortal,
+  resumoVistoriaParaPortal,
+  vistoriaParaPortal,
+} from '~~/server/mappers/portal-vistoria.mapper'
+import {
+  buscarMidia,
+  buscarVistoria,
+  confirmarMidia as confirmarNoBanco,
+  gravarVistoria,
+  listarEventos,
+  listarMidias,
+  listarVistorias,
+  registrarEvento,
+  upsertMidiaPendente,
+} from '~~/server/repositories/gestao-vistoria.repository'
+import { vistoriasAtiva } from '~~/server/utils/entitlement'
+import {
+  BUCKET_GESTAO_VISTORIAS,
+  capturaPlausivel,
+  conferirObjeto,
+  MIMES,
+  TAMANHO_MAX_MIDIA,
+  URL_LEITURA_SEGUNDOS,
+  type InicioDeMidia,
+  type MimeDeMidia,
+} from '~~/server/utils/gestao-vistoria-midias'
+import { errMessage, logError } from '~~/server/utils/log'
+import { exigirVinculo, MSG_LOCACAO_NAO_ENCONTRADA, type CtxPortal } from '~~/server/utils/portal-gestao'
+import { avisarImobiliaria } from '~~/server/utils/vistoria-avisos'
+import {
+  MAX_FOTOS_POR_ITEM,
+  MAX_RESERVAS_POR_ITEM,
+  MAX_RESERVAS_POR_VISTORIA,
+  type MidiaVistoriaPortal,
+  type PapelVistoriaPortal,
+  type ResumoVistoriaPortal,
+  type VistoriaPortal,
+} from '~~/shared/models/portal-vistoria'
+
+/**
+ * Vistorias na Área do Cliente (spec 2026-12-02, Fase 4): o inquilino lê o laudo, aceita ou contesta por item;
+ * o proprietário só lê o laudo e a situação; o fiador não vê nada.
+ *
+ * Como em `portal-gestao.ts`, o client é a service_role e a autorização inteira é este arquivo: o tenant sai de
+ * `requirePortalUser`, o cliente do token, e a vistoria só é lida depois de `exigirVinculo` achar o vínculo
+ * (tenant, cliente, locação, papel) — e só é devolvida se for DAQUELA locação. Aceitar e contestar pedem o
+ * vínculo `inquilino` por conta própria, ignorando o `?papel=`: o proprietário nem chega a ler a vistoria.
+ *
+ * Todo «não pode» é o mesmo 404 de locação inexistente, inclusive a flag desligada: um 403 diria que a
+ * vistoria (ou o módulo) existe.
+ */
+
+const naoEncontrada = () => createError({ statusCode: 404, statusMessage: MSG_LOCACAO_NAO_ENCONTRADA })
+const recusa = (statusMessage: string, statusCode = 422) => createError({ statusCode, statusMessage })
+
+/**
+ * Estados que o cliente enxerga. Rascunho, revisão e devolvida são trabalho da imobiliária: mostrar daria ao
+ * inquilino o laudo que ainda vai mudar, e a resposta dele seria sobre um texto que não é o publicado.
+ */
+const VISIVEIS = new Set<VistoriaModulo['estado']>(['publicada', 'aceita', 'contestada', 'aprovada_por_decurso', 'substituida'])
+
+/**
+ * A flag `vistorias`, conferida DEPOIS do vínculo: `portal-payload-guardrail.test.ts` exige que toda entrada do
+ * portal confira o vínculo antes da primeira ida ao banco, e a leitura de `tenant_features` conta como uma. A
+ * ordem inversa pouparia uma consulta a quem tem a flag desligada, ao custo de uma exceção naquela regra.
+ */
+async function exigirModulo(ctx: CtxPortal): Promise<void> {
+  if (!(await vistoriasAtiva(ctx.tenant.id))) throw naoEncontrada()
+}
+
+type Achado = { vinculo: VinculoPortal; item: LocacaoVersionada }
+type Carregada = Achado & { v: VistoriaModulo; versao: number; papel: PapelVistoriaPortal }
+
+/**
+ * Com o vínculo já conferido pelo chamador: a flag, o fiador (que para antes de ler a vistoria), e a vistoria
+ * só se for DESTA locação e já publicada. Cada exportado chama `exigirVinculo` com as próprias mãos, e não por
+ * um embrulho, para o teste de ordem do guardrail enxergar a conferência no corpo de cada entrada.
+ */
+async function vistoriaDoVinculo(ctx: CtxPortal, { vinculo, item }: Achado, vistoriaId: string): Promise<Carregada> {
+  await exigirModulo(ctx)
+  if (vinculo.papel === 'fiador') throw naoEncontrada()
+  const achada = await buscarVistoria(ctx.db, ctx.tenant.id, vistoriaId)
+  if (!achada) throw naoEncontrada()
+  const v = achada.vistoria
+  if (v.locacaoId !== vinculo.locacaoId || !VISIVEIS.has(v.estado) || !v.publicadaEm) throw naoEncontrada()
+  return { v, versao: achada.versao, vinculo, item, papel: vinculo.papel }
+}
+
+const atorInquilino = (ctx: CtxPortal): AtorVistoria => ({ tipo: 'inquilino', portalUserId: ctx.portalUserId })
+const atorEvento = (ctx: CtxPortal) => ({ tipo: 'portal_user' as const, id: ctx.portalUserId, nome: ctx.nome })
+const pode = (ctx: CtxPortal, v: VistoriaModulo, acao: AcaoVistoria, agora: Date) => transicionar(v, acao, atorInquilino(ctx), agora).ok
+
+/** A vistoria e, na saída, a entrada da comparação: as fotos dela aparecem ao lado. */
+const idsLegiveis = (v: VistoriaModulo) => (v.tipo === 'saida' && v.entradaId ? [v.id, v.entradaId] : [v.id])
+
+async function montar(ctx: CtxPortal, c: Carregada, agora: Date): Promise<VistoriaPortal> {
+  const t = ctx.tenant.id
+  const v = c.v
+  const entradaP = v.tipo === 'saida' && v.entradaId ? buscarVistoria(ctx.db, t, v.entradaId) : Promise.resolve(null)
+  const [eventos, listas, entrada] = await Promise.all([
+    listarEventos(ctx.db, t, v.id),
+    Promise.all(idsLegiveis(v).map((id) => listarMidias(ctx.db, t, id))),
+    entradaP,
+  ])
+  return vistoriaParaPortal(v, c.papel, {
+    endereco: c.item.locacao.imovel,
+    entrada: entrada ? laudoVigente(entrada.vistoria.laudo, entrada.vistoria.adendos) : undefined,
+    midias: listas.flat(),
+    eventos,
+    portalUserId: ctx.portalUserId,
+    podeResponder: c.papel === 'inquilino' && pode(ctx, v, 'aceitar', agora),
+    agora,
+  })
+}
+
+/**
+ * Evento de auditoria depois de a vistoria já ter mudado. Falha aqui vai ao log e não ao inquilino: devolver
+ * erro de um aceite que FOI gravado faria a tela pedir de novo, e o segundo pedido daria 409 «não vale no
+ * estado atual» para quem fez tudo certo. O custo é o desfecho sem data até alguém olhar o log. Não serve à
+ * contestação, em que o evento É o conteúdo (ver `contestarVistoria`).
+ */
+async function eventoDoInquilino(ctx: CtxPortal, v: VistoriaModulo, tipo: string, dados: Record<string, unknown> = {}): Promise<void> {
+  try {
+    await registrarEvento(ctx.db, ctx.tenant.id, { vistoriaId: v.id, locacaoId: v.locacaoId, tipo, ator: atorEvento(ctx), dados })
+  } catch (e) {
+    logError('portal.vistoria.evento', { tenantId: ctx.tenant.id, vistoriaId: v.id, tipo, motivo: errMessage(e) })
+  }
+}
+
+// ---- Leitura -----------------------------------------------------------------
+
+/** Fiador recebe lista vazia, e não 404: a locação é dele, só o módulo de vistorias é que não. */
+export async function listarVistoriasPortal(ctx: CtxPortal, locacaoId: string, papel: unknown): Promise<ResumoVistoriaPortal[]> {
+  const { vinculo } = await exigirVinculo(ctx, locacaoId, papel)
+  await exigirModulo(ctx)
+  if (vinculo.papel === 'fiador') return []
+  const agora = new Date()
+  return (await listarVistorias(ctx.db, ctx.tenant.id, { locacaoId: vinculo.locacaoId }))
+    .map((x) => x.vistoria)
+    .filter((v) => VISIVEIS.has(v.estado) && v.publicadaEm)
+    .sort((a, b) => (b.publicadaEm ?? '').localeCompare(a.publicadaEm ?? ''))
+    .map((v) => resumoVistoriaParaPortal(v, agora))
+}
+
+/**
+ * O detalhe. A primeira leitura de cada inquilino grava `aberta_pelo_inquilino`: é a prova de que o laudo foi
+ * visto, que a imobiliária usa se o decurso for questionado. Uma vez por cliente, para o histórico não virar um
+ * registro de cada F5; o proprietário abrindo não conta.
+ */
+export async function detalheVistoriaPortal(ctx: CtxPortal, locacaoId: string, papel: unknown, vistoriaId: string): Promise<VistoriaPortal> {
+  if (!ehUuid(vistoriaId)) throw naoEncontrada()
+  const achado = await exigirVinculo(ctx, locacaoId, papel)
+  const c = await vistoriaDoVinculo(ctx, achado, vistoriaId)
+  const agora = new Date()
+  if (c.papel === 'inquilino') {
+    const eventos = await listarEventos(ctx.db, ctx.tenant.id, c.v.id)
+    const jaAbriu = eventos.some((e) => e.tipo === 'aberta_pelo_inquilino' && e.ator.tipo === 'portal_user' && e.ator.id === ctx.portalUserId)
+    if (!jaAbriu) await eventoDoInquilino(ctx, c.v, 'aberta_pelo_inquilino')
+  }
+  return montar(ctx, c, agora)
+}
+
+// ---- Resposta do inquilino ---------------------------------------------------
+
+/** O ciclo decide (inquilino, publicada, dentro do prazo); a gravação só passa se ninguém gravou no meio. */
+async function aplicar(ctx: CtxPortal, c: Carregada, acao: 'aceitar' | 'contestar', agora: Date): Promise<VistoriaModulo> {
+  const r = transicionar(c.v, acao, atorInquilino(ctx), agora)
+  if (!r.ok) throw recusa(r.erro, r.status)
+  const nova: VistoriaModulo = { ...c.v, ...r.ciclo }
+  if ((await gravarVistoria(ctx.db, ctx.tenant.id, nova, c.versao)) === 'conflito') {
+    throw recusa('A vistoria mudou enquanto você respondia. Recarregue a página.', 409)
+  }
+  return nova
+}
+
+export async function aceitarVistoria(ctx: CtxPortal, locacaoId: string, vistoriaId: string): Promise<VistoriaPortal> {
+  if (!ehUuid(vistoriaId)) throw naoEncontrada()
+  const achado = await exigirVinculo(ctx, locacaoId, 'inquilino')
+  const c = await vistoriaDoVinculo(ctx, achado, vistoriaId)
+  const agora = new Date()
+  const nova = await aplicar(ctx, c, 'aceitar', agora)
+  await eventoDoInquilino(ctx, nova, 'aceita')
+  return montar(ctx, { ...c, v: nova }, agora)
+}
+
+
+const contestacaoSchema = z.object({
+  itens: z
+    .array(
+      z.object({
+        itemId: z.string().min(1).max(64),
+        texto: z.string().trim().min(1, 'Descreva o que você contesta em cada item.').max(2000, 'Texto acima de 2000 caracteres.'),
+        midiaIds: z.array(z.string().uuid()).max(MAX_FOTOS_POR_ITEM, `Até ${MAX_FOTOS_POR_ITEM} fotos por item.`).default([]),
+      }),
+    )
+    .min(1, 'Escolha ao menos um item para contestar.')
+    .max(200),
+})
+
+/**
+ * Contestação por item, de uma vez (a tela acumula os itens e envia junto). Cada foto anexada precisa ser do
+ * próprio inquilino, desta vistoria, de alvo `contestacao` e daquele item, e já confirmada pelo servidor: sem
+ * isso, o id de uma foto do laudo ou de outro cliente viraria «prova» do inquilino. Tudo é conferido ANTES de
+ * gravar o estado, para uma recusa não deixar a vistoria contestada sem itens.
+ *
+ * Os itens moram só no `dados` do evento `contestada`, gravado depois do estado (são duas tabelas, sem
+ * transação pelo PostgREST). Por isso, ao contrário do aceite, a falha desse evento NÃO é engolida: o inquilino
+ * recebe 503 e reenvia, e o reenvio de uma contestada sem evento grava só o evento. Engolir daria 200 com
+ * `contestacao: null` e o reenvio seria 409 (contestada não contesta de novo): o inquilino perderia a prova
+ * dentro do prazo e a imobiliária receberia um aviso sem nada para revisar. A RPC que gravasse os dois numa
+ * transação fecharia a janela de vez, ao custo de uma migration (e de o laudo passar a ser gravado por SQL);
+ * fica para quando o caso aparecer no log `portal.vistoria.contestacao_sem_itens`.
+ *
+ * O aviso à imobiliária leva locação e imóvel lidos do banco pelo vínculo, nunca do corpo: o texto vai no
+ * assunto do e-mail. E só sai com os itens gravados.
+ */
+export async function contestarVistoria(ctx: CtxPortal, locacaoId: string, vistoriaId: string, corpo: unknown): Promise<VistoriaPortal> {
+  if (!ehUuid(vistoriaId)) throw naoEncontrada()
+  const achado = await exigirVinculo(ctx, locacaoId, 'inquilino')
+  const c = await vistoriaDoVinculo(ctx, achado, vistoriaId)
+  const lido = contestacaoSchema.safeParse(corpo)
+  if (!lido.success) throw recusa(lido.error.issues[0]?.message ?? 'Dados inválidos.')
+  const itens = lido.data.itens
+  const agora = new Date()
+  // Reenvio da contestação cujo evento falhou. Vale para qualquer inquilino da locação (o estado não guarda quem
+  // contestou), e o horário do evento mostra à imobiliária que ele chegou depois do estado.
+  const reenvio = c.v.estado === 'contestada' && !(await listarEventos(ctx.db, ctx.tenant.id, c.v.id)).some((e) => e.tipo === 'contestada')
+  if (!reenvio) {
+    // O prazo antes da validação dos itens: depois do prazo, a resposta certa é «terminou», não «item inválido».
+    const r = transicionar(c.v, 'contestar', atorInquilino(ctx), agora)
+    if (!r.ok) throw recusa(r.erro, r.status)
+  }
+
+  if (new Set(itens.map((i) => i.itemId)).size !== itens.length) throw recusa('Cada item aparece uma vez só na contestação.')
+  const doLaudo = new Set(laudoVigente(c.v.laudo, c.v.adendos).ambientes.flatMap((a) => a.itens.map((i) => i.id)))
+  if (itens.some((i) => !doLaudo.has(i.itemId))) throw recusa('Um dos itens não está no laudo.')
+  for (const i of itens) {
+    const midias = await Promise.all(i.midiaIds.map((id) => buscarMidia(ctx.db, ctx.tenant.id, id)))
+    if (!midias.every((m) => m && provaDoInquilino(ctx, m, c.v.id) && m.confirmada && m.alvoId === i.itemId)) {
+      throw recusa('Uma das fotos não pertence a esta contestação. Envie de novo.')
+    }
+  }
+
+  const nova = reenvio ? c.v : await aplicar(ctx, c, 'contestar', agora)
+  try {
+    await registrarEvento(ctx.db, ctx.tenant.id, { vistoriaId: nova.id, locacaoId: nova.locacaoId, tipo: 'contestada', ator: atorEvento(ctx), dados: { itens } })
+  } catch (e) {
+    logError('portal.vistoria.contestacao_sem_itens', { tenantId: ctx.tenant.id, vistoriaId: nova.id, motivo: errMessage(e) })
+    throw recusa('A contestação não foi registrada por completo. Envie de novo.', 503)
+  }
+  await avisarImobiliaria(ctx.tenant, { tipo: 'contestacao', locacaoId: c.item.locacao.id, imovel: c.item.locacao.imovel })
+  return montar(ctx, { ...c, v: nova }, agora)
+}
+
+// ---- Fotos da contestação ----------------------------------------------------
+
+/** Mídia de contestação deste inquilino nesta vistoria. Item, adendo e ocorrência não entram por aqui. */
+const provaDoInquilino = (ctx: CtxPortal, m: MidiaVistoria, vistoriaId: string) =>
+  m.vistoriaId === vistoriaId && m.alvoTipo === 'contestacao' && m.enviadoPor.tipo === 'portal_user' && m.enviadoPor.id === ctx.portalUserId
+
+const pedidoSchema = z
+  .object({
+    id: z.string().uuid('Identificador da mídia inválido.'),
+    // Só contestação: o laudo (item, adendo) é da imobiliária, e o problema relatado (ocorrência) é da locação.
+    alvoTipo: z.literal('contestacao', { message: 'Tipo de alvo não aceito.' }),
+    alvoId: z.string().min(1).max(64),
+    tipo: z.enum(['foto', 'video']),
+    mime: z.enum(Object.keys(MIMES) as [MimeDeMidia, ...MimeDeMidia[]], { message: 'Formato não aceito. Use JPG, WEBP, MP4 ou MOV.' }),
+    tamanho: z.number().int().positive().max(TAMANHO_MAX_MIDIA, 'Arquivo acima de 50 MB.'),
+    capturadaEm: z.string().datetime({ offset: true }).nullish(),
+  })
+  .refine((p) => MIMES[p.mime].tipo === p.tipo, { message: 'O formato não corresponde ao tipo da mídia.' })
+
+/**
+ * O mesmo id só vale para o mesmo envio (como no gestão): reaproveitar o id de outro remetente ou alvo é 409, e
+ * a linha que existe fica intacta.
+ */
+function exigirMesmoEnvio(ctx: CtxPortal, m: MidiaVistoria, vistoriaId: string, p: z.infer<typeof pedidoSchema>): void {
+  if (provaDoInquilino(ctx, m, vistoriaId) && m.alvoId === p.alvoId && m.tipo === p.tipo && m.mime === p.mime) return
+  throw recusa('Este identificador de mídia já foi usado em outro envio.', 409)
+}
+
+/**
+ * Reserva e URL de upload da foto da contestação. Só enquanto contestar valeria (publicada, dentro do prazo):
+ * depois disso a foto não teria contestação onde entrar e ficaria no bucket sem dono.
+ */
+export async function iniciarMidiaPortal(ctx: CtxPortal, locacaoId: string, vistoriaId: string, corpo: unknown): Promise<InicioDeMidia> {
+  if (!ehUuid(vistoriaId)) throw naoEncontrada()
+  const achado = await exigirVinculo(ctx, locacaoId, 'inquilino')
+  const c = await vistoriaDoVinculo(ctx, achado, vistoriaId)
+  const lido = pedidoSchema.safeParse(corpo)
+  if (!lido.success) throw recusa(lido.error.issues[0]?.message ?? 'Dados inválidos.')
+  const p = lido.data
+  const t = ctx.tenant.id
+  const r = transicionar(c.v, 'contestar', atorInquilino(ctx), new Date())
+  if (!r.ok) throw recusa(r.erro, r.status)
+  const doLaudo = laudoVigente(c.v.laudo, c.v.adendos).ambientes.some((a) => a.itens.some((i) => i.id === p.alvoId))
+  if (!doLaudo) throw recusa('Este item não está no laudo.')
+
+  const anterior = await buscarMidia(ctx.db, t, p.id)
+  if (anterior) {
+    exigirMesmoEnvio(ctx, anterior, c.v.id, p)
+    if (anterior.confirmada) return { jaConfirmada: true }
+  }
+  const caminho = `${t}/${c.v.id}/${p.id}.${MIMES[p.mime].ext}`
+  if (!anterior) {
+    const minhas = (await listarMidias(ctx.db, t, c.v.id)).filter((m) => provaDoInquilino(ctx, m, c.v.id))
+    if (minhas.filter((m) => m.alvoId === p.alvoId).length >= MAX_RESERVAS_POR_ITEM || minhas.length >= MAX_RESERVAS_POR_VISTORIA) {
+      throw recusa('Limite de fotos atingido nesta vistoria. Se precisar de mais, fale com a imobiliária.')
+    }
+    const reserva = await upsertMidiaPendente(ctx.db, t, {
+      id: p.id,
+      vistoriaId: c.v.id,
+      locacaoId: c.v.locacaoId,
+      alvoTipo: 'contestacao',
+      alvoId: p.alvoId,
+      tipo: p.tipo,
+      storagePath: caminho,
+      mime: p.mime,
+      tamanho: p.tamanho,
+      capturadaEm: capturaPlausivel(p.capturadaEm),
+      enviadoPor: { tipo: 'portal_user', id: ctx.portalUserId },
+    })
+    if (reserva === 'existente') {
+      const outra = await buscarMidia(ctx.db, t, p.id)
+      if (!outra) throw recusa('Não foi possível reservar a foto. Tente de novo.', 409)
+      exigirMesmoEnvio(ctx, outra, c.v.id, p)
+      if (outra.confirmada) return { jaConfirmada: true }
+    }
+  }
+  // Sem `upsert`, pelo mesmo motivo do gestão: com ele, a URL sobrescreveria o arquivo cujo hash é a prova.
+  const { data, error } = await ctx.db.storage.from(BUCKET_GESTAO_VISTORIAS).createSignedUploadUrl(caminho)
+  if (error || !data) {
+    logError('portal.vistoria.midia.upload_url', { tenantId: t, vistoriaId: c.v.id, midiaId: p.id, motivo: errMessage(error) })
+    throw recusa('Não foi possível preparar o envio. Tente de novo.', 502)
+  }
+  return { jaConfirmada: false, uploadUrl: data.signedUrl, token: data.token }
+}
+
+export async function confirmarMidiaPortal(ctx: CtxPortal, locacaoId: string, vistoriaId: string, midiaId: string): Promise<MidiaVistoriaPortal> {
+  if (!ehUuid(vistoriaId) || !ehUuid(midiaId)) throw naoEncontrada()
+  const achado = await exigirVinculo(ctx, locacaoId, 'inquilino')
+  const c = await vistoriaDoVinculo(ctx, achado, vistoriaId)
+  const t = ctx.tenant.id
+  const m = await buscarMidia(ctx.db, t, midiaId)
+  if (!m || !provaDoInquilino(ctx, m, c.v.id)) throw naoEncontrada()
+  if (m.confirmada) return midiaParaPortal(m)
+  const r = transicionar(c.v, 'contestar', atorInquilino(ctx), new Date())
+  if (!r.ok) throw recusa(r.erro, r.status)
+  // O caminho veio do banco; o prefixo é conferido porque decide de qual tenant é o objeto aberto (e apagado).
+  if (!m.storagePath.startsWith(`${t}/${c.v.id}/`)) throw naoEncontrada()
+  const { sha256, tamanho } = await conferirObjeto(ctx.db, m)
+  const confirmada = (await confirmarNoBanco(ctx.db, t, midiaId, sha256, tamanho)) ?? (await buscarMidia(ctx.db, t, midiaId))
+  if (!confirmada?.confirmada) throw recusa('Não foi possível confirmar a foto. Tente de novo.', 409)
+  return midiaParaPortal(confirmada)
+}
+
+/** URL de 60 s, com o mesmo recorte de `midiaVisivelNoPortal`: a lista e a URL não podem discordar. */
+export async function urlDaMidiaPortal(
+  ctx: CtxPortal,
+  locacaoId: string,
+  papel: unknown,
+  vistoriaId: string,
+  midiaId: string,
+): Promise<{ url: string; expiraEmSegundos: number }> {
+  if (!ehUuid(vistoriaId) || !ehUuid(midiaId)) throw naoEncontrada()
+  const achado = await exigirVinculo(ctx, locacaoId, papel)
+  const c = await vistoriaDoVinculo(ctx, achado, vistoriaId)
+  const m = await buscarMidia(ctx.db, ctx.tenant.id, midiaId)
+  if (!m || !m.vistoriaId || !idsLegiveis(c.v).includes(m.vistoriaId)) throw naoEncontrada()
+  // A contestação citada vem dos eventos DESTA vistoria (a da entrada não é contestável por aqui).
+  const anexadas = m.alvoTipo === 'contestacao' && c.papel === 'inquilino' ? midiasAnexadas(await listarEventos(ctx.db, ctx.tenant.id, c.v.id)) : new Set<string>()
+  if (!midiaVisivelNoPortal(m, c.papel, ctx.portalUserId, anexadas)) throw naoEncontrada()
+  const { data, error } = await ctx.db.storage.from(BUCKET_GESTAO_VISTORIAS).createSignedUrl(m.storagePath, URL_LEITURA_SEGUNDOS)
+  if (error || !data) {
+    logError('portal.vistoria.midia.url', { tenantId: ctx.tenant.id, vistoriaId: c.v.id, midiaId, motivo: errMessage(error) })
+    throw recusa('Não foi possível abrir a foto. Tente de novo.', 502)
+  }
+  return { url: data.signedUrl, expiraEmSegundos: URL_LEITURA_SEGUNDOS }
+}
