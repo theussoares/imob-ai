@@ -160,6 +160,24 @@ describe('etapas', () => {
   })
 })
 
+const VISTORIA = '11111111-1111-4111-8111-111111111111'
+
+describe('vistoria do módulo publicada', () => {
+  it('grava a referência da entrada na locação e deixa rastro no histórico', () => {
+    const e = ok(a.marcarVistoriaPublicada(novo(), GARANTIA, { tipo: 'entrada', vistoriaId: VISTORIA, publicadaEm: '2026-12-02T12:00:00.000Z' }, ator, Q))
+    expect(loc(e, GARANTIA).vistoriaEntradaPublicada).toEqual({ vistoriaId: VISTORIA, publicadaEm: '2026-12-02T12:00:00.000Z' })
+    expect(loc(e, GARANTIA).hist[0]).toMatchObject({ acao: 'Publicou a vistoria de entrada', quem: 'Teste' })
+  })
+  it('saída só depois do contrato, como o registro antigo', () => {
+    const r = a.marcarVistoriaPublicada(novo(), ABERTURA, { tipo: 'saida', vistoriaId: VISTORIA, publicadaEm: '2026-12-02T12:00:00.000Z' }, ator, Q)
+    expect(erro(r)).toBe('A vistoria de saída só vale depois do contrato.')
+  })
+  it('locação encerrada não recebe a marca', () => {
+    const r = a.marcarVistoriaPublicada(novo(), ENCERRADA, { tipo: 'entrada', vistoriaId: VISTORIA, publicadaEm: '2026-12-02T12:00:00.000Z' }, ator, Q)
+    expect(erro(r)).toBe('Esta locação está encerrada e só aceita consulta.')
+  })
+})
+
 describe('acompanhamento', () => {
   it('renova por 12 meses só locação ativa', () => {
     expect(loc(ok(a.renovarLocacao(novo(), ATIVA, ator, Q)), ATIVA).contrato!.fim).toBe('2028-01-01')
@@ -173,6 +191,15 @@ describe('acompanhamento', () => {
     e = ok(a.registrarRepasse(e, ATIVA, 'cb-2026-10', { valor: 2250, data: '2026-11-10', forma: 'PIX' }, ator, Q))
     e = ok(a.encerrarLocacao(e, ATIVA, ator, Q))
     expect(loc(e, ATIVA).status).toBe('Encerrada')
+  })
+  it('encerra com a vistoria de saída do módulo publicada, sem o registro antigo', () => {
+    let e = ok(a.marcarVistoriaPublicada(novo(), ATIVA, { tipo: 'saida', vistoriaId: VISTORIA, publicadaEm: '2027-08-10T12:00:00.000Z' }, ator, Q))
+    e = ok(a.registrarRepasse(e, ATIVA, 'cb-2026-10', { valor: 2250, data: '2026-11-10', forma: 'PIX' }, ator, Q))
+    expect(loc(ok(a.encerrarLocacao(e, ATIVA, ator, Q)), ATIVA).status).toBe('Encerrada')
+  })
+  it('encerrar sem nenhuma das duas vistorias de saída continua recusado', () => {
+    const e = ok(a.marcarVistoriaPublicada(novo(), ATIVA, { tipo: 'entrada', vistoriaId: VISTORIA, publicadaEm: '2026-01-02T12:00:00.000Z' }, ator, Q))
+    expect(erro(a.encerrarLocacao(e, ATIVA, ator))).toBe('Registre a vistoria de saída antes de encerrar.')
   })
   it('encerrada é só leitura', () => {
     expect(erro(a.salvarGarantia(novo(), ENCERRADA, { tipo: 'Outra', detalhe: '' }, ator))).toBe('Esta locação está encerrada e só aceita consulta.')

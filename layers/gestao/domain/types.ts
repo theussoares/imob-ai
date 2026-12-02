@@ -481,6 +481,12 @@ export interface Cobranca {
   comprovantesCliente?: ComprovanteCliente[]
 }
 
+export interface VistoriaPublicada {
+  vistoriaId: string
+  /** ISO com hora: o momento da publicação, que abre o ciclo de ciência do inquilino. */
+  publicadaEm: string
+}
+
 export interface Locacao {
   id: string
   tipo: 'locacao'
@@ -497,6 +503,13 @@ export interface Locacao {
   garantia?: GarantiaLocacao
   vistoriaEntrada?: Vistoria
   vistoriaSaida?: Vistoria
+  /**
+   * Vistoria do módulo (`gestao_vistorias`) publicada para esta locação. Só a referência: o laudo mora na
+   * tabela própria, e a locação guarda o bastante para a etapa 6 e o encerramento valerem sem ler outra tabela.
+   * Convive com `vistoriaEntrada`/`vistoriaSaida` (o registro antigo) enquanto houver locação feita por ele.
+   */
+  vistoriaEntradaPublicada?: VistoriaPublicada
+  vistoriaSaidaPublicada?: VistoriaPublicada
   contrato?: ContratoLocacao
   cobrancas: Cobranca[]
   hist: EventoHistorico[]

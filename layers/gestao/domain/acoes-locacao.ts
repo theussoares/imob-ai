@@ -5,7 +5,7 @@ import { locacaoFinal, statusPorEtapa, TOTAL_ETAPAS_LOCACAO } from './locacao-st
 import { MSG_FINANCEIRO_FORA_DA_AREA, visivelPorPadrao } from './documentos.ts'
 import { requisitoPorChave } from './requisitos.ts'
 import { aplicarPagamento, totalPago, validarPagamento, type DadosPagamento } from './cobranca.ts'
-import type { CategoriaDocumento, Cobranca, ContratoLocacao, Documento, GarantiaLocacao, Locacao, Pessoa, Vistoria } from './types'
+import type { CategoriaDocumento, Cobranca, ContratoLocacao, Documento, GarantiaLocacao, Locacao, Pessoa, TipoVistoria, Vistoria, VistoriaPublicada } from './types'
 
 /**
  * Transições da locação, puras como as da venda (`acoes.ts`): recebem o estado e
@@ -15,6 +15,7 @@ import type { CategoriaDocumento, Cobranca, ContratoLocacao, Documento, Garantia
 
 const MSG_FINAL = 'Esta locação está encerrada e só aceita consulta.'
 const MSG_NAO_ENCONTRADA = 'Locação não encontrada.'
+const MSG_SAIDA_SEM_CONTRATO = 'A vistoria de saída só vale depois do contrato.'
 const SO_DIGITOS = (t: string) => t.replace(/\D/g, '')
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 const COMPETENCIA = /^\d{4}-(0[1-9]|1[0-2])$/
@@ -200,13 +201,33 @@ export function salvarGarantia(estado: Estado, id: string, d: GarantiaLocacao, a
 
 export function salvarVistoria(estado: Estado, id: string, quando: 'entrada' | 'saida', d: Vistoria, ator: Ator, agoraTexto = agora()): Resultado {
   return alterar(estado, id, ator, agoraTexto, (l) => {
-    if (quando === 'saida' && !l.concluidas[6]) return { ok: false, erro: 'A vistoria de saída só vale depois do contrato.' }
+    if (quando === 'saida' && !l.concluidas[6]) return { ok: false, erro: MSG_SAIDA_SEM_CONTRATO }
     if (!ISO.test(d.data)) return { ok: false, erro: 'Informe a data da vistoria.' }
     if (!d.responsavel.trim()) return { ok: false, erro: 'Informe quem fez a vistoria.' }
     const v: Vistoria = { ...d, responsavel: d.responsavel.trim(), observacao: d.observacao.trim() }
     return quando === 'entrada'
       ? { ok: true, acao: 'Registrou a vistoria de entrada', locacao: { ...l, vistoriaEntrada: v } }
       : { ok: true, acao: 'Registrou a vistoria de saída', locacao: { ...l, vistoriaSaida: v } }
+  })
+}
+
+/**
+ * A vistoria do módulo foi publicada: a locação passa a apontar para ela. Quem chama é o servidor, depois de
+ * a vistoria estar gravada como publicada — nunca a tela, que não tem como provar a publicação. A regra da
+ * saída é a mesma do registro antigo: antes do contrato não há o que devolver.
+ */
+export function marcarVistoriaPublicada(
+  estado: Estado,
+  id: string,
+  d: { tipo: TipoVistoria } & VistoriaPublicada,
+  ator: Ator,
+  agoraTexto = agora(),
+): Resultado {
+  return alterar(estado, id, ator, agoraTexto, (l) => {
+    const ref: VistoriaPublicada = { vistoriaId: d.vistoriaId, publicadaEm: d.publicadaEm }
+    if (d.tipo === 'entrada') return { ok: true, acao: 'Publicou a vistoria de entrada', locacao: { ...l, vistoriaEntradaPublicada: ref } }
+    if (!l.concluidas[6]) return { ok: false, erro: MSG_SAIDA_SEM_CONTRATO }
+    return { ok: true, acao: 'Publicou a vistoria de saída', locacao: { ...l, vistoriaSaidaPublicada: ref } }
   })
 }
 
@@ -391,7 +412,7 @@ export function renovarLocacao(estado: Estado, id: string, ator: Ator, quando = 
 export function encerrarLocacao(estado: Estado, id: string, ator: Ator, quando = agora()): Resultado {
   return alterar(estado, id, ator, quando, (l) => {
     if (l.status !== 'Ativa') return { ok: false, erro: 'Só locação ativa pode ser encerrada.' }
-    if (!l.vistoriaSaida) return { ok: false, erro: 'Registre a vistoria de saída antes de encerrar.' }
+    if (!l.vistoriaSaida && !l.vistoriaSaidaPublicada) return { ok: false, erro: 'Registre a vistoria de saída antes de encerrar.' }
     if (l.cobrancas.some((c) => c.pago && c.repasse && !c.repasse.feito)) {
       return { ok: false, erro: 'Há repasse pendente ao proprietário.' }
     }

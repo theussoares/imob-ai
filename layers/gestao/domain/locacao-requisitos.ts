@@ -45,6 +45,9 @@ export function pendenciasEtapaLocacao(l: Locacao, docs: Documento[], etapa: num
       if (!l.garantia) out.push('Escolha o tipo de garantia e salve.')
       break
     case 6:
+      // A publicada do módulo basta: o laudo, as fotos e a ciência estão na tabela dela. O registro antigo
+      // segue valendo para quem já fez a vistoria por ele antes da flag `vistorias`.
+      if (l.vistoriaEntradaPublicada) return out
       if (!l.vistoriaEntrada) out.push('Registre a vistoria de entrada.')
       else if (!l.vistoriaEntrada.fotos.length) out.push('Anexe ao menos uma foto da vistoria.')
       return out

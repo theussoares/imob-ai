@@ -30,6 +30,12 @@ export const vistoriaSchema = z.object({
   observacao: texto(4000),
 })
 
+/** Referência à vistoria do módulo (`gestao_vistorias`); o laudo não mora no jsonb da locação. */
+const vistoriaPublicadaSchema = z.object({
+  vistoriaId: z.string().uuid(),
+  publicadaEm: z.string().datetime({ offset: true }),
+})
+
 export const contratoSchema = z.object({
   valor: z.number().finite(),
   diaVencimento: z.number().int().min(1).max(28),
@@ -133,6 +139,8 @@ export const locacaoSchema = z.object({
     .optional(),
   vistoriaEntrada: vistoriaSchema.optional(),
   vistoriaSaida: vistoriaSchema.optional(),
+  vistoriaEntradaPublicada: vistoriaPublicadaSchema.optional(),
+  vistoriaSaidaPublicada: vistoriaPublicadaSchema.optional(),
   contrato: contratoSchema.optional(),
   cobrancas: z.array(cobranca).max(600),
   hist: z.array(z.object({ acao: texto(300), quem: texto(200), quando: texto(40) })).max(2000),

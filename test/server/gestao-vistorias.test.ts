@@ -1,0 +1,558 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { abrirLocacao } from '~~/layers/gestao/domain/acoes-locacao'
+import { matrizPadrao } from '~~/layers/gestao/domain/permissions'
+import type { LaudoVistoria, Locacao, Perfil, VistoriaModulo } from '~~/layers/gestao/domain/types'
+import { laudoPadrao } from '~~/layers/gestao/domain/vistoria-modelo'
+import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
+import { toVistoriaRow } from '~~/server/mappers/gestao-vistoria'
+import { idDeRota } from '~~/server/utils/validate'
+import { memoriaSupabase } from '../helpers/memoria-supabase'
+
+/**
+ * Serviço de vistorias do gestão sobre o banco em memória (filtra de verdade por tenant e por vistoriador:
+ * um serviço que esquecesse o `where` passaria num fake roteirizado). As ameaças são as do perfil novo: o
+ * vistoriador pode ser terceiro contratado, então ver só as dele e nada das partes não é detalhe de tela.
+ *
+ * Os únicos dublês são a sessão (`requireGestaoMember` resolve JWT no Supabase Auth) e a flag
+ * (`vistoriasAtiva` lê `tenant_features` pela service_role real) — fronteiras externas.
+ */
+const fronteira = vi.hoisted(() => ({ ctx: null as unknown, flag: true }))
+
+vi.mock('~~/server/utils/gestao-auth', async (original) => ({
+  ...(await original<typeof import('~~/server/utils/gestao-auth')>()),
+  requireGestaoMember: async () => fronteira.ctx,
+}))
+vi.mock('~~/server/utils/entitlement', async (original) => ({
+  ...(await original<typeof import('~~/server/utils/entitlement')>()),
+  vistoriasAtiva: async () => fronteira.flag,
+}))
+
+import { agirNaVistoria, criarVistoria, gravarLaudo, listarParaSessao, listarVistoriadores, obterParaSessao } from '~~/server/utils/gestao-vistorias'
+
+const T = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const OUTRO_TENANT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const GESTOR = '10000000-0000-4000-8000-000000000001'
+const V1 = '20000000-0000-4000-8000-000000000001'
+const V2 = '20000000-0000-4000-8000-000000000002'
+const CORRETOR = '30000000-0000-4000-8000-000000000001'
+const V_OUTRO_TENANT = '40000000-0000-4000-8000-000000000001'
+const INQUILINO = '50000000-0000-4000-8000-000000000001'
+const COM_CONTRATO = 'L-2026-0001'
+const SEM_CONTRATO = 'L-2026-0002'
+
+let seq = 0
+const gerarId = () => `90000000-0000-4000-8000-${String(++seq).padStart(12, '0')}`
+
+function locacao(id: string, contrato: boolean): Locacao {
+  const r = abrirLocacao(
+    { processos: [], documentos: [], locacoes: [] },
+    { locador: 'Pessoa Locadora Ficticia', locatario: 'Pessoa Locataria Ficticia', imovelId: 'x', imovel: 'Rua Exemplo, 100 - Apto 12', corretorId: 'c' },
+    { nome: 'Teste' },
+    '17/11/2026 10:00',
+  )
+  if (!r.ok) throw new Error(r.erro)
+  const l = { ...r.estado.locacoes[0]!, id }
+  return contrato
+    ? {
+        ...l,
+        status: 'Ativa',
+        etapa: 8,
+        concluidas: [true, true, true, true, true, true, true, false],
+        contrato: { valor: 3200, diaVencimento: 10, inicio: '2026-01-01', fim: '2027-01-01', reajuste: 'IGP-M', taxaPct: 8 },
+      }
+    : { ...l, etapa: 6, concluidas: [true, true, true, true, true, false, false, false] }
+}
+
+const linhaLocacao = (l: Locacao, tenant = T) => ({ ...toLocacaoRow(l, tenant), versao: 1, updated_at: '2026-11-17T10:00:00Z' })
+
+function vistoria(o: Partial<VistoriaModulo> = {}): VistoriaModulo {
+  return {
+    id: gerarId(),
+    locacaoId: COM_CONTRATO,
+    tipo: 'entrada',
+    estado: 'rascunho',
+    vistoriadorId: V1,
+    publicadaEm: null,
+    emailEnviadoEm: null,
+    prazoAte: null,
+    origemId: null,
+    entradaId: null,
+    laudo: laudoPadrao(gerarId),
+    adendos: [],
+    criadaEm: '2026-12-01T10:00:00.000Z',
+    ...o,
+  }
+}
+const linhaVistoria = (v: VistoriaModulo, versao = 1, tenant = T) => ({ ...toVistoriaRow(v, tenant), versao, created_at: v.criadaEm, created_by: GESTOR })
+
+const membro = (id: string, perfil: Perfil, nome: string, tenant = T) => ({
+  tenant_id: tenant, id, user_id: `u-${id}`, email: `${perfil}@exemplo.test`, nome, perfil, broker_id: null,
+  invite_token_hash: null, invite_expires_at: null, convidado_por: 'x', created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z',
+})
+
+const clientePortal = (o: Record<string, unknown> = {}) => ({
+  tenant_id: T, id: INQUILINO, user_id: 'u-inq', name: 'Cliente Ficticio', email: 'cliente@exemplo.test', doc: null, phone: null,
+  active: true, access_confirmed_at: '2026-11-01T00:00:00Z', first_login_at: '2026-11-02T00:00:00Z', last_recovery_at: null,
+  created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z', ...o,
+})
+const vinculoInquilino = (locacaoId = COM_CONTRATO) => ({
+  tenant_id: T, id: gerarId(), locacao_id: locacaoId, papel: 'inquilino', pessoa_ref: 'locatario', portal_user_id: INQUILINO, criado_por: 'x', created_at: '2026-11-01T00:00:00Z',
+})
+
+let m: ReturnType<typeof memoriaSupabase>
+
+function semear(extra: Record<string, Record<string, unknown>[]> = {}) {
+  m = memoriaSupabase({
+    gestao_members: [
+      membro(GESTOR, 'dono', 'Gestora Teste'),
+      membro(V1, 'vistoriador', 'Vistoriador Um'),
+      membro(V2, 'vistoriador', 'Vistoriador Dois'),
+      membro(CORRETOR, 'corretor', 'Corretor Teste'),
+      membro(V_OUTRO_TENANT, 'vistoriador', 'De Outra Imobiliaria', OUTRO_TENANT),
+    ],
+    gestao_locacoes: [linhaLocacao(locacao(COM_CONTRATO, true)), linhaLocacao(locacao(SEM_CONTRATO, false)), linhaLocacao(locacao('L-2026-0009', true), OUTRO_TENANT)],
+    ...extra,
+  })
+}
+
+function ctx(id: string, perfil: Perfil, db = m.db) {
+  return {
+    membro: { id, userId: `u-${id}`, tenantId: T, nome: `Membro ${perfil}`, perfil, brokerId: null },
+    tenant: { id: T },
+    sessao: { perfil, nome: `Membro ${perfil}`, corretorId: null },
+    matriz: matrizPadrao(),
+    db,
+  } as never
+}
+const gestor = () => ctx(GESTOR, 'dono')
+const vist = (id = V1) => ctx(id, 'vistoriador')
+
+const falha = async (p: Promise<unknown>) => (await p.then(() => null, (e) => e)) as { statusCode?: number; statusMessage?: string; data?: unknown } | null
+const linhaDe = (id: string) => m.tabelas.gestao_vistorias!.find((r) => r.id === id)!
+const eventos = (tipo?: string) => (m.tabelas.gestao_vistoria_eventos ?? []).filter((e) => !tipo || e.tipo === tipo)
+const auditoria = () => m.tabelas.gestao_eventos ?? []
+
+/** Chaves que nunca podem chegar ao vistoriador, em qualquer profundidade da resposta. */
+const PROIBIDAS = ['locatario', 'locador', 'contrato', 'cobrancas', 'garantia']
+function chavesProibidas(v: unknown, caminho = '$'): string[] {
+  if (Array.isArray(v)) return v.flatMap((x, i) => chavesProibidas(x, `${caminho}[${i}]`))
+  if (v && typeof v === 'object') {
+    return Object.entries(v).flatMap(([k, x]) => [...(PROIBIDAS.includes(k) ? [`${caminho}.${k}`] : []), ...chavesProibidas(x, `${caminho}.${k}`)])
+  }
+  return []
+}
+
+beforeEach(() => {
+  seq = 0
+  semear()
+})
+
+describe('criar', () => {
+  test('entrada nasce em rascunho com a lista padrão, atribuída, com evento e auditoria na locação', async () => {
+    const r = await criarVistoria(gestor(), { locacaoId: SEM_CONTRATO, tipo: 'entrada', vistoriadorId: V1 })
+    expect(r).toMatchObject({ tipo: 'entrada', estado: 'rascunho', locacaoId: SEM_CONTRATO, vistoriadorId: V1, versao: 1 })
+    expect(r.laudo.ambientes.length).toBeGreaterThan(0)
+    expect(linhaDe(r.id)).toMatchObject({ tenant_id: T, vistoriador_member_id: V1, created_by: GESTOR })
+    expect(eventos('criada')).toHaveLength(1)
+    expect(eventos('criada')[0]).toMatchObject({ tenant_id: T, vistoria_id: r.id, locacao_id: SEM_CONTRATO, ator_member_id: GESTOR })
+    expect(auditoria()).toEqual([expect.objectContaining({ tenant_id: T, alvo_tipo: 'locacao', alvo_id: SEM_CONTRATO, ator_user_id: `u-${GESTOR}` })])
+  })
+
+  test('o gestor pode atribuir a si mesmo', async () => {
+    expect((await criarVistoria(gestor(), { locacaoId: SEM_CONTRATO, tipo: 'entrada', vistoriadorId: GESTOR })).vistoriadorId).toBe(GESTOR)
+  })
+
+  test('vistoriador não cria: 403 antes de tocar no banco', async () => {
+    expect((await falha(criarVistoria(vist(), { locacaoId: SEM_CONTRATO, tipo: 'entrada', vistoriadorId: V1 })))?.statusCode).toBe(403)
+    expect(m.consultas).toHaveLength(0)
+  })
+
+  test('saída só com contrato, como o registro antigo', async () => {
+    const e = await falha(criarVistoria(gestor(), { locacaoId: SEM_CONTRATO, tipo: 'saida', vistoriadorId: V1 }))
+    expect(e).toMatchObject({ statusCode: 422, statusMessage: 'A vistoria de saída só vale depois do contrato.' })
+    expect(m.tabelas.gestao_vistorias ?? []).toHaveLength(0)
+  })
+
+  test('saída nasce da entrada publicada: mesmos itens, estado em branco, referência à entrada', async () => {
+    const entrada = vistoria({ estado: 'aceita', publicadaEm: '2026-01-02T10:00:00.000Z' })
+    entrada.laudo.ambientes[0]!.itens[0]!.estado = 'bom'
+    semear({ gestao_vistorias: [linhaVistoria(entrada)] })
+    const r = await criarVistoria(gestor(), { locacaoId: COM_CONTRATO, tipo: 'saida', vistoriadorId: V1 })
+    expect(linhaDe(r.id).entrada_id).toBe(entrada.id)
+    const item = r.laudo.ambientes[0]!.itens[0]!
+    expect(item.refEntradaId).toBe(entrada.laudo.ambientes[0]!.itens[0]!.id)
+    expect(item.estado).toBeUndefined()
+  })
+
+  test('vistoriador inválido: corretor, de outra imobiliária ou inexistente → 422', async () => {
+    for (const id of [CORRETOR, V_OUTRO_TENANT, '60000000-0000-4000-8000-000000000001']) {
+      const e = await falha(criarVistoria(gestor(), { locacaoId: SEM_CONTRATO, tipo: 'entrada', vistoriadorId: id }))
+      expect(e, id).toMatchObject({ statusCode: 422, statusMessage: 'Escolha um vistoriador desta imobiliária.' })
+    }
+  })
+
+  test('locação de outra imobiliária é 404, igual a uma que não existe', async () => {
+    expect((await falha(criarVistoria(gestor(), { locacaoId: 'L-2026-0009', tipo: 'entrada', vistoriadorId: V1 })))?.statusCode).toBe(404)
+  })
+
+  test('corpo sem forma é 422', async () => {
+    expect((await falha(criarVistoria(gestor(), { locacaoId: SEM_CONTRATO, tipo: 'vistoria', vistoriadorId: V1 })))?.statusCode).toBe(422)
+  })
+})
+
+describe('o que o vistoriador vê', () => {
+  test('lista só as atribuídas a ele, sem nenhum dado das partes', async () => {
+    const minha = vistoria()
+    const alheia = vistoria({ vistoriadorId: V2 })
+    semear({ gestao_vistorias: [linhaVistoria(minha), linhaVistoria(alheia)] })
+    const lista = await listarParaSessao(vist(), {})
+    expect(lista.map((v) => v.id)).toEqual([minha.id])
+    expect(lista[0]).toMatchObject({ tipo: 'entrada', estado: 'rascunho', locacaoId: COM_CONTRATO, imovel: { endereco: 'Rua Exemplo, 100 - Apto 12' } })
+    expect(chavesProibidas(lista)).toEqual([])
+    expect(JSON.stringify(lista)).not.toContain('Pessoa Loca')
+  })
+
+  test('abre a dele com o laudo; a de outro vistoriador é 404', async () => {
+    const minha = vistoria()
+    const alheia = vistoria({ vistoriadorId: V2 })
+    semear({ gestao_vistorias: [linhaVistoria(minha), linhaVistoria(alheia)] })
+    const r = await obterParaSessao(vist(), minha.id)
+    expect(Object.keys(r).sort()).toEqual(['estado', 'id', 'imovel', 'laudo', 'locacaoId', 'tipo', 'versao'])
+    expect(chavesProibidas(r)).toEqual([])
+    expect((await falha(obterParaSessao(vist(), alheia.id)))?.statusCode).toBe(404)
+  })
+
+  test('na saída recebe também o laudo vigente da entrada', async () => {
+    const entrada = vistoria({ estado: 'aceita', publicadaEm: '2026-01-02T10:00:00.000Z', vistoriadorId: V2 })
+    const saida = vistoria({ tipo: 'saida', entradaId: entrada.id })
+    semear({ gestao_vistorias: [linhaVistoria(entrada), linhaVistoria(saida)] })
+    const r = await obterParaSessao(vist(), saida.id)
+    expect(r.entradaVigente?.ambientes.length).toBe(entrada.laudo.ambientes.length)
+    expect(chavesProibidas(r)).toEqual([])
+  })
+
+  test('devolvida mostra o motivo ao vistoriador', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    await agirNaVistoria(gestor(), v.id, { acao: 'devolver', versao: 1, dados: { motivo: 'Faltou a foto do banheiro.' } })
+    expect(await obterParaSessao(vist(), v.id)).toMatchObject({ estado: 'devolvida', motivoDevolucao: 'Faltou a foto do banheiro.' })
+  })
+
+  test('corretor (sem a permissão e sem atribuição) não vê nenhuma', async () => {
+    semear({ gestao_vistorias: [linhaVistoria(vistoria())] })
+    expect(await listarParaSessao(ctx(CORRETOR, 'corretor'), {})).toEqual([])
+  })
+
+  test('a gestão vê todas do tenant, com o nome do vistoriador', async () => {
+    semear({ gestao_vistorias: [linhaVistoria(vistoria()), linhaVistoria(vistoria({ vistoriadorId: V2 })), linhaVistoria(vistoria(), 1, OUTRO_TENANT)] })
+    const lista = await listarParaSessao(gestor(), {})
+    expect(lista).toHaveLength(2)
+    expect(lista.map((v) => v.vistoriadorNome).sort()).toEqual(['Vistoriador Dois', 'Vistoriador Um'])
+  })
+
+  test('vistoriadores para atribuir: só perfil vistoriador e gestores do tenant, sem e-mail', async () => {
+    const r = await listarVistoriadores(gestor())
+    expect(r.map((x) => x.id).sort()).toEqual([GESTOR, V1, V2].sort())
+    expect(JSON.stringify(r)).not.toContain('@')
+    expect((await falha(listarVistoriadores(vist())))?.statusCode).toBe(403)
+  })
+})
+
+describe('gravar o laudo', () => {
+  const laudo = (): LaudoVistoria => ({ ambientes: [{ id: 'a1', nome: 'Sala', itens: [{ id: 'i1', nome: 'Porta', campos: ['estado'], estado: 'bom', observacao: '' }] }] })
+
+  test('o vistoriador atribuído grava o rascunho e a versão sobe', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    const r = await gravarLaudo(vist(), v.id, laudo(), 1)
+    expect(r.versao).toBe(2)
+    expect(linhaDe(v.id).laudo).toEqual(laudo())
+  })
+
+  test('escritor errado → 403 (a gestão no rascunho; o vistoriador na revisão)', async () => {
+    const rascunho = vistoria()
+    const revisao = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(rascunho), linhaVistoria(revisao)] })
+    expect((await falha(gravarLaudo(gestor(), rascunho.id, laudo(), 1)))?.statusCode).toBe(403)
+    expect((await falha(gravarLaudo(vist(), revisao.id, laudo(), 1)))?.statusCode).toBe(403)
+    expect(linhaDe(rascunho.id).versao).toBe(1)
+  })
+
+  test('versão velha → 409', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v, 3)] })
+    expect((await falha(gravarLaudo(vist(), v.id, laudo(), 2)))?.statusCode).toBe(409)
+  })
+
+  test('publicada (ou depois) → 409 com a mensagem própria', async () => {
+    for (const estado of ['publicada', 'aceita', 'contestada', 'aprovada_por_decurso'] as const) {
+      const v = vistoria({ estado, publicadaEm: '2026-12-01T10:00:00.000Z' })
+      semear({ gestao_vistorias: [linhaVistoria(v)] })
+      expect(await falha(gravarLaudo(gestor(), v.id, laudo(), 1)), estado).toMatchObject({ statusCode: 409, statusMessage: 'Vistoria publicada não pode ser editada.' })
+    }
+  })
+
+  test('laudo fora do formato → 422 sem gravar', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect((await falha(gravarLaudo(vist(), v.id, { ambientes: 'x' }, 1)))?.statusCode).toBe(422)
+    expect(linhaDe(v.id).versao).toBe(1)
+  })
+})
+
+describe('ações', () => {
+  test('enviar para revisão: só o atribuído; vira em_revisao com evento e auditoria', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect((await falha(agirNaVistoria(gestor(), v.id, { acao: 'enviarRevisao', versao: 1 })))?.statusCode).toBe(403)
+    const r = await agirNaVistoria(vist(), v.id, { acao: 'enviarRevisao', versao: 1 })
+    expect(r).toMatchObject({ estado: 'em_revisao', versao: 2 })
+    expect(eventos('enviada_revisao')).toHaveLength(1)
+    expect(auditoria()).toEqual([expect.objectContaining({ alvo_tipo: 'locacao', alvo_id: COM_CONTRATO })])
+  })
+
+  test('devolver exige motivo', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect((await falha(agirNaVistoria(gestor(), v.id, { acao: 'devolver', versao: 1, dados: { motivo: '  ' } })))?.statusCode).toBe(422)
+    expect(linhaDe(v.id).estado).toBe('em_revisao')
+  })
+
+  test('versão velha na ação → 409', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v, 2)] })
+    expect((await falha(agirNaVistoria(gestor(), v.id, { acao: 'devolver', versao: 1, dados: { motivo: 'x' } })))?.statusCode).toBe(409)
+  })
+
+  test('ação desconhecida → 422', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect((await falha(agirNaVistoria(gestor(), v.id, { acao: '__proto__', versao: 1 })))?.statusCode).toBe(422)
+  })
+
+  test('reatribuir: o antigo perde o acesso, o novo passa a ver', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect((await falha(agirNaVistoria(vist(), v.id, { acao: 'reatribuir', versao: 1, dados: { vistoriadorId: V2 } })))?.statusCode).toBe(403)
+    await agirNaVistoria(gestor(), v.id, { acao: 'reatribuir', versao: 1, dados: { vistoriadorId: V2 } })
+    expect((await falha(obterParaSessao(vist(V1), v.id)))?.statusCode).toBe(404)
+    expect((await obterParaSessao(vist(V2), v.id)).id).toBe(v.id)
+    expect(eventos('reatribuida')[0]!.dados).toEqual({ de: V1, para: V2 })
+  })
+
+  test('reatribuir para quem não é vistoriador do tenant → 422', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    const e = await falha(agirNaVistoria(gestor(), v.id, { acao: 'reatribuir', versao: 1, dados: { vistoriadorId: V_OUTRO_TENANT } }))
+    expect(e?.statusCode).toBe(422)
+  })
+})
+
+describe('publicar', () => {
+  const MSG = 'O inquilino precisa ativar a Área do Cliente antes da publicação.'
+
+  test.each([
+    ['sem vínculo de inquilino', {}],
+    ['cliente que nunca entrou', { portal_users: [clientePortal({ first_login_at: null })], gestao_portal_vinculos: [vinculoInquilino()] }],
+    ['cliente desativado', { portal_users: [clientePortal({ active: false })], gestao_portal_vinculos: [vinculoInquilino()] }],
+    ['vínculo de inquilino de outra locação', { portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino(SEM_CONTRATO)] }],
+  ])('%s → 409 e nada muda', async (_nome, extra) => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)], ...(extra as Record<string, Record<string, unknown>[]>) })
+    expect(await falha(agirNaVistoria(gestor(), v.id, { acao: 'publicar', versao: 1 }))).toMatchObject({ statusCode: 409, statusMessage: MSG })
+    expect(linhaDe(v.id)).toMatchObject({ estado: 'em_revisao', versao: 1 })
+  })
+
+  test('quem não pode publicar recebe 403 antes de saber do inquilino', async () => {
+    const v = vistoria()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    // vistoriador sem `publicarVistoria` (padrão) tentando publicar direto do rascunho
+    expect((await falha(agirNaVistoria(vist(), v.id, { acao: 'publicar', versao: 1 })))?.statusCode).toBe(403)
+  })
+
+  test('entrada publicada marca a locação (etapa 6) e audita', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)], portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()] })
+    const r = await agirNaVistoria(gestor(), v.id, { acao: 'publicar', versao: 1 })
+    expect(r.estado).toBe('publicada')
+    const loc = m.tabelas.gestao_locacoes!.find((l) => l.id === COM_CONTRATO && l.tenant_id === T)!
+    expect((loc.dados as Locacao).vistoriaEntradaPublicada).toEqual({ vistoriaId: v.id, publicadaEm: linhaDe(v.id).publicada_em })
+    expect(loc.versao).toBe(2)
+    expect(eventos('publicada')).toHaveLength(1)
+  })
+
+  test('conflito de versão da locação: tenta de novo uma vez e marca', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)], portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()] })
+    let conflitos = 1
+    const db = {
+      ...m.db,
+      from: (t: string) => {
+        const q = m.db.from(t)
+        if (t !== 'gestao_locacoes') return q
+        const update = q.update
+        q.update = (patch: Record<string, unknown>) => {
+          // Outra pessoa grava a locação entre a leitura e a escrita: a primeira tentativa não acha a versão.
+          if (conflitos-- > 0) {
+            const linha = m.tabelas.gestao_locacoes!.find((l) => l.id === COM_CONTRATO && l.tenant_id === T)!
+            linha.versao = (linha.versao as number) + 1
+          }
+          return update(patch)
+        }
+        return q
+      },
+    }
+    await agirNaVistoria(ctx(GESTOR, 'dono', db), v.id, { acao: 'publicar', versao: 1 })
+    const loc = m.tabelas.gestao_locacoes!.find((l) => l.id === COM_CONTRATO && l.tenant_id === T)!
+    expect((loc.dados as Locacao).vistoriaEntradaPublicada?.vistoriaId).toBe(v.id)
+    expect(loc.versao).toBe(3)
+  })
+})
+
+/** Banco cuja escrita em `gestao_locacoes` falha `vezes` vezes (conflito de versão ou erro), depois volta ao normal. */
+function locacaoInstavel(vezes: number, modo: 'conflito' | 'erro') {
+  let restantes = vezes
+  return {
+    ...m.db,
+    from: (t: string) => {
+      const q = m.db.from(t)
+      if (t !== 'gestao_locacoes') return q
+      const update = q.update
+      q.update = (patch: Record<string, unknown>) => {
+        if (restantes-- <= 0) return update(patch)
+        if (modo === 'erro') return { eq: () => ({ eq: () => ({ eq: () => ({ select: async () => ({ data: null, error: { message: 'banco fora' } }) }) }) }) }
+        const linha = m.tabelas.gestao_locacoes!.find((l) => l.id === COM_CONTRATO && l.tenant_id === T)!
+        linha.versao = (linha.versao as number) + 1
+        return update(patch)
+      }
+      return q
+    },
+  }
+}
+const refEntrada = () => (m.tabelas.gestao_locacoes!.find((l) => l.id === COM_CONTRATO && l.tenant_id === T)!.dados as Locacao).vistoriaEntradaPublicada
+
+describe('achados da revisão', () => {
+  // I1: publicada não volta a «publicar»; se a marca na locação não pegou, quem abre a vistoria pela gestão
+  // a refaz. Sem isso a etapa 6 (ou o encerramento) ficaria travada para sempre.
+  test('marca que falhou duas vezes é refeita quando a gestão abre a vistoria', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)], portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()] })
+    await agirNaVistoria(ctx(GESTOR, 'dono', locacaoInstavel(2, 'conflito')), v.id, { acao: 'publicar', versao: 1 })
+    expect(refEntrada()).toBeUndefined()
+    await obterParaSessao(gestor(), v.id)
+    expect(refEntrada()?.vistoriaId).toBe(v.id)
+  })
+
+  test('erro do banco ao marcar a locação não transforma a publicação em 500', async () => {
+    const v = vistoria({ estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(v)], portal_users: [clientePortal()], gestao_portal_vinculos: [vinculoInquilino()] })
+    const r = await agirNaVistoria(ctx(GESTOR, 'dono', locacaoInstavel(5, 'erro')), v.id, { acao: 'publicar', versao: 1 })
+    expect(r.estado).toBe('publicada')
+  })
+
+  test('a gestão não sobrescreve a marca de outra vistoria ao abrir', async () => {
+    const antiga = vistoria({ estado: 'aceita', publicadaEm: '2026-01-02T10:00:00.000Z' })
+    const loc = { ...locacao(COM_CONTRATO, true), vistoriaEntradaPublicada: { vistoriaId: '99999999-9999-4999-8999-999999999999', publicadaEm: '2026-01-01T10:00:00.000Z' } }
+    semear({ gestao_vistorias: [linhaVistoria(antiga)] })
+    m.tabelas.gestao_locacoes = [linhaLocacao(loc)]
+    await obterParaSessao(gestor(), antiga.id)
+    expect(refEntrada()?.vistoriaId).toBe('99999999-9999-4999-8999-999999999999')
+  })
+
+  // M1
+  test('locação encerrada ou arquivada trava laudo e ações da vistoria', async () => {
+    for (const extra of [{ status: 'Encerrada' as const }, { arquivado: true }]) {
+      const v = vistoria()
+      semear({ gestao_vistorias: [linhaVistoria(v)] })
+      m.tabelas.gestao_locacoes = [linhaLocacao({ ...locacao(COM_CONTRATO, true), ...extra })]
+      expect((await falha(gravarLaudo(vist(), v.id, v.laudo, 1)))?.statusCode).toBe(409)
+      expect((await falha(agirNaVistoria(vist(), v.id, { acao: 'enviarRevisao', versao: 1 })))?.statusCode).toBe(409)
+    }
+  })
+
+  // M3
+  test('gestor «só os meus» enxerga a vistoria atribuída a ele mesmo em locação de outro corretor', async () => {
+    const v = vistoria({ vistoriadorId: GESTOR })
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    const recepcao = ctx(GESTOR, 'recepcao') as unknown as { matriz: Record<string, Record<string, string>> }
+    recepcao.matriz.verTodos!.recepcao = 'proprio'
+    expect((await obterParaSessao(recepcao as never, v.id)).id).toBe(v.id)
+    expect((await listarParaSessao(recepcao as never, {})).map((x) => x.id)).toEqual([v.id])
+  })
+
+  // M5
+  test('convite não aceito não recebe vistoria nem aparece no seletor', async () => {
+    const PENDENTE = '20000000-0000-4000-8000-000000000009'
+    semear()
+    m.tabelas.gestao_members!.push({ ...membro(PENDENTE, 'vistoriador', 'Convite Pendente'), user_id: null, invite_expires_at: '2099-01-01T00:00:00Z' })
+    expect((await listarVistoriadores(gestor())).map((x) => x.id)).not.toContain(PENDENTE)
+    expect((await falha(criarVistoria(gestor(), { locacaoId: SEM_CONTRATO, tipo: 'entrada', vistoriadorId: PENDENTE })))?.statusCode).toBe(422)
+  })
+
+  // M6
+  test('segunda vistoria do mesmo tipo na locação é recusada enquanto a primeira vale', async () => {
+    await criarVistoria(gestor(), { locacaoId: SEM_CONTRATO, tipo: 'entrada', vistoriadorId: V1 })
+    const e = await falha(criarVistoria(gestor(), { locacaoId: SEM_CONTRATO, tipo: 'entrada', vistoriadorId: V2 }))
+    expect(e).toMatchObject({ statusCode: 409, statusMessage: 'Esta locação já tem uma vistoria de entrada.' })
+  })
+})
+
+describe('endpoints', () => {
+  let corpo: unknown
+  let params: Record<string, string>
+  let query: Record<string, unknown>
+
+  beforeEach(() => {
+    fronteira.flag = true
+    fronteira.ctx = gestor()
+    corpo = {}
+    params = {}
+    query = {}
+    vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
+    vi.stubGlobal('readBody', async () => corpo)
+    vi.stubGlobal('getQuery', () => query)
+    vi.stubGlobal('idDeRota', idDeRota)
+    vi.stubGlobal('getRouterParam', (_e: unknown, k: string) => params[k])
+  })
+
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  type Handler = (e: unknown) => Promise<any>
+  const ROTAS: Record<string, () => Promise<{ default: unknown }>> = {
+    'vistorias.get': () => import('~~/server/api/gestao/vistorias.get'),
+    'vistorias.post': () => import('~~/server/api/gestao/vistorias.post'),
+    'vistoriadores.get': () => import('~~/server/api/gestao/vistorias/vistoriadores.get'),
+    '[id].get': () => import('~~/server/api/gestao/vistorias/[id].get'),
+    '[id]/laudo.put': () => import('~~/server/api/gestao/vistorias/[id]/laudo.put'),
+    '[id]/acoes.post': () => import('~~/server/api/gestao/vistorias/[id]/acoes.post'),
+  }
+  const rota = async (k: string) => (await ROTAS[k]!()).default as Handler
+  const codigo = (p: Promise<unknown>) => p.then(() => 200, (e) => e.statusCode as number)
+
+  test('sem a flag `vistorias`: 404 em todos, sem tocar no banco — inclusive com id malformado', async () => {
+    fronteira.flag = false
+    for (const id of ['11111111-1111-4111-8111-111111111111', '../x']) {
+      params = { id }
+      for (const k of Object.keys(ROTAS)) expect(await codigo((await rota(k))({})), `${k} ${id}`).toBe(404)
+    }
+    expect(m.consultas).toHaveLength(0)
+  })
+
+  test('com a flag, o fluxo passa pelo serviço', async () => {
+    corpo = { locacaoId: SEM_CONTRATO, tipo: 'entrada', vistoriadorId: V1 }
+    const criada = await (await rota('vistorias.post'))({})
+    params = { id: criada.id }
+    expect((await (await rota('[id].get'))({})).id).toBe(criada.id)
+    expect(await (await rota('vistorias.get'))({})).toHaveLength(1)
+    fronteira.ctx = vist()
+    corpo = { laudo: criada.laudo, versao: 1 }
+    expect((await (await rota('[id]/laudo.put'))({})).versao).toBe(2)
+    corpo = { acao: 'enviarRevisao', versao: 2 }
+    expect((await (await rota('[id]/acoes.post'))({})).estado).toBe('em_revisao')
+  })
+
+  test('id malformado é 400 antes de qualquer consulta', async () => {
+    params = { id: '../x' }
+    for (const k of ['[id].get', '[id]/laudo.put', '[id]/acoes.post']) expect(await codigo((await rota(k))({})), k).toBe(400)
+    expect(m.consultas).toHaveLength(0)
+  })
+})

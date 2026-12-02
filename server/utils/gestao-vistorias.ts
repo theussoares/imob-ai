@@ -1,0 +1,482 @@
+import { randomUUID } from 'node:crypto'
+import { z } from 'zod'
+import { agora as agoraTexto } from '~~/layers/gestao/domain/acoes'
+import { marcarVistoriaPublicada } from '~~/layers/gestao/domain/acoes-locacao'
+import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
+import type { EstadoVistoria, LaudoVistoria, Locacao, TipoVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
+import { estadoEfetivo, podeGravarLaudo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
+import { laudoSaidaDe, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
+import { laudoPadrao } from '~~/layers/gestao/domain/vistoria-modelo'
+import { ehIdDeLocacao, ehUuid } from '~~/server/mappers/gestao-locacao'
+import type { VistoriaVersionada } from '~~/server/mappers/gestao-vistoria'
+import { laudoSchema } from '~~/server/mappers/gestao-vistoria'
+import { registrarEvento as auditarNoPainel } from '~~/server/repositories/gestao-evento.repository'
+import { buscarLocacao, buscarLocacoesPorIds, gravarLocacao } from '~~/server/repositories/gestao-locacao.repository'
+import { buscarRegistroMembro, listarMembros } from '~~/server/repositories/gestao-member.repository'
+import { listarClientesPorIds, listarVinculosDaLocacao } from '~~/server/repositories/gestao-portal-vinculo.repository'
+import {
+  buscarVistoria,
+  gravarVistoria,
+  inserirVistoria,
+  listarEventos,
+  listarVistorias,
+  registrarEvento,
+} from '~~/server/repositories/gestao-vistoria.repository'
+import type { ContextoGestao } from '~~/server/utils/gestao-auth'
+import { escopo } from '~~/server/utils/gestao-locacao-servico'
+import { vistoriasAtiva } from '~~/server/utils/entitlement'
+
+/**
+ * Casos de uso do módulo de vistorias no `/gestao` (spec 2026-12-02). Os endpoints de
+ * `server/api/gestao/vistorias*` só leem o corpo e chamam daqui.
+ *
+ * Duas visões, e a fronteira entre elas é a ameaça principal do módulo:
+ * - **gestão** (`vistorias = sim` na matriz): todas as vistorias das locações que o membro enxerga;
+ * - **atribuído** (qualquer outro, na prática o vistoriador): só as com `vistoriador_member_id = ele`, e a
+ *   resposta leva endereço, tipo, código e laudo — nunca as partes, valores ou contrato. O vistoriador pode ser
+ *   terceiro contratado; um campo a mais aqui é dado pessoal do inquilino na mão de quem não assinou nada.
+ *
+ * `tenant_id` sai de `ctx.membro.tenantId` e o ator de `ctx.membro` (invariante 1): nada do corpo.
+ */
+
+export type CtxVistorias = ContextoGestao
+
+/**
+ * Flag `vistorias`, conferida pelo endpoint logo depois de `requireGestaoMember(event)` (o guardrail da
+ * 0059 exige essa chamada literal em todo endpoint do gestão; por isso não há um `contextoVistorias(event)`
+ * que a esconda). Sem a flag, 404 como rota que não existe: recurso novo vai à produção desligado (develop e
+ * produção dividem o banco), e 403 diria que o módulo existe.
+ */
+export async function exigirModuloVistorias(ctx: ContextoGestao): Promise<CtxVistorias> {
+  if (!(await vistoriasAtiva(ctx.membro.tenantId))) throw createError({ statusCode: 404, statusMessage: 'Página não encontrada.' })
+  return ctx
+}
+
+const MSG_NAO_ENCONTRADA = 'Vistoria não encontrada.'
+const MSG_PUBLICADA = 'Vistoria publicada não pode ser editada.'
+const MSG_VERSAO = 'Esta vistoria foi alterada em outro lugar. Recarregue.'
+const MSG_SEM_GESTAO = 'Você não tem permissão para revisar vistorias.'
+const MSG_INQUILINO = 'O inquilino precisa ativar a Área do Cliente antes da publicação.'
+const MSG_VISTORIADOR = 'Escolha um vistoriador desta imobiliária.'
+const MSG_ESTADO = 'Esta ação não vale para a vistoria no estado atual.'
+
+/** Estados em que o laudo ainda é rascunho de alguém. Fora deles o laudo é prova e só muda por adendo. */
+const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
+/** Entrada que serve de base para a saída: a que o inquilino recebeu e não foi substituída. */
+const ENTRADA_VALIDA: EstadoVistoria[] = ['publicada', 'aceita', 'aprovada_por_decurso', 'contestada']
+
+const naoEncontrada = () => createError({ statusCode: 404, statusMessage: MSG_NAO_ENCONTRADA })
+const MSG_LOCACAO_FECHADA = 'A locação desta vistoria está encerrada ou arquivada.'
+const erro = (statusCode: number, statusMessage: string) => createError({ statusCode, statusMessage })
+const locacaoFechada = (l: Locacao) => locacaoFinal(l.status) || l.arquivado
+
+/** `vistoriador` fica de fora mesmo com a chave: `valorFixo` já trava em `nao`, isto é a segunda tranca. */
+const gere = (ctx: CtxVistorias) => ctx.membro.perfil !== 'vistoriador' && ctx.matriz.vistorias?.[ctx.membro.perfil] === 'sim'
+
+function ator(ctx: CtxVistorias): AtorVistoria {
+  return {
+    tipo: 'membro',
+    id: ctx.membro.id,
+    podeGerir: gere(ctx),
+    podePublicarDireto: ctx.matriz.publicarVistoria?.[ctx.membro.perfil] === 'sim',
+  }
+}
+
+const atorEvento = (ctx: CtxVistorias) => ({ tipo: 'membro' as const, id: ctx.membro.id, nome: ctx.membro.nome })
+
+function corpoInvalido(e: z.ZodError): never {
+  throw createError({ statusCode: 422, statusMessage: e.issues[0]?.message ?? 'Dados inválidos.' })
+}
+
+// ---- Respostas ---------------------------------------------------------------
+
+/** O que o vistoriador recebe. A lista de campos é fechada: nada da locação além do endereço e do código. */
+export interface VistoriaDoVistoriador {
+  id: string
+  tipo: TipoVistoria
+  estado: EstadoVistoria
+  locacaoId: string
+  imovel: { endereco: string }
+  laudo: LaudoVistoria
+  versao: number
+  entradaVigente?: LaudoVigente
+  motivoDevolucao?: string
+}
+
+export type VistoriaDaGestao = Omit<VistoriaDoVistoriador, 'motivoDevolucao'> & {
+  vistoriadorId: string | null
+  vistoriadorNome: string | null
+  publicadaEm: string | null
+  emailEnviadoEm: string | null
+  prazoAte: string | null
+  adendos: VistoriaModulo['adendos']
+  criadaEm: string
+  eventos: Awaited<ReturnType<typeof listarEventos>>
+}
+
+export interface ResumoVistoria {
+  id: string
+  tipo: TipoVistoria
+  estado: EstadoVistoria
+  locacaoId: string
+  imovel: { endereco: string }
+  versao: number
+  /** Só para a gestão. */
+  vistoriadorId?: string | null
+  vistoriadorNome?: string | null
+  publicadaEm?: string | null
+  prazoAte?: string | null
+  criadaEm?: string
+}
+
+// ---- Leitura -----------------------------------------------------------------
+
+/**
+ * A vistoria, se esta sessão a enxerga. Gestão: a locação precisa estar no escopo do membro (corretor com
+ * `verTodos = proprio` e a chave ligada não vê vistoria de locação alheia). Atribuído: só a dele. Fora disso,
+ * 404 igual a id inexistente, para não confirmar que a vistoria existe.
+ */
+async function carregar(ctx: CtxVistorias, id: string): Promise<VistoriaVersionada & { locacao: Locacao }> {
+  const t = ctx.membro.tenantId
+  const achada = await buscarVistoria(ctx.db, t, id)
+  if (!achada) throw naoEncontrada()
+  const atribuida = achada.vistoria.vistoriadorId === ctx.membro.id
+  if (!gere(ctx) && !atribuida) throw naoEncontrada()
+  // O escopo de corretor recorta a visão de gestão, não o trabalho atribuído: a recepção «só os meus» que se
+  // atribuiu uma vistoria de locação alheia não pode ficar sem abri-la.
+  const loc = await buscarLocacao(ctx.db, t, achada.vistoria.locacaoId, gere(ctx) && !atribuida ? escopo(ctx) : {})
+  if (!loc) throw naoEncontrada()
+  return { ...achada, locacao: loc.locacao }
+}
+
+async function entradaVigenteDe(ctx: CtxVistorias, v: VistoriaModulo): Promise<LaudoVigente | undefined> {
+  if (v.tipo !== 'saida' || !v.entradaId) return undefined
+  const e = await buscarVistoria(ctx.db, ctx.membro.tenantId, v.entradaId)
+  return e ? laudoVigente(e.vistoria.laudo, e.vistoria.adendos) : undefined
+}
+
+async function nomesDosMembros(ctx: CtxVistorias): Promise<Map<string, string>> {
+  const membros = await listarMembros(ctx.db, ctx.membro.tenantId, Date.now())
+  return new Map(membros.map((x) => [x.id, x.nome]))
+}
+
+async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: Locacao }): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
+  const v = c.vistoria
+  const base: VistoriaDoVistoriador = {
+    id: v.id,
+    tipo: v.tipo,
+    estado: estadoEfetivo(v, new Date()),
+    locacaoId: v.locacaoId,
+    imovel: { endereco: c.locacao.imovel },
+    laudo: v.laudo,
+    versao: c.versao,
+  }
+  const entrada = await entradaVigenteDe(ctx, v)
+  if (entrada) base.entradaVigente = entrada
+  const eventos = await listarEventos(ctx.db, ctx.membro.tenantId, v.id)
+  if (!gere(ctx)) {
+    // Só o motivo da última devolução: os outros eventos trazem nomes e o que o inquilino respondeu.
+    if (v.estado === 'devolvida') {
+      const motivo = eventos.filter((e) => e.tipo === 'devolvida').at(-1)?.dados.motivo
+      if (typeof motivo === 'string') base.motivoDevolucao = motivo
+    }
+    return base
+  }
+  const nomes = await nomesDosMembros(ctx)
+  return {
+    ...base,
+    vistoriadorId: v.vistoriadorId,
+    vistoriadorNome: v.vistoriadorId ? (nomes.get(v.vistoriadorId) ?? null) : null,
+    publicadaEm: v.publicadaEm,
+    emailEnviadoEm: v.emailEnviadoEm,
+    prazoAte: v.prazoAte,
+    adendos: v.adendos,
+    criadaEm: v.criadaEm,
+    eventos,
+  }
+}
+
+export async function obterParaSessao(ctx: CtxVistorias, id: string): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
+  const c = await carregar(ctx, id)
+  // Publicada não volta a «publicar»: se a marca na locação falhou na hora (conflito duas vezes, banco fora),
+  // é aqui que ela se refaz, na próxima vez que a gestão abrir. Só preenche a marca AUSENTE — uma que já
+  // aponta para outra vistoria foi decisão de alguém e não é sobrescrita por leitura.
+  const ref = c.vistoria.tipo === 'entrada' ? c.locacao.vistoriaEntradaPublicada : c.locacao.vistoriaSaidaPublicada
+  if (gere(ctx) && !ref && ENTRADA_VALIDA.includes(c.vistoria.estado) && c.vistoria.publicadaEm) await marcarNaLocacao(ctx, c.vistoria)
+  return paraSessao(ctx, c)
+}
+
+const ESTADOS = ['rascunho', 'em_revisao', 'devolvida', 'publicada', 'aceita', 'contestada', 'aprovada_por_decurso', 'substituida'] as const
+const filtroSchema = z.object({
+  estado: z.enum(ESTADOS).optional(),
+  locacaoId: z.string().refine(ehIdDeLocacao, 'Locação inválida.').optional(),
+})
+
+export async function listarParaSessao(ctx: CtxVistorias, filtro: unknown): Promise<ResumoVistoria[]> {
+  const f = filtroSchema.safeParse(filtro ?? {})
+  if (!f.success) corpoInvalido(f.error)
+  const t = ctx.membro.tenantId
+  const gestao = gere(ctx)
+  // O recorte do atribuído vai ao banco (`vistoriador_member_id = ele`), não a um filtro depois da leitura.
+  const achadas = await listarVistorias(ctx.db, t, { ...f.data, ...(gestao ? {} : { vistoriadorId: ctx.membro.id }) })
+  if (!achadas.length) return []
+  const locacoes = new Map((await buscarLocacoesPorIds(ctx.db, t, [...new Set(achadas.map((a) => a.vistoria.locacaoId))])).map((l) => [l.locacao.id, l.locacao]))
+  const corretor = gestao ? escopo(ctx).corretorId : undefined
+  const nomes = gestao ? await nomesDosMembros(ctx) : new Map<string, string>()
+  const agora = new Date()
+  return achadas.flatMap(({ vistoria: v, versao }) => {
+    const l = locacoes.get(v.locacaoId)
+    if (!l) return []
+    if (corretor !== undefined && l.corretorId !== corretor && v.vistoriadorId !== ctx.membro.id) return []
+    const r: ResumoVistoria = { id: v.id, tipo: v.tipo, estado: estadoEfetivo(v, agora), locacaoId: v.locacaoId, imovel: { endereco: l.imovel }, versao }
+    if (!gestao) return [r]
+    return [{
+      ...r,
+      vistoriadorId: v.vistoriadorId,
+      vistoriadorNome: v.vistoriadorId ? (nomes.get(v.vistoriadorId) ?? null) : null,
+      publicadaEm: v.publicadaEm,
+      prazoAte: v.prazoAte,
+      criadaEm: v.criadaEm,
+    }]
+  })
+}
+
+/** Quem pode receber uma vistoria: perfil vistoriador ou quem gere o módulo («ou a si mesmo», spec). */
+function podeSerVistoriador(ctx: CtxVistorias, perfil: string): boolean {
+  return perfil === 'vistoriador' || (perfil !== 'vistoriador' && ctx.matriz.vistorias?.[perfil as keyof typeof ctx.matriz.vistorias] === 'sim')
+}
+
+/** Opções do seletor de vistoriador. Só id, nome e perfil: a lista de membros carrega e-mail. */
+export async function listarVistoriadores(ctx: CtxVistorias): Promise<{ id: string; nome: string; perfil: string }[]> {
+  if (!gere(ctx)) throw erro(403, MSG_SEM_GESTAO)
+  const membros = await listarMembros(ctx.db, ctx.membro.tenantId, Date.now())
+  // Convite pendente ou expirado fica de fora: a vistoria pararia na mão de quem ainda não tem conta.
+  return membros.filter((x) => x.status === 'ativo' && podeSerVistoriador(ctx, x.perfil)).map((x) => ({ id: x.id, nome: x.nome, perfil: x.perfil }))
+}
+
+async function exigirVistoriador(ctx: CtxVistorias, id: string): Promise<void> {
+  if (!ehUuid(id)) throw erro(422, MSG_VISTORIADOR)
+  const r = await buscarRegistroMembro(ctx.db, ctx.membro.tenantId, id)
+  if (!r || !r.userId || !podeSerVistoriador(ctx, r.perfil)) throw erro(422, MSG_VISTORIADOR)
+}
+
+// ---- Escrita -----------------------------------------------------------------
+
+/**
+ * Auditoria do painel (`gestao_eventos`, alvo locação), além do evento da vistoria. Como em
+ * `gestao-locacao-servico`, falhar aqui depois de gravar não devolve erro: a pessoa repetiria uma ação
+ * que já valeu. A lacuna fica no log.
+ */
+async function auditar(ctx: CtxVistorias, acao: string, locacaoId: string): Promise<void> {
+  try {
+    await auditarNoPainel(ctx.db, ctx.membro.tenantId, { atorUserId: ctx.membro.userId, atorNome: ctx.membro.nome, acao, alvoTipo: 'locacao', alvoId: locacaoId })
+  } catch (e) {
+    logError('gestao.vistoria.auditoria', { acao, locacaoId, erro: errMessage(e) })
+  }
+}
+
+/** Evento da vistoria (prova do ciclo). Mesma regra: depois de gravado o estado, falha vai ao log. */
+async function evento(ctx: CtxVistorias, v: VistoriaModulo, tipo: string, dados: Record<string, unknown> = {}): Promise<void> {
+  try {
+    await registrarEvento(ctx.db, ctx.membro.tenantId, { vistoriaId: v.id, locacaoId: v.locacaoId, tipo, ator: atorEvento(ctx), dados })
+  } catch (e) {
+    logError('gestao.vistoria.evento', { tipo, vistoria: v.id, erro: errMessage(e) })
+  }
+}
+
+const rotuloTipo = (t: TipoVistoria) => (t === 'entrada' ? 'de entrada' : 'de saída')
+
+const criarSchema = z.object({
+  locacaoId: z.string().refine(ehIdDeLocacao, 'Locação inválida.'),
+  tipo: z.enum(['entrada', 'saida']),
+  vistoriadorId: z.string(),
+})
+
+/** A entrada mais recente que o inquilino recebeu: é dela que a saída copia os itens. */
+async function entradaBase(ctx: CtxVistorias, locacaoId: string): Promise<VistoriaModulo | null> {
+  const entradas = (await listarVistorias(ctx.db, ctx.membro.tenantId, { locacaoId }))
+    .map((x) => x.vistoria)
+    .filter((v) => v.tipo === 'entrada' && ENTRADA_VALIDA.includes(v.estado) && v.publicadaEm)
+  entradas.sort((a, b) => (b.publicadaEm ?? '').localeCompare(a.publicadaEm ?? ''))
+  return entradas[0] ?? null
+}
+
+export async function criarVistoria(ctx: CtxVistorias, corpo: unknown): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
+  // 403 pela matriz antes do banco: não depende de a locação existir, então não revela nada.
+  if (!gere(ctx)) throw erro(403, MSG_SEM_GESTAO)
+  const c = criarSchema.safeParse(corpo)
+  if (!c.success) corpoInvalido(c.error)
+  const { locacaoId, tipo, vistoriadorId } = c.data
+  const t = ctx.membro.tenantId
+  const loc = await buscarLocacao(ctx.db, t, locacaoId, escopo(ctx))
+  if (!loc || loc.locacao.arquivado) throw createError({ statusCode: 404, statusMessage: 'Locação não encontrada.' })
+  if (locacaoFinal(loc.locacao.status)) throw erro(409, 'Esta locação está encerrada e só aceita consulta.')
+  if (tipo === 'saida' && !loc.locacao.concluidas[6]) throw erro(422, 'A vistoria de saída só vale depois do contrato.')
+  await exigirVistoriador(ctx, vistoriadorId)
+  // Uma vistoria por tipo: duas entradas valendo dariam ao inquilino dois prazos de ciência e à locação duas
+  // marcas que discordam. A substituída sai da conta; a «nova vistoria vinculada» da contestação (Fase 4)
+  // nasce por outro caminho, com `origemId`.
+  const existentes = await listarVistorias(ctx.db, t, { locacaoId })
+  if (existentes.some((x) => x.vistoria.tipo === tipo && x.vistoria.estado !== 'substituida')) {
+    throw erro(409, `Esta locação já tem uma vistoria ${rotuloTipo(tipo)}.`)
+  }
+
+  // Saída sem entrada do módulo (locação vistoriada pelo registro antigo, ou antes do sistema) começa da
+  // lista padrão, sem comparação: travar a saída aqui deixaria a locação sem como encerrar.
+  const entrada = tipo === 'saida' ? await entradaBase(ctx, locacaoId) : null
+  const laudo = entrada ? laudoSaidaDe(laudoVigente(entrada.laudo, entrada.adendos), randomUUID) : laudoPadrao(randomUUID)
+  const nova: VistoriaModulo = {
+    id: randomUUID(),
+    locacaoId,
+    tipo,
+    estado: 'rascunho',
+    vistoriadorId,
+    publicadaEm: null,
+    emailEnviadoEm: null,
+    prazoAte: null,
+    origemId: null,
+    entradaId: entrada?.id ?? null,
+    laudo,
+    adendos: [],
+    criadaEm: new Date().toISOString(),
+  }
+  const gravada = await inserirVistoria(ctx.db, t, nova, ctx.membro.id)
+  await evento(ctx, nova, 'criada', { tipo, vistoriadorId })
+  await auditar(ctx, `Criou a vistoria ${rotuloTipo(tipo)}`, locacaoId)
+  return paraSessao(ctx, { ...gravada, locacao: loc.locacao })
+}
+
+export async function gravarLaudo(ctx: CtxVistorias, id: string, laudo: unknown, versao: unknown): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
+  const l = laudoSchema.safeParse(laudo)
+  if (!l.success) corpoInvalido(l.error)
+  if (typeof versao !== 'number' || !Number.isInteger(versao)) throw erro(422, 'Versão inválida.')
+  const c = await carregar(ctx, id)
+  const v = c.vistoria
+  // Antes do «escritor certo»: publicada ninguém escreve, e a mensagem precisa dizer isso, não «sem permissão».
+  if (!EDITAVEIS.includes(v.estado)) throw erro(409, MSG_PUBLICADA)
+  if (locacaoFechada(c.locacao)) throw erro(409, MSG_LOCACAO_FECHADA)
+  if (!podeGravarLaudo(v, ator(ctx))) throw erro(403, 'Você não pode editar o laudo nesta etapa da vistoria.')
+  if (c.versao !== versao) throw erro(409, MSG_VERSAO)
+  const nova = { ...v, laudo: l.data as LaudoVistoria }
+  if ((await gravarVistoria(ctx.db, ctx.membro.tenantId, nova, versao)) === 'conflito') throw erro(409, MSG_VERSAO)
+  return paraSessao(ctx, { vistoria: nova, versao: versao + 1, locacao: c.locacao })
+}
+
+const acaoSchema = z.object({
+  acao: z.string(),
+  versao: z.number().int(),
+  dados: z.unknown().optional(),
+})
+
+/** Ações do gestão. `reenviarEmail` entra com o aviso por e-mail (Task 9). */
+const DADOS: Record<string, z.ZodTypeAny> = {
+  enviarRevisao: z.object({}).passthrough(),
+  devolver: z.object({ motivo: z.string().trim().min(1, 'Diga o que precisa ser refeito.').max(1000) }),
+  publicar: z.object({}).passthrough(),
+  reatribuir: z.object({ vistoriadorId: z.string() }),
+}
+
+const TIPO_EVENTO: Record<string, string> = {
+  enviarRevisao: 'enviada_revisao',
+  devolver: 'devolvida',
+  publicar: 'publicada',
+  reatribuir: 'reatribuida',
+}
+
+/**
+ * Publicar exige o inquilino com a Área do Cliente ativa: é por ela que ele recebe o laudo e conta o prazo de
+ * ciência. Publicar sem isso abriria um prazo que ninguém consegue cumprir, e o decurso viraria aceite falso.
+ */
+async function exigirInquilinoAtivo(ctx: CtxVistorias, locacaoId: string): Promise<void> {
+  const t = ctx.membro.tenantId
+  const ids = (await listarVinculosDaLocacao(ctx.db, t, locacaoId)).filter((x) => x.papel === 'inquilino').map((x) => x.portalUserId)
+  const clientes = await listarClientesPorIds(ctx.db, t, ids)
+  if (!clientes.some((x) => x.active && x.hasLoggedIn)) throw erro(409, MSG_INQUILINO)
+}
+
+/**
+ * A locação passa a apontar para a vistoria publicada (etapa 6 e encerramento). A vistoria já está gravada
+ * quando isto roda; um conflito de versão aqui é quem edita a locação no escritório ao mesmo tempo, então
+ * tenta uma segunda vez com a linha relida. Se ainda falhar (ou o banco der erro), não desfaz a publicação
+ * nem devolve 500 — o inquilino já pode ter recebido, e repetir daria 409: fica no log e `obterParaSessao`
+ * refaz a marca quando a gestão abrir a vistoria.
+ */
+async function marcarNaLocacao(ctx: CtxVistorias, v: VistoriaModulo): Promise<void> {
+  try {
+    await tentarMarcar(ctx, v)
+  } catch (e) {
+    logError('gestao.vistoria.locacao_nao_marcada', { vistoria: v.id, erro: errMessage(e) })
+  }
+}
+
+async function tentarMarcar(ctx: CtxVistorias, v: VistoriaModulo): Promise<void> {
+  const t = ctx.membro.tenantId
+  for (let tentativa = 0; tentativa < 2; tentativa++) {
+    const loc = await buscarLocacao(ctx.db, t, v.locacaoId)
+    if (!loc) break
+    const r = marcarVistoriaPublicada(
+      { processos: [], documentos: [], locacoes: [loc.locacao] },
+      v.locacaoId,
+      { tipo: v.tipo, vistoriaId: v.id, publicadaEm: v.publicadaEm! },
+      { nome: ctx.membro.nome },
+      agoraTexto(),
+    )
+    if (!r.ok) {
+      logError('gestao.vistoria.locacao_nao_marcada', { vistoria: v.id, erro: r.erro })
+      return
+    }
+    const nova = r.estado.locacoes.find((x) => x.id === v.locacaoId)!
+    if ((await gravarLocacao(ctx.db, t, nova, loc.versao)) === 'ok') return
+  }
+  logError('gestao.vistoria.locacao_nao_marcada', { vistoria: v.id, erro: 'conflito de versão' })
+}
+
+export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unknown): Promise<VistoriaDoVistoriador | VistoriaDaGestao> {
+  const c = acaoSchema.safeParse(corpo)
+  if (!c.success) corpoInvalido(c.error)
+  const nome = c.data.acao
+  // `in` olharia o protótipo: `__proto__` viraria ação.
+  if (!Object.hasOwn(DADOS, nome)) throw erro(422, 'Ação desconhecida.')
+  const d = DADOS[nome]!.safeParse(c.data.dados ?? {})
+  if (!d.success) corpoInvalido(d.error)
+  const dados = d.data as Record<string, unknown>
+  if (nome === 'reatribuir' && !gere(ctx)) throw erro(403, MSG_SEM_GESTAO)
+
+  const atual = await carregar(ctx, id)
+  const v = atual.vistoria
+  // Depois do 404: só quem enxerga a vistoria fica sabendo do estado da locação. Publicar sobre contrato
+  // encerrado abriria prazo de ciência para um inquilino que já saiu.
+  if (locacaoFechada(atual.locacao)) throw erro(409, MSG_LOCACAO_FECHADA)
+  const agora = new Date()
+  let nova: VistoriaModulo
+  let dadosEvento: Record<string, unknown> = {}
+  if (nome === 'reatribuir') {
+    if (!EDITAVEIS.includes(v.estado)) throw erro(409, MSG_ESTADO)
+    if (atual.versao !== c.data.versao) throw erro(409, MSG_VERSAO)
+    await exigirVistoriador(ctx, dados.vistoriadorId as string)
+    nova = { ...v, vistoriadorId: dados.vistoriadorId as string }
+    dadosEvento = { de: v.vistoriadorId, para: nova.vistoriadorId }
+  } else {
+    // Permissão e estado antes da versão e do inquilino: quem não pode agir não descobre mais nada.
+    const r = transicionar(v, nome as AcaoVistoria, ator(ctx), agora)
+    if (!r.ok) throw erro(r.status, r.erro)
+    if (atual.versao !== c.data.versao) throw erro(409, MSG_VERSAO)
+    if (nome === 'publicar') await exigirInquilinoAtivo(ctx, v.locacaoId)
+    nova = { ...v, ...r.ciclo }
+    if (nome === 'devolver') dadosEvento = { motivo: dados.motivo }
+  }
+  if ((await gravarVistoria(ctx.db, ctx.membro.tenantId, nova, atual.versao)) === 'conflito') throw erro(409, MSG_VERSAO)
+
+  await evento(ctx, nova, TIPO_EVENTO[nome]!, dadosEvento)
+  const rotulo: Record<string, string> = {
+    enviarRevisao: `Enviou a vistoria ${rotuloTipo(v.tipo)} para revisão`,
+    devolver: `Devolveu a vistoria ${rotuloTipo(v.tipo)} ao vistoriador`,
+    publicar: `Publicou a vistoria ${rotuloTipo(v.tipo)}`,
+    reatribuir: `Reatribuiu a vistoria ${rotuloTipo(v.tipo)}`,
+  }
+  await auditar(ctx, rotulo[nome]!, v.locacaoId)
+  if (nome === 'publicar') await marcarNaLocacao(ctx, nova)
+  // Depois de reatribuir, quem agiu pode ter deixado de enxergar a vistoria (o vistoriador não reatribui, mas
+  // a gestão sempre enxerga): a resposta é montada com a linha já gravada, sem reler pelo escopo.
+  return paraSessao(ctx, { vistoria: nova, versao: atual.versao + 1, locacao: atual.locacao })
+}
