@@ -32,6 +32,11 @@ export default defineEventHandler(async (event) => {
     )
   }
 
+  // Busca exata de propósito, sem a equivalência de zero à esquerda: a lista
+  // só tem ativos, e `/imovel/VD-63` com o próprio `VD-63` vendido seria
+  // mandado para o `VD-063` à venda. Sem achar aqui, a URL segue para a rota
+  // `[slug]/[codigo]`, onde `codigoEquivalente` olha todos os status e a página
+  // dá o 301 (ou o 410) certo.
   const destino = legacyRedirectFor(path, getQuery(event) as Record<string, string>, (code) =>
     lista.find((p) => p.code.toLowerCase() === code.toLowerCase()) ?? null,
   )

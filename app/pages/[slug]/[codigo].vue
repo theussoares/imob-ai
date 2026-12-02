@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Property, PropertyCard, PropertyEncerrado } from "~~/shared/models/property";
-import { propertyPath, propertySlug } from "~~/shared/utils/property-url";
+import { redirectCanonicoDoImovel } from "~~/shared/utils/property-url";
 
 const route = useRoute();
 const requestFetch = useRequestFetch();
@@ -60,11 +60,11 @@ if (ativo) {
   // O primeiro segmento é decorativo e envelhece quando o imóvel é editado. Em vez
   // de 404, manda para o canônico atual — link já divulgado continua valendo.
   // A query (fbclid, gclid, ...) vai junto: é o mesmo link de anúncio, só com o
-  // slug desatualizado.
-  const slugCanonico = propertySlug(ativo);
-  if (String(route.params.slug) !== slugCanonico) {
+  // slug desatualizado ou o código sem o zero à esquerda.
+  const destino = redirectCanonicoDoImovel(String(route.params.slug), code.value, ativo);
+  if (destino) {
     await navigateTo(
-      { path: propertyPath(ativo), query: route.query },
+      { path: destino, query: route.query },
       { redirectCode: 301, replace: true },
     );
   }
