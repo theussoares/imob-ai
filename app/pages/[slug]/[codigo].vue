@@ -269,7 +269,6 @@ useHead(() => ({
 
         <aside class="side">
           <div ref="contactCard" class="admin-card side-card">
-            <PropertyCaptador v-if="p.capturedBy" :broker="p.capturedBy" />
             <a
               class="btn-wa side-wa"
               :href="whatsappLink(p)"
