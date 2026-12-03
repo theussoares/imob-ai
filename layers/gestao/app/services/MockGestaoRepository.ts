@@ -622,7 +622,7 @@ export class MockGestaoRepository implements GestaoRepository {
     if (!this.vistorias.ler().some((x) => x.vistoria.id === m.vistoriaId)) return { ok: false, status: 404 }
     const a = this.aberta(m.vistoriaId)
     if ('erro' in a) return { ok: false, status: 409, motivo: 'locacao_encerrada' }
-    if (!EDITAVEIS.includes(a.r.vistoria.estado)) return { ok: false, status: 409, motivo: 'publicada' }
+    if (a.r.vistoria.estado !== 'rascunho' && a.r.vistoria.estado !== 'devolvida') return { ok: false, status: 409, motivo: 'publicada' }
     return { ok: true }
   }
 

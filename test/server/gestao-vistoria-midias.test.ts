@@ -241,13 +241,15 @@ describe('direito de enviar', () => {
     expect((await confirmarMidia(vist(), v.id, MIDIA)).confirmada).toBe(true)
   })
 
-  test('a gestão envia só na revisão; no rascunho o escritor é o vistoriador', async () => {
+  test('enviada para revisão, ninguém põe foto: nem a gestão nem o vistoriador atribuído', async () => {
+    // A ameaça é o laudo publicado deixar de ser o que o vistoriador constatou: foto nova na revisão entraria
+    // sem rastro de quem a pôs. O que precisa mudar volta ao campo pela devolução.
     const rascunho = vistoria()
     const revisao = vistoria({ estado: 'em_revisao' })
     semear([rascunho, revisao])
     expect(await falha(iniciarMidia(gestor(), rascunho.id, pedido()))).toMatchObject({ statusCode: 403, data: { motivo: 'sem_direito' } })
-    expect((await iniciarMidia(gestor(), revisao.id, pedido())).jaConfirmada).toBe(false)
-    expect(linha().enviado_por_member).toBe(GESTOR)
+    expect(await falha(iniciarMidia(gestor(), revisao.id, pedido()))).toMatchObject({ statusCode: 409, data: { motivo: 'publicada' } })
+    expect(await falha(iniciarMidia(vist(), revisao.id, pedido()))).toMatchObject({ statusCode: 409, data: { motivo: 'publicada' } })
   })
 
   test('mídia de outra vistoria pelo id desta → 404', async () => {

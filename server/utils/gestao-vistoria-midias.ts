@@ -51,7 +51,8 @@ const FUTURO_TOLERADO_MS = 5 * 60_000
 /** Também a da Área do Cliente (`portal-vistorias.ts`): o mesmo bucket, a mesma regra de link curto. */
 export const URL_LEITURA_SEGUNDOS = 60
 
-const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
+// Sem `em_revisao`: enviada, a vistoria não recebe mais foto de ninguém (ver `podeGravarLaudo`).
+const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida']
 
 export type { MidiaDaVistoria } from '~~/layers/gestao/domain/vistoria-respostas'
 
@@ -79,15 +80,15 @@ const recusa = (statusMessage: string, statusCode = 422) => createError({ status
 const semDireito = () =>
   createError({ statusCode: 403, statusMessage: 'Esta vistoria não está mais com você.', data: { motivo: 'sem_direito' } })
 const travada = () =>
-  createError({ statusCode: 409, statusMessage: 'Vistoria publicada não recebe mais fotos.', data: { motivo: 'publicada' } })
+  createError({ statusCode: 409, statusMessage: 'Vistoria enviada não recebe mais fotos.', data: { motivo: 'publicada' } })
 const encerrada = () =>
   createError({ statusCode: 409, statusMessage: 'A locação desta vistoria está encerrada ou arquivada.', data: { motivo: 'locacao_encerrada' } })
 
 // ---- Direito de enviar -------------------------------------------------------
 
 /**
- * Quem pode pôr mídia nesta vistoria. O atribuído, enquanto ela está aberta; a gestão, só na revisão (no
- * rascunho o laudo é do vistoriador, e foto da gestão no meio dele seria escrita a duas mãos).
+ * Quem pode pôr mídia nesta vistoria: só o atribuído, enquanto ela está no campo. A gestão nunca põe foto no
+ * laudo (no rascunho seria escrita a duas mãos; enviada, o laudo já não muda).
  *
  * 403 `sem_direito` só para quem já teve a vistoria ou a enxerga como gestão: os demais recebem 404, igual
  * a id inexistente, para não confirmar que a vistoria existe. O estado NÃO é conferido aqui: a confirmação
@@ -105,7 +106,7 @@ async function direitoDeEnvio(ctx: CtxVistorias, id: string): Promise<{ v: Visto
   }
   const loc = await buscarLocacao(ctx.db, t, v.locacaoId, atribuida ? {} : escopo(ctx))
   if (!loc) throw naoEncontrada()
-  if (!atribuida && v.estado !== 'em_revisao' && EDITAVEIS.includes(v.estado)) throw semDireito()
+  if (!atribuida && EDITAVEIS.includes(v.estado)) throw semDireito()
   return { v, locacao: loc.locacao }
 }
 

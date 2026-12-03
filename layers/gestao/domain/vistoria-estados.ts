@@ -103,16 +103,17 @@ const ehVistoriadorAtribuido = (c: CicloVistoria, a: AtorVistoria) => a.tipo ===
 const gere = (a: AtorVistoria) => a.tipo === 'membro' && a.podeGerir
 
 /**
- * Um escritor por estado: no campo, só o vistoriador atribuído; na revisão, só a imobiliária;
- * publicada, ninguém. Evita mesclar o laudo do escritório com o do aparelho, que não tem protocolo.
+ * Só o vistoriador atribuído escreve, e só no campo (rascunho ou devolvida). Enviado para revisão, o laudo é
+ * o que foi constatado no imóvel e ninguém mais o altera: a imobiliária publica ou devolve com o motivo, e
+ * depois de publicado só muda por adendo ou nova vistoria. A versão anterior deixava o escritório editar na
+ * revisão; foi descartada porque o laudo publicado deixaria de ser o que o vistoriador viu, sem rastro de
+ * quem mudou o quê (a devolução, ao contrário, fica no histórico com o motivo).
  */
 export function podeGravarLaudo(c: CicloVistoria, ator: AtorVistoria): boolean {
   switch (c.estado) {
     case 'rascunho':
     case 'devolvida':
       return ehVistoriadorAtribuido(c, ator)
-    case 'em_revisao':
-      return gere(ator)
     default:
       return false
   }

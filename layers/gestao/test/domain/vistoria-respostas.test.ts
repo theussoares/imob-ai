@@ -30,8 +30,8 @@ describe('permissoesNaVistoria', () => {
     expect(permissoesNaVistoria(ciclo('rascunho'), gestor, agora, false)).toEqual({ podeEditar: false, acoes: ['reatribuir'] })
   })
 
-  it('em revisão, a gestão edita, devolve, publica e reatribui; o vistoriador só olha', () => {
-    expect(permissoesNaVistoria(ciclo('em_revisao'), gestor, agora, false)).toEqual({ podeEditar: true, acoes: ['devolver', 'publicar', 'reatribuir'] })
+  it('em revisão, a gestão devolve, publica e reatribui sem editar; o vistoriador só olha', () => {
+    expect(permissoesNaVistoria(ciclo('em_revisao'), gestor, agora, false)).toEqual({ podeEditar: false, acoes: ['devolver', 'publicar', 'reatribuir'] })
     expect(permissoesNaVistoria(ciclo('em_revisao'), vistoriador, agora, false)).toEqual({ podeEditar: false, acoes: [] })
   })
 

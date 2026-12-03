@@ -108,7 +108,8 @@ describe('migration 0067_gestao_vistorias', () => {
     expect(baixo).toMatch(/before insert or update on public\.gestao_vistoria_midias/)
     const fn = baixo.match(/function public\.gestao_vistoria_midias_trava_item\(\)[\s\S]*?\$\$([\s\S]*?)\$\$/)
     expect(fn?.[1]).toMatch(/for share/)
-    expect(fn?.[1]).toMatch(/'rascunho', 'devolvida', 'em_revisao'/)
+    // Só o campo: enviada para revisão, a vistoria já não recebe foto (a mesma regra do serviço).
+    expect(fn?.[1]).toMatch(/not in \('rascunho', 'devolvida'\)/)
     expect(fn?.[1]).toMatch(/raise exception/)
   })
 

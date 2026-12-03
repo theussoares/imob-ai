@@ -223,7 +223,7 @@ begin
     from public.gestao_vistorias v
    where v.tenant_id = new.tenant_id and v.id = new.vistoria_id
      for share;
-  if atual is null or atual not in ('rascunho', 'devolvida', 'em_revisao') then
+  if atual is null or atual not in ('rascunho', 'devolvida') then
     raise exception 'mídia de item em vistoria travada (%).', coalesce(atual, 'inexistente') using errcode = 'P0001';
   end if;
   return new;

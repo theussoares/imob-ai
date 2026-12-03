@@ -254,9 +254,8 @@ describe('podeGravarLaudo: um escritor por estado', () => {
     expect(podeGravarLaudo(ciclo({ vistoriadorId: 'm-outro' }), vistoriador)).toBe(false)
   })
 
-  it('em_revisao: só quem gere', () => {
-    expect(podeGravarLaudo(ciclo({ estado: 'em_revisao' }), recepcao)).toBe(true)
-    expect(podeGravarLaudo(ciclo({ estado: 'em_revisao' }), vistoriador)).toBe(false)
+  it('em_revisao: ninguém, nem quem gere (revisar é ler; mudar é devolver)', () => {
+    for (const ator of [vistoriador, recepcao, inquilino]) expect(podeGravarLaudo(ciclo({ estado: 'em_revisao' }), ator)).toBe(false)
   })
 
   it('publicada e depois: ninguém', () => {

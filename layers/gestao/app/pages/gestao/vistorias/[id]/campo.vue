@@ -327,7 +327,7 @@ const nota = 'm-0 rounded-lg border border-[var(--line-2)] bg-[var(--surface)] p
       </section>
 
       <p v-if="!vistoria.podeEditar" :class="nota" data-testid="campo-somente-leitura">
-        {{ ['em_revisao'].includes(vistoria.estado) ? 'A vistoria está em revisão no escritório: só eles mexem agora.' : 'Esta vistoria não está com você para editar.' }}
+        {{ ['em_revisao'].includes(vistoria.estado) ? 'A vistoria foi enviada para revisão e não muda mais. Se o escritório devolver, ela volta para você.' : 'Esta vistoria não está com você para editar.' }}
       </p>
 
       <GestaoCapturaMidia v-if="vistoria.podeEditar" :vistoria-id="vistoria.id" :itens="itensDoLaudo" :bloqueado="capturaBloqueada" />

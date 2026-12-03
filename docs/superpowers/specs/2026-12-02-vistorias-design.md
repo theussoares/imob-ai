@@ -122,7 +122,7 @@ spec de 25/11. Tudo atrás de flag.
 | Vistoria de saída **entra nesta entrega**, nascendo como cópia do **laudo vigente** da entrada (original + adendos publicados), com comparação lado a lado | Saída como vistoria solta | Decisão do usuário. É na saída que a vistoria vale dinheiro; caro de encaixar depois |
 | Etapa 6 da locação conclui com a vistoria de entrada **publicada** (não aceita) | Exigir o aceite | Esperar 5 dias travaria o contrato; a ciência corre em paralelo |
 | **Encerrar** a locação exige a vistoria de saída **publicada** (hoje `encerrar` exige `vistoriaSaida`) | Exigir aceita ou aprovada por decurso | Minha decisão. O portal continua aberto 90 dias após o encerramento (`PORTAL_ACESSO_DIAS_APOS_FIM`), folga de sobra para os 5 dias e para uma contestação; travar o encerramento prenderia cobrança e repasse finais |
-| **Um escritor por estado**: em `rascunho`/`devolvida` só o vistoriador atribuído grava o laudo; em `em_revisao` só a imobiliária. Reatribuir é permitido e o aparelho antigo perde o direito de gravar o laudo | Mesclar por item no servidor | Minha decisão. Elimina o conflito entre escritório e campo sem protocolo de mescla |
+| **Um escritor só**: em `rascunho`/`devolvida` só o vistoriador atribuído grava o laudo e as fotos; de `em_revisao` em diante ninguém grava (a imobiliária publica ou devolve). Reatribuir é permitido e o aparelho antigo perde o direito de gravar o laudo | Mesclar por item no servidor; imobiliária editando na revisão (a primeira versão desta spec) | Enviado, o laudo é o que foi constatado no imóvel: mudar depois só deixando rastro, por devolução, adendo ou nova vistoria (decisão de 03/12) |
 | **Mídia nunca se perde por conflito**: o upload é por id e aceito enquanto a vistoria não estiver publicada, de qualquer aparelho do vistoriador atribuído no momento do envio. Se o laudo voltar com 409 (mesmo vistoriador em dois aparelhos, ou a vistoria mudou de estado), o app guarda a cópia local, mostra a diferença e o vistoriador escolhe "manter a minha" (sobrescreve, se ele ainda for o escritor) ou "usar a do servidor". Recusa por perda de direito (reatribuída, publicada) deixa a cópia local para exportar, nunca apaga | Descartar o trabalho do aparelho | Minha decisão. Perder as fotos de uma vistoria inteira é o pior erro possível |
 | Saída de locação **sem entrada no módulo** (anterior a ele, ou entrada em papel): nasce da lista padrão, sem comparação, com campo para anexar o laudo antigo em PDF como referência (`gestao_documentos`, categoria `vistoria`) | Bloquear a saída | Minha decisão. As locações já vigentes vão encerrar antes de ter entrada no módulo |
 | PDF por **página de impressão** do laudo (`window.print`, CSS de impressão), no gestão e no portal | Gerar PDF no servidor | Cem fotos estouram o tempo da função da Vercel. A página de impressão não tem dependência nova |
@@ -218,7 +218,10 @@ com cópia do laudo de entrada (estado e observação em branco, referência da 
 
 ### Revisão e publicação (imobiliária)
 
-Revisar edita o mesmo laudo; "Devolver" volta ao vistoriador com motivo (evento). "Publicar" confere a
+Revisar é ler: enviado, o laudo não é mais editado por ninguém, nem pelo vistoriador nem pela imobiliária,
+e não recebe foto nova. O que precisa mudar volta pelo "Devolver", que entrega ao vistoriador com motivo
+(evento); depois de publicado, só por adendo ou nova vistoria vinculada (decisão de 03/12, que substitui a
+revisão editável). "Publicar" confere a
 conta do inquilino ativada, trava o laudo, grava `publicada_em` e envia o e-mail; `prazo_ate` só é gravado
 quando o envio dá certo.
 
