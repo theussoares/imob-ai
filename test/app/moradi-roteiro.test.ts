@@ -60,8 +60,8 @@ describe('roteiro do chat da landing', () => {
   test('o chat cita os mesmos preços da constante', () => {
     const texto = roteiro.precos!.falas.join(' ')
     for (const plano of Object.values(PRECOS)) {
-      expect(texto).toContain(`R$ ${plano[12]}`)
-      expect(texto).toContain(`R$ ${plano[6]}`)
+      expect(texto).toContain(`R$ ${plano.contrato}`)
+      expect(texto).toContain(`R$ ${plano.livre}`)
     }
   })
 
@@ -69,7 +69,7 @@ describe('roteiro do chat da landing', () => {
     // Se alguém voltar a escrever "R$ 149" no template, o chat e o card deixam
     // de ter uma fonte só.
     for (const plano of Object.values(PRECOS)) {
-      for (const v of [plano[12], plano[6]]) {
+      for (const v of [plano.contrato, plano.livre]) {
         expect(landing, `R$ ${v} literal na landing`).not.toMatch(new RegExp(`R\\$ ?${v}\\b`))
       }
     }
