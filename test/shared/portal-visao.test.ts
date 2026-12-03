@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { CobrancaInquilino, DocumentoPortal, LocacaoFiador, LocacaoInquilino, LocacaoProprietario } from '~~/shared/models/portal-gestao'
+import type { ResumoVistoriaPortal } from '~~/shared/models/portal-vistoria'
 import { acessosRapidos, documentosDoPortal, primeiroNome, proximoAluguel, tamanhoArquivo } from '~~/shared/utils/portal-visao'
 
 /**
@@ -127,6 +128,20 @@ describe('acessosRapidos', () => {
     const r = acessosRapidos(inquilino({ documentos: [doc('c', 'locacao'), doc('v', 'vistoria'), doc('f', 'financeiro')] }))
     expect(de(r, 'vistoria')).toMatchObject({ rota: '/area-cliente/documentos', hash: '#doc-vistoria', linha: '1 laudo' })
     expect(de(r, 'documentos')?.linha).toBe('2 arquivos')
+  })
+
+  test('com o módulo de vistorias: o cartão leva à tela de vistorias, e o inquilino com laudo a responder lê isso', () => {
+    // A lista só chega não vazia com a flag ligada e um laudo publicado (o servidor dá 404 ou [] no resto):
+    // sem ela o cartão continua sendo o do documento de vistoria, como antes do módulo.
+    const resumo = (estado: ResumoVistoriaPortal['estado']): ResumoVistoriaPortal =>
+      ({ id: 'v1', tipo: 'entrada', estado, publicadaEm: '2026-12-01T10:00:00Z', prazoAte: '2026-12-09T10:00:00Z' })
+    const r = acessosRapidos(inquilino({ documentos: [doc('v', 'vistoria')] }), [resumo('publicada')])
+    expect(de(r, 'vistoria')).toEqual(expect.objectContaining({ rota: '/area-cliente/vistorias', linha: 'Aguardando sua resposta', alerta: false }))
+    expect(de(r, 'vistoria')?.hash).toBeUndefined()
+    expect(de(acessosRapidos(inquilino(), [resumo('aceita'), resumo('substituida')]), 'vistoria')).toMatchObject({ linha: '2 vistorias' })
+    const prop: LocacaoProprietario = { ...base, papel: 'proprietario', taxaPct: 10, cobrancas: [], repasses: [] }
+    expect(de(acessosRapidos(prop, [resumo('publicada')]), 'vistoria')).toMatchObject({ rota: '/area-cliente/vistorias', linha: '1 vistoria' })
+    expect(de(acessosRapidos(inquilino({ documentos: [doc('v', 'vistoria')] }), []), 'vistoria')).toMatchObject({ rota: '/area-cliente/documentos' })
   })
 
   test('ordem do inquilino: dinheiro primeiro, conversa por último', () => {

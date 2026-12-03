@@ -34,14 +34,27 @@ const tema = useGestaoTema()
 const { selecionada, detalhe, carregarDetalhe, recarregar, limpar, erro } = usePortalLocacao()
 const abertura = usePortalAbertura()
 
+const vistorias = usePortalVistorias()
+
 // Ícones de linha (24x24, traço), no mesmo estilo do menu do painel.
-const ITENS: readonly ItemMenuPortal[] = [
+const ITENS_BASE: readonly ItemMenuPortal[] = [
   { rota: '/area-cliente', rotulo: 'Visão geral', icone: 'M3 13h8V3H3v10Zm10 8h8V11h-8v10ZM3 21h8v-6H3v6Zm10-12h8V3h-8v6Z' },
   { rota: '/area-cliente/imovel', rotulo: 'Meu imóvel', icone: 'M3 11 12 3l9 8M5 10v10h14V10M10 20v-5h4v5' },
   { rota: '/area-cliente/financeiro', rotulo: 'Financeiro', icone: 'M3 7a2 2 0 0 1 2-2h12v3M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-1Zm13 6.5h2' },
   { rota: '/area-cliente/documentos', rotulo: 'Documentos', icone: 'M6 3h9l3 3v15H6V3Zm3 7h6M9 14h6M9 18h4' },
   { rota: '/area-cliente/solicitacoes', rotulo: 'Solicitações', icone: 'M4 5h16v11H9l-5 4V5Zm4 4h8M8 12h5' },
 ]
+const ITEM_VISTORIAS: ItemMenuPortal = {
+  rota: '/area-cliente/vistorias',
+  rotulo: 'Vistorias',
+  icone: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+}
+// Vistorias só com laudo publicado para este papel (ver `usePortalVistorias`): com a flag desligada, um item que
+// leva a «não encontrada» ensinaria o cliente a desconfiar do menu. Fica depois de Documentos, onde o laudo
+// morava antes do módulo.
+const ITENS = computed<readonly ItemMenuPortal[]>(() =>
+  vistorias.itens.value.length ? [...ITENS_BASE.slice(0, 4), ITEM_VISTORIAS, ...ITENS_BASE.slice(4)] : ITENS_BASE,
+)
 const TEMAS = [
   { v: 'sistema', r: 'Sistema' },
   { v: 'claro', r: 'Claro' },
@@ -49,7 +62,7 @@ const TEMAS = [
 ] as const
 
 const secao = computed(() => {
-  const achada = [...ITENS].reverse().find((i) => (i.rota === '/area-cliente' ? route.path === i.rota : route.path.startsWith(i.rota)))
+  const achada = [...ITENS_BASE, ITEM_VISTORIAS].reverse().find((i) => (i.rota === '/area-cliente' ? route.path === i.rota : route.path.startsWith(i.rota)))
   return achada?.rotulo ?? (route.path.startsWith('/area-cliente/ajuda') ? 'Ajuda' : '')
 })
 
@@ -63,6 +76,7 @@ async function sair() {
   menuAvatar.value = false
   await signOut()
   limpar()
+  vistorias.limpar()
   abertura.reiniciar()
   await navigateTo('/area-cliente/login')
 }
@@ -84,13 +98,18 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', teclas)
   limpar()
+  vistorias.limpar()
 })
 
 // Trocar locação ou papel (menu, URL colada, botão voltar) muda a chave; o detalhe acompanha. A carga
 // inicial também passa por aqui e é aproveitada pelo `recarregar`, que está no ar com a mesma chave.
 watch(
   () => (selecionada.value ? `${selecionada.value.id}:${selecionada.value.papel}` : ''),
-  (chave) => { if (chave) void carregarDetalhe() },
+  (chave) => {
+    if (!chave) return
+    void carregarDetalhe()
+    void vistorias.carregar()
+  },
 )
 </script>
 

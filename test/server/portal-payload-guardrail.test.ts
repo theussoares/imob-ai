@@ -230,7 +230,11 @@ function sensiveisDe(todas: Declaracao[], efeitos: Set<string>): Set<string> {
   return sensiveis
 }
 
-const ARQUIVOS_UTILS = ['portal-gestao.ts', 'portal-arquivos.ts'].map((n) => join(UTILS, n))
+/**
+ * `portal-vistorias.ts` (Fase 4 de vistorias) entrou aqui de propósito: lê vistoria, assina foto, grava aceite e
+ * contestação pela service_role, então cada exportado dele passa pelo mesmo teste de ordem que os outros dois.
+ */
+const ARQUIVOS_UTILS = ['portal-gestao.ts', 'portal-arquivos.ts', 'portal-vistorias.ts'].map((n) => join(UTILS, n))
 
 /**
  * Exportados dos dois utils que NÃO são porta de entrada de dado do cliente:
@@ -350,6 +354,7 @@ describe('endpoints do portal', () => {
   const MODULOS_DO_HANDLER = [
     '~~/server/utils/portal-gestao',
     '~~/server/utils/portal-arquivos',
+    '~~/server/utils/portal-vistorias',
     '~~/server/mappers/gestao-locacao',
   ]
   const FORMA_DE_ID = ['ehIdDeLocacao', 'ehUuid']
@@ -489,6 +494,25 @@ describe('o vínculo vem antes de assinar, subir ou gravar', () => {
       expect(sensiveis.has(nome), `${nome} deixou de ser lido como função que assina ou grava`).toBe(true)
     }
     expect(entradas().map((d) => d.nome)).toContain('detalhe')
+
+    const vistorias = join(UTILS, 'portal-vistorias.ts')
+    const deVistorias = declaracoes(codigo(vistorias))
+    const sensiveisV = sensiveisDe(deVistorias, nomesComEfeito(vistorias, deVistorias))
+    for (const nome of ['listarVistoriasPortal', 'detalheVistoriaPortal', 'aceitarVistoria', 'contestarVistoria', 'iniciarMidiaPortal', 'confirmarMidiaPortal', 'urlDaMidiaPortal']) {
+      expect(deVistorias.some((d) => d.nome === nome && d.exportada), `${nome} não encontrado em portal-vistorias.ts`).toBe(true)
+      expect(sensiveisV.has(nome), `${nome} deixou de ser lido como função que lê, assina ou grava`).toBe(true)
+    }
+  })
+
+  test('aceite, contestação e foto da contestação têm o papel de inquilino fixo no código', () => {
+    // A ciência do laudo é do inquilino. Com o papel vindo do pedido, o proprietário aceitaria a vistoria em nome
+    // dele dizendo-se inquilino, e o vínculo só confirmaria que ele TEM o papel que pediu.
+    const todas = declaracoes(codigo(join(UTILS, 'portal-vistorias.ts')))
+    for (const nome of ['aceitarVistoria', 'contestarVistoria', 'iniciarMidiaPortal', 'confirmarMidiaPortal']) {
+      const d = todas.find((x) => x.nome === nome)!
+      expect(d.texto, `${nome} recebe papel por parâmetro`).not.toMatch(/\bpapel\b/)
+      expect(d.texto, `${nome} não confere como inquilino`).toContain("exigirVinculo(ctx, locacaoId, 'inquilino')")
+    }
   })
 
   test('as primitivas só existem em portal-arquivos.ts e passam por funções que conferem', () => {
@@ -550,9 +574,17 @@ describe('o escopo nunca vem do corpo nem da query', () => {
    * cliente ele quer abrir. O recorte e a autorização saem do papel do VÍNCULO
    * achado no banco (`exigirVinculo`), e papel sem vínculo é 404.
    */
-  const LE_PAPEL_DA_QUERY = ['[id].get.ts', join('documentos', '[docId].post.ts')]
+  const LE_PAPEL_DA_QUERY = [
+    '[id].get.ts',
+    join('documentos', '[docId].post.ts'),
+    // Leitura de vistoria: inquilino e proprietário veem recortes diferentes, e a mesma pessoa pode ser os dois.
+    // Aceitar, contestar e enviar foto NÃO estão aqui: o papel delas é fixo no código (teste abaixo).
+    'vistorias.get.ts',
+    join('vistorias', '[vistoriaId].get.ts'),
+    join('vistorias', '[vistoriaId]', 'midias', '[midiaId].get.ts'),
+  ]
 
-  test('só dois handlers leem papel, e da query', () => {
+  test('só os handlers de leitura da lista leem papel, e da query', () => {
     for (const caminho of handlers) {
       const fonte = codigo(caminho)
       const permitido = LE_PAPEL_DA_QUERY.some((n) => caminho.endsWith(n))

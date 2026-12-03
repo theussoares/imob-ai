@@ -1,5 +1,5 @@
 import { getPrimaryDomain } from '~~/server/repositories/tenant.repository'
-import { canonicalHostFor } from '~~/server/utils/canonical-host'
+import { canonicalHostFor, pulaHostCanonico } from '~~/server/utils/canonical-host'
 
 /**
  * Redireciona para o endereço oficial da imobiliária quando ela tem um.
@@ -16,9 +16,8 @@ export default defineEventHandler(async (event) => {
   // 301 em POST mudaria o método da requisição no caminho. Só leitura.
   if (event.method !== 'GET' && event.method !== 'HEAD') return
 
-  // O cron da Vercel não segue redirect: um 301 aqui faria o lembrete diário
-  // parar de sair, com o cron marcado como "executado" no painel da Vercel.
-  if ((event.path || '').startsWith('/api/cron/')) return
+  // Cron da Vercel e shell offline do /gestao: o porquê de cada um em `pulaHostCanonico`.
+  if (pulaHostCanonico(event.path || '')) return
 
   const hostname = getHostname(event)
 

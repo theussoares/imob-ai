@@ -1,5 +1,5 @@
 import { getHostname } from '~~/server/utils/tenant'
-import { isAdminHost } from '~~/shared/utils/admin-host'
+import { manifestDaPagina } from '~~/server/utils/pwa'
 
 /**
  * Declara o manifest só nas páginas servidas em host de painel.
@@ -18,7 +18,8 @@ import { isAdminHost } from '~~/shared/utils/admin-host'
  */
 export default defineNitroPlugin((nitro) => {
   nitro.hooks.hook('render:html', (html, { event }) => {
-    if (!isAdminHost(getHostname(event))) return
-    html.head.push('<link rel="manifest" href="/manifest.webmanifest">')
+    // O do /gestao não sai daqui: entra pelo cliente, depois da flag de vistorias (ver `manifestDaPagina`).
+    const href = manifestDaPagina(getHostname(event), (event.path || '').split('?')[0] ?? '')
+    if (href) html.head.push(`<link rel="manifest" href="${href}">`)
   })
 })

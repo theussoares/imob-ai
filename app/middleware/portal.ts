@@ -13,12 +13,14 @@
  * "entre novamente" depois de uma senha que estava certa é o tipo de mensagem
  * que faz a pessoa ligar para a imobiliária.
  */
-export default defineNuxtRouteMiddleware(async () => {
+export default defineNuxtRouteMiddleware(async (to) => {
   if (import.meta.server) return
 
   const { user, init, signOut } = usePortalAuth()
   if (user.value === null) await init()
-  if (!user.value) return navigateTo('/area-cliente/login')
+  // Leva o caminho pedido, para o link do e-mail (a vistoria a responder) sobreviver ao login. O login só aceita
+  // caminho da Área do Cliente (`destinoDepoisDoLogin`), então o parâmetro não vira redirecionamento aberto.
+  if (!user.value) return navigateTo({ path: '/area-cliente/login', query: to.path === '/area-cliente' ? {} : { volta: to.fullPath } })
 
   const tenant = useTenant()
   if (!tenant.value) return

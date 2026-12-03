@@ -10,6 +10,7 @@ import {
 import { gravarMatriz, lerSettings } from '~~/server/repositories/gestao-settings.repository'
 import { listarEventos, registrarEvento } from '~~/server/repositories/gestao-evento.repository'
 import { matrizDoBanco, configDoBanco } from '~~/server/mappers/gestao-settings.mapper'
+import { perfilValido } from '~~/server/mappers/gestao-member.mapper'
 import {
   perfilECorretorDoPedido,
   regraAlterarMembro,
@@ -179,7 +180,7 @@ describe('gestao-settings', () => {
   test('matriz salva: célula inválida volta ao padrão e as travas do Dono são forçadas', () => {
     const salva = { ...matrizPadrao(), valores: { corretor: 'sim', recepcao: 'talvez', juridico: 'nao', dono: 'sim' }, admin: { corretor: 'nao', recepcao: 'nao', juridico: 'nao', dono: 'nao' }, inventada: {} }
     const m = matrizDoBanco(salva)
-    expect(m.valores).toEqual({ corretor: 'sim', recepcao: 'nao', juridico: 'nao', dono: 'sim' })
+    expect(m.valores).toEqual({ corretor: 'sim', recepcao: 'nao', juridico: 'nao', dono: 'sim', vistoriador: 'nao' })
     expect(m.admin.dono).toBe('sim')
     expect(Object.keys(m)).not.toContain('inventada')
   })
@@ -295,5 +296,40 @@ describe('payloads da tela (validados no servidor)', () => {
     expect(() => perfilECorretorDoPedido({ perfil: 'corretor' })).toThrow(expect.objectContaining({ statusCode: 422 }))
     expect(perfilECorretorDoPedido({ perfil: 'dono', brokerId: '7f1e7c5e-0b7a-4a39-9b0e-6f0f3a6c2d11' })).toEqual({ perfil: 'dono', brokerId: null })
     expect(() => perfilECorretorDoPedido({ perfil: 'admin' })).toThrow(expect.objectContaining({ statusCode: 422 }))
+  })
+})
+
+describe('perfil vistoriador no servidor', () => {
+  // A lista de perfis do servidor era cópia da do domínio: sem `vistoriador` nela, o membro convidado
+  // vira `null` no mapper (falha fechada) e nunca entra; com ele, a matriz precisa travar o perfil também aqui.
+  test('é perfil válido no mapper e no convite, sem corretor', () => {
+    expect(perfilValido('vistoriador')).toBe(true)
+    expect(perfilECorretorDoPedido({ perfil: 'vistoriador', brokerId: '7f1e7c5e-0b7a-4a39-9b0e-6f0f3a6c2d11' })).toEqual({ perfil: 'vistoriador', brokerId: null })
+  })
+
+  test('matriz da tela sem a coluna vistoriador (aba aberta antes) passa e fica com o padrão travado', () => {
+    const semColuna = Object.fromEntries(
+      Object.entries(matrizPadrao()).map(([k, linha]) => {
+        const { vistoriador: _fora, ...resto } = linha
+        return [k, resto]
+      }),
+    )
+    const r = validarMatrizPedido(semColuna)
+    expect(r.ok).toBe(true)
+    if (r.ok) expect(r.matriz.verTodos.vistoriador).toBe('nao')
+  })
+
+  test('matriz da tela que liga valores para o vistoriador é recusada', () => {
+    const m = matrizPadrao()
+    expect(validarMatrizPedido({ ...m, valores: { ...m.valores, vistoriador: 'sim' } }).ok).toBe(false)
+  })
+
+  test('matriz do banco com verTodos ligado para o vistoriador volta a não', () => {
+    const m = matrizPadrao()
+    const salva = { ...m, verTodos: { ...m.verTodos, vistoriador: 'sim' }, publicarVistoria: { ...m.publicarVistoria, vistoriador: 'sim' } }
+    const lida = matrizDoBanco(salva)
+    expect(lida.verTodos.vistoriador).toBe('nao')
+    // publicarVistoria segue configurável para ele.
+    expect(lida.publicarVistoria.vistoriador).toBe('sim')
   })
 })

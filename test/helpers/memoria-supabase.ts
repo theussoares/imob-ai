@@ -4,7 +4,7 @@ type Row = Record<string, unknown>
 
 export interface ConsultaGravada {
   table: string
-  op: 'select' | 'insert' | 'update' | 'delete'
+  op: 'select' | 'insert' | 'update' | 'delete' | 'upsert'
   /** pares coluna=valor dos `.eq(...)`, para o teste afirmar o escopo de tenant. */
   eq: Record<string, unknown>
 }
@@ -26,6 +26,7 @@ export interface ConsultaGravada {
  */
 export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
   const tabelas: Record<string, Row[]> = Object.fromEntries(Object.entries(inicial).map(([k, v]) => [k, v.map((r) => ({ ...r }))]))
+  const TABELAS_COM_CRIADO_EM = ['gestao_vistoria_eventos', 'gestao_vistoria_ocorrencias']
   const consultas: ConsultaGravada[] = []
   let relogio = Date.parse('2026-11-17T12:00:00Z')
 
@@ -47,6 +48,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
     let colunas: string[] | null = null
     let patch: Row = {}
     let novo: Row | null = null
+    let conflito: { colunas: string[]; ignorar: boolean } | null = null
     let ordenar: string | null = null
     let crescente = false
     let limite = Infinity
@@ -61,6 +63,12 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         return chain
       },
       insert(v: Row) { op = 'insert'; novo = v; return chain },
+      // Como o PostgREST com `ignoreDuplicates`: linha que já existe pela chave do `onConflict` não volta no select.
+      upsert(v: Row, o: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
+        op = 'upsert'; novo = v
+        conflito = { colunas: (o.onConflict ?? 'id').split(',').map((x) => x.trim()), ignorar: o.ignoreDuplicates === true }
+        return chain
+      },
       update(v: Row) { op = 'update'; patch = v; return chain },
       delete() { op = 'delete'; return chain },
       eq(c: string, v: unknown) { eq[c] = v; preds.push((r) => valor(r, c) === v); return chain },
@@ -89,9 +97,16 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
       consultas.push({ table, op, eq: { ...eq } })
       let data: unknown
       let error: unknown = null
-      if (op === 'insert') {
+      const existente = op === 'upsert' ? tabelas[table]!.find((r) => conflito!.colunas.every((c) => r[c] === novo![c])) : undefined
+      if (op === 'upsert' && existente) {
+        if (!conflito!.ignorar) Object.assign(existente, novo)
+        data = conflito!.ignorar ? [] : [existente]
+      } else if (op === 'insert' || op === 'upsert') {
         const agora = new Date((relogio += 1000)).toISOString()
-        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...novo }
+        // `criado_em` só onde a 0067 tem esse default: nas outras tabelas a coluna não existe, e testes conferem o
+        // conjunto exato de colunas gravadas (ex.: `gestao_eventos` em portal-acoes.test.ts).
+        const criadoEm = TABELAS_COM_CRIADO_EM.includes(table) ? { criado_em: agora } : {}
+        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...criadoEm, ...novo }
         tabelas[table]!.push(linha)
         data = [linha]
       } else {
@@ -117,12 +132,12 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
   }
 
   const objetos = new Map<string, Blob>()
-  const eventosStorage: { op: string; caminho: string; extra?: unknown }[] = []
+  const eventosStorage: { op: string; caminho: string; extra?: unknown; opcoes?: unknown }[] = []
   const storage = {
     from(bucket: string) {
       return {
-        async createSignedUploadUrl(caminho: string) {
-          eventosStorage.push({ op: 'upload-url', caminho, extra: bucket })
+        async createSignedUploadUrl(caminho: string, opcoes?: unknown) {
+          eventosStorage.push({ op: 'upload-url', caminho, extra: bucket, opcoes })
           return { data: { signedUrl: `https://storage.exemplo/${bucket}/${caminho}?up`, token: 'tok', path: caminho }, error: null }
         },
         async download(caminho: string) {

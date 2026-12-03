@@ -4,6 +4,7 @@ import { purgeAcessoAntigo } from '~~/server/repositories/gestao-acesso.reposito
 import { purgeStaleLeads } from '~~/server/repositories/lead.repository'
 import { corteDeRetencaoDeLeads } from '~~/shared/models/lead'
 import { aplicarRetencaoPortal } from '~~/server/utils/portal-retencao'
+import { aplicarDecurso } from '~~/server/utils/vistoria-decurso'
 
 /**
  * Lembrete diário de leads parados, e a retenção dos cliques no WhatsApp e dos
@@ -80,6 +81,17 @@ export default defineEventHandler(async (event) => {
     logError('portal.retencao_falhou', { reason: errMessage(e) })
   }
 
-  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal }
+  // Decurso do prazo de ciência das vistorias (spec 2026-12-02). A tela já mostra o decurso sozinha
+  // (`estadoEfetivo`); este bloco grava o estado e o evento com a data, que o laudo impresso e o filtro do
+  // painel leem. Atraso de um dia não muda o desfecho, só quando ele aparece gravado; por isso a falha vai ao
+  // log sem esconder o lembrete. `null` = o bloco caiu inteiro; falha de uma vistoria só fica no log dela.
+  let vistoriasDecorridas: number | null = null
+  try {
+    vistoriasDecorridas = (await aplicarDecurso(serviceSupabase(), new Date())).aprovadas
+  } catch (e) {
+    logError('gestao.vistoria.decurso_falhou', { reason: errMessage(e) })
+  }
+
+  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, vistoriasDecorridas }
 })
 

@@ -202,7 +202,9 @@ L-2026-0002 (c3, Encerrada). Menu «Contratos de locação» = `/gestao/locacao`
    na etapa 1; o corretor logado fica travado no select.
 3. Dono em L-2026-0003 (etapa 5): `concluir-etapa` desabilitado e `pendencias-etapa` pede garantia e
    arquivo. Salvar garantia + `requisito-exemplo` → habilita; concluir → etapa 6.
-4. Etapa 6: data, responsável, `vistoria-exemplo`, salvar; concluir → etapa 7.
+4. Etapa 6: com o módulo de vistorias (o demo sempre o tem), `vistoria-modulo-criar` abre o modal com a
+   locação fixa; a etapa conclui quando o laudo é publicado (o demo exige o locatário com acesso à Área do
+   Cliente). Sem o módulo: data, responsável, `vistoria-exemplo`, salvar; concluir → etapa 7.
 5. Etapa 7: valor 3000, início e fim (fim depois do início), salvar; concluir → etapa 8, status «Ativa».
    Dia de vencimento 29 → toast «O dia de vencimento deve ficar entre 1 e 28.»
 6. Voltar à etapa 7: gerar cobrança da mesma competência duas vezes → segunda recusada.

@@ -19,6 +19,7 @@ import { USUARIOS } from '../../domain/seed'
 import type { MatrizPermissoes, MembroGestaoLista, Perfil, Sessao } from '../../domain/types'
 import { paraFalha } from '../services/clienteGestao'
 import { guardarTokens, tokenAtual } from '../services/tokensGestao'
+import { esquecerMarcaDeOutro } from './useCampoOffline'
 
 const CHAVE = 'gestao-auth-v1'
 const CHAVE_PENDENTE = 'gestao-2fa-pendente'
@@ -98,9 +99,11 @@ export function useGestaoAuth() {
       return { ok: false, erro: 'Sua sessão expirou. Entre de novo.', motivo: 'sem-pendente' }
     }
     try {
-      const r = await api!.post<{ membro: { nome: string; perfil: Perfil }; sessao: Sessao; matriz: MatrizPermissoes }>('/api/gestao/auth/codigo', { codigo })
+      const r = await api!.post<{ membro: { id: string; nome: string; perfil: Perfil }; sessao: Sessao; matriz: MatrizPermissoes }>('/api/gestao/auth/codigo', { codigo })
       // A sessão só nasce AQUI, depois do 2º fator, e vem do servidor (perfil, nome e corretor).
       definir(r.sessao)
+      useState<string | null>('gestao:membro-id').value = r.membro.id
+      esquecerMarcaDeOutro(r.membro.id)
       useState<MatrizPermissoes>('gestao:matriz').value = r.matriz
       const email = pendente.value
       definirPendente(null)

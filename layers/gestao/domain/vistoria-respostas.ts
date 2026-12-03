@@ -1,0 +1,230 @@
+import type { AdendoVistoria, EstadoVistoria, EventoVistoria, LaudoVistoria, MidiaVistoria, TipoVistoria } from './types'
+import { eventosDoCiclo, podeGravarLaudo, transicionar, type AtorVistoria, type CicloVistoria } from './vistoria-estados'
+import type { LaudoVigente } from './vistoria-laudo'
+import { rotuloQuando } from './fuso'
+
+/**
+ * O que `/api/gestao/vistorias*` devolve, num lugar que servidor e tela importam. Antes moravam em
+ * `server/utils/gestao-vistorias.ts`, e a tela teria de redeclarar: a cópia é por onde um campo novo da
+ * gestão escorrega para a visão do vistoriador sem ninguém ver.
+ */
+
+/** Ações que a tela oferece. `reenviarEmail` é o `registrarEmail` da máquina, pedido pela gestão. */
+export type AcaoNaTela = 'enviarRevisao' | 'devolver' | 'publicar' | 'reenviarEmail' | 'reatribuir' | 'publicarAdendo'
+
+export interface PermissoesNaVistoria {
+  podeEditar: boolean
+  acoes: AcaoNaTela[]
+}
+
+/** O que o vistoriador recebe. A lista de campos é fechada: nada da locação além do endereço e do código. */
+export interface VistoriaDoVistoriador extends PermissoesNaVistoria {
+  id: string
+  tipo: TipoVistoria
+  estado: EstadoVistoria
+  locacaoId: string
+  imovel: { endereco: string }
+  laudo: LaudoVistoria
+  versao: number
+  entradaVigente?: LaudoVigente
+  motivoDevolucao?: string
+}
+
+export type VistoriaDaGestao = Omit<VistoriaDoVistoriador, 'motivoDevolucao'> & {
+  vistoriadorId: string | null
+  vistoriadorNome: string | null
+  publicadaEm: string | null
+  emailEnviadoEm: string | null
+  prazoAte: string | null
+  adendos: AdendoVistoria[]
+  criadaEm: string
+  eventos: EventoVistoria[]
+  /** A contestada que esta refaz. */
+  origemId: string | null
+  /** Na saída, a entrada com que ela é comparada: a tela abre por aqui as fotos de lá. */
+  entradaId: string | null
+  /** A nova vistoria vinculada que refaz esta, enquanto não foi substituída. */
+  vinculadaId: string | null
+  /**
+   * Só na saída: os problemas relatados durante a locação, do mais antigo ao mais novo, como referência da
+   * comparação. Ausente para o vistoriador, que recebe `VistoriaDoVistoriador` (o relato traz foto de dentro de
+   * casa e o nome de quem relatou).
+   */
+  ocorrencias?: OcorrenciaDaGestao[]
+}
+
+/**
+ * Problema relatado pelo inquilino, como a gestão o vê: a fila «Problemas não vistos», o selo da locação e a
+ * lista na saída. Fotos sem URL: cada uma é aberta sob demanda, como as do laudo.
+ */
+export interface OcorrenciaDaGestao {
+  id: string
+  locacaoId: string
+  imovel: { endereco: string }
+  texto: string
+  /** Nome do cliente da Área do Cliente; `null` se o cadastro dele já foi apagado. */
+  autorNome: string | null
+  criadaEm: string
+  vistoEm: string | null
+  vistoPorNome: string | null
+  midias: { id: string; tipo: MidiaVistoria['tipo']; capturadaEm: string | null }[]
+}
+
+export interface FiltroOcorrencias {
+  locacaoId?: string
+  naoVistas?: boolean
+}
+
+export type VistoriaDaSessao = VistoriaDoVistoriador | VistoriaDaGestao
+
+export interface ResumoVistoria {
+  id: string
+  tipo: TipoVistoria
+  estado: EstadoVistoria
+  locacaoId: string
+  imovel: { endereco: string }
+  versao: number
+  /** Só para a gestão. */
+  vistoriadorId?: string | null
+  vistoriadorNome?: string | null
+  publicadaEm?: string | null
+  prazoAte?: string | null
+  criadaEm?: string
+}
+
+/** Opção do seletor de vistoriador. Só id, nome e perfil: a lista de membros carrega e-mail. */
+export interface Vistoriador {
+  id: string
+  nome: string
+  perfil: string
+}
+
+/** O que sai para a tela e para o laudo. Sem `storagePath` (é endereço do bucket) e sem o remetente. */
+export interface MidiaDaVistoria {
+  id: string
+  vistoriaId: string | null
+  alvoTipo: MidiaVistoria['alvoTipo']
+  alvoId: string
+  tipo: MidiaVistoria['tipo']
+  mime: string
+  tamanho: number
+  sha256: string | null
+  capturadaEm: string | null
+  recebidaEm: string | null
+  confirmada: boolean
+}
+
+export const ehVistoriaDaGestao = (v: VistoriaDaSessao): v is VistoriaDaGestao => 'eventos' in v
+
+const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
+
+/**
+ * Botões da tela, tirados da máquina de estados com o mesmo ator que o servidor monta. A sessão do painel não
+ * traz o id do membro, então a tela sozinha não saberia se é ela a vistoriadora atribuída; por isso o
+ * servidor manda isto pronto em cada resposta, em vez de a tela adivinhar pelo perfil. Não é controle de
+ * acesso: o servidor refaz cada checagem na ação.
+ *
+ * `travada` é a locação encerrada ou arquivada, que o servidor recusa antes de qualquer ação.
+ */
+export function permissoesNaVistoria(c: CicloVistoria, ator: AtorVistoria, agora: Date, travada: boolean): PermissoesNaVistoria {
+  if (travada) return { podeEditar: false, acoes: [] }
+  const pode = (a: Parameters<typeof transicionar>[1]) => transicionar(c, a, ator, agora).ok
+  const acoes: AcaoNaTela[] = []
+  if (pode('enviarRevisao')) acoes.push('enviarRevisao')
+  if (pode('devolver')) acoes.push('devolver')
+  if (pode('publicar')) acoes.push('publicar')
+  if (pode('registrarEmail')) acoes.push('reenviarEmail')
+  if (pode('publicarAdendo')) acoes.push('publicarAdendo')
+  if (ator.tipo === 'membro' && ator.podeGerir && EDITAVEIS.includes(c.estado)) acoes.push('reatribuir')
+  return { podeEditar: podeGravarLaudo(c, ator), acoes }
+}
+
+export const ROTULO_ESTADO_VISTORIA: Record<EstadoVistoria, string> = {
+  rascunho: 'Rascunho',
+  em_revisao: 'Em revisão',
+  devolvida: 'Devolvida',
+  publicada: 'Publicada',
+  aceita: 'Aceita',
+  contestada: 'Contestada',
+  aprovada_por_decurso: 'Aprovada por decurso',
+  substituida: 'Substituída',
+}
+
+export const ROTULO_TIPO_VISTORIA: Record<TipoVistoria, string> = { entrada: 'Entrada', saida: 'Saída' }
+
+/** `email_falhou` guarda só o código (o texto do provedor pode trazer o endereço): a frase mora aqui. */
+const MOTIVO_EMAIL: Record<string, string> = {
+  area_cliente_desligada: 'a Área do Cliente não está contratada',
+  sem_destinatario: 'nenhum inquilino com acesso e e-mail',
+  provedor: 'o provedor de e-mail recusou',
+  erro: 'erro interno',
+}
+
+const texto = (v: unknown) => (typeof v === 'string' ? v : '')
+
+/** Linha do histórico da vistoria. Tipo que ainda não existe aqui (evento de fase futura) aparece cru, sem quebrar. */
+export function rotuloEvento(e: EventoVistoria): string {
+  switch (e.tipo) {
+    case 'criada':
+      return 'Vistoria criada'
+    case 'enviada_revisao':
+      return 'Enviada para revisão'
+    case 'devolvida':
+      return `Devolvida ao vistoriador: ${texto(e.dados.motivo)}`
+    case 'publicada':
+      return 'Publicada'
+    case 'email_enviado':
+      return texto(e.dados.prazoAte) ? `E-mail enviado ao inquilino. Prazo até ${rotuloQuando(texto(e.dados.prazoAte))}` : 'E-mail enviado ao inquilino'
+    case 'email_falhou':
+      return `O e-mail não saiu: ${MOTIVO_EMAIL[texto(e.dados.motivo)] ?? 'motivo desconhecido'}`
+    case 'reatribuida':
+      return 'Vistoria reatribuída'
+    case 'aberta_pelo_inquilino':
+      return 'O inquilino abriu o laudo'
+    case 'aceita':
+      return 'O inquilino aceitou o laudo'
+    case 'contestada':
+      return 'O inquilino contestou o laudo'
+    case 'aprovada_por_decurso':
+      return 'Aprovada por decurso do prazo'
+    case 'substituida':
+      return 'Substituída pela nova vistoria vinculada'
+    case 'adendo_publicado':
+      return typeof e.dados.numero === 'number' ? `Adendo ${e.dados.numero} publicado` : 'Adendo publicado'
+    default:
+      return e.tipo.replace(/_/g, ' ')
+  }
+}
+
+/**
+ * Primeira abertura do laudo pelo inquilino (spec: o /gestao mostra, para a imobiliária agir se ele não abriu).
+ * Só no ciclo atual: depois de um adendo, quem abriu o laudo antes da correção ainda não viu o adendo.
+ */
+export function inquilinoAbriu(eventos: EventoVistoria[]): string | null {
+  const aberturas = eventosDoCiclo(eventos).filter((e) => e.tipo === 'aberta_pelo_inquilino').map((e) => e.criadoEm).sort()
+  return aberturas[0] ?? null
+}
+
+export interface ItemContestado {
+  itemId: string
+  texto: string
+  midiaIds: string[]
+}
+
+const ehItemContestado = (x: unknown): x is ItemContestado => {
+  const i = x as Partial<ItemContestado> | null
+  return !!i && typeof i.itemId === 'string' && typeof i.texto === 'string' && Array.isArray(i.midiaIds) && i.midiaIds.every((m) => typeof m === 'string')
+}
+
+/**
+ * A contestação a que a gestão responde agora: a última do ciclo (`eventosDoCiclo`). Lida à mão, sem zod, porque
+ * o layer roda no navegador; um item fora da forma derruba a lista inteira, como no portal, em vez de mostrar
+ * meia contestação como se fosse inteira.
+ */
+export function contestacaoDoCiclo(eventos: EventoVistoria[]): { enviadaEm: string; itens: ItemContestado[] } | null {
+  const ev = eventosDoCiclo(eventos).filter((e) => e.tipo === 'contestada').at(-1)
+  if (!ev) return null
+  const bruto = ev.dados.itens
+  const itens = Array.isArray(bruto) && bruto.every(ehItemContestado) ? bruto.map((i) => ({ itemId: i.itemId, texto: i.texto, midiaIds: [...i.midiaIds] })) : []
+  return { enviadaEm: ev.criadoEm, itens }
+}

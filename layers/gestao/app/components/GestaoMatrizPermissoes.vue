@@ -41,7 +41,7 @@ async function restaurar() {
   toast.success('Permissões restauradas.')
 }
 
-// No celular a tabela mostra um perfil por vez: com 4 colunas ela estourava a largura e exigia rolagem lateral.
+// No celular a tabela mostra um perfil por vez: com 4 colunas (hoje 5) ela estourava a largura e exigia rolagem lateral.
 const perfilMovel = ref<Perfil>(ORDEM_PERFIS[0]!)
 const col = (p: Perfil) => (p === perfilMovel.value ? '' : 'hidden md:table-cell')
 </script>
@@ -85,9 +85,19 @@ const col = (p: Perfil) => (p === perfilMovel.value ? '' : 'hidden md:table-cell
           <tr v-for="d in DEFINICOES_PERMISSAO" :key="d.chave" class="border-t border-[var(--line)]">
             <th scope="row" class="px-2 py-2 text-left text-[length:var(--fs-ui)] font-semibold">{{ d.rotulo }}</th>
             <td v-for="p in ORDEM_PERFIS" :key="p" :class="col(p)" class="px-2 py-2">
+              <!-- Chave travada do vistoriador: «Não» fixo. Em `verTodos` o valor nem está entre os chips, e um
+                   grupo sem nada marcado pareceria permissão por definir. -->
+              <span
+                v-if="p === 'vistoriador' && permissaoFixa(d.chave, p)"
+                class="text-[length:var(--fs-caption)] font-semibold text-[var(--ink-soft)]"
+                title="O vistoriador só vê as vistorias atribuídas a ele."
+                :data-testid="`perm-${d.chave}-${p}`"
+              >
+                {{ ROTULO_VALOR.nao }}
+              </span>
               <!-- Sim/Não vira interruptor; com um terceiro estado ("Só os próprios") vira grupo de chips. -->
               <button
-                v-if="d.estados.length === 2 && d.estados.includes('sim') && d.estados.includes('nao')"
+                v-else-if="d.estados.length === 2 && d.estados.includes('sim') && d.estados.includes('nao')"
                 type="button"
                 role="switch"
                 :aria-checked="store.matriz.value[d.chave][p] === 'sim'"

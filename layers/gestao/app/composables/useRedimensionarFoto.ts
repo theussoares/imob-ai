@@ -32,5 +32,24 @@ export function useRedimensionarFoto() {
     }
   }
 
-  return { reduzir }
+  /**
+   * Foto da vistoria: UMA versão, com o lado maior em `ladoMax` (1920 pela spec — o laudo é lido ampliado, à
+   * procura da trinca, e 1600 já borra o detalhe), como bytes para a fila do aparelho. Passar pelo canvas é
+   * também o que tira o EXIF (localização e modelo do aparelho, que ninguém pediu).
+   *
+   * Sem versão pequena: a lista do laudo mostra contagem, não miniatura, e cada byte a mais é fila em 4G.
+   */
+  async function reduzirParaVistoria(arquivo: File, ladoMax = LADO_FOTO_VISTORIA): Promise<{ bytes: ArrayBuffer; mime: string } | { erro: string }> {
+    if (!isResizableImage(arquivo)) return { erro: 'Use fotos em JPG, PNG ou WebP.' }
+    try {
+      const r = await resizeForUpload(arquivo, ladoMax, 'image/jpeg')
+      return { bytes: await r.blob.arrayBuffer(), mime: r.contentType }
+    } catch {
+      return { erro: 'Não foi possível ler esta imagem.' }
+    }
+  }
+
+  return { reduzir, reduzirParaVistoria }
 }
+
+export const LADO_FOTO_VISTORIA = 1920

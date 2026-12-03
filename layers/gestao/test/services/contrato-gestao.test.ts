@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { criarClienteGestao } from '../../app/services/clienteGestao'
+import { ref } from 'vue'
+import { criarClienteGestao, type Fetcher } from '../../app/services/clienteGestao'
 import type { GestaoRepository } from '../../app/services/GestaoRepository'
 import { HttpGestaoRepository, type Subir } from '../../app/services/HttpGestaoRepository'
-import { MockGestaoRepository } from '../../app/services/MockGestaoRepository'
+import { MockGestaoRepository, type VistoriaDemo } from '../../app/services/MockGestaoRepository'
+import { ehVistoriaDaGestao } from '../../domain/vistoria-respostas'
 import { armazemEmMemoria, criarServidorFalso, MSG_409 } from '../helpers/servidor-falso'
 
 /**
@@ -144,6 +146,87 @@ describe.each(fabricas)('GestaoRepository — $nome', ({ criar }) => {
     expect(q.ok && q.consulta.documentoMascarado).not.toContain('529.982.247')
     const ruim = await repo.consultar({ documento: '123', finalidade: 'Locação' })
     expect(ruim.ok).toBe(false)
+  })
+
+  it('vistoria: cria, lista, lê, grava o laudo pela versão, envia e devolve', async () => {
+    const { repo } = criar()
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const locacaoId = aberta.ok ? aberta.locacao!.id : ''
+    const vs = await repo.listarVistoriadores()
+    expect(vs.ok && vs.vistoriadores.length).toBeGreaterThan(0)
+    // O primeiro da lista é quem está no painel («ou a si mesmo», spec): é o que deixa o demo percorrer o ciclo.
+    const eu = vs.ok ? vs.vistoriadores[0]!.id : ''
+
+    const criada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: eu })
+    expect(criada.ok).toBe(true)
+    const v = criada.ok ? criada.vistoria : null!
+    expect(v).toMatchObject({ tipo: 'entrada', estado: 'rascunho', locacaoId, podeEditar: true })
+    expect(v.laudo.ambientes.length).toBeGreaterThan(0)
+
+    const lista = await repo.listarVistorias({ locacaoId })
+    expect(lista.ok && lista.vistorias.map((x) => x.id)).toEqual([v.id])
+    const lida = await repo.obterVistoria(v.id)
+    expect(lida.ok && lida.vistoria.versao).toBe(v.versao)
+
+    const laudo = { ambientes: v.laudo.ambientes.slice(0, 1) }
+    const velha = await repo.gravarLaudo(v.id, laudo, v.versao - 1)
+    expect(velha).toMatchObject({ ok: false, conflito: true })
+    const gravada = await repo.gravarLaudo(v.id, laudo, v.versao)
+    expect(gravada.ok && gravada.vistoria.laudo.ambientes).toHaveLength(1)
+    const versao = gravada.ok ? gravada.vistoria.versao : 0
+    expect(versao).toBe(v.versao + 1)
+
+    const enviada = await repo.acaoVistoria(v.id, 'enviarRevisao', versao)
+    expect(enviada.ok && enviada.vistoria.estado).toBe('em_revisao')
+    const devolvida = await repo.acaoVistoria(v.id, 'devolver', versao + 1, { motivo: 'Faltou a cozinha.' })
+    expect(devolvida.ok && devolvida.vistoria.estado).toBe('devolvida')
+    expect(devolvida.ok && ehVistoriaDaGestao(devolvida.vistoria) && devolvida.vistoria.eventos.map((e) => e.tipo)).toEqual(['criada', 'enviada_revisao', 'devolvida'])
+  })
+
+  it('vistoria: publicar sem inquilino com acesso é recusado com a frase, não como conflito', async () => {
+    const { repo } = criar()
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const locacaoId = aberta.ok ? aberta.locacao!.id : ''
+    const vs = await repo.listarVistoriadores()
+    const criada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
+    const v = criada.ok ? criada.vistoria : null!
+    const r = await repo.acaoVistoria(v.id, 'publicar', v.versao)
+    expect(r.ok).toBe(false)
+    expect(!r.ok && r.erro).toMatch(/Área do Cliente/)
+    expect(!r.ok && r.conflito).toBeFalsy()
+    // Segunda vistoria de entrada na mesma locação: a regra «uma por tipo» chega como frase.
+    const outra = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
+    expect(!outra.ok && outra.erro).toMatch(/já tem uma vistoria de entrada/)
+    const midias = await repo.midiasDaVistoria(v.id)
+    expect(midias).toEqual({ ok: true, midias: [] })
+  })
+
+  it('problema relatado: lista, marca como visto uma vez só e sai da fila dos não vistos', async () => {
+    // O demo traz um relato fictício: sem ele a fila «Problemas não vistos» só existiria em produção, onde
+    // ninguém testa a tela antes do primeiro inquilino com goteira.
+    const { repo } = criar()
+    await repo.carregar()
+    const todas = await repo.listarOcorrencias()
+    const o = todas.ok ? todas.ocorrencias.find((x) => !x.vistoEm) : undefined
+    expect(o).toBeTruthy()
+
+    const vista = await repo.marcarOcorrenciaVista(o!.id)
+    expect(vista.ok && vista.ocorrencia.vistoEm).toBeTruthy()
+    expect(vista.ok && vista.ocorrencia.vistoPorNome).toBeTruthy()
+    // O segundo clique (outra aba, outro membro) não troca quem viu nem quando.
+    const deNovo = await repo.marcarOcorrenciaVista(o!.id)
+    expect(deNovo.ok && deNovo.ocorrencia.vistoEm).toBe(vista.ok && vista.ocorrencia.vistoEm)
+
+    const naoVistas = await repo.listarOcorrencias({ naoVistas: true })
+    expect(naoVistas.ok && naoVistas.ocorrencias.map((x) => x.id)).not.toContain(o!.id)
+    const daLocacao = await repo.listarOcorrencias({ locacaoId: o!.locacaoId })
+    expect(daLocacao.ok && daLocacao.ocorrencias.map((x) => x.id)).toContain(o!.id)
+    expect(daLocacao.ok && daLocacao.ocorrencias.every((x) => x.locacaoId === o!.locacaoId)).toBe(true)
+
+    const nenhuma = await repo.marcarOcorrenciaVista('ocorrencia-que-nao-existe')
+    expect(!nenhuma.ok && nenhuma.erro).toMatch(/não encontrado/)
   })
 })
 
@@ -314,5 +397,180 @@ describe('GestaoRepository — http: erros e concorrência', () => {
     const d = await repo.carregar()
     const r = await repo.enviarDocumento({ tipo: 'venda', id: d.processos[0]!.id }, { name: 'RG.pdf', size: 4 }, { categoria: 'pessoas' })
     expect(r).toMatchObject({ ok: false, erro: 'Escolha um arquivo.' })
+  })
+
+  it('vistoria: 409 que não é de versão (inquilino sem acesso, publicada) mantém a frase do servidor', async () => {
+    const api = criarClienteGestao({
+      fetcher: async () => {
+        throw Object.assign(new Error('x'), { status: 409, data: { statusCode: 409, statusMessage: 'O inquilino precisa ativar a Área do Cliente antes da publicação.' } })
+      },
+      token: () => 'tok',
+    })
+    const repo = new HttpGestaoRepository(api, { ler: () => undefined, gravar: () => {} }, () => 'dono')
+    const r = await repo.acaoVistoria('v-1', 'publicar', 3)
+    expect(r).toEqual({ ok: false, erro: 'O inquilino precisa ativar a Área do Cliente antes da publicação.' })
+  })
+
+  it('vistoria: 409 de versão continua sendo conflito', async () => {
+    const api = criarClienteGestao({
+      fetcher: async () => {
+        throw Object.assign(new Error('x'), { status: 409, data: { statusCode: 409, statusMessage: 'Esta vistoria foi alterada em outro lugar. Recarregue.' } })
+      },
+      token: () => 'tok',
+    })
+    const repo = new HttpGestaoRepository(api, { ler: () => undefined, gravar: () => {} }, () => 'dono')
+    const r = await repo.gravarLaudo('v-1', { ambientes: [] }, 3)
+    expect(r).toMatchObject({ ok: false, conflito: true, erro: 'Esta vistoria foi alterada em outro lugar. Recarregue.' })
+  })
+})
+
+/**
+ * Envio da fila do aparelho. A fila decide pelo status e pelo `data.motivo`, não pela frase: estas respostas
+ * são cruas de propósito. A ameaça é a fila tratar como definitiva uma falha passageira (a foto some da fila)
+ * ou como passageira uma recusa definitiva (insiste para sempre).
+ */
+describe('GestaoRepository — http: envio da fila de vistoria', () => {
+  type Chamada = { method: string; url: string; body?: unknown }
+  const midia = { midiaId: '11111111-1111-4111-8111-111111111111', vistoriaId: 'v-1', alvoId: 'i-1', tipo: 'foto' as const, mime: 'image/jpeg', capturadaEm: null, bytes: new Uint8Array([0xff, 0xd8, 0xff]).buffer }
+  function montar(responde: (c: Chamada) => unknown, subir: Subir = async () => {}) {
+    const chamadas: Chamada[] = []
+    const api = criarClienteGestao({
+      fetcher: (async (url: string, o?: { method?: string; body?: unknown }) => {
+        const c = { method: o?.method ?? 'GET', url, body: o?.body }
+        chamadas.push(c)
+        return responde(c)
+      }) as Fetcher,
+      token: () => 'tok',
+    })
+    return { chamadas, repo: new HttpGestaoRepository(api, { ler: () => undefined, gravar: () => {} }, () => 'vistoriador', subir) }
+  }
+  const recusa = (status: number, data?: unknown) => Object.assign(new Error('x'), { status, data: { statusCode: status, statusMessage: 'recusado', data } })
+
+  it('reserva, sobe e confirma; o pedido leva o id do aparelho e o tamanho real', async () => {
+    const subidas: string[] = []
+    const { chamadas, repo } = montar((c) => (c.url.endsWith('/midias') ? { jaConfirmada: false, uploadUrl: 'https://storage.falso/u', token: 't' } : {}), async (u) => void subidas.push(u))
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: true })
+    expect(chamadas.map((c) => c.url)).toEqual(['/api/gestao/vistorias/v-1/midias', `/api/gestao/vistorias/v-1/midias/${midia.midiaId}/confirmar`])
+    expect(chamadas[0]!.body).toMatchObject({ id: midia.midiaId, alvoTipo: 'item', alvoId: 'i-1', tipo: 'foto', mime: 'image/jpeg', tamanho: 3 })
+    expect(subidas).toEqual(['https://storage.falso/u'])
+  })
+
+  it('já confirmada (resposta anterior perdida na rede) não sobe de novo', async () => {
+    let subiu = false
+    const { chamadas, repo } = montar(() => ({ jaConfirmada: true }), async () => void (subiu = true))
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: true })
+    expect(subiu).toBe(false)
+    expect(chamadas).toHaveLength(1)
+  })
+
+  it('upload recusado (caminho já ocupado por um envio anterior) ainda tenta confirmar', async () => {
+    const { chamadas, repo } = montar(
+      (c) => (c.url.endsWith('/midias') ? { jaConfirmada: false, uploadUrl: 'https://storage.falso/u', token: 't' } : {}),
+      async () => {
+        throw new Error('upload 400')
+      },
+    )
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: true })
+    expect(chamadas.at(-1)!.url).toMatch(/\/confirmar$/)
+  })
+
+  it('recusa com motivo chega à fila com status e motivo', async () => {
+    const { repo } = montar(() => {
+      throw recusa(409, { motivo: 'publicada' })
+    })
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: false, status: 409, motivo: 'publicada' })
+  })
+
+  it('motivo desconhecido não vira definitivo; rede fora vira status 0', async () => {
+    const { repo } = montar(() => {
+      throw recusa(422, { motivo: 'outro' })
+    })
+    expect(await repo.enviarMidiaVistoria(midia)).toEqual({ ok: false, status: 422 })
+    const semRede = montar(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    expect(await semRede.repo.enviarMidiaVistoria(midia)).toEqual({ ok: false, status: 0 })
+  })
+
+  it('laudo: o 200 devolve a versão nova; o 409 de versão vem sem motivo (é o conflito que o vistoriador resolve)', async () => {
+    const ok = montar(() => ({ id: 'v-1', versao: 4 }))
+    expect(await ok.repo.sincronizarLaudo('v-1', { ambientes: [] }, 3)).toEqual({ ok: true, versao: 4 })
+    expect(ok.chamadas[0]).toMatchObject({ method: 'PUT', url: '/api/gestao/vistorias/v-1/laudo', body: { laudo: { ambientes: [] }, versao: 3 } })
+    const conflito = montar(() => {
+      throw recusa(409)
+    })
+    expect(await conflito.repo.sincronizarLaudo('v-1', { ambientes: [] }, 3)).toEqual({ ok: false, status: 409 })
+  })
+})
+
+describe('GestaoRepository — mock: envio da fila de vistoria', () => {
+  // O demo não tem rede de verdade: sem a simulação do «sem sinal», a fila do aparelho nunca teria o que
+  // mostrar na demonstração, e quem testa o modo avião veria tudo «enviado» na hora.
+  async function montar(online = true) {
+    const repo = new MockGestaoRepository(armazemEmMemoria(), () => ({ nome: 'Helena' }), async () => { throw new Error('sem semente') }, () => '17/11/2026 10:00', { online: () => online })
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const vs = await repo.listarVistoriadores()
+    const criada = await repo.criarVistoria({ locacaoId: aberta.ok ? aberta.locacao!.id : '', tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
+    return { repo, v: criada.ok ? criada.vistoria : null! }
+  }
+  const midia = (vistoriaId: string) => ({ midiaId: 'm-1', vistoriaId, alvoId: 'i-1', tipo: 'foto' as const, mime: 'image/jpeg', capturadaEm: null, bytes: new ArrayBuffer(3) })
+
+  it('com rede, aceita a mídia e grava o laudo devolvendo a versão nova', async () => {
+    const { repo, v } = await montar()
+    expect(await repo.enviarMidiaVistoria(midia(v.id))).toEqual({ ok: true })
+    expect(await repo.sincronizarLaudo(v.id, v.laudo, v.versao)).toEqual({ ok: true, versao: v.versao + 1 })
+    expect(await repo.sincronizarLaudo(v.id, v.laudo, v.versao)).toEqual({ ok: false, status: 409 })
+  })
+
+  it('sem rede, responde como o navegador sem sinal (status 0)', async () => {
+    const { repo, v } = await montar(false)
+    expect(await repo.enviarMidiaVistoria(midia(v.id))).toEqual({ ok: false, status: 0 })
+    expect(await repo.sincronizarLaudo(v.id, v.laudo, v.versao)).toEqual({ ok: false, status: 0 })
+  })
+})
+
+describe('GestaoRepository — mock: vistoria publicada no demo', () => {
+  it('com o acesso do inquilino liberado, publicar abre o prazo e marca a locação (etapa 6)', async () => {
+    const armazem = armazemEmMemoria()
+    const repo = new MockGestaoRepository(armazem, () => ({ nome: 'Helena' }), async () => { throw new Error('sem semente') }, () => '17/11/2026 10:00', { inquilinoComAcesso: () => true })
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const locacaoId = aberta.ok ? aberta.locacao!.id : ''
+    const vs = await repo.listarVistoriadores()
+    const criada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
+    const v = criada.ok ? criada.vistoria : null!
+    const r = await repo.acaoVistoria(v.id, 'publicar', v.versao)
+    expect(r.ok && r.vistoria).toMatchObject({ estado: 'publicada', acoes: [] })
+    expect(r.ok && ehVistoriaDaGestao(r.vistoria) && r.vistoria.prazoAte).toBeTruthy()
+    expect(armazem.atual().locacoes.find((l) => l.id === locacaoId)!.vistoriaEntradaPublicada?.vistoriaId).toBe(v.id)
+  })
+})
+
+describe('GestaoRepository — mock: vistorias guardadas em estado reativo', () => {
+  // No navegador o armazém do demo é um `useState`: `ler()` devolve Proxy, e o `structuredClone` de
+  // `laudoVigente` recusa Proxy (DataCloneError). Foi assim que a vistoria de saída quebrou o demo depois da
+  // entrada publicada; o armazém em array puro dos outros testes não pega isso.
+  it('cria a saída a partir da entrada publicada e devolve a entrada vigente', async () => {
+    const armazem = armazemEmMemoria()
+    const estado = ref<VistoriaDemo[]>([])
+    const vistorias = { ler: () => estado.value, gravar: (l: VistoriaDemo[]) => ((estado.value = l), true) }
+    const repo = new MockGestaoRepository(armazem, () => ({ nome: 'Helena' }), async () => { throw new Error('sem semente') }, () => '17/11/2026 10:00', { vistorias, inquilinoComAcesso: () => true })
+    const dados = await repo.carregar()
+    const aberta = await repo.abrirLocacao({ locador: 'Lia', locatario: 'Caio', imovelId: 'im-101', imovel: 'Apto 3', corretorId: dados.corretores[0]!.id })
+    const locacaoId = aberta.ok ? aberta.locacao!.id : ''
+    const vs = await repo.listarVistoriadores()
+    const vistoriadorId = vs.ok ? vs.vistoriadores[0]!.id : ''
+    const entrada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId })
+    const e = entrada.ok ? entrada.vistoria : null!
+    expect((await repo.acaoVistoria(e.id, 'publicar', e.versao)).ok).toBe(true)
+    // A saída só abre com o contrato concluído (etapa 7); o atalho aqui é o que a tela faria em várias etapas.
+    const d = armazem.atual()
+    armazem.gravar({ ...d, locacoes: d.locacoes.map((l) => (l.id === locacaoId ? { ...l, concluidas: l.concluidas.map(() => true) } : l)) })
+
+    const saida = await repo.criarVistoria({ locacaoId, tipo: 'saida', vistoriadorId })
+    expect(saida.ok).toBe(true)
+    const lida = await repo.obterVistoria(saida.ok ? saida.vistoria.id : '')
+    expect(lida.ok && lida.vistoria.entradaVigente?.ambientes.length).toBeGreaterThan(0)
   })
 })

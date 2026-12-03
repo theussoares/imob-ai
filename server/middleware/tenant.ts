@@ -1,4 +1,4 @@
-import { isPwaPath } from '~~/server/utils/pwa'
+import { ehShellGestao, isPwaPath } from '~~/server/utils/pwa'
 
 /** Resolve o tenant (imobiliária) por domínio/subdomínio em cada requisição. */
 export default defineEventHandler(async (event) => {
@@ -16,7 +16,10 @@ export default defineEventHandler(async (event) => {
     path.startsWith('/favicon') ||
     path === '/robots.txt' ||
     path.startsWith('/.well-known/') ||
-    isPwaPath(path)
+    isPwaPath(path) ||
+    // O shell offline do /gestao é pré-renderizado no BUILD, com host `localhost`: resolver tenant ali faria
+    // o build consultar o banco (e quebrar com ele fora). É SPA e não usa o tenant; o app o lê de `/api/tenant`.
+    ehShellGestao(path)
   ) {
     return
   }

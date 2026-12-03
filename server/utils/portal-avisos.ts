@@ -33,7 +33,7 @@ export interface DepsAviso {
   remetente: (ctx: ContextoGestao) => Promise<Remetente>
 }
 
-const DEPS_REAIS: DepsAviso = {
+export const DEPS_AVISO_REAIS: DepsAviso = {
   portalAtivo: areaClienteAtiva,
   enviar: (para, c, remetente) => enviarEmail({ para, assunto: c.assunto, html: c.html, texto: c.texto, remetente }),
   origem: (ctx) => portalOrigin(ctx.db, ctx.tenant),
@@ -87,7 +87,7 @@ function montar(acao: string, antes: Locacao, depois: Locacao, dados: Dados) {
  * digitado na locação) porque só o vínculo prova que a pessoa tem acesso ao portal; o mesmo
  * cliente em duas posições entra uma vez só, para não receber o aviso em dobro.
  */
-async function destinatarios(ctx: ContextoGestao, locacaoId: string): Promise<{ nome: string; email: string }[]> {
+export async function inquilinosParaAviso(ctx: ContextoGestao, locacaoId: string): Promise<{ nome: string; email: string }[]> {
   const tenantId = ctx.membro.tenantId
   const vinculos = await listarVinculosDaLocacao(ctx.db, tenantId, locacaoId)
   const ids = [...new Set(vinculos.filter((v) => v.papel === 'inquilino').map((v) => v.portalUserId))]
@@ -110,7 +110,7 @@ export async function avisarCliente(
   antes: Locacao,
   depois: Locacao,
   dados: unknown,
-  deps: DepsAviso = DEPS_REAIS,
+  deps: DepsAviso = DEPS_AVISO_REAIS,
 ): Promise<void> {
   try {
     if (acao !== 'anexarBoleto' && acao !== 'aceitarComprovanteCliente' && acao !== 'recusarComprovanteCliente') return
@@ -119,7 +119,7 @@ export async function avisarCliente(
     if (!montador) return
 
     if (!(await deps.portalAtivo(ctx.membro.tenantId))) return
-    const para = await destinatarios(ctx, depois.id)
+    const para = await inquilinosParaAviso(ctx, depois.id)
     if (!para.length) return
     const origem = await deps.origem(ctx)
     const remetente = await deps.remetente(ctx)

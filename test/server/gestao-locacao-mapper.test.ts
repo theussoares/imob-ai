@@ -37,6 +37,20 @@ describe('mapper de locação do gestão', () => {
     expect(volta.locacao).toEqual(l)
   })
 
+  // O schema descarta chave desconhecida: sem o campo no Zod, a marca da vistoria publicada sumiria na
+  // primeira leitura e a etapa 6 voltaria a pedir a vistoria que já foi feita.
+  test('ida e volta preserva as vistorias do módulo publicadas', () => {
+    const ref = (n: number) => ({ vistoriaId: `${n}${n}${n}${n}${n}${n}${n}${n}-1111-4111-8111-111111111111`, publicadaEm: '2026-12-02T12:00:00.000Z' })
+    const l = { ...locacaoAtiva(), vistoriaEntradaPublicada: ref(3), vistoriaSaidaPublicada: ref(4) }
+    const row = { ...toLocacaoRow(l, 't1'), versao: 1, updated_at: '2026-11-17T10:00:00Z' }
+    expect(toLocacaoModel(row).locacao).toEqual(l)
+  })
+
+  test('referência de vistoria publicada sem uuid ou sem hora é recusada', () => {
+    const l = { ...locacaoAtiva(), vistoriaEntradaPublicada: { vistoriaId: 'x', publicadaEm: '2026-12-02' } }
+    expect(() => toLocacaoRow(l, 't1')).toThrow()
+  })
+
   test('o tenant vem do parâmetro, e só corretor/imóvel uuid viram coluna', () => {
     const row = toLocacaoRow({ ...locacaoAtiva(), corretorId: 'c1', imovelId: 'im1' }, 'tenant-x')
     expect(row.tenant_id).toBe('tenant-x')

@@ -7,7 +7,7 @@ import { recursoAtivo } from '~~/shared/utils/portal-access'
  * (`FooterPageFeature`): uma tradução no meio faria quem lê o código procurar
  * uma linha que não existe com aquele nome.
  */
-export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao'
+export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias'
 
 /**
  * Este recurso está valendo para esta imobiliária?
@@ -132,4 +132,13 @@ export async function exigirCobranca(tenantId: string): Promise<void> {
  */
 export function gestaoAtiva(tenantId: string): Promise<boolean> {
   return recursoLigado(tenantId, 'gestao')
+}
+
+/**
+ * O módulo de vistorias está valendo para esta imobiliária? Flag própria (0067) e não `gestao`: a Olmi já tem
+ * `gestao` ligada em produção, e develop e produção dividem o banco; reusar mostraria o módulo pela metade a
+ * ela enquanto é construído. Ligado só na demo até o módulo ficar pronto.
+ */
+export function vistoriasAtiva(tenantId: string): Promise<boolean> {
+  return recursoLigado(tenantId, 'vistorias')
 }

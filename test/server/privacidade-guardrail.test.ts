@@ -167,6 +167,65 @@ describe('privacidade: o que a política afirma continua verdade', () => {
     ).toEqual([])
   })
 
+  test('o que o cliente envia pela Área do Cliente está descrito na política', () => {
+    // Os testes acima vigiam o visitante (formulário, cookie, terceiro). O cliente logado também ENVIA: o
+    // comprovante com dado bancário, e a foto de dentro da casa na vistoria. Todo endpoint do portal que lê
+    // corpo de requisição está aqui, ligado ao trecho da política que descreve aquele envio. Endpoint novo
+    // que lê corpo cai no teste; e entrada nova cujo trecho a política não tem também cai, então acrescentar
+    // a linha sem escrever a política não passa.
+    // Alternativa descartada: vigiar os inserts das tabelas, como no visitante. O portal grava pelo domínio
+    // do gestão (evento, mídia, cobrança), e o nome da coluna não diz se o dado veio do cliente.
+    const ENVIOS: Record<string, string> = {
+      // Só o id da cobrança, para baixar o boleto; o download entra no registro de acessos.
+      'server/api/portal/locacoes/[id]/boleto.post.ts': 'Registro dos seus acessos:',
+      'server/api/portal/locacoes/[id]/comprovante.post.ts': 'Comprovantes de pagamento que você envia:',
+      'server/api/portal/locacoes/[id]/comprovante/confirmar.post.ts': 'Comprovantes de pagamento que você envia:',
+      'server/api/portal/locacoes/[id]/comprovante/baixar.post.ts': 'Registro dos seus acessos:',
+      'server/api/portal/locacoes/[id]/segunda-via.post.ts': 'Pedido de segunda via:',
+      'server/api/portal/recuperar-senha.post.ts': 'quando você pede para redefinir a senha',
+      // Texto da contestação por item e reserva das fotos dela (a foto sobe direto ao Storage pela URL
+      // assinada, sem passar por aqui). O aceite não lê corpo: é o evento `aceita`, descrito no mesmo trecho.
+      'server/api/portal/locacoes/[id]/vistorias/[vistoriaId]/contestar.post.ts': 'Se você contestar, guardamos o texto',
+      'server/api/portal/locacoes/[id]/vistorias/[vistoriaId]/midias.post.ts': 'e as fotos que anexar',
+      // O relato de problema (a goteira): o texto primeiro, depois a reserva de cada foto. A confirmação da
+      // foto não lê corpo, como a da contestação.
+      'server/api/portal/locacoes/[id]/ocorrencias.post.ts': 'Se você relatar um problema no imóvel, guardamos o texto',
+      'server/api/portal/locacoes/[id]/ocorrencias/[ocorrenciaId]/midias.post.ts': 'e as fotos do problema',
+    }
+    const recebem = arquivos('server/api/portal')
+      .filter((f) => /\b(readBody|readValidatedBody|readMultipartFormData|readRawBody)\s*[<(]/.test(semComentarios(ler(f))))
+      .map((f) => relative(RAIZ, join(RAIZ, f)))
+      .sort()
+    expect(
+      recebem,
+      `Endpoint da Área do Cliente que recebe dado novo. Descreva o envio em "Na Área do Cliente > Que dados ` +
+        `usamos" (${POLITICA}) e na tabela de docs/runbooks/0037-lgpd-area-do-cliente.md, e só então ` +
+        `acrescente o arquivo aqui, com o trecho da política.`,
+    ).toEqual(Object.keys(ENVIOS).sort())
+
+    const politica = semComentarios(ler(POLITICA)).replace(/\s+/g, ' ')
+    for (const [arquivo, trecho] of Object.entries(ENVIOS)) {
+      expect(politica, `${arquivo} aponta para "${trecho}", que não está em ${POLITICA}.`).toContain(trecho)
+    }
+  })
+
+  // A política promete apagar a vistoria em PORTAL_RETENCAO_ANOS (decisão da spec 2026-12-02-vistorias). O
+  // comportamento é provado em portal-retencao.test.ts; este teste guarda a ligação entre a promessa e o código:
+  // se alguém tirar a chamada do cron, ou uma das quatro tabelas da função que apaga, a política passa a mentir
+  // e o teste diz qual frase rever. Conferir os nomes direto em portal-retencao.ts foi descartado: as tabelas
+  // moram no repository, como todo acesso a dado (CLAUDE.md), e o teste viraria um convite a escrever SQL no cron.
+  test('o expurgo da Área do Cliente apaga as vistorias que a política diz apagar', () => {
+    expect(semComentarios(ler(POLITICA))).toMatch(/<b>Vistorias:<\/b>[\s\S]*?\{\{ PORTAL_RETENCAO_ANOS \}\}/)
+    const cron = semComentarios(ler('server/utils/portal-retencao.ts'))
+    expect(cron, 'O expurgo não chama apagarVistoriasDaLocacao: a política promete apagar as vistorias.').toMatch(/await apagarVistoriasDaLocacao\(/)
+    expect(cron, 'O expurgo não remove os arquivos do bucket das vistorias.').toMatch(/storage\.from\(BUCKET_GESTAO_VISTORIAS\)\.remove\(/)
+    const repo = semComentarios(ler('server/repositories/gestao-vistoria.repository.ts'))
+    const corpo = repo.slice(repo.indexOf('export async function apagarVistoriasDaLocacao'))
+    for (const tabela of ['gestao_vistorias', 'gestao_vistoria_midias', 'gestao_vistoria_eventos', 'gestao_vistoria_ocorrencias']) {
+      expect(corpo.slice(0, corpo.indexOf('\n}\n') + 1), `O expurgo não apaga ${tabela}.`).toContain(`'${tabela}'`)
+    }
+  })
+
   test('nenhum campo novo gravado sobre o visitante', () => {
     const colunas = (arquivo: string, tabela: string) => {
       const src = semComentarios(ler(arquivo))

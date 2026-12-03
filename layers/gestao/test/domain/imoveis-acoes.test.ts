@@ -136,6 +136,11 @@ describe('permissões do imóvel', () => {
     }
   })
 
+  it('vistoriador não vê nem altera imóvel algum, mesmo com criar ligado na matriz', () => {
+    const comCriar = { ...matriz, criar: { ...matriz.criar, vistoriador: 'sim' as const }, verTodos: { ...matriz.verTodos, vistoriador: 'sim' as const } }
+    expect(permissoesImovel(comCriar, sessao('vistoriador'))).toEqual({ ver: false, criar: false, editar: false, excluir: false, trocarCorretor: false })
+  })
+
   it('dono faz tudo; criar segue a matriz', () => {
     expect(permissoesImovel(matriz, sessao('dono'))).toMatchObject({ ver: true, editar: true, excluir: true, trocarCorretor: true })
     expect(permissoesImovel(matriz, sessao('corretor', 'c1')).criar).toBe(true)

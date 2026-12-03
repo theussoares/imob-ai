@@ -103,6 +103,15 @@ async function carregarAcessos() {
 }
 onMounted(carregarAcessos)
 
+// Selo «problema relatado»: só a contagem dos não vistos, que leva à fila em Vistorias. Quem não gere vistorias
+// (sem `caps.vistorias`) nem pergunta, porque o servidor responderia 403; com o módulo desligado, também não.
+const problemasNaoVistos = ref(0)
+onMounted(async () => {
+  if (!locacao.value || !caps.value?.vistorias || !(await store.vistoriasLigadas())) return
+  const r = await store.vistorias.ocorrencias({ locacaoId: id(), naoVistas: true })
+  if (r.ok) problemasNaoVistos.value = r.ocorrencias.length
+})
+
 const acessoDe = (ref: PessoaRefPortal) => (portalOk.value ? acessos.value.find((a) => a.pessoaRef === ref && !(a.vinculoId && a.motivoBloqueio)) : undefined)
 const orfaos = computed(() => (portalOk.value ? acessos.value.filter((a) => a.vinculoId && a.motivoBloqueio) : []))
 
@@ -278,6 +287,13 @@ const btn =
           <span class="rounded-full border border-[var(--line-2)] bg-[var(--paper)] px-2.5 py-0.5 text-[length:var(--fs-caption)] font-bold">{{ locacao.id }}</span>
           <GestaoStatusChip :status="locacao.status" />
           <GestaoAnaliseSelo v-if="locacao.analiseFin && locacao.analiseFin.status !== 'rascunho'" :status="locacao.analiseFin.status" />
+          <NuxtLink
+            v-if="problemasNaoVistos"
+            to="/gestao/vistorias#problemas"
+            class="rounded-full border border-[var(--gestao-amarelo)] bg-[var(--paper)] px-2.5 py-0.5 text-[length:var(--fs-caption)] font-bold text-[var(--ink)]"
+            data-testid="selo-problema-relatado"
+            >{{ problemasNaoVistos === 1 ? '1 problema relatado' : `${problemasNaoVistos} problemas relatados` }}</NuxtLink
+          >
         </div>
         <h1 class="m-0 text-[length:var(--fs-title)] leading-tight font-bold">{{ locacao.imovel }}</h1>
         <p class="m-0 text-[var(--ink-soft)]">{{ locacao.locador.nome }} · {{ locacao.locatario.nome }} · {{ nomeCorretor(locacao.corretorId) }}</p>
@@ -334,7 +350,7 @@ const btn =
             <GestaoAcessoPortal v-if="acessoDe(`fiador:${indice}` as PessoaRefPortal)" :acesso="acessoDe(`fiador:${indice}` as PessoaRefPortal)!" :ocupado="ocupadoPortal" @liberar="liberarAcesso(`fiador:${indice}` as PessoaRefPortal)" @revogar="revogarAcesso(acessoDe(`fiador:${indice}` as PessoaRefPortal)!)" />
           </template>
         </GestaoLocacaoGarantia>
-        <GestaoLocacaoVistoria v-else-if="etapaVista === 6" :key="locacao.updated" titulo="Vistoria de entrada" :vistoria="locacao.vistoriaEntrada" :pode-editar="podeEditar" :demo="demo" @salvar="salvarVistoria('entrada', $event)" />
+        <GestaoLocacaoVistoria v-else-if="etapaVista === 6" :key="locacao.updated" titulo="Vistoria de entrada" :vistoria="locacao.vistoriaEntrada" :locacao-id="locacao.id" tipo="entrada" :pode-editar="podeEditar" :demo="demo" @salvar="salvarVistoria('entrada', $event)" />
 
         <template v-else-if="etapaVista === 7">
           <p v-if="!podeVerContrato && !caps?.cobrancasAluguel" class="m-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 text-[var(--ink-soft)]" data-testid="etapa-sem-valores">
@@ -383,6 +399,8 @@ const btn =
             :key="locacao.updated"
             titulo="Vistoria de saída"
             :vistoria="locacao.vistoriaSaida"
+            :locacao-id="locacao.id"
+            tipo="saida"
             :pode-editar="podeEditar"
             :demo="demo"
             @salvar="salvarVistoria('saida', $event)"

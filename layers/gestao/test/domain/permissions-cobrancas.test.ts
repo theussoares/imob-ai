@@ -5,7 +5,7 @@ import type { MatrizPermissoes } from '../../domain/types'
 describe('permissão «Cobranças do aluguel»', () => {
   test('padrão: só Dono e Jurídico têm cobranças do aluguel', () => {
     const m = matrizPadrao()
-    expect(m.cobrancasAluguel).toEqual({ corretor: 'nao', recepcao: 'nao', juridico: 'sim', dono: 'sim' })
+    expect(m.cobrancasAluguel).toEqual({ corretor: 'nao', recepcao: 'nao', juridico: 'sim', dono: 'sim', vistoriador: 'nao' })
   })
 
   test('matriz salva antes da permissão recebe o padrão', () => {

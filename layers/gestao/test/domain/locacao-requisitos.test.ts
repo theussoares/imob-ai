@@ -57,6 +57,14 @@ describe('pendências da locação', () => {
     expect(pendenciasEtapaLocacao(loc({ vistoriaEntrada: vistoria(['a.jpg']) }), [], 6)).toEqual([])
   })
 
+  // Etapa 6 aceita as duas provas durante a transição: a vistoria do módulo publicada OU o registro antigo
+  // com foto. Exigir só a nova travaria as locações que já fizeram a vistoria pelo caminho de antes.
+  it('etapa 6 sem pendência com a vistoria do módulo publicada, mesmo sem o registro antigo', () => {
+    const publicada = { vistoriaId: '11111111-1111-4111-8111-111111111111', publicadaEm: '2026-12-02T12:00:00.000Z' }
+    expect(pendenciasEtapaLocacao(loc({ vistoriaEntradaPublicada: publicada }), [], 6)).toEqual([])
+    expect(pendenciasEtapaLocacao(loc({ vistoriaEntradaPublicada: publicada, vistoriaEntrada: vistoria([]) }), [], 6)).toEqual([])
+  })
+
   it('etapa 7 pede os dados do contrato', () => {
     expect(pendenciasEtapaLocacao(loc(), [], 7)).toEqual(['Salve os dados do contrato.'])
   })

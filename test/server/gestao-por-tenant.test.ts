@@ -36,6 +36,10 @@ describe('gestão segue o recurso', () => {
   test('a guarda de /gestao pergunta ao servidor, com o Host repassado, e falha fechado', () => {
     const guarda = fonte('layers', 'gestao', 'app', 'middleware', 'gestao.ts')
     expect(guarda).toContain("useRequestFetch()<{ ativo: boolean }>('/api/recursos/gestao')")
-    expect(guarda).toMatch(/catch \{\s*return false/)
+    // Falha fechado: erro nunca vira «ligado». Sem resposta do servidor (sem rede) vira `null`, que só abre a
+    // lista e o campo das vistorias que o aparelho abriu com rede (`domain/campo-offline.ts`); com resposta, 404.
+    expect(guarda).toMatch(/catch \(e\) \{\s*return \(e as \{ response\?: unknown \}\)\?\.response === undefined \? null : false/)
+    expect(guarda).toContain("if (ligada === null && import.meta.client && useCampoOffline().entrarSemRede(to.path)) return")
+    expect(guarda).toMatch(/if \(!ligada\) \{\s*throw createError\(\{ statusCode: 404/)
   })
 })

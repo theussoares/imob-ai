@@ -1,4 +1,5 @@
 import tailwindcss from '@tailwindcss/vite'
+import { SHELL_GESTAO, workboxPwa } from './shared/pwa-workbox'
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -41,36 +42,9 @@ export default defineNuxtConfig({
      * host é de painel.
      */
     client: { registerPlugin: false },
-    workbox: {
-      // Sem isto o precache sai com 3 entradas (dois JSON de metadata e o
-      // manifest) e NENHUM dos 89 arquivos de `_nuxt/` — o shell inteiro fica
-      // de fora e o service worker não acelera nada. O default do módulo não
-      // cobre js/css; foi preciso medir o build para descobrir.
-      // São 992 kB no total: cabe como download único de um app instalado.
-      globPatterns: ['**/*.{js,css,svg,png,ico,woff2}'],
-      /**
-       * Nenhuma resposta de API entra em cache, em nenhuma estratégia.
-       *
-       * O painel é dado autenticado e multi-tenant: uma resposta guardada volta
-       * para outra sessão ou mostra um lead que já mudou de etapa. E `/api/`
-       * ficaria coberto por qualquer regra de navegação que se adicione depois,
-       * então o denylist é explícito em vez de implícito.
-       */
-      navigateFallbackDenylist: [/^\/api\//],
-      // Sem runtimeCaching: o Supabase (dados e Storage) é sempre rede. O
-      // ganho do SW aqui é o shell, que é imutável por hash — dado de CRM não.
-      runtimeCaching: [],
-      /**
-       * `prompt` só vale se o SW novo esperar: com skipWaiting ele assume na
-       * hora e a pessoa recebe código novo numa aba que ainda roda o antigo.
-       * Quem decide a troca é o aviso na tela.
-       */
-      skipWaiting: false,
-      clientsClaim: false,
-      // Limpa precache de versões antigas — sem isso o Cache Storage cresce a
-      // cada deploy.
-      cleanupOutdatedCaches: true,
-    },
+    // Precache, regras de navegação e o shell offline do /gestao: em `shared/pwa-workbox.ts`, onde o teste
+    // em Node lê as mesmas regras que vão para o build.
+    workbox: workboxPwa,
   },
 
   css: ['~/assets/css/main.css'],
@@ -241,6 +215,13 @@ export default defineNuxtConfig({
 
   nitro: {
     preset: 'vercel',
+    /**
+     * Só o shell offline do /gestao (ver SHELL_GESTAO). Sai como arquivo estático e entra no precache do SW;
+     * na Vercel ele recebe os mesmos headers de `routeRules`, que vêm antes do filesystem no roteamento.
+     * `crawlLinks: false`: seguir links pré-renderizaria páginas do site público, que são SSR por tenant e
+     * congelariam o tenant do build.
+     */
+    prerender: { routes: [SHELL_GESTAO], crawlLinks: false },
     vercel: {
       /**
        * Funções em São Paulo (`gru1`), onde já está o banco (Supabase

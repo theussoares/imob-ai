@@ -2,7 +2,19 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { stripComments } from '../helpers/strip-comments'
-import { BASE_PORTAL_DEMO, comprovanteDemo, detalheDemo, listaDemo, podeBaixarDemo, segundaViaDemo } from '~~/layers/gestao/mocks/portal-demo'
+import {
+  BASE_PORTAL_DEMO,
+  comprovanteDemo,
+  detalheDemo,
+  listaDemo,
+  ocorrenciasDemo,
+  podeBaixarDemo,
+  relatarOcorrenciaDemo,
+  responderVistoriaDemo,
+  segundaViaDemo,
+  vistoriaDemo,
+  vistoriasDemo,
+} from '~~/layers/gestao/mocks/portal-demo'
 import { locacoesSeed } from '~~/layers/gestao/domain/locacao-seed'
 
 /**
@@ -100,5 +112,80 @@ describe('dados da demonstração', () => {
     const cobranca = depois!.cobrancas.find((c) => c.id === aberta.id)!
     expect(cobranca.situacao).toBe('em-conferencia')
     expect(cobranca.comprovantes.map((c) => c.estado)).toEqual(['pendente'])
+  })
+})
+
+/**
+ * Vistorias na demonstração: o mock não guarda estado, então lista e detalhe são recalculados a cada pedido e
+ * precisam achar a mesma vistoria pelo mesmo id. E o recorte por papel é o do mapper real, não um JSON por papel.
+ */
+describe('vistorias da demonstração', () => {
+  const ATIVA = 'L-2026-0001'
+  const saidaDe = (papel: string) => vistoriasDemo(ATIVA, papel)!.find((v) => v.tipo === 'saida')!
+
+  test('o inquilino e o proprietário veem saída e entrada, a mais recente primeiro; o fiador, nada', () => {
+    expect(vistoriasDemo(ATIVA, 'inquilino')!.map((v) => [v.tipo, v.estado])).toEqual([
+      ['saida', 'publicada'],
+      ['entrada', 'aceita'],
+    ])
+    expect(vistoriasDemo(ATIVA, 'proprietario')).toHaveLength(2)
+    expect(vistoriasDemo(ATIVA, 'fiador')).toEqual([])
+    // Papel que o cliente não tem é o 404 do servidor, não lista vazia.
+    expect(vistoriasDemo('L-2026-0002', 'inquilino')).toBeNull()
+  })
+
+  test('o id da lista abre o detalhe em outro pedido', () => {
+    const id = saidaDe('inquilino').id
+    expect(vistoriasDemo(ATIVA, 'inquilino')!.find((v) => v.tipo === 'saida')!.id).toBe(id)
+    const v = vistoriaDemo(ATIVA, 'inquilino', id)!
+    expect(v.tipo).toBe('saida')
+    expect(v.entrada).toBeDefined()
+    expect(vistoriaDemo(ATIVA, 'inquilino', 'outra')).toBeNull()
+  })
+
+  test('só o inquilino responde, e a entrada traz o adendo que corrigiu o laudo', () => {
+    const v = vistoriaDemo(ATIVA, 'inquilino', saidaDe('inquilino').id)!
+    expect(v.papel === 'inquilino' && v.podeResponder).toBe(true)
+    const p = vistoriaDemo(ATIVA, 'proprietario', saidaDe('proprietario').id)!
+    expect(p.papel).toBe('proprietario')
+    expect(p).not.toHaveProperty('podeResponder')
+    expect(p).not.toHaveProperty('contestacao')
+    const entrada = vistoriasDemo(ATIVA, 'inquilino')!.find((x) => x.tipo === 'entrada')!
+    expect(vistoriaDemo(ATIVA, 'inquilino', entrada.id)!.adendos).toHaveLength(1)
+  })
+
+  test('aceitar e contestar passam pela máquina de estados e devolvem a vistoria já respondida', () => {
+    const id = saidaDe('inquilino').id
+    const aceita = responderVistoriaDemo(ATIVA, id, 'aceitar', {})
+    expect(aceita.ok && aceita.vistoria.estado).toBe('aceita')
+    expect(aceita.ok && aceita.vistoria.papel === 'inquilino' && aceita.vistoria.podeResponder).toBe(false)
+
+    const itemId = vistoriaDemo(ATIVA, 'inquilino', id)!.laudo.ambientes[0]!.itens[0]!.id
+    const foto = '11111111-1111-4111-8111-111111111111'
+    const c = responderVistoriaDemo(ATIVA, id, 'contestar', { itens: [{ itemId, texto: 'Já estava assim.', midiaIds: [foto] }] })
+    expect(c.ok && c.vistoria.estado).toBe('contestada')
+    expect(c.ok && c.vistoria.papel === 'inquilino' && c.vistoria.contestacao?.itens.map((i) => i.itemId)).toEqual([itemId])
+    // A foto citada aparece, para a tela mostrar a prova anexada em vez de uma referência solta.
+    expect(c.ok && c.vistoria.midias.map((m) => m.id)).toContain(foto)
+  })
+
+  test('as recusas são as do servidor: estado que não responde, item fora do laudo, texto vazio', () => {
+    const entrada = vistoriasDemo(ATIVA, 'inquilino')!.find((x) => x.tipo === 'entrada')!
+    expect(responderVistoriaDemo(ATIVA, entrada.id, 'aceitar', {})).toMatchObject({ ok: false, status: 409 })
+    const id = saidaDe('inquilino').id
+    expect(responderVistoriaDemo(ATIVA, id, 'contestar', { itens: [{ itemId: 'inexistente', texto: 'x', midiaIds: [] }] })).toMatchObject({ ok: false, status: 422 })
+    const itemId = vistoriaDemo(ATIVA, 'inquilino', id)!.laudo.ambientes[0]!.itens[0]!.id
+    expect(responderVistoriaDemo(ATIVA, id, 'contestar', { itens: [{ itemId, texto: '  ', midiaIds: [] }] })).toMatchObject({ ok: false, status: 422 })
+    expect(responderVistoriaDemo(ATIVA, id, 'contestar', { itens: [] })).toMatchObject({ ok: false, status: 422 })
+  })
+
+  test('problemas no imóvel: só o inquilino, com um relato já visto pela imobiliária', () => {
+    const lista = ocorrenciasDemo(ATIVA)!
+    expect(lista.length).toBeGreaterThan(0)
+    expect(lista.some((o) => o.vistaEm)).toBe(true)
+    expect(ocorrenciasDemo('L-2026-0002')).toBeNull()
+    const novo = relatarOcorrenciaDemo(ATIVA, { texto: '  Infiltração no teto do banheiro.  ' })
+    expect(novo).toMatchObject({ ok: true, ocorrencia: { texto: 'Infiltração no teto do banheiro.', vistaEm: null, fotos: 0 } })
+    expect(relatarOcorrenciaDemo(ATIVA, { texto: ' ' })).toMatchObject({ ok: false, status: 422 })
   })
 })

@@ -3,7 +3,13 @@
  * importam daqui. Nomes de domínio em português, como no protótipo.
  */
 
-export type Perfil = 'corretor' | 'recepcao' | 'juridico' | 'dono'
+import type { CicloVistoria } from './vistoria-estados'
+
+/**
+ * `vistoriador` (spec 2026-12-02) só preenche as vistorias atribuídas a ele: não tem corretor nem
+ * processos, e todas as chaves antigas da matriz ficam travadas em `nao` para ele (`valorFixo`).
+ */
+export type Perfil = 'corretor' | 'recepcao' | 'juridico' | 'dono' | 'vistoriador'
 
 export type PermValor = 'sim' | 'proprio' | 'nao'
 
@@ -23,6 +29,8 @@ export type PermChave =
   | 'auditoria'
   | 'convidar'
   | 'admin'
+  | 'vistorias'
+  | 'publicarVistoria'
 
 export type MatrizPermissoes = Record<PermChave, Record<Perfil, PermValor>>
 
@@ -242,6 +250,140 @@ export interface Vistoria {
   observacao: string
 }
 
+// ---- Vistorias (módulo, spec 2026-12-02) ------------------------------------
+// `Vistoria` acima é o legado da etapa 6 (só nomes de foto, no jsonb da locação). O módulo tem tabela
+// própria: o vistoriador grava sem tocar a linha da locação, que guarda valores e dados das partes.
+
+export type TipoVistoria = 'entrada' | 'saida'
+
+export type EstadoVistoria =
+  | 'rascunho'
+  | 'em_revisao'
+  | 'devolvida'
+  | 'publicada'
+  | 'aceita'
+  | 'contestada'
+  | 'aprovada_por_decurso'
+  | 'substituida'
+
+/** Campo que um item do laudo usa. Cada item diz os seus: luminária não tem material, medidor só tem leitura. */
+export type CampoItem = 'material' | 'pintura' | 'cor' | 'estado' | 'leitura' | 'quantidade'
+
+export interface ItemVistoria {
+  /** Gerado no aparelho e estável: mídia, contestação e comparação de saída apontam para ele. */
+  id: string
+  nome: string
+  campos: CampoItem[]
+  /** Só na saída: o item da entrada de onde este veio, para a comparação lado a lado. */
+  refEntradaId?: string
+  material?: string
+  pintura?: string
+  cor?: string
+  estado?: string
+  leitura?: number
+  quantidade?: number
+  observacao: string
+}
+
+export interface AmbienteVistoria {
+  id: string
+  nome: string
+  itens: ItemVistoria[]
+}
+
+/** Ordem = posição no array; a numeração «1.1» deriva dela e nunca é guardada. */
+export interface LaudoVistoria {
+  ambientes: AmbienteVistoria[]
+}
+
+/** Campo que um adendo pode corrigir num item. */
+export type CampoCorrigivel = 'material' | 'pintura' | 'cor' | 'estado' | 'leitura' | 'quantidade' | 'observacao'
+
+export interface CorrecaoItem {
+  itemId: string
+  campos: Partial<Pick<ItemVistoria, CampoCorrigivel>>
+  justificativa: string
+}
+
+/**
+ * Correção publicada sobre um laudo travado. Fica à parte (coluna `adendos`), nunca sobre o laudo: o
+ * original intacto mostra o que foi corrigido e por quê, e o vigente é original + adendos em ordem.
+ */
+export interface AdendoVistoria {
+  id: string
+  /** Sequencial a partir de 1; é a ordem de aplicação e o «adendo 1» do PDF. */
+  numero: number
+  publicadoEm: string
+  correcoes: CorrecaoItem[]
+}
+
+/**
+ * Vistoria como o servidor a guarda (`gestao_vistorias`, 0067). O ciclo (estado, vistoriador, prazos) é o de
+ * `vistoria-estados`, e não uma cópia: as transições recebem e devolvem exatamente estes campos.
+ */
+export type VistoriaModulo = CicloVistoria & {
+  id: string
+  locacaoId: string
+  tipo: TipoVistoria
+  /** Vistoria contestada que esta substitui. */
+  origemId: string | null
+  /** Só na saída: a entrada com que ela é comparada. */
+  entradaId: string | null
+  laudo: LaudoVistoria
+  adendos: AdendoVistoria[]
+  criadaEm: string
+}
+
+/** Quem subiu o arquivo: membro do painel ou inquilino pela Área do Cliente. Sempre um dos dois (check da 0067). */
+export type RemetenteMidia = { tipo: 'membro'; id: string } | { tipo: 'portal_user'; id: string }
+
+export interface MidiaVistoria {
+  /** Gerado no aparelho: o reenvio da fila offline cai na mesma linha. */
+  id: string
+  /** Nulo só para mídia de problema relatado, que é da locação e não de uma vistoria. */
+  vistoriaId: string | null
+  locacaoId: string
+  alvoTipo: 'item' | 'adendo' | 'contestacao' | 'ocorrencia'
+  alvoId: string
+  tipo: 'foto' | 'video'
+  storagePath: string
+  mime: string
+  tamanho: number
+  /** Preenchido na confirmação, quando o servidor abre o objeto: prova que o arquivo do PDF é o guardado. */
+  sha256: string | null
+  /** Relógio do aparelho (o que o laudo mostra); `recebidaEm` é o do servidor, a contraprova. */
+  capturadaEm: string | null
+  recebidaEm: string | null
+  enviadoPor: RemetenteMidia
+  confirmada: boolean
+}
+
+export type AtorEvento =
+  | { tipo: 'membro'; id: string; nome: string }
+  | { tipo: 'portal_user'; id: string; nome: string }
+  | { tipo: 'sistema'; id: null; nome: string }
+
+export interface EventoVistoria {
+  id: string
+  /** Nulo nos eventos de problema relatado, que são da locação. */
+  vistoriaId: string | null
+  locacaoId: string
+  tipo: string
+  ator: AtorEvento
+  dados: Record<string, unknown>
+  criadoEm: string
+}
+
+export interface OcorrenciaVistoria {
+  id: string
+  locacaoId: string
+  texto: string
+  portalUserId: string
+  criadaEm: string
+  vistoPor: string | null
+  vistoEm: string | null
+}
+
 export interface ContratoLocacao {
   valor: number
   /** 1..28: dia 29 a 31 não existe em todo mês. */
@@ -339,6 +481,12 @@ export interface Cobranca {
   comprovantesCliente?: ComprovanteCliente[]
 }
 
+export interface VistoriaPublicada {
+  vistoriaId: string
+  /** ISO com hora: o momento da publicação, que abre o ciclo de ciência do inquilino. */
+  publicadaEm: string
+}
+
 export interface Locacao {
   id: string
   tipo: 'locacao'
@@ -355,6 +503,13 @@ export interface Locacao {
   garantia?: GarantiaLocacao
   vistoriaEntrada?: Vistoria
   vistoriaSaida?: Vistoria
+  /**
+   * Vistoria do módulo (`gestao_vistorias`) publicada para esta locação. Só a referência: o laudo mora na
+   * tabela própria, e a locação guarda o bastante para a etapa 6 e o encerramento valerem sem ler outra tabela.
+   * Convive com `vistoriaEntrada`/`vistoriaSaida` (o registro antigo) enquanto houver locação feita por ele.
+   */
+  vistoriaEntradaPublicada?: VistoriaPublicada
+  vistoriaSaidaPublicada?: VistoriaPublicada
   contrato?: ContratoLocacao
   cobrancas: Cobranca[]
   hist: EventoHistorico[]

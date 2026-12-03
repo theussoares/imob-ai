@@ -65,12 +65,26 @@ lugar:
 | `gestao_eventos` | quem (id e nome do cliente, com «(Área do Cliente)»), o quê e quando: download, início de envio de comprovante, pedido de segunda via. **Sem IP** | cliente final | legítimo interesse (art. 7º, IX): saber quem acessou |
 | `localStorage` do navegador do cliente | sessão (`imob-portal-auth`), tema (`gestao_tema`), atividades já vistas (`portal_atividades_vistas`). Nenhum cookie novo | cliente final | só no aparelho dele |
 | e-mail pelo Resend (EUA) | convite, redefinição de senha, **acesso liberado** (qualquer papel) e, só ao inquilino, boleto anexado e comprovante aceito/recusado (com o motivo). Sem valor, CPF nem dado de outra parte. Remetente da imobiliária | cliente final | execução de contrato (art. 7º, V); transferência pelo art. 33, IX |
+| `gestao_vistorias` (laudo publicado) + bucket **privado** `gestao-vistorias` (fotos e vídeos do vistoriador) | estado do imóvel na entrada e na saída, com fotos de dentro da casa | inquilino e proprietário | execução de contrato (art. 7º, V) |
+| `gestao_vistoria_eventos` | `aberta_pelo_inquilino` (primeira leitura de cada inquilino), `aceita`, `contestada` (o **texto por item** e os ids das fotos citadas) e `aprovada_por_decurso` (`dados.prazoAte`). Ator: id do cliente; **sem IP** | inquilino | execução de contrato (art. 7º, V): é a prova da ciência do laudo e da resposta |
+| `gestao_vistoria_midias` (`alvo_tipo = 'contestacao'`) + bucket `gestao-vistorias` | **foto que o inquilino envia** na contestação: refeita no canvas do aparelho (`resizeForUpload`), sem os metadados da câmera; até 10 por item. Guarda data do arquivo, sha256, tamanho e quem enviou | inquilino | execução de contrato (art. 7º, V) |
+| `gestao_vistoria_ocorrencias` | **problema relatado pelo inquilino** durante a locação (a goteira): texto livre (até 4000 caracteres), autor (id do cliente), data; e, quando a imobiliária marca como visto, quem marcou e quando. Até 5 por dia por inquilino. Eventos `ocorrencia_registrada` e `ocorrencia_vista` em `gestao_vistoria_eventos`, só com o id | inquilino | execução de contrato (art. 7º, V): o contrato manda avisar o locador do dano |
+| `gestao_vistoria_midias` (`alvo_tipo = 'ocorrencia'`) + bucket `gestao-vistorias` (`<tenant>/ocorrencias/<id>/`) | **foto do problema relatado**, pelo mesmo caminho da contestação (`resizeForUpload`, sem metadados da câmera); até 10 por relato, só enquanto a imobiliária não o marcou como visto | inquilino | execução de contrato (art. 7º, V) |
+| e-mail pelo Resend (EUA), vistoria | ao inquilino, a publicação (imobiliária, endereço do imóvel, tipo, prazo e link); à imobiliária, o aviso de contestação e o de problema relatado (endereço e link do painel, **sem** o texto nem as fotos) | inquilino | execução de contrato (art. 7º, V); transferência pelo art. 33, IX |
 | link `wa.me` da segunda via | montado **no aparelho** (`shared/utils/segunda-via.ts`); nome, imóvel, código da locação, mês, vencimento e valor. Sem CPF, telefone nem e-mail. O servidor não envia nada ao WhatsApp | inquilino | — (a mensagem é enviada por ele) |
 
 **Quem vê o quê** (o código é a barreira: service_role, sem RLS por baixo):
 documento marcado «visível ao cliente» → todos os papéis vinculados à locação;
 boleto, comprovantes e segunda via → só o inquilino (`portal-arquivos.ts`);
-extrato de repasse → só o proprietário (`portal-locacao.mapper.ts`).
+extrato de repasse → só o proprietário (`portal-locacao.mapper.ts`). Vistoria
+(`server/utils/portal-vistorias.ts`, `server/mappers/portal-vistoria.ts`): o laudo
+publicado → inquilino e proprietário; a contestação (texto e fotos citadas) → os
+inquilinos da locação e a imobiliária, **nunca o proprietário**; a foto reservada e
+não citada → só quem a enviou; o problema relatado (texto e fotos) → quem o relatou
+e a imobiliária (no painel, a gestão; o corretor só o da locação dele), **nem o
+proprietário, nem os outros inquilinos, nem o vistoriador**; fiador → nada do módulo. O vistoriador pode ser
+terceiro contratado pela imobiliária e só alcança a vistoria atribuída a ele,
+enquanto ela está em rascunho ou devolvida.
 
 ### Prazos aplicados pelo cron diário
 
@@ -91,6 +105,15 @@ Implementação em `server/utils/portal-retencao.ts` e `layers/gestao/domain/ret
   guarda «Pediu a segunda via do boleto de MM/AAAA» e «Enviou o comprovante de
   MM/AAAA», com o nome do cliente («Fulano (Área do Cliente)») e a data. A trilha
   (`gestao_eventos`) também não entra no expurgo.
+- **Vistorias** (laudo, mídias do vistoriador e do inquilino, eventos e
+  ocorrências): a política já diz `PORTAL_RETENCAO_ANOS` depois do encerramento,
+  decisão da spec `2026-12-02-vistorias-design.md`. O mesmo expurgo apaga os
+  arquivos do bucket `gestao-vistorias` (a pasta de cada vistoria e de cada
+  problema relatado, inteira, inclusive envio abandonado) e depois as linhas das
+  quatro tabelas. ⚠️ O DELETE em `gestao_vistoria_eventos` depende da migration
+  **0068**, que abre o trigger append-only só para locação encerrada há mais de
+  5 anos. Sem ela aplicada, o cron loga `portal.retencao_locacao_falhou` em toda
+  locação vencida com vistoria, e ela fica na fila com as fotos além do prazo.
 - O **cadastro** (`portal_users`: nome, e-mail, CPF/CNPJ, telefone) **não** é
   apagado pelo cron: só o vínculo. Fica até a imobiliária remover o cliente ou o
   titular pedir.
@@ -177,6 +200,11 @@ O que o cliente final precisa saber, e que o sistema de fato faz:
 6. **Por quanto tempo:** 90 dias de acesso depois do fim da locação; 5 anos para
    o boleto, o comprovante e os dados do fiador; ver "Prazos aplicados".
 7. **Como exercer direitos:** pela imobiliária, que é a controladora.
+8. **Vistoria:** o inquilino envia texto e fotos de dentro do imóvel ao contestar
+   e ao relatar um problema (este, visto só pela imobiliária);
+   ficam registradas a primeira abertura do laudo, o aceite e o decurso; o
+   proprietário vê só o laudo e a situação, o fiador nada; o vistoriador pode ser
+   terceiro contratado; guarda de `PORTAL_RETENCAO_ANOS`.
 
 ## Conferências desta rodada (16/09)
 

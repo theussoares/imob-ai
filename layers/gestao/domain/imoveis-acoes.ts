@@ -188,6 +188,9 @@ export interface PermissoesImovel {
  * a de `processosVisiveis`.
  */
 export function permissoesImovel(matriz: MatrizPermissoes, sessao: Sessao): PermissoesImovel {
+  // O vistoriador fica fora do cadastro inteiro, antes de olhar a matriz: costuma ser terceiro, e o cadastro traz
+  // dono, telefone e localização exata. Ler a matriz aqui deixaria uma célula ligada por engano abrir tudo isso.
+  if (sessao.perfil === 'vistoriador') return { ver: false, criar: false, editar: false, excluir: false, trocarCorretor: false }
   const criar = matriz.criar?.[sessao.perfil] === 'sim'
   return { ver: true, criar, editar: true, excluir: sessao.perfil === 'dono' || sessao.perfil === 'corretor', trocarCorretor: matriz.verTodos?.[sessao.perfil] === 'sim' }
 }

@@ -3,11 +3,19 @@ import {
   BASE_PORTAL_DEMO,
   comprovanteDemo,
   detalheDemo,
+  FOTO_DEMO,
+  fotoDaVistoriaDemo,
   listaDemo,
+  ocorrenciasDemo,
   PDF_DEMO,
   podeBaixarDemo,
+  relatarOcorrenciaDemo,
+  responderVistoriaDemo,
   segundaViaDemo,
   URL_ARQUIVO_DEMO,
+  URL_FOTO_DEMO,
+  vistoriaDemo,
+  vistoriasDemo,
 } from './portal-demo.ts'
 
 /**
@@ -33,6 +41,11 @@ const rota = (name: string, method: 'GET' | 'POST' | 'PUT', caminho: string, res
   defineMock({ name, route: `${BASE_PORTAL_DEMO}${caminho}`, method, strategy: 'static', response: (r: Req) => responder(r) })
 
 const L = '/locacoes/:id'
+const V = `${L}/vistorias/:vistoriaId`
+const recusa = (status: number, statusMessage: string): Resposta => ({ status, body: { statusCode: status, statusMessage } })
+const resposta = (r: { ok: true; vistoria: unknown } | { ok: false; status: number; erro: string }) => (r.ok ? ok(r.vistoria) : recusa(r.status, r.erro))
+/** Início de upload sempre aceito: o PUT em `/upload` descarta o arquivo, e a confirmação só responde ok. */
+const inicioDeUpload = () => ok({ jaConfirmada: false, uploadUrl: `${BASE_PORTAL_DEMO}/upload` })
 
 export default [
   rota('portal.lista', 'GET', '/locacoes', () => ok(listaDemo())),
@@ -57,5 +70,26 @@ export default [
       comprovanteDemo(r.params.id!, { cobrancaId: texto(b.cobrancaId), documentoId: texto(b.documentoId), valor: b.valor, data: texto(b.data) }),
     )
   }),
+  // Vistorias e problemas no imóvel. A lógica (recorte por papel, máquina de estados, recusas) mora em
+  // `portal-demo.ts`; aqui só a tradução para status HTTP.
+  rota('portal.vistorias', 'GET', `${L}/vistorias`, (r) => ouNaoEncontrada(vistoriasDemo(r.params.id!, r.query.papel))),
+  rota('portal.vistoria', 'GET', V, (r) => ouNaoEncontrada(vistoriaDemo(r.params.id!, r.query.papel, r.params.vistoriaId!))),
+  rota('portal.vistoria.aceitar', 'POST', `${V}/aceitar`, (r) => resposta(responderVistoriaDemo(r.params.id!, r.params.vistoriaId!, 'aceitar', corpo(r)))),
+  rota('portal.vistoria.contestar', 'POST', `${V}/contestar`, (r) => resposta(responderVistoriaDemo(r.params.id!, r.params.vistoriaId!, 'contestar', corpo(r)))),
+  rota('portal.vistoria.midia.inicio', 'POST', `${V}/midias`, (r) => (vistoriaDemo(r.params.id!, 'inquilino', r.params.vistoriaId!) ? inicioDeUpload() : naoEncontrada)),
+  rota('portal.vistoria.midia.confirmar', 'POST', `${V}/midias/:midiaId/confirmar`, () => ok({ ok: true })),
+  rota('portal.vistoria.midia', 'GET', `${V}/midias/:midiaId`, (r) =>
+    fotoDaVistoriaDemo(r.params.id!, r.query.papel, r.params.vistoriaId!, r.params.midiaId!) ? ok({ url: URL_FOTO_DEMO }) : naoEncontrada,
+  ),
+  rota('portal.ocorrencias', 'GET', `${L}/ocorrencias`, (r) => ouNaoEncontrada(ocorrenciasDemo(r.params.id!))),
+  rota('portal.ocorrencias.relatar', 'POST', `${L}/ocorrencias`, (r) => {
+    const x = relatarOcorrenciaDemo(r.params.id!, corpo(r))
+    return x.ok ? ok(x.ocorrencia) : recusa(x.status, x.erro)
+  }),
+  rota('portal.ocorrencia.midia.inicio', 'POST', `${L}/ocorrencias/:ocorrenciaId/midias`, (r) => (ocorrenciasDemo(r.params.id!) ? inicioDeUpload() : naoEncontrada)),
+  rota('portal.ocorrencia.midia.confirmar', 'POST', `${L}/ocorrencias/:ocorrenciaId/midias/:midiaId/confirmar`, (r) =>
+    ok({ id: r.params.midiaId, fotos: 1 }),
+  ),
+  rota('portal.foto', 'GET', '/foto.svg', () => ({ status: 200, body: FOTO_DEMO, headers: { 'content-type': 'image/svg+xml' } })),
   rota('portal.arquivo', 'GET', '/arquivo.pdf', () => ({ status: 200, body: PDF_DEMO, headers: { 'content-type': 'application/pdf' } })),
 ]

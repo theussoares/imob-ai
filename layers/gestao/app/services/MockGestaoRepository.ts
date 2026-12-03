@@ -1,3 +1,5 @@
+import type { Resposta as RespostaFila } from '../../domain/fila-vistoria'
+import type { MidiaLocal } from './filaVistoriaIdb'
 import * as acoes from '../../domain/acoes'
 import { encargosDaConfig } from '../../domain/configuracoes'
 import { agora as agoraDominio, type Ator, type Estado, type NovoProcesso, type Resultado as ResultadoDominio } from '../../domain/acoes'
@@ -13,13 +15,21 @@ import { completarProcesso } from '../../domain/novo-processo'
 import { matrizPadrao } from '../../domain/permissions'
 import { CORRETORES, documentosSeedCompleto, processosSeed } from '../../domain/seed'
 import { locacoesSeed } from '../../domain/locacao-seed'
-import type { CategoriaDocumento, Documento, MatrizPermissoes } from '../../domain/types'
+import type { CategoriaDocumento, CorrecaoItem, Documento, EventoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, VistoriaModulo } from '../../domain/types'
+import { locacaoFinal } from '../../domain/locacao-status'
+import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vistoria-estados'
+import { erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
+import { vistoriasDoDemo } from '../../domain/vistoria-demo'
+import { laudoDaNovaVistoria, MSG_ORIGEM_NAO_CONTESTADA, MSG_VINCULADA_EM_ANDAMENTO, regraDaNovaVistoria, VISTORIA_EM_CAMPO as EDITAVEIS } from '../../domain/vistoria-criacao'
+import { permissoesNaVistoria, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
   ArmazemGestao,
   ArquivoGestao,
   DadosGestao,
+  FiltroVistorias,
   GestaoRepository,
   Mudanca,
+  NovaVistoria,
   Resultado,
   TipoAlvo,
 } from './GestaoRepository'
@@ -80,6 +90,58 @@ const LOCACAO: Record<string, Fn> = {
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+/** Vistoria do demo como o servidor a guardaria: a linha, a versão e os eventos. */
+export interface VistoriaDemo {
+  vistoria: VistoriaModulo
+  versao: number
+  eventos: EventoVistoria[]
+}
+
+export interface ArmazemVistoriasDemo {
+  ler(): VistoriaDemo[]
+  gravar(lista: VistoriaDemo[]): boolean
+}
+
+/**
+ * O que o demo precisa além dos dados do painel. `inquilinoComAcesso` faz o papel da conta ativada da Área do
+ * Cliente (no demo, o acesso liberado na locação): sem ele a publicação é recusada como no servidor, que é o
+ * que a gestão precisa ver acontecer antes de contar com o prazo de ciência.
+ */
+export interface ArmazemOcorrenciasDemo {
+  ler(): OcorrenciaDaGestao[]
+  gravar(lista: OcorrenciaDaGestao[]): boolean
+}
+
+export interface DemoVistorias {
+  vistorias?: ArmazemVistoriasDemo
+  /** O demo não tem o lado do portal: o relato chega pronto, semeado na primeira leitura. */
+  ocorrencias?: ArmazemOcorrenciasDemo
+  inquilinoComAcesso?: (locacaoId: string) => boolean
+  /** «Tem sinal?» para a fila do aparelho. No navegador é `navigator.onLine`: o modo avião vale no demo também. */
+  online?: () => boolean
+  /**
+   * Armazém vazio ganha as vistorias fictícias de `vistoriasDoDemo`. Opção, e não padrão, porque os testes do
+   * mock contam a partir de lista vazia («criou uma, lista tem uma»).
+   */
+  semearVistorias?: boolean
+}
+
+/** Quem está no painel do demo. Ele é também o primeiro vistoriador da lista («ou a si mesmo», spec). */
+export const ID_MEMBRO_DEMO = 'demo-membro'
+const VISTORIADOR_DEMO: Vistoriador = { id: 'demo-vistoriador', nome: 'Vistoriador de exemplo', perfil: 'vistoriador' }
+
+function vistoriasEmMemoria(): ArmazemVistoriasDemo {
+  let lista: VistoriaDemo[] = []
+  return { ler: () => lista, gravar: (l) => ((lista = l), true) }
+}
+
+const MSG_VISTORIA_NAO_ENCONTRADA = 'Vistoria não encontrada.'
+const MSG_OCORRENCIA_NAO_ENCONTRADA = 'Problema relatado não encontrado.'
+const TEXTO_OCORRENCIA_DEMO = 'Apareceu uma goteira no teto do banheiro depois da chuva de ontem. A mancha está crescendo perto da luminária.'
+const MSG_VERSAO_VISTORIA = 'Esta vistoria foi alterada em outro lugar. Recarregue.'
+const novoId = () => globalThis.crypto.randomUUID()
+const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida' }
+
 /**
  * O que o store fazia sozinho antes do backend: o domínio puro sobre dados guardados no
  * localStorage (`ArmazemGestao`). Comportamento idêntico ao anterior — esta classe só tirou a
@@ -96,6 +158,7 @@ export class MockGestaoRepository implements GestaoRepository {
     /** GETs do mock (`/api/gestao/processos`…). Pode lançar: aí vale o seed local. */
     private readonly buscarSemente: () => Promise<Pick<DadosGestao, 'processos' | 'documentos' | 'locacoes' | 'matriz'>>,
     private readonly agora: () => string = () => agoraDominio(),
+    private readonly demo: DemoVistorias = {},
   ) {}
 
   async carregar(): Promise<DadosGestao> {
@@ -229,5 +292,350 @@ export class MockGestaoRepository implements GestaoRepository {
     const r = realizarConsulta(entrada, this.ator(), this.agora(), proximoIdConsulta(d.consultas))
     if (!r.ok) return r
     return this.gravarParte({ consultas: [r.consulta, ...d.consultas] }) ? { ok: true, consulta: r.consulta } : { ok: false, erro: SEM_ESPACO }
+  }
+
+  // ---- Vistorias (demo) ------------------------------------------------------
+  // As mesmas regras do serviço (`server/utils/gestao-vistorias.ts`) sobre a máquina de estados do domínio. O
+  // demo é sempre a visão da gestão: quem abre o demo é o dono.
+
+  private memoria?: ArmazemVistoriasDemo
+  // Getter, não campo: inicializador de campo roda antes das propriedades do construtor (`demo` ainda vazio).
+  private get vistorias(): ArmazemVistoriasDemo {
+    const fonte = this.demo.vistorias
+    if (!fonte) return (this.memoria ??= vistoriasEmMemoria())
+    // No navegador a fonte é um `useState`, e `ler()` devolve Proxy: `laudoVigente` (structuredClone) recusa
+    // Proxy e a vistoria de saída quebrava. Cópia JSON a cada leitura, em vez de `toRaw`, porque o mock não
+    // deve depender de como o store guarda; o volume de um demo torna a cópia irrelevante.
+    return {
+      ler: () => {
+        let lista = fonte.ler()
+        if (!lista.length && this.demo.semearVistorias) {
+          const semente = this.sementeDeVistorias()
+          if (semente.length && fonte.gravar(semente)) lista = semente
+        }
+        return JSON.parse(JSON.stringify(lista)) as VistoriaDemo[]
+      },
+      gravar: (l) => fonte.gravar(l),
+    }
+  }
+
+  /**
+   * As vistorias do demo e, para as publicadas, a marca na locação, como o servidor faz ao publicar: sem ela a
+   * locação diria «vistoria de entrada pendente» ao lado de um laudo aceito.
+   */
+  private sementeDeVistorias(): VistoriaDemo[] {
+    const d = this.armazem.ler()
+    const semente = vistoriasDoDemo(d.locacoes, new Date(), novoId, { id: ID_MEMBRO_DEMO, nome: this.ator().nome })
+    let atual = d
+    for (const { vistoria: v } of semente) {
+      if (!v.publicadaEm) continue
+      const m = loc.marcarVistoriaPublicada(this.estado(atual), v.locacaoId, { tipo: v.tipo, vistoriaId: v.id, publicadaEm: v.publicadaEm }, this.ator(), this.agora())
+      if (m.ok) atual = { ...atual, ...m.estado }
+    }
+    if (atual !== d) this.armazem.gravar(atual)
+    // O armazém guarda da mais nova para a mais antiga (`gravarVistoria` põe a criada na frente), e a lista
+    // da tela segue essa ordem.
+    return semente.sort((a, b) => b.vistoria.criadaEm.localeCompare(a.vistoria.criadaEm))
+  }
+
+  private atorVistoria(): AtorVistoria {
+    return { tipo: 'membro', id: ID_MEMBRO_DEMO, podeGerir: true, podePublicarDireto: true }
+  }
+
+  private vistoriadoresDemo(): Vistoriador[] {
+    return [{ id: ID_MEMBRO_DEMO, nome: `${this.ator().nome} (você)`, perfil: 'dono' }, VISTORIADOR_DEMO]
+  }
+
+  private locacaoDe(id: string): Locacao | undefined {
+    return this.armazem.ler().locacoes.find((l) => l.id === id)
+  }
+
+  private paraTela(r: VistoriaDemo): VistoriaDaGestao {
+    const v = r.vistoria
+    const l = this.locacaoDe(v.locacaoId)
+    const agora = new Date()
+    const estado = estadoEfetivo(v, agora)
+    const entrada = v.entradaId ? this.vistorias.ler().find((x) => x.vistoria.id === v.entradaId)?.vistoria : undefined
+    return {
+      id: v.id,
+      tipo: v.tipo,
+      estado,
+      locacaoId: v.locacaoId,
+      imovel: { endereco: l?.imovel ?? '' },
+      laudo: v.laudo,
+      versao: r.versao,
+      ...(entrada && { entradaVigente: laudoVigente(entrada.laudo, entrada.adendos) }),
+      ...permissoesNaVistoria({ ...v, estado }, this.atorVistoria(), agora, !l || locacaoFinal(l.status) || !!l.arquivado),
+      vistoriadorId: v.vistoriadorId,
+      vistoriadorNome: this.vistoriadoresDemo().find((x) => x.id === v.vistoriadorId)?.nome ?? null,
+      publicadaEm: v.publicadaEm,
+      emailEnviadoEm: v.emailEnviadoEm,
+      prazoAte: v.prazoAte,
+      adendos: v.adendos,
+      criadaEm: v.criadaEm,
+      eventos: r.eventos,
+      origemId: v.origemId,
+      entradaId: v.entradaId,
+      vinculadaId: this.vinculadaEmCurso(v)?.id ?? null,
+      // Como o servidor: o problema relatado entra na saída como referência, do mais antigo ao mais novo.
+      ...(v.tipo === 'saida' && { ocorrencias: this.ocorrenciasDemo().filter((o) => o.locacaoId === v.locacaoId).sort((a, b) => a.criadaEm.localeCompare(b.criadaEm)) }),
+    }
+  }
+
+  private vinculadaEmCurso(v: VistoriaModulo): VistoriaModulo | undefined {
+    return this.vistorias.ler().map((x) => x.vistoria).find((x) => x.origemId === v.id && x.estado !== 'substituida')
+  }
+
+  private evento(v: VistoriaModulo, tipo: string, dados: Record<string, unknown> = {}): EventoVistoria {
+    return { id: novoId(), vistoriaId: v.id, locacaoId: v.locacaoId, tipo, ator: { tipo: 'membro', id: ID_MEMBRO_DEMO, nome: this.ator().nome }, dados, criadoEm: new Date().toISOString() }
+  }
+
+  private gravarVistoria(r: VistoriaDemo): Resultado<{ vistoria: VistoriaDaGestao }> {
+    const lista = this.vistorias.ler()
+    const nova = lista.some((x) => x.vistoria.id === r.vistoria.id) ? lista.map((x) => (x.vistoria.id === r.vistoria.id ? r : x)) : [r, ...lista]
+    return this.vistorias.gravar(nova) ? { ok: true, vistoria: this.paraTela(r) } : { ok: false, erro: SEM_ESPACO }
+  }
+
+  async listarVistorias(filtro: FiltroVistorias = {}): Promise<Resultado<{ vistorias: ResumoVistoria[] }>> {
+    const vistorias = this.vistorias
+      .ler()
+      .map((r) => this.paraTela(r))
+      .filter((v) => (!filtro.estado || v.estado === filtro.estado) && (!filtro.locacaoId || v.locacaoId === filtro.locacaoId))
+      .map(({ id, tipo, estado, locacaoId, imovel, versao, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm }) => ({ id, tipo, estado, locacaoId, imovel, versao, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm }))
+    return { ok: true, vistorias }
+  }
+
+  private obterVistoriaSincrona(id: string): Resultado<{ vistoria: VistoriaDaGestao }> {
+    const r = this.vistorias.ler().find((x) => x.vistoria.id === id)
+    return r ? { ok: true, vistoria: this.paraTela(r) } : { ok: false, erro: MSG_VISTORIA_NAO_ENCONTRADA }
+  }
+
+  async obterVistoria(id: string): Promise<Resultado<{ vistoria: VistoriaDaGestao }>> {
+    const r = this.vistorias.ler().find((x) => x.vistoria.id === id)
+    return r ? { ok: true, vistoria: this.paraTela(r) } : { ok: false, erro: MSG_VISTORIA_NAO_ENCONTRADA }
+  }
+
+  async listarVistoriadores(): Promise<Resultado<{ vistoriadores: Vistoriador[] }>> {
+    return { ok: true, vistoriadores: this.vistoriadoresDemo() }
+  }
+
+  async criarVistoria(dados: NovaVistoria): Promise<Resultado<{ vistoria: VistoriaDaGestao }>> {
+    const l = this.locacaoDe(dados.locacaoId)
+    if (!l || l.arquivado) return { ok: false, erro: 'Locação não encontrada.' }
+    if (locacaoFinal(l.status)) return { ok: false, erro: 'Esta locação está encerrada e só aceita consulta.' }
+    if (dados.tipo === 'saida' && !l.concluidas[6]) return { ok: false, erro: 'A vistoria de saída só vale depois do contrato.' }
+    if (!this.vistoriadoresDemo().some((x) => x.id === dados.vistoriadorId)) return { ok: false, erro: 'Escolha um vistoriador desta imobiliária.' }
+    const daLocacao = this.vistorias.ler().map((x) => x.vistoria).filter((v) => v.locacaoId === dados.locacaoId)
+    const regra = regraDaNovaVistoria(daLocacao, { tipo: dados.tipo, origemId: dados.origemId })
+    if (!regra.ok) return { ok: false, erro: regra.erro }
+    const { origem, entrada } = regra
+    const v: VistoriaModulo = {
+      id: novoId(),
+      locacaoId: dados.locacaoId,
+      tipo: dados.tipo,
+      estado: 'rascunho',
+      vistoriadorId: dados.vistoriadorId,
+      publicadaEm: null,
+      emailEnviadoEm: null,
+      prazoAte: null,
+      origemId: origem?.id ?? null,
+      entradaId: origem ? origem.entradaId : (entrada?.id ?? null),
+      laudo: laudoDaNovaVistoria(origem, entrada, novoId),
+      adendos: [],
+      criadaEm: new Date().toISOString(),
+    }
+    const dadosEvento = origem ? { tipo: v.tipo, vistoriadorId: v.vistoriadorId, origemId: origem.id } : { tipo: v.tipo, vistoriadorId: v.vistoriadorId }
+    return this.gravarVistoria({ vistoria: v, versao: 1, eventos: [this.evento(v, 'criada', dadosEvento)] })
+  }
+
+  /** Mesma ordem do servidor: existe, locação aberta; a versão é conferida depois da regra. */
+  private aberta(id: string): { r: VistoriaDemo } | { erro: string } {
+    const r = this.vistorias.ler().find((x) => x.vistoria.id === id)
+    if (!r) return { erro: MSG_VISTORIA_NAO_ENCONTRADA }
+    const l = this.locacaoDe(r.vistoria.locacaoId)
+    if (!l || locacaoFinal(l.status) || l.arquivado) return { erro: 'A locação desta vistoria está encerrada ou arquivada.' }
+    return { r }
+  }
+
+  async gravarLaudo(id: string, laudo: LaudoVistoria, versao: number): Promise<Resultado<{ vistoria: VistoriaDaGestao }>> {
+    const a = this.aberta(id)
+    if ('erro' in a) return { ok: false, erro: a.erro }
+    const v = a.r.vistoria
+    if (!EDITAVEIS.includes(v.estado)) return { ok: false, erro: 'Vistoria publicada não pode ser editada.' }
+    if (!permissoesNaVistoria(v, this.atorVistoria(), new Date(), false).podeEditar) return { ok: false, erro: 'Você não pode editar o laudo nesta etapa da vistoria.' }
+    if (a.r.versao !== versao) return { ok: false, erro: MSG_VERSAO_VISTORIA, conflito: true }
+    return this.gravarVistoria({ ...a.r, vistoria: { ...v, laudo }, versao: versao + 1 })
+  }
+
+  async acaoVistoria(id: string, acao: AcaoNaTela, versao: number, dados: Record<string, unknown> = {}): Promise<Resultado<{ vistoria: VistoriaDaGestao }>> {
+    const a = this.aberta(id)
+    if ('erro' in a) return { ok: false, erro: a.erro }
+    const v = a.r.vistoria
+    const agora = new Date()
+    const eventos = [...a.r.eventos]
+    let nova: VistoriaModulo
+    if (acao === 'reatribuir') {
+      if (!EDITAVEIS.includes(v.estado)) return { ok: false, erro: 'Esta ação não vale para a vistoria no estado atual.' }
+      if (a.r.versao !== versao) return { ok: false, erro: MSG_VERSAO_VISTORIA, conflito: true }
+      const para = String(dados.vistoriadorId ?? '')
+      if (!this.vistoriadoresDemo().some((x) => x.id === para)) return { ok: false, erro: 'Escolha um vistoriador desta imobiliária.' }
+      nova = { ...v, vistoriadorId: para }
+      eventos.push(this.evento(nova, 'reatribuida', { de: v.vistoriadorId, para }))
+    } else {
+      const motivo = typeof dados.motivo === 'string' ? dados.motivo.trim() : ''
+      if (acao === 'devolver' && !motivo) return { ok: false, erro: 'Diga o que precisa ser refeito.' }
+      const t = transicionar(v, acao === 'reenviarEmail' ? 'registrarEmail' : acao, this.atorVistoria(), agora)
+      if (!t.ok) return { ok: false, erro: t.erro }
+      if (a.r.versao !== versao) return { ok: false, erro: MSG_VERSAO_VISTORIA, conflito: true }
+      const correcoes = (Array.isArray(dados.correcoes) ? dados.correcoes : []) as CorrecaoItem[]
+      if (acao === 'publicarAdendo') {
+        if (this.vinculadaEmCurso(v)) return { ok: false, erro: MSG_VINCULADA_EM_ANDAMENTO }
+        // As mesmas recusas do servidor (o zod de lá cobre a justificativa vazia; `erroNasCorrecoes`, o resto).
+        if (correcoes.some((c) => !String(c?.justificativa ?? '').trim())) return { ok: false, erro: 'Diga por que cada item foi corrigido.' }
+        const erro = erroNasCorrecoes(v.laudo, correcoes)
+        if (erro) return { ok: false, erro }
+      }
+      // A original da vinculada, conferida antes de gravar a nova, como no servidor.
+      let origem: VistoriaDemo | undefined
+      if (acao === 'publicar' && v.origemId) {
+        origem = this.vistorias.ler().find((x) => x.vistoria.id === v.origemId)
+        const s = origem && transicionar(origem.vistoria, 'substituir', this.atorVistoria(), agora)
+        if (!origem || !s?.ok) return { ok: false, erro: s && !s.ok && s.status === 403 ? s.erro : MSG_ORIGEM_NAO_CONTESTADA }
+        origem = { ...origem, vistoria: { ...origem.vistoria, ...s.ciclo }, versao: origem.versao + 1 }
+        origem.eventos = [...origem.eventos, this.evento(origem.vistoria, 'substituida', { por: v.id })]
+      }
+      if ((acao === 'publicar' || acao === 'publicarAdendo') && !(this.demo.inquilinoComAcesso?.(v.locacaoId) ?? false)) {
+        return { ok: false, erro: 'O inquilino precisa ativar a Área do Cliente antes da publicação.' }
+      }
+      nova = { ...v, ...t.ciclo }
+      let dadosEvento: Record<string, unknown> = acao === 'devolver' ? { motivo } : {}
+      if (acao === 'publicarAdendo') {
+        const numero = Math.max(0, ...v.adendos.map((x) => x.numero)) + 1
+        nova = { ...nova, adendos: [...v.adendos, { id: novoId(), numero, publicadoEm: agora.toISOString(), correcoes: correcoes.map((c) => ({ ...c, justificativa: c.justificativa.trim() })) }] }
+        dadosEvento = { numero }
+      }
+      if (acao === 'reenviarEmail') eventos.push(this.evento(nova, 'email_enviado', { prazoAte: nova.prazoAte }))
+      else eventos.push(this.evento(nova, TIPO_EVENTO[acao]!, dadosEvento))
+      if (acao === 'publicarAdendo') {
+        // Como no publicar: sem e-mail no demo, o prazo do novo ciclo abre na hora.
+        const e = transicionar(nova, 'registrarEmail', this.atorVistoria(), agora)
+        if (e.ok) {
+          nova = { ...nova, ...e.ciclo }
+          eventos.push(this.evento(nova, 'email_enviado', { prazoAte: nova.prazoAte }))
+        }
+      }
+      if (acao === 'publicar') {
+        // O demo não manda e-mail: o «provedor aceitou» é imediato, e o prazo abre junto, como no envio real.
+        const e = transicionar(nova, 'registrarEmail', this.atorVistoria(), agora)
+        if (e.ok) {
+          nova = { ...nova, ...e.ciclo }
+          eventos.push(this.evento(nova, 'email_enviado', { prazoAte: nova.prazoAte }))
+        }
+        const d = this.armazem.ler()
+        const m = loc.marcarVistoriaPublicada(this.estado(d), v.locacaoId, { tipo: v.tipo, vistoriaId: v.id, publicadaEm: nova.publicadaEm! }, this.ator(), this.agora())
+        if (m.ok) this.armazem.gravar({ ...d, ...m.estado })
+      }
+      if (origem) {
+        const gravada = this.gravarVistoria({ vistoria: nova, versao: versao + 1, eventos })
+        if (!gravada.ok) return gravada
+        const o = this.gravarVistoria(origem)
+        return o.ok ? this.obterVistoriaSincrona(id) : o
+      }
+    }
+    return this.gravarVistoria({ vistoria: nova, versao: versao + 1, eventos })
+  }
+
+  async midiasDaVistoria(id: string): Promise<Resultado<{ midias: [] }>> {
+    // O demo não sobe arquivo: a lista existe para a tela mostrar o vazio, não para fingir foto.
+    return this.vistorias.ler().some((x) => x.vistoria.id === id) ? { ok: true, midias: [] } : { ok: false, erro: MSG_VISTORIA_NAO_ENCONTRADA }
+  }
+
+  async urlMidiaVistoria(): Promise<Resultado<{ url: string | null }>> {
+    return { ok: true, url: null }
+  }
+
+  // ---- Problema relatado (demo) ----------------------------------------------
+
+  private memoriaOcorrencias?: ArmazemOcorrenciasDemo
+  private get armazemOcorrencias(): ArmazemOcorrenciasDemo {
+    return this.demo.ocorrencias ?? (this.memoriaOcorrencias ??= ((): ArmazemOcorrenciasDemo => {
+      let lista: OcorrenciaDaGestao[] = []
+      return { ler: () => lista, gravar: (l) => ((lista = l), true) }
+    })())
+  }
+
+  /**
+   * Lista vazia ganha um relato fictício numa locação em andamento, de preferência uma que já tenha saída (e,
+   * sem saída, qualquer vistoria) no demo: é lá que a saída vai mostrá-lo ao lado da comparação. Semeia de novo se a lista esvaziar, o que no
+   * demo só acontece num armazém novo: não há como apagar relato, nem no servidor.
+   */
+  private ocorrenciasDemo(): OcorrenciaDaGestao[] {
+    const atual = this.armazemOcorrencias.ler()
+    if (atual.length) return JSON.parse(JSON.stringify(atual)) as OcorrenciaDaGestao[]
+    const vs = this.vistorias.ler().map((r) => r.vistoria)
+    const comSaida = new Set(vs.filter((v) => v.tipo === 'saida').map((v) => v.locacaoId))
+    const comVistoria = new Set(vs.map((v) => v.locacaoId))
+    const emAndamento = this.armazem.ler().locacoes.filter((x) => !locacaoFinal(x.status) && !x.arquivado)
+    const l = emAndamento.find((x) => comSaida.has(x.id)) ?? emAndamento.find((x) => comVistoria.has(x.id)) ?? emAndamento[0]
+    if (!l) return []
+    const semente: OcorrenciaDaGestao = {
+      id: novoId(),
+      locacaoId: l.id,
+      imovel: { endereco: l.imovel },
+      texto: TEXTO_OCORRENCIA_DEMO,
+      autorNome: l.locatario.nome,
+      criadaEm: new Date(Date.now() - 86_400_000).toISOString(),
+      vistoEm: null,
+      vistoPorNome: null,
+      midias: [],
+    }
+    this.armazemOcorrencias.gravar([semente])
+    return [semente]
+  }
+
+  async listarOcorrencias(filtro: FiltroOcorrencias = {}): Promise<Resultado<{ ocorrencias: OcorrenciaDaGestao[] }>> {
+    const ocorrencias = this.ocorrenciasDemo()
+      .filter((o) => (!filtro.locacaoId || o.locacaoId === filtro.locacaoId) && (!filtro.naoVistas || !o.vistoEm))
+      .sort((a, b) => b.criadaEm.localeCompare(a.criadaEm))
+    return { ok: true, ocorrencias }
+  }
+
+  async marcarOcorrenciaVista(id: string): Promise<Resultado<{ ocorrencia: OcorrenciaDaGestao }>> {
+    const lista = this.ocorrenciasDemo()
+    const o = lista.find((x) => x.id === id)
+    if (!o) return { ok: false, erro: MSG_OCORRENCIA_NAO_ENCONTRADA }
+    if (o.vistoEm) return { ok: true, ocorrencia: o }
+    const vista = { ...o, vistoEm: new Date().toISOString(), vistoPorNome: this.ator().nome }
+    return this.armazemOcorrencias.gravar(lista.map((x) => (x.id === id ? vista : x))) ? { ok: true, ocorrencia: vista } : { ok: false, erro: SEM_ESPACO }
+  }
+
+  async urlMidiaOcorrencia(): Promise<Resultado<{ url: string | null }>> {
+    return { ok: true, url: null }
+  }
+
+  /**
+   * O demo aceita a mídia e descarta os bytes (não guarda arquivo, como em `midiasDaVistoria`): o que ele
+   * demonstra é a fila do aparelho esvaziando, com as mesmas recusas do servidor.
+   */
+  async enviarMidiaVistoria(m: MidiaLocal): Promise<RespostaFila> {
+    if (this.demo.online?.() === false) return { ok: false, status: 0 }
+    if (!this.vistorias.ler().some((x) => x.vistoria.id === m.vistoriaId)) return { ok: false, status: 404 }
+    const a = this.aberta(m.vistoriaId)
+    if ('erro' in a) return { ok: false, status: 409, motivo: 'locacao_encerrada' }
+    if (a.r.vistoria.estado !== 'rascunho' && a.r.vistoria.estado !== 'devolvida') return { ok: false, status: 409, motivo: 'publicada' }
+    return { ok: true }
+  }
+
+  async sincronizarLaudo(id: string, laudo: LaudoVistoria, versao: number): Promise<RespostaFila> {
+    if (this.demo.online?.() === false) return { ok: false, status: 0 }
+    const r = await this.gravarLaudo(id, laudo, versao)
+    if (r.ok) return { ok: true, versao: r.vistoria.versao }
+    // Mesmas recusas do servidor (`gravarLaudo` em server/utils/gestao-vistorias.ts), lidas da frase porque o
+    // demo devolve `Resultado`. O 409 de versão vai sem motivo: é o conflito que o vistoriador resolve.
+    if (r.conflito) return { ok: false, status: 409 }
+    if (r.erro === MSG_VISTORIA_NAO_ENCONTRADA) return { ok: false, status: 404 }
+    if (/encerrada/.test(r.erro)) return { ok: false, status: 409, motivo: 'locacao_encerrada' }
+    if (/publicada/.test(r.erro)) return { ok: false, status: 409, motivo: 'publicada' }
+    return { ok: false, status: 403, motivo: 'sem_direito' }
   }
 }

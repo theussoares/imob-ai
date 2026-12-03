@@ -1,8 +1,8 @@
 import type { MatrizPermissoes, PermValor } from '~~/layers/gestao/domain/types'
-import { DEFINICOES_PERMISSAO, matrizPadrao, valorFixo } from '~~/layers/gestao/domain/permissions'
+import { DEFINICOES_PERMISSAO, ORDEM_PERFIS, matrizPadrao, valorFixo } from '~~/layers/gestao/domain/permissions'
 import { configuracoesPadrao, validarConfiguracoes, type ConfiguracoesGestao } from '~~/layers/gestao/domain/configuracoes'
 
-const PERFIS = ['corretor', 'recepcao', 'juridico', 'dono'] as const
+const PERFIS = ORDEM_PERFIS
 
 const objeto = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 

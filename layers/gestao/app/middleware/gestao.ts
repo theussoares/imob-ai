@@ -1,4 +1,4 @@
-import { MENU, menuVisivel } from '../../domain/permissions'
+import { MENU, menuVisivel, rotaInicial } from '../../domain/permissions'
 
 /**
  * Guarda das rotas /gestao: 1) o recurso está ligado; 2) a rota é pública ou há
@@ -13,7 +13,10 @@ import { MENU, menuVisivel } from '../../domain/permissions'
  * volta ao login — a tela de código não pode ser um ponto de entrada.
  */
 export default defineNuxtRouteMiddleware(async (to) => {
-  if (!(await gestaoLigada())) {
+  const ligada = await gestaoLigada()
+  // Servidor sem resposta (sem rede): só a lista e o campo das vistorias que este aparelho abriu com rede.
+  if (ligada === null && import.meta.client && useCampoOffline().entrarSemRede(to.path)) return
+  if (!ligada) {
     throw createError({ statusCode: 404, statusMessage: 'Página não encontrada', fatal: true })
   }
   if (import.meta.server) return
@@ -29,7 +32,7 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const naRecuperacao = to.path === '/gestao/recuperar-senha' || to.path === '/gestao/redefinir-senha'
   const publica = noLogin || noConvite || noVerificar || naRecuperacao
 
-  if (sessao.value && publica && !naRecuperacao) return navigateTo('/gestao/vendas')
+  if (sessao.value && publica && !naRecuperacao) return navigateTo(sessao.value.perfil === 'vistoriador' ? rotaInicial('vistoriador') : '/gestao/vendas')
 
   if (!sessao.value) {
     if (noVerificar) {
@@ -39,6 +42,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
     }
     return publica ? undefined : navigateTo('/gestao/login')
   }
+
+  // O vistoriador só tem «Minhas vistorias». Rota fora do menu (o detalhe de uma venda colado na barra,
+  // `/gestao/perfil`) não casa nenhuma seção e passaria pelo teste de baixo; aqui ela volta para a lista dele.
+  if (sessao.value.perfil === 'vistoriador' && !to.path.startsWith(rotaInicial('vistoriador'))) return navigateTo(rotaInicial('vistoriador'))
 
   // Seção mais específica primeiro: '/gestao/vendas/V-1' pertence a 'vendas', e
   // '/gestao' (dashboard) só casa exato — senão casaria com tudo.
@@ -50,8 +57,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
 /**
  * Pergunta uma vez por sessão do SPA. Falha de rede NÃO vira estado (mesma regra de
  * `useAdminFeatures`): um 502 passageiro não pode trancar o painel pelo resto da sessão.
+ * `null`: o servidor não respondeu (sem rede), diferente de responder «desligado».
  */
-async function gestaoLigada(): Promise<boolean> {
+async function gestaoLigada(): Promise<boolean | null> {
   if (useRuntimeConfig().public.gestaoEnabled) return true
   const ligado = useState<boolean | null>('gestao:recurso', () => null)
   if (ligado.value !== null) return ligado.value
@@ -60,7 +68,7 @@ async function gestaoLigada(): Promise<boolean> {
     const r = await useRequestFetch()<{ ativo: boolean }>('/api/recursos/gestao')
     ligado.value = r.ativo === true
     return ligado.value
-  } catch {
-    return false
+  } catch (e) {
+    return (e as { response?: unknown })?.response === undefined ? null : false
   }
 }

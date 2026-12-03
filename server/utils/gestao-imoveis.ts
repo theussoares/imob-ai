@@ -67,10 +67,20 @@ const sessaoDe = (ctx: ContextoImoveis): Sessao => ({
   corretorId: ctx.membro.brokerId || null })
 
 /**
+ * Até 0067 todo perfil via o cadastro, e as leituras não perguntavam nada. O vistoriador não vê (ver
+ * `permissoesImovel`); a recusa vem antes do banco e é 403, não 404: ela não depende do id, então não confirma
+ * que ele exista.
+ */
+function exigirVer(ctx: ContextoImoveis): void {
+  if (!permissoesImovel(ctx.matriz, sessaoDe(ctx)).ver) throw erro(403, 'Você não tem acesso ao cadastro de imóveis.')
+}
+
+/**
  * Imóvel DESTE tenant (o tenant sai da sessão, nunca do corpo); senão 404. É a porta de TODA operação por id:
  * a conferência de escopo mora aqui, e não em cada função, para não existir caminho que a esqueça.
  */
 async function carregarVisivel(ctx: ContextoImoveis, id: string) {
+  exigirVer(ctx)
   const p = await getPropertyById(ctx.db, ctx.tenant.id, id)
   if (!p) throw naoEncontrado()
   const imovel = toImovelGestao(p)
@@ -85,6 +95,7 @@ async function recarregar(ctx: ContextoImoveis, id: string): Promise<ImovelGesta
 
 /** Todos os imóveis do tenant, para qualquer perfil: o corretor abre contrato e edita o que quiser. O limite protege a resposta, não o escopo. */
 export async function listarImoveis(ctx: ContextoImoveis): Promise<ImovelGestao[]> {
+  exigirVer(ctx)
   const props = await listAllProperties(ctx.db, ctx.tenant.id, { limite: LIMITE_LISTA_IMOVEIS, recentes: true })
   return props.map(toImovelGestao)
 }
@@ -105,6 +116,7 @@ export const LIMITE_VARREDURA_IMOVEIS = 1000
  * corretor logado carrega: o imóvel em locação de outro corretor não pode aparecer como disponível.
  */
 export async function listarImoveisPagina(ctx: ContextoImoveis, f: FiltroListaImoveis): Promise<PaginaImoveis> {
+  exigirVer(ctx)
   const contratos = await contratosAtivosDosImoveis(ctx.db, ctx.tenant.id)
   const situacaoDe = (id: string): SituacaoImovel => situacaoPorContratos(contratos.emLocacao.has(id), contratos.vendas.get(id) ?? [])
 
