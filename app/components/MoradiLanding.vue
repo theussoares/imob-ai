@@ -35,6 +35,9 @@ const waTeste = wa("Olá! Quero o teste grátis de 3 dias da Moradi. Como faço?
 const waSite = wa(
   "Olá! Quero um site de imóveis pela Moradi. Pode me passar mais informações?",
 );
+// Terceira mensagem porque a demo pública é só o site: o painel de gestão fica
+// atrás de login, e quem quer vê-lo precisa que alguém mostre.
+const waGestao = wa("Olá! Quero ver o painel de gestão de vendas e locações da Moradi.");
 
 const incluso = [
   {
@@ -77,6 +80,20 @@ const recursos = [
   { icone: "phone", t: "App no celular", d: "O painel instala na tela inicial e avisa quando há versão nova." },
   { icone: "panel", t: "Quem somos e rodapé", d: "Página institucional, redes sociais e endereço editáveis no painel." },
   { icone: "lock", t: "Domínio e marca próprios", d: "Seu domínio, seu logo, suas cores e o tema do site, sem selo da Moradi no anúncio." },
+];
+
+/**
+ * Telas do painel de gestão, em prints do modo demonstração com o seed fictício
+ * (scripts/prints-gestao-landing.mjs), nunca do painel de um cliente: lá há
+ * nome, CPF e contrato de gente de verdade.
+ *
+ * A vistoria fica de fora de propósito: ela ainda é "em breve" no card do plano,
+ * e um print dela aqui desmentiria o card.
+ */
+const telasGestao = [
+  { img: "/moradi/gestao-vendas.webp", t: "Contratos de venda", d: "Cada venda na sua etapa, da proposta ao registro, com a pendência de documento no próprio card.", alt: "Lista de contratos de venda do painel de demonstração, com etapa, comprador, vendedor e pendências de cada processo" },
+  { img: "/moradi/gestao-locacao.webp", t: "Locação do começo ao fim", d: "Documentos, garantia e contrato por etapas, com aviso de aluguel em atraso e de fim de contrato.", alt: "Detalhe de uma locação no painel de demonstração, com avisos de atraso, barra de progresso e as etapas" },
+  { img: "/moradi/gestao-historico.webp", t: "Histórico de alterações", d: "Quem fez o quê e quando, em cada contrato. Corretor, recepção, jurídico e dono, cada um com o seu acesso.", alt: "Histórico de alterações do painel de demonstração, com data, pessoa, ação e contrato" },
 ];
 
 /**
@@ -269,6 +286,7 @@ useOgCard(() => ({
           <nav class="nav-links" aria-label="Seções">
             <a href="#vitrine">O site</a>
             <a href="#recursos">Recursos</a>
+            <a href="#gestao">Gestão</a>
             <a href="#marca">Sua marca</a>
             <a href="#como">Como funciona</a>
             <a href="#planos">Planos</a>
@@ -415,6 +433,47 @@ useOgCard(() => ({
               <span>{{ r.d }}</span>
             </div>
           </div>
+        </section>
+
+        <!-- ============ GESTÃO ============ -->
+        <!-- Depois de "recursos" e não no lugar da seção "O painel": aquela é o
+             painel do site (imóveis, leads, tema), que os dois planos têm; esta
+             é a gestão de contratos do plano Imobiliária, o que justifica o
+             preço dele. Fundir as duas faria o Corretor parecer levar a gestão. -->
+        <section id="gestao" class="section">
+          <div class="head">
+            <span class="lp-eyebrow">Plano Imobiliária · Gestão de contratos</span>
+            <h2>Da proposta à chave entregue, cada contrato num lugar só.</h2>
+            <p>Vendas e locações andam por etapas, com documentos, prazos e pendências à vista. E o seu cliente acompanha pela Área do Cliente, sem ligar para perguntar.</p>
+          </div>
+          <div class="stage gestao-stage">
+            <div class="laptop">
+              <div class="screen"><img src="/moradi/gestao-dashboard.webp" alt="Dashboard do painel de gestão de demonstração, com vendas em andamento, locações ativas, aluguéis em atraso e a lista do que precisa de atenção" width="1400" height="875" loading="lazy" decoding="async"></div>
+              <div class="base" />
+            </div>
+            <div class="phone"><img src="/moradi/area-cliente.webp" alt="Área do Cliente no celular, vista como inquilino, com o próximo aluguel e os acessos rápidos" width="700" height="1400" loading="lazy" decoding="async"></div>
+          </div>
+          <div class="telas">
+            <figure v-for="t in telasGestao" :key="t.t" class="tela">
+              <div class="janela"><img :src="t.img" :alt="t.alt" width="1200" height="750" loading="lazy" decoding="async"></div>
+              <figcaption><b>{{ t.t }}</b><span>{{ t.d }}</span></figcaption>
+            </figure>
+          </div>
+          <!-- Cada frase é o recorte do mapper (server/mappers/portal-locacao.mapper.ts,
+               `paraInquilino`/`paraProprietario`/`paraFiador`), não o que seria bom
+               ter. O fiador, por exemplo, vê o total em atraso e não o boleto. -->
+          <div class="cliente">
+            <h3>Na Área do Cliente, cada pessoa da locação entra com o próprio login e vê só a sua parte</h3>
+            <div class="papeis">
+              <div><i>INQUILINO</i><span>Boleto do mês, segunda via, envio de comprovante e os documentos da locação.</span></div>
+              <div><i>PROPRIETÁRIO</i><span>Aluguéis pagos e em aberto, a taxa da imobiliária e cada repasse, mês a mês.</span></div>
+              <div><i>FIADOR</i><span>Se a locação está em dia e, quando não está, quanto falta pagar.</span></div>
+            </div>
+          </div>
+          <p class="fine">
+            Prints do painel de demonstração, com dados fictícios.
+            <a :href="waGestao" target="_blank" rel="noopener">Peça para ver o painel funcionando</a>.
+          </p>
         </section>
 
         <!-- ============ SUA MARCA ============ -->
@@ -751,6 +810,20 @@ em.s { font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
 .stage { position: relative; max-width: 1000px; margin: 0 auto; width: 100%; }
 .stage .laptop { width: 88%; }
 .stage .phone { position: absolute; right: 0; bottom: -30px; width: 23%; min-width: 150px; }
+.gestao-stage { margin-bottom: 88px; }
+.telas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.tela { margin: 0; display: grid; gap: 16px; align-content: start; }
+.janela { background: #fff; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow); }
+.janela img { display: block; width: 100%; height: auto; }
+.tela figcaption { display: grid; gap: 4px; }
+.tela b { font: 700 17.5px var(--display); letter-spacing: -0.01em; }
+.tela span { color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.cliente { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line); }
+.cliente h3 { margin: 0 0 20px; font: 700 19px var(--display); letter-spacing: -0.01em; max-width: 60ch; }
+.papeis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+.papeis div { display: grid; gap: 6px; }
+.cliente i { font: normal 600 13px var(--body); letter-spacing: 0.04em; color: var(--muted); }
+.cliente span { color: var(--ink-2); font-size: 15.5px; }
 .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; padding-block: 36px 72px; margin-top: 40px; border-top: 1px solid #34383d; }
 .notes div { display: grid; gap: 6px; }
 .notes b { font: 700 18px var(--display); color: #fff; }
@@ -897,6 +970,8 @@ em.s { font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
   .band > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
   .showcase { padding: 56px 24px 0; }
   .notes { grid-template-columns: 1fr; gap: 20px; }
+  .telas, .papeis { grid-template-columns: 1fr; gap: 20px; }
+  .gestao-stage { margin-bottom: 64px; }
   .split, .faq { grid-template-columns: 1fr; gap: 36px; }
   .steps, .plans, .brands { grid-template-columns: 1fr; }
   .brands { justify-items: center; }
