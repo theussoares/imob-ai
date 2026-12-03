@@ -243,6 +243,13 @@ describe('contestar', () => {
     expect(avisos.chamadas).toEqual([{ tenant: T, aviso: { tipo: 'contestacao', locacaoId: LOC, imovel: 'Rua Exemplo, 100 - Apto 12' } }])
   })
 
+  test('a mesma foto repetida num item é gravada uma vez só', async () => {
+    m.tabelas.gestao_vistoria_midias!.push(contestacaoMidia(midiaId(1)))
+    const itemId = primeiroItem(publicada)
+    await contestarVistoria(ctx(), LOC, publicada.id, { itens: [{ itemId, texto: 'Riscada.', midiaIds: [midiaId(1), midiaId(1)] }] })
+    expect(eventos('contestada')[0]).toMatchObject({ dados: { itens: [{ itemId, texto: 'Riscada.', midiaIds: [midiaId(1)] }] } })
+  })
+
   test.each([
     ['sem itens', { itens: [] }],
     ['item sem texto', { itens: [{ itemId: 'x', texto: '   ', midiaIds: [] }] }],

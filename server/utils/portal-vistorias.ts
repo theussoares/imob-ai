@@ -209,7 +209,13 @@ const contestacaoSchema = z.object({
       z.object({
         itemId: z.string().min(1).max(64),
         texto: z.string().trim().min(1, 'Descreva o que você contesta em cada item.').max(2000, 'Texto acima de 2000 caracteres.'),
-        midiaIds: z.array(z.string().uuid()).max(MAX_FOTOS_POR_ITEM, `Até ${MAX_FOTOS_POR_ITEM} fotos por item.`).default([]),
+        // Deduplicado aqui, e não recusado: a tela reenvia a fila da foto que falhou e pode mandar o mesmo id duas
+        // vezes sem culpa do inquilino. Gravado repetido, o laudo contestado contaria a prova em dobro no painel.
+        midiaIds: z
+          .array(z.string().uuid())
+          .max(MAX_FOTOS_POR_ITEM, `Até ${MAX_FOTOS_POR_ITEM} fotos por item.`)
+          .default([])
+          .transform((ids) => [...new Set(ids)]),
       }),
     )
     .min(1, 'Escolha ao menos um item para contestar.')
