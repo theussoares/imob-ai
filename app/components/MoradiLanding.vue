@@ -12,7 +12,7 @@
  * login prometeria um cadastro que o produto não tem.
  */
 import { COTA_MENSAL_DESCRICAO } from "~~/shared/models/ai-generation";
-import { PRECOS, type PrazoPlano } from "~~/app/utils/moradi-roteiro";
+import { PRECOS, type ModalidadePlano } from "~~/app/utils/moradi-roteiro";
 
 const config = useRuntimeConfig();
 const builtByName = config.public.builtByName || "MA Tech";
@@ -72,7 +72,7 @@ const recursos = [
   { icone: "share", t: "Integração com portais", d: "Feed no padrão do Canal Pro: ZAP, Viva Real e OLX atualizam sozinhos." },
   { icone: "spark", t: "Descrição por IA", d: "Texto do anúncio no tom da imobiliária, com revisão antes de publicar." },
   { icone: "users", t: "Corretores com perfil", d: "Cada corretor com foto e contato, e o lead atribuído a quem atende." },
-  { icone: "doc", t: "Contratos e Área do Cliente", d: "Inquilinos e proprietários acessam contratos e documentos com login próprio." },
+  { icone: "doc", t: "Vendas, locações e Área do Cliente", d: "Contratos do começo ao fim, com documentos e cobranças, e o cliente acompanhando com login próprio." },
   { icone: "home", t: "Captação \"Quero vender\"", d: "Página para o proprietário oferecer o imóvel, direto no seu funil." },
   { icone: "phone", t: "App no celular", d: "O painel instala na tela inicial e avisa quando há versão nova." },
   { icone: "panel", t: "Quem somos e rodapé", d: "Página institucional, redes sociais e endereço editáveis no painel." },
@@ -106,22 +106,22 @@ const comparacao = [
 const passos = [
   { t: "A gente conversa", d: "Pelo WhatsApp, você conta como trabalha, quantos imóveis tem e se já possui domínio.", nota: "Uma conversa" },
   { t: "Você testa grátis por 3 dias", d: "Liberamos o seu acesso ao painel. Cadastre imóveis, veja o site e o funil de leads funcionando.", nota: "3 dias, sem custo" },
-  { t: "Seu site vai ao ar", d: "Gostou? Fechamos o contrato, registramos o domínio no seu nome, configuramos a marca, e você assume o painel.", nota: "Contrato de 6 ou 12 meses" },
+  { t: "Seu site vai ao ar", d: "Gostou? Fechamos o contrato, registramos o domínio no seu nome, configuramos a marca, e você assume o painel.", nota: "Com contrato ou mensalidade livre" },
 ];
 
 /**
  * Preço em constante e não em tabela: só a landing mostra, e muda raramente.
  * Ver a tabela de decisões da spec. A constante mora em `moradi-roteiro.ts`
  * porque o chat também cita os valores. `null` é "sob consulta" — o seletor de
- * prazo não mexe nesse plano.
+ * modalidade não mexe nesse plano.
  */
-type Prazo = PrazoPlano;
-const prazo = ref<Prazo>(12);
+type Modalidade = ModalidadePlano;
+const modalidade = ref<Modalidade>("contrato");
 const planos = [
   {
     nome: "Corretor",
     para: "Para quem vende por conta própria",
-    preco: PRECOS.corretor as Record<Prazo, number> | null,
+    preco: PRECOS.corretor as Record<Modalidade, number> | null,
     itens: [
       "Site com catálogo e busca",
       "Página própria por imóvel, pronta para o Google",
@@ -136,13 +136,17 @@ const planos = [
   {
     nome: "Imobiliária",
     para: "Para quem tem equipe, locação e carteira",
-    preco: PRECOS.imobiliaria as Record<Prazo, number> | null,
+    preco: PRECOS.imobiliaria as Record<Modalidade, number> | null,
     itens: [
       "Tudo do Corretor",
       `Descrição por IA, até ${COTA_MENSAL_DESCRICAO} por mês`,
       "Vários corretores, com perfil e leads atribuídos",
-      "Contratos de administração",
-      "Área do Cliente para inquilino e proprietário",
+      "Gestão de vendas e locações, com permissões por perfil",
+      "Área do Cliente para inquilino, proprietário e fiador",
+      // "Em breve" no texto, e não fora da lista: a vistoria já entra no preço
+      // deste plano (tabela de 03/12), e esconder isso faria o reajuste
+      // parecer sem motivo. Tire o "em breve" quando ela estiver no ar.
+      "Vistoria digital (em breve)",
       "Página Quem somos",
     ],
     cta: "Quero o Imobiliária",
@@ -151,7 +155,7 @@ const planos = [
   {
     nome: "Sob medida",
     para: "Para redes e grandes carteiras",
-    preco: null as Record<Prazo, number> | null,
+    preco: null as Record<Modalidade, number> | null,
     itens: [
       "Tudo do Imobiliária",
       "Importação assistida dos imóveis",
@@ -162,7 +166,7 @@ const planos = [
     destaque: false,
   },
 ];
-const outroPrazo = computed<Prazo>(() => (prazo.value === 12 ? 6 : 12));
+const outraModalidade = computed<Modalidade>(() => (modalidade.value === "contrato" ? "livre" : "contrato"));
 
 const faq = [
   {
@@ -183,11 +187,11 @@ const faq = [
   },
   {
     q: "Como funciona o contrato?",
-    a: `Depois do teste, você escolhe 6 ou 12 meses. No de 12, a mensalidade é menor: R$ ${PRECOS.corretor[12]} no Corretor e R$ ${PRECOS.imobiliaria[12]} no Imobiliária.`,
+    a: `Depois do teste, você escolhe. Com contrato, a mensalidade tem desconto: R$ ${PRECOS.corretor.contrato} no Corretor e R$ ${PRECOS.imobiliaria.contrato} no Imobiliária. Na mensalidade livre, sem contrato, fica R$ ${PRECOS.corretor.livre} e R$ ${PRECOS.imobiliaria.livre}.`,
   },
   {
-    q: "E se eu não renovar?",
-    a: "Os imóveis, as fotos e o domínio são seus. O domínio é registrado no seu nome: a gente só compra e administra. Ao fim do contrato, passamos a gestão para você, e ele pode apontar para onde quiser. Nada fica preso aqui.",
+    q: "E se eu sair?",
+    a: "Os imóveis, as fotos e o domínio são seus. O domínio é registrado no seu nome: a gente só compra e administra. Se você sair, passamos a gestão para você, e ele pode apontar para onde quiser. Nada fica preso aqui.",
   },
   {
     q: "A descrição por IA publica sozinha?",
@@ -254,7 +258,7 @@ useOgCard(() => ({
 
     <a class="trialbar" :href="waTeste" target="_blank" rel="noopener">
       <span class="tb-tag">3 dias de teste grátis</span>
-      <span class="tb-txt">Use o painel de verdade, com os seus imóveis, sem pagar nada e antes de assinar o contrato.</span>
+      <span class="tb-txt">Use o painel de verdade, com os seus imóveis, sem pagar nada e antes de fechar.</span>
       <span class="tb-go">Pedir meu teste grátis<svg aria-hidden="true"><use href="#lp-i-arrow" /></svg></span>
     </a>
 
@@ -290,7 +294,7 @@ useOgCard(() => ({
               <a class="btn outline" :href="demoUrl" target="_blank" rel="noopener">Ver um site no ar</a>
             </div>
             <div class="micro">
-              <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>A partir de R$ {{ PRECOS.corretor[12] }}/mês</span>
+              <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>A partir de R$ {{ PRECOS.corretor.contrato }}/mês</span>
               <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>Domínio no seu nome</span>
               <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>3 dias de teste grátis</span>
             </div>
@@ -504,10 +508,10 @@ useOgCard(() => ({
           <div class="head center">
             <span class="lp-eyebrow">Planos</span>
             <h2>Preço à vista, antes de qualquer conversa.</h2>
-            <p>Primeiro você testa grátis por 3 dias. Gostou, escolhe o contrato de 6 ou 12 meses. No de 12, a mensalidade cai.</p>
-            <div class="term" role="group" aria-label="Duração do contrato">
-              <button type="button" :class="{ 'is-on': prazo === 12 }" :aria-pressed="prazo === 12" @click="prazo = 12">12 meses</button>
-              <button type="button" :class="{ 'is-on': prazo === 6 }" :aria-pressed="prazo === 6" @click="prazo = 6">6 meses</button>
+            <p>Primeiro você testa grátis por 3 dias. Gostou, escolhe: com contrato, a mensalidade tem desconto; na mensalidade livre, você paga o valor cheio sem contrato.</p>
+            <div class="term" role="group" aria-label="Forma de contratação">
+              <button type="button" :class="{ 'is-on': modalidade === 'contrato' }" :aria-pressed="modalidade === 'contrato'" @click="modalidade = 'contrato'">Com contrato</button>
+              <button type="button" :class="{ 'is-on': modalidade === 'livre' }" :aria-pressed="modalidade === 'livre'" @click="modalidade = 'livre'">Mensalidade livre</button>
             </div>
           </div>
           <div class="plans">
@@ -516,11 +520,11 @@ useOgCard(() => ({
               <h3>{{ p.nome }}</h3>
               <p class="for">{{ p.para }}</p>
               <div class="lp-price" aria-live="polite">
-                <template v-if="p.preco"><b>R$ {{ p.preco[prazo] }}</b><span>/mês</span></template>
+                <template v-if="p.preco"><b>R$ {{ p.preco[modalidade] }}</b><span>/mês</span></template>
                 <b v-else>Consulte</b>
               </div>
               <p class="alt">
-                <template v-if="p.preco">ou R$ {{ p.preco[outroPrazo] }}/mês no contrato de {{ outroPrazo }} meses</template>
+                <template v-if="p.preco">ou R$ {{ p.preco[outraModalidade] }}/mês {{ outraModalidade === "livre" ? "na mensalidade livre, sem contrato" : "com contrato" }}</template>
                 <template v-else>Contrato e valor combinados com você</template>
               </p>
               <ul>

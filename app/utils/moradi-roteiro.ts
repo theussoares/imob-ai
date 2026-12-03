@@ -7,12 +7,18 @@
  * docs/superpowers/specs/2026-09-27-chat-roteiro-landing-design.md.
  */
 
-export type PrazoPlano = 12 | 6
+/**
+ * Com contrato ou mensalidade livre, e não mais 6 ou 12 meses (tabela de
+ * 03/12/2026). O contrato dá desconto; a mensalidade livre, sem contrato, é o
+ * valor cheio. O preço subiu em relação à tabela anterior porque passou a
+ * incluir o painel de gestão de vendas e locações e a vistoria.
+ */
+export type ModalidadePlano = 'contrato' | 'livre'
 
 export const PRECOS = {
-  corretor: { 12: 149, 6: 189 },
-  imobiliaria: { 12: 400, 6: 450 },
-} as const satisfies Record<string, Record<PrazoPlano, number>>
+  corretor: { contrato: 149, livre: 199 },
+  imobiliaria: { contrato: 530, livre: 580 },
+} as const satisfies Record<string, Record<ModalidadePlano, number>>
 
 export type AcaoRoteiro =
   | { tipo: 'no'; para: string; rotulo: string }
@@ -61,8 +67,8 @@ export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<
 
     precos: {
       falas: [
-        `Corretor: R$ ${c[12]}/mês no contrato de 12 meses, ou R$ ${c[6]} no de 6.`,
-        `Imobiliária: R$ ${i[12]}/mês no de 12 meses, ou R$ ${i[6]} no de 6. Inclui descrição por IA, vários corretores, contratos e Área do Cliente.`,
+        `Corretor: R$ ${c.contrato}/mês com contrato, ou R$ ${c.livre} na mensalidade livre, sem contrato.`,
+        `Imobiliária: R$ ${i.contrato}/mês com contrato, ou R$ ${i.livre} na mensalidade livre. Inclui descrição por IA, vários corretores, gestão de vendas e locações e Área do Cliente.`,
         'Para redes e carteiras grandes, o plano Sob medida é combinado com você.',
       ],
       acoes: [
@@ -127,7 +133,7 @@ export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<
     dominio: {
       falas: [
         'No teste, o site roda em seunome.usemoradi.com.br. Ao fechar, compramos o domínio registrado no seu nome, ou usamos o que você já tem.',
-        'O contrato é de 6 ou 12 meses. Se não renovar, imóveis, fotos e domínio continuam seus.',
+        'Você escolhe: com contrato, a mensalidade tem desconto; na mensalidade livre, paga o valor cheio sem contrato. Se sair, imóveis, fotos e domínio continuam seus.',
       ],
       acoes: [
         pessoa('Tirar uma dúvida sobre o meu domínio', 'Olá! Tenho uma dúvida sobre domínio na Moradi.'),
