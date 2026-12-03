@@ -219,10 +219,10 @@ export function ambienteParaAbrir(laudo: LaudoVistoria): string | null {
 }
 
 /**
- * Uma linha por item no laudo impresso, no formato que a Olmi já usa no papel
- * («Porta : material - metal; pintura - conservada; …. Observações: …»): quem compara entrada e saída
- * lado a lado lê as duas no mesmo formato. Campo corrigido por adendo leva «(adendo N)» ao lado, porque o
- * PDF é o que circula fora do sistema, e sem a marca a correção fica indistinguível do original.
+ * Uma linha por item, no formato que a Olmi já usa no papel («Porta : material - metal; pintura - conservada;
+ * …. Observações: …»): a comparação e o laudo travado da tela usam esta forma corrida, e quem compara entrada e
+ * saída lado a lado lê as duas no mesmo formato. O laudo impresso passou à tabela de `colunasDoItem`. Campo
+ * corrigido por adendo leva «(adendo N)» ao lado, porque sem a marca a correção fica indistinguível do original.
  *
  * Só os campos que o item mede, e só os preenchidos: «cor - » em branco no papel parece campo esquecido
  * na impressão, não na vistoria.
@@ -239,6 +239,57 @@ export function linhaDoItem(item: ItemVigente): string {
   // laudo), que não sai na impressão e aparece na comparação como «fora da saída».
   if (!partes.length && !obs) return `${item.nome} : não vistoriado`
   return `${item.nome} : ${[partes.join('; '), obs].filter(Boolean).join('. ')}`
+}
+
+/**
+ * O item nas colunas do laudo impresso em tabela (Item | Estado | Descrição). O estado sai da descrição para a
+ * coluna própria, que é o que se lê primeiro e o que se discute na devolução.
+ *
+ * `estado: null` é o item que não mede estado (medidor): a tabela junta as duas células, em vez de deixar uma em
+ * branco. Item que mede estado e ficou sem ele diz «não avaliado»: na linha corrida, «material - cimento; cor -
+ * branco» escondia que o estado faltava. Item sem nada (`vistoriado: false`) sai «não vistoriado», pela mesma
+ * razão de `linhaDoItem`: célula em branco se completa à caneta depois da assinatura.
+ */
+export function colunasDoItem(item: ItemVigente): { vistoriado: boolean; estado: string | null; descricao: string; observacao: string } {
+  const preenchido = (c: CampoItem) => item[c] !== undefined && item[c] !== ''
+  const observacao = item.observacao.trim() ? `${item.observacao.trim()}${marcaAdendo(item, 'observacao')}` : ''
+  const mede = item.campos.includes('estado')
+  const estado = !mede ? null : preenchido('estado') ? `${valorImpresso('estado', item.estado)}${marcaAdendo(item, 'estado')}` : 'não avaliado'
+  const descricao = item.campos
+    .filter((c) => c !== 'estado' && preenchido(c))
+    .map((c) => `${c} - ${valorImpresso(c, item[c])}${marcaAdendo(item, c)}`)
+    .join('; ')
+  const vistoriado = !!descricao || !!observacao || (mede && preenchido('estado'))
+  return { vistoriado, estado, descricao, observacao }
+}
+
+/**
+ * Fotos agrupadas sob o ambiente do item, na ordem do laudo: o leitor procura a foto da porta da sala logo abaixo
+ * da tabela da sala, não num anexo no fim (que era o formato anterior). Legenda «1.1 Porta (2)», numerada só
+ * quando o item tem mais de uma. Foto de alvo que não é item (adendo, contestação) vai para `outras`: sumir com
+ * ela tiraria do papel uma prova que o sistema guarda.
+ */
+export function fotosPorAmbiente<T extends { alvoId: string }>(
+  laudo: { ambientes: { id: string; itens: { id: string; nome: string }[] }[] },
+  fotos: T[],
+): { porAmbiente: Map<string, { foto: T; legenda: string }[]>; outras: T[] } {
+  const numeros = numeracao(laudo as LaudoVistoria)
+  const doItem = new Map<string, T[]>()
+  const outras: T[] = []
+  const itens = new Set(laudo.ambientes.flatMap((a) => a.itens.map((i) => i.id)))
+  for (const f of fotos) {
+    if (itens.has(f.alvoId)) doItem.set(f.alvoId, [...(doItem.get(f.alvoId) ?? []), f])
+    else outras.push(f)
+  }
+  const porAmbiente = new Map<string, { foto: T; legenda: string }[]>()
+  for (const a of laudo.ambientes) {
+    const lista = a.itens.flatMap((i) => {
+      const fs = doItem.get(i.id) ?? []
+      return fs.map((foto, k) => ({ foto, legenda: `${numeros.get(i.id)} ${i.nome}${fs.length > 1 ? ` (${k + 1})` : ''}` }))
+    })
+    if (lista.length) porAmbiente.set(a.id, lista)
+  }
+  return { porAmbiente, outras }
 }
 
 export interface LinhaDaComparacao {
