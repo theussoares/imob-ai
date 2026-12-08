@@ -512,6 +512,13 @@ textarea:focus-visible {
   text-decoration: underline;
   cursor: pointer;
 }
+/* «Ver original» e «Ver N fotos» são botões inline lado a lado, e o template não deixa espaço entre eles:
+   sem esta margem saíam colados como «Ver originalVer 1 foto». Margem e não um container flex porque os dois
+   são condicionais e o «Original:» aberto entra entre eles; o seletor de vizinho só age quando estão juntos.
+   O «Contestar» fica de fora: ele é bloco, na linha de baixo, e a margem só o desalinharia. */
+.vi-item > .vi-link + .vi-link:not(.vi-contestar) {
+  margin-left: 20px;
+}
 .vi-contestar {
   display: block;
 }
