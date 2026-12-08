@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createClient } from '@supabase/supabase-js'
-import { expect, request as novoRequest, test, type APIRequestContext } from '@playwright/test'
+import { expect, request as novoRequest, test, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { LOCACAO_A } from './support/dados'
 import { apiDoPortal, entrarNoPortal } from './support/portal'
 import { service } from './support/supabase'
@@ -117,6 +117,24 @@ async function ligarVistorias(ligada: boolean) {
   if (error) throw new Error(`não mexi na flag vistorias: ${error.message}`)
 }
 
+/**
+ * Página num contexto próprio (cada papel com o seu login), fechado no fim do teste. Sem fechar, as sessões do
+ * portal ficariam abertas consultando a API enquanto os testes seguintes rodam.
+ */
+const contextos: BrowserContext[] = []
+let navegador: Browser
+async function abrir(opcoes: Parameters<Browser['newContext']>[0] = {}): Promise<Page> {
+  const ctx = await navegador.newContext(opcoes)
+  contextos.push(ctx)
+  return ctx.newPage()
+}
+test.beforeEach(({ browser }) => {
+  navegador = browser
+})
+test.afterEach(async () => {
+  await Promise.all(contextos.splice(0).map((c) => c.close()))
+})
+
 test.beforeAll(async () => {
   test.setTimeout(120_000)
   amb = await criarAmbiente()
@@ -182,7 +200,6 @@ test('foto do item sobe pela URL assinada e é confirmada com o hash dos bytes',
 
   const conf = await chamar(vistoriador, 'POST', `/api/gestao/vistorias/${vistoriaId}/midias/${midiaId}/confirmar`)
   expect(conf.status, JSON.stringify(conf.json)).toBe(200)
-  const { createHash } = await import('node:crypto')
   expect(conf.json.sha256).toBe(createHash('sha256').update(JPEG).digest('hex'))
 
   // Reenvio do mesmo id (a fila do aparelho repete): resposta, não erro.
@@ -250,8 +267,15 @@ test('publicar exige o inquilino com a Área do Cliente ativada', async () => {
   expect(pub.status, JSON.stringify(pub.json)).toBe(200)
   expect(pub.json.estado).toBe('publicada')
   expect(pub.json.publicadaEm).toBeTruthy()
-  // Sem provedor de e-mail no dev o envio é simulado e NÃO abre o prazo: o prazo só corre com e-mail que saiu.
-  expect(pub.json.prazoAte).toBeNull()
+  // O prazo só corre com e-mail que saiu. Sem MAIL_API_KEY o dev simula o envio e o prazo fica nulo; com a
+  // chave, sai e-mail de verdade (para `@e2e.invalid`, que o provedor descarta) e o prazo abre. O spec não sabe
+  // qual dos dois é o servidor que está de pé (`reuseExistingServer`), então aceita os dois, mas cada um
+  // com o valor exato: nulo, ou entre 4 e 6 dias à frente.
+  if (pub.json.prazoAte !== null) {
+    const dias = (new Date(pub.json.prazoAte).getTime() - Date.now()) / 86_400_000
+    expect(dias, `prazoAte ${pub.json.prazoAte}`).toBeGreaterThan(4)
+    expect(dias, `prazoAte ${pub.json.prazoAte}`).toBeLessThan(6)
+  }
   versao = pub.json.versao
 })
 
@@ -268,11 +292,11 @@ test('publicada fica travada: laudo e mídia de item recusados com motivo', asyn
   expect(midia.json.data?.motivo).toBe('publicada')
 })
 
-test('portal: inquilino vê e contesta com foto; proprietário vê sem a contestação; fiador não vê nada', async ({ browser }) => {
+test('portal: inquilino vê e contesta com foto; proprietário vê sem a contestação; fiador não vê nada', async () => {
   test.setTimeout(120_000)
   const base = `/api/portal/locacoes/${LOCACAO_A}`
 
-  const pInq = await (await browser.newContext()).newPage()
+  const pInq = await abrir()
   await entrarNoPortal(pInq, amb.slug, amb.inquilino)
   const lista = await apiDoPortal(pInq, `${base}/vistorias?papel=inquilino`)
   expect(lista.status, JSON.stringify(lista.corpo)).toBe(200)
@@ -313,7 +337,7 @@ test('portal: inquilino vê e contesta com foto; proprietário vê sem a contest
   expect((contest.corpo as any).estado).toBe('contestada')
   expect((contest.corpo as any).contestacao.itens[0].midiaIds).toEqual([fotoId])
 
-  const pProp = await (await browser.newContext()).newPage()
+  const pProp = await abrir()
   await entrarNoPortal(pProp, amb.slug, amb.proprietario)
   const prop = await apiDoPortal(pProp, `${base}/vistorias/${vistoriaId}?papel=proprietario`)
   expect(prop.status, JSON.stringify(prop.corpo)).toBe(200)
@@ -321,7 +345,7 @@ test('portal: inquilino vê e contesta com foto; proprietário vê sem a contest
   expect(prop.corpo).not.toHaveProperty('contestacao')
   expect((prop.corpo as any).midias.some((m: any) => m.alvoTipo === 'contestacao')).toBe(false)
 
-  const pFia = await (await browser.newContext()).newPage()
+  const pFia = await abrir()
   await entrarNoPortal(pFia, amb.slug, amb.fiador)
   const fiaLista = await apiDoPortal(pFia, `${base}/vistorias?papel=fiador`)
   expect(fiaLista.status).toBe(200)
@@ -330,7 +354,7 @@ test('portal: inquilino vê e contesta com foto; proprietário vê sem a contest
   expect(fiaDet.status).toBe(404)
 })
 
-test('gestão vê a contestação, publica o adendo e o inquilino aceita o laudo corrigido', async ({ browser }) => {
+test('gestão vê a contestação, publica o adendo e o inquilino aceita o laudo corrigido', async () => {
   const g = await chamar(dono, 'GET', `/api/gestao/vistorias/${vistoriaId}`)
   expect(g.json.estado).toBe('contestada')
   expect(g.json.eventos.some((e: any) => e.tipo === 'contestada')).toBe(true)
@@ -347,7 +371,7 @@ test('gestão vê a contestação, publica o adendo e o inquilino aceita o laudo
   // O original não muda: a correção mora no adendo.
   expect(adendo.json.laudo.ambientes[0].itens[0].estado).toBe('bom')
 
-  const p = await (await browser.newContext()).newPage()
+  const p = await abrir()
   await entrarNoPortal(p, amb.slug, amb.inquilino)
   const base = `/api/portal/locacoes/${LOCACAO_A}`
   const det = await apiDoPortal(p, `${base}/vistorias/${vistoriaId}?papel=inquilino`)
@@ -363,9 +387,9 @@ test('gestão vê a contestação, publica o adendo e o inquilino aceita o laudo
   expect(deNovo.status).toBe(409)
 })
 
-test('problema relatado: inquilino registra com foto, só a gestão vê e marca como visto', async ({ browser }) => {
+test('problema relatado: inquilino registra com foto, só a gestão vê e marca como visto', async () => {
   const base = `/api/portal/locacoes/${LOCACAO_A}`
-  const p = await (await browser.newContext()).newPage()
+  const p = await abrir()
   await entrarNoPortal(p, amb.slug, amb.inquilino)
 
   const oc = await apiDoPortal(p, `${base}/ocorrencias`, { method: 'POST', body: { texto: 'Goteira no teto do banheiro desde a chuva de ontem.' } })
@@ -382,14 +406,14 @@ test('problema relatado: inquilino registra com foto, só a gestão vê e marca 
   const conf = await apiDoPortal(p, `${base}/ocorrencias/${ocId}/midias/${fotoId}/confirmar`, { method: 'POST' })
   expect(conf.status, JSON.stringify(conf.corpo)).toBe(200)
 
-  const pProp = await (await browser.newContext()).newPage()
+  const pProp = await abrir()
   await entrarNoPortal(pProp, amb.slug, amb.proprietario)
   const doProp = await apiDoPortal(pProp, `${base}/ocorrencias?papel=proprietario`)
   expect(doProp.status).toBe(404)
 
-  // O vistoriador não vê a fila de problemas.
+  // O vistoriador não vê a fila de problemas: 403, não lista vazia, que esconderia um filtro errado.
   const doVist = await chamar(vistoriador, 'GET', '/api/gestao/vistorias/ocorrencias')
-  expect(doVist.status === 403 || (doVist.status === 200 && doVist.json.length === 0), JSON.stringify(doVist.json)).toBe(true)
+  expect(doVist.status, JSON.stringify(doVist.json)).toBe(403)
 
   const fila = await chamar(dono, 'GET', '/api/gestao/vistorias/ocorrencias?naoVistas=true')
   expect(fila.status, JSON.stringify(fila.json)).toBe(200)
@@ -408,18 +432,18 @@ test('problema relatado: inquilino registra com foto, só a gestão vê e marca 
   expect(tarde.status).toBeGreaterThanOrEqual(400)
 })
 
-test('telas do portal abrem com a vistoria aceita (desktop e celular)', async ({ browser }) => {
+test('telas do portal abrem com a vistoria aceita (desktop e celular)', async () => {
   for (const [nome, viewport] of [['desktop', { width: 1280, height: 900 }], ['celular', { width: 375, height: 812 }]] as const) {
     // A abertura animada do portal cobre a tela inteira nos primeiros segundos e sairia no print no lugar da
     // vistoria. Ela já se desliga com movimento reduzido, então o teste pede isso em vez de clicar em "Pular".
-    const p = await (await browser.newContext({ viewport, reducedMotion: 'reduce' })).newPage()
+    const p = await abrir({ viewport, reducedMotion: 'reduce' })
     await entrarNoPortal(p, amb.slug, amb.inquilino)
     await p.goto(`/area-cliente/vistorias?tenant=${amb.slug}`)
     await p.waitForLoadState('networkidle')
     await p.screenshot({ path: `test-results/vistorias-lista-${nome}.png`, fullPage: true })
     await p.goto(`/area-cliente/vistorias/${vistoriaId}?tenant=${amb.slug}`)
     await p.waitForLoadState('networkidle')
-    await expect(p.getByText(/aceit/i).first()).toBeVisible()
+    await expect(p.getByText(/^Aceita em \d{2}\/\d{2}/).first()).toBeVisible()
     await p.screenshot({ path: `test-results/vistorias-detalhe-${nome}.png`, fullPage: true })
     const largura = await p.evaluate(() => document.documentElement.scrollWidth)
     expect(largura, 'rolagem lateral na página da vistoria').toBeLessThanOrEqual(viewport.width)
