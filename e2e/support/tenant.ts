@@ -31,6 +31,11 @@ const BUCKET = 'gestao-docs'
  * perder esses restos só porque o código mudou.
  */
 const BUCKET_ANTIGO = 'portal-docs'
+/**
+ * Fotos e vídeos das vistorias (0067), também sob `<tenant_id>/`. Só o spec de vistorias grava aqui, mas a
+ * limpeza olha em toda execução: um `Ctrl+C` no meio dele deixaria mídia que a varredura nunca acharia.
+ */
+const BUCKET_VISTORIAS = 'gestao-vistorias'
 
 /**
  * Senha de uso único, gerada pelo teste.
@@ -263,6 +268,7 @@ export async function apagarAmbiente(slug: string): Promise<void> {
   await esvaziar(BUCKET_ANTIGO, slug)
   if (!tenant) return
   await esvaziar(BUCKET, tenant.id as string)
+  await esvaziar(BUCKET_VISTORIAS, tenant.id as string)
 
   // Confere que os buckets ficaram mesmo vazios ANTES de apagar qualquer coisa
   // que dependa da linha de `tenants` existir — e é por isso que essa linha
@@ -278,7 +284,11 @@ export async function apagarAmbiente(slug: string): Promise<void> {
   // "Não sei" conta como "não está vazio" (ver `sobrouNoBucket`): falhar
   // fechado custa só uma nova tentativa na próxima chamada; o outro lado é o
   // vazamento indescobrível.
-  for (const sobra of [await sobrouNoBucket(BUCKET_ANTIGO, slug), await sobrouNoBucket(BUCKET, tenant.id as string)]) {
+  for (const sobra of [
+    await sobrouNoBucket(BUCKET_ANTIGO, slug),
+    await sobrouNoBucket(BUCKET, tenant.id as string),
+    await sobrouNoBucket(BUCKET_VISTORIAS, tenant.id as string),
+  ]) {
     if (sobra) throw new Error(`${sobra} — mantendo a linha do tenant "${slug}" para a próxima chamada tentar de novo`)
   }
 
@@ -314,7 +324,20 @@ export async function apagarAmbiente(slug: string): Promise<void> {
     )
   }
 
-  for (const u of [...clientes, ...membros]) {
+  // As contas do gestão (`gestao_members`) também: o spec de vistorias cria dono e vistoriador com login de
+  // verdade. Sem esta lista elas sobreviveriam ao tenant — a FK de `gestao_members.user_id` aponta para o Auth,
+  // não o contrário, e o cascade do tenant apaga a linha que era o único caminho até a conta.
+  const { data: equipe, error: erroEquipe } = await sb
+    .from('gestao_members')
+    .select('user_id')
+    .eq('tenant_id', tenant.id)
+  if (erroEquipe) {
+    throw new Error(
+      `não consegui listar a equipe do gestão de "${slug}" para confirmar que as contas saem: ${erroEquipe.message}`,
+    )
+  }
+
+  for (const u of [...clientes, ...membros, ...equipe]) {
     if (!u.user_id) continue
     const { error: erroDelete } = await sb.auth.admin.deleteUser(u.user_id)
     // 404 conta como sucesso: é o estado de uma reexecução desta função depois
