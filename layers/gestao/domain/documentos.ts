@@ -1,3 +1,4 @@
+import { formatoPelaAssinatura, type MimeDeDocumento } from '~~/shared/utils/arquivo-documento'
 import { lerPagina, paginar } from './paginacao.ts'
 import type { CategoriaDocumento, Documento, EstadoDocumento, Processo, StatusVenda } from './types'
 
@@ -199,9 +200,35 @@ export const LIMITE_BYTES = 15 * 1024 * 1024
  * quando a regra subir para o servidor, esta cópia some.
  */
 export function validarArquivo(nome: string, tamanho: number): string | null {
-  if (!TIPOS_ACEITOS.test(nome)) return 'Use PDF, JPG, PNG ou WEBP.'
-  if (tamanho > LIMITE_BYTES) return 'O arquivo passa de 15 MB.'
+  if (!TIPOS_ACEITOS.test(nome)) return `«${nome}» não é PDF, JPG, PNG nem WEBP. Escolha outro arquivo.`
+  if (tamanho > LIMITE_BYTES) return `«${nome}» passa de 15 MB. Diminua o arquivo e envie de novo.`
   return null
+}
+
+const EXTENSAO_DO_FORMATO: Record<MimeDeDocumento, string> = {
+  'application/pdf': 'pdf',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+}
+
+/**
+ * Arquivo cujo nome não termina na extensão, mas cujo CONTEÚDO é PDF/JPG/PNG/WEBP,
+ * volta com o nome corrigido (`Certidao.pdf GIULIANO` → `Certidao GIULIANO.pdf`).
+ *
+ * O sintoma: corretora renomeava os PDFs acrescentando o nome do cliente DEPOIS do
+ * `.pdf`, e `validarArquivo` recusava tudo pelo nome — o upload "não fazia nada".
+ * Alternativa descartada: tirar a checagem por nome no servidor. O nome com
+ * extensão certa é o que faz o download abrir no programa certo, e o servidor já
+ * decide pelos bytes em `inspecionarBytes`; aqui só se evita recusar à toa.
+ * Conteúdo fora da lista: devolve o arquivo como veio, e `validarArquivo` avisa.
+ */
+export async function corrigirNomePeloConteudo(file: File): Promise<File> {
+  if (TIPOS_ACEITOS.test(file.name)) return file
+  const mime = formatoPelaAssinatura(new Uint8Array(await file.slice(0, 16).arrayBuffer()))
+  if (!mime) return file
+  const base = file.name.replace(/\.(pdf|jpe?g|png|webp)(?=[\s.]|$)/gi, '').replace(/\s+/g, ' ').trim() || 'documento'
+  return new File([file], `${base}.${EXTENSAO_DO_FORMATO[mime]}`, { type: mime, lastModified: file.lastModified })
 }
 
 // ---------------------------------------------------------------- lista paginada (URL)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ACEITA_ARQUIVO, formatarTamanho, ROTULO_ESTADO } from '../../domain/documentos'
+import { ACEITA_ARQUIVO, corrigirNomePeloConteudo, formatarTamanho, ROTULO_ESTADO } from '../../domain/documentos'
 import { documentoDoRequisito, type Requisito } from '../../domain/requisitos'
 import type { Documento } from '../../domain/types'
 import type { ArquivoGestao } from '../services/GestaoRepository'
@@ -36,12 +36,13 @@ const linhas = computed(() =>
 const store = useGestaoStore()
 const enviando = computed(() => store.enviandoDocumentos.value > 0)
 
-function escolheu(e: Event, r: Requisito, doc: Documento | undefined) {
+async function escolheu(e: Event, r: Requisito, doc: Documento | undefined) {
   const input = e.target as HTMLInputElement
-  const arq = input.files?.[0]
+  const escolhido = input.files?.[0]
   // Limpa o valor: escolher o MESMO arquivo de novo não dispararia `change`.
   input.value = ''
-  if (!arq) return
+  if (!escolhido) return
+  const arq = await corrigirNomePeloConteudo(escolhido)
   // `file` vai junto: em `http` é ele que sobe para o Storage; em `mock` só nome e tamanho contam.
   const dados: ArquivoGestao = { name: arq.name, size: arq.size, file: arq }
   if (doc) emit('trocar', doc, dados)

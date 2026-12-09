@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ACEITA_ARQUIVO, CATEGORIAS } from '../../domain/documentos'
+import { ACEITA_ARQUIVO, CATEGORIAS, corrigirNomePeloConteudo } from '../../domain/documentos'
 import type { CategoriaDocumento } from '../../domain/types'
 
 defineProps<{
@@ -105,8 +105,9 @@ function fechar() {
   dialogo.value?.close()
 }
 
-function escolheu(e: Event) {
-  arquivo.value = (e.target as HTMLInputElement).files?.[0] ?? null
+async function escolheu(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  arquivo.value = f ? await corrigirNomePeloConteudo(f) : null
 }
 
 defineExpose({ abrir, fechar })
