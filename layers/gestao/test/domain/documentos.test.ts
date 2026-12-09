@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   contarAbas,
   contratosSemPdf,
+  corrigirNomePeloConteudo,
   extensao,
   filtrarDocumentos,
   formatarTamanho,
@@ -134,5 +135,42 @@ describe('validarArquivo', () => {
     expect(validarArquivo('a.jpeg', 15 * 1024 * 1024)).toBeNull()
     expect(validarArquivo('a.exe', 10)).toMatch(/PDF, JPG/)
     expect(validarArquivo('a.pdf', 15 * 1024 * 1024 + 1)).toMatch(/15 MB/)
+  })
+
+  it('o aviso diz QUAL arquivo foi recusado', () => {
+    expect(validarArquivo('Certidao.pdf GIULIANO', 10)).toContain('«Certidao.pdf GIULIANO»')
+  })
+})
+
+/*
+ * Caso real: a corretora acrescentava o nome do cliente DEPOIS do `.pdf` e nenhum
+ * documento subia — `validarArquivo` recusava pelo nome um PDF legítimo.
+ */
+describe('corrigirNomePeloConteudo', () => {
+  const PDF = [0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37]
+  const JPG = [0xff, 0xd8, 0xff, 0xe0]
+  const arquivo = (nome: string, bytes: number[]) => new File([new Uint8Array(bytes)], nome)
+
+  it('PDF com texto depois da extensão volta com nome terminando em .pdf', async () => {
+    const f = await corrigirNomePeloConteudo(arquivo('Certidao (2).pdf GIULIANO', PDF))
+    expect(f.name).toBe('Certidao (2) GIULIANO.pdf')
+    expect(f.type).toBe('application/pdf')
+    expect(validarArquivo(f.name, f.size)).toBeNull()
+  })
+
+  it('extensão repetida e sem extensão nenhuma também são corrigidas pelo conteúdo', async () => {
+    expect((await corrigirNomePeloConteudo(arquivo('CNH-e.pdf.pdf JULIANO', PDF))).name).toBe('CNH-e JULIANO.pdf')
+    expect((await corrigirNomePeloConteudo(arquivo('foto do RG', JPG))).name).toBe('foto do RG.jpg')
+  })
+
+  it('nome já certo passa intacto (o mesmo objeto)', async () => {
+    const f = arquivo('RG.pdf', PDF)
+    expect(await corrigirNomePeloConteudo(f)).toBe(f)
+  })
+
+  it('conteúdo fora da lista não é "consertado": o aviso continua aparecendo', async () => {
+    const exe = await corrigirNomePeloConteudo(arquivo('contrato.pdf GIULIANO', [0x4d, 0x5a, 0x90, 0x00]))
+    expect(exe.name).toBe('contrato.pdf GIULIANO')
+    expect(validarArquivo(exe.name, exe.size)).toMatch(/não é PDF/)
   })
 })

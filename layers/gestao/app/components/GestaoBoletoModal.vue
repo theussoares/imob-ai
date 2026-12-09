@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { validarLinhaDigitavel } from '../../domain/cobranca'
-import { ACEITA_ARQUIVO, validarArquivo } from '../../domain/documentos'
+import { ACEITA_ARQUIVO, corrigirNomePeloConteudo, validarArquivo } from '../../domain/documentos'
 
 /**
  * Anexar ou substituir o boleto de uma cobrança: arquivo (obrigatório) e linha digitável (opcional).
@@ -33,8 +33,9 @@ function fechar() {
 }
 defineExpose({ abrir })
 
-function escolher(e: Event) {
-  arquivo.value = (e.target as HTMLInputElement).files?.[0] ?? null
+async function escolher(e: Event) {
+  const f = (e.target as HTMLInputElement).files?.[0]
+  arquivo.value = f ? await corrigirNomePeloConteudo(f) : null
 }
 
 function conferir() {

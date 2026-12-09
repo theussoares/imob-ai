@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Documento } from '../../domain/types'
 import { extensao, formatarTamanho, ROTULO_CATEGORIA, ROTULO_ESTADO, tipoArquivo } from '../../domain/documentos'
-import { ACEITA_ARQUIVO } from '../../domain/documentos'
+import { ACEITA_ARQUIVO, corrigirNomePeloConteudo } from '../../domain/documentos'
 
 const props = defineProps<{
   doc: Documento
@@ -29,12 +29,12 @@ const emit = defineEmits<{
 
 const seletor = ref<HTMLInputElement | null>(null)
 
-function arquivoEscolhido(e: Event) {
+async function arquivoEscolhido(e: Event) {
   const input = e.target as HTMLInputElement
   const arquivo = input.files?.[0]
   // Limpa o valor: escolher o MESMO arquivo de novo não dispararia `change`.
   input.value = ''
-  if (arquivo) emit('substituir', arquivo)
+  if (arquivo) emit('substituir', await corrigirNomePeloConteudo(arquivo))
 }
 
 // Ícone por tipo; o texto da extensão vai junto porque ícone sozinho não diz
