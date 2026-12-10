@@ -21,10 +21,31 @@ export function dinheiroBR(v: number | null | undefined): string {
   return v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
 }
 
+/**
+ * Valor em tamanho de destaque, que pode não caber numa linha com a fonte a 200%. O `toLocaleString` separa «R$»
+ * do número com espaço que não quebra; com espaço comum a linha quebra depois do «R$» e o número fica inteiro.
+ * Alternativa descartada: `overflow-wrap: anywhere` no CSS, que partiu «R$ 2.552,50» em «R$ 2.552,5» e «0»,
+ * um valor que o inquilino lê errado antes de pagar.
+ */
+export function dinheiroQuebraNoCifrao(v: number | null | undefined): string {
+  return dinheiroBR(v).replace(/\u00a0/g, ' ')
+}
+
 /** Competência gravada no dia 1 → `outubro de 2026`. */
 export function mesPorExtenso(competencia: string): string {
   const [a, m] = competencia.split('-')
   return `${MESES[Number(m) - 1]} de ${a}`
+}
+
+/** Competência gravada no dia 1 → `novembro`, para o meio da frase. */
+export function nomeDoMes(competencia: string): string {
+  return MESES[Number(competencia.split('-')[1]) - 1]!
+}
+
+/** Competência gravada no dia 1 → `Novembro de 2026`, para título. Só a primeira letra sobe: o resto da frase é minúsculo. */
+export function tituloDoMes(competencia: string): string {
+  const t = mesPorExtenso(competencia)
+  return t.charAt(0).toUpperCase() + t.slice(1)
 }
 
 /** Competência gravada no dia 1 → `10/2026`. */

@@ -82,6 +82,28 @@ export function falhaDaAcao(e: unknown, acao: AcaoPortal): FalhaAcao {
   return falha('Não foi possível concluir agora. Tente de novo.')
 }
 
+export type EtapaEnvio = 'arquivo' | 'enviar' | 'subir' | 'confirmar'
+export type SaidaFalha = 'escolher' | 'reenviar' | 'voltar'
+
+export const ROTULO_SAIDA: Record<SaidaFalha, string> = { escolher: 'Escolher outro arquivo', reenviar: 'Enviar de novo', voltar: 'Voltar ao Financeiro' }
+
+/**
+ * Falha do envio do comprovante e o que a pessoa pode fazer a seguir. O 422 do início é regra da cobrança
+ * (já há comprovante em conferência, já está paga): reenviar o mesmo arquivo dá a mesma recusa, então a saída
+ * é voltar. O 429 do início traz a frase do servidor, que diz quanto esperar; a genérica de `falhaDaAcao`
+ * não diz.
+ */
+export function saidaDaFalha(e: unknown, etapa: EtapaEnvio): { mensagem: string; saida: SaidaFalha } {
+  if (etapa === 'arquivo') return { mensagem: e instanceof Error ? e.message : String(e), saida: 'escolher' }
+  if (etapa === 'subir') return { mensagem: 'A conexão caiu e o envio não foi concluído. Envie o arquivo de novo.', saida: 'reenviar' }
+  if (etapa === 'enviar') {
+    const status = statusDe(e)
+    if (status === 422) return { mensagem: textoDoServidor(e) || falhaDaAcao(e, 'enviar').mensagem, saida: 'voltar' }
+    if (status === 429) return { mensagem: textoDoServidor(e) || falhaDaAcao(e, 'enviar').mensagem, saida: 'reenviar' }
+  }
+  return { mensagem: falhaDaAcao(e, etapa).mensagem, saida: 'reenviar' }
+}
+
 export type EstadoPagina = 'carregando' | 'falha' | 'vazio' | 'indisponivel' | 'pronto'
 
 /**

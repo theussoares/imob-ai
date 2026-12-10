@@ -15,6 +15,15 @@ import type { CobrancaInquilino, LocacaoFiador, LocacaoProprietario } from '../m
 export const ROTULO_SITUACAO_CLIENTE: Record<SituacaoCliente, string> = { ...ROTULO_SITUACAO_COBRANCA, 'em-conferencia': 'Em conferência' }
 
 /**
+ * Símbolo ao lado do rótulo da situação: a cor sozinha não diz nada a quem não distingue vermelho de verde, e
+ * o tom do selo some em impressão e em tela de sol. Alternativa descartada: ícone SVG por situação, que pede
+ * texto alternativo em cada uso; o caractere acompanha o rótulo sem ajuda.
+ */
+export const SIMBOLO_SITUACAO_CLIENTE: Record<SituacaoCliente, string> = { atrasada: '!', aberta: '○', parcial: '◐', 'em-conferencia': '↑', paga: '✓' }
+
+export const SIMBOLO_SITUACAO_PROPRIETARIO: Record<'paga' | 'aberta' | 'atrasada', string> = { paga: '✓', aberta: '○', atrasada: '!' }
+
+/**
  * «Hoje» no fuso do painel, ISO. Não é `new Date().toISOString()` (UTC: depois das 20h em Campo Grande já é
  * amanhã) nem o relógio do navegador: o servidor recusa comprovante com «data futura» olhando o fuso DELE, e
  * a data sugerida no formulário não pode ser a que ele recusa.
@@ -59,6 +68,29 @@ export function acoesDaCobranca(c: CobrancaInquilino, ctx: { encerrada: boolean;
     enviarComprovante: c.situacao !== 'em-conferencia',
     segundaVia: !!c.boleto && c.vencimento < ctx.hoje,
   }
+}
+
+/**
+ * A cobrança que a barra de pagamento serve: só a mais antiga em aberto, e só se ela tiver boleto e não
+ * estiver em conferência. NÃO procura a seguinte quando a primeira não serve: a atrasada mais antiga é a que
+ * corre multa, e pular para a próxima faria o inquilino pagar dezembro antes de novembro. Sem barra é melhor
+ * que barra para a cobrança errada. `emAberto` tem de vir do mais antigo ao mais novo, como `separarCobrancas`
+ * devolve.
+ */
+export function cobrancaDaBarra(emAberto: readonly CobrancaInquilino[], ctx: { encerrada: boolean; hoje: string }): CobrancaInquilino | null {
+  const c = emAberto[0]
+  if (!c || c.situacao === 'em-conferencia') return null
+  return acoesDaCobranca(c, ctx).boleto ? c : null
+}
+
+export const TEXTO_SEM_BOLETO = 'A imobiliária ainda não anexou o boleto deste mês. Você recebe um e-mail quando anexar.'
+export const TEXTO_SO_PDF = 'Este boleto veio só em PDF, sem a linha digitável. Baixe para pagar.'
+
+/** Por que o cartão não mostra a linha digitável, quando devia. Paga ou encerrada: nada a avisar, nada a pagar. */
+export function avisoDoBoleto(c: CobrancaInquilino, ctx: { encerrada: boolean }): string | null {
+  if (ctx.encerrada || c.situacao === 'paga') return null
+  if (!c.boleto) return TEXTO_SEM_BOLETO
+  return c.boleto.linhaDigitavel ? null : TEXTO_SO_PDF
 }
 
 export type ComprovantePortal = CobrancaInquilino['comprovantes'][number]
