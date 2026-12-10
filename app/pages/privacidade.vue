@@ -241,7 +241,8 @@ useHead(() => ({
       supõe que "todo mundo do contrato vê tudo". Não vê, e essa é uma garantia
       concreta do sistema, não uma promessa. A regra está em
       server/utils/portal-arquivos.ts (documento visível = qualquer papel
-      vinculado à locação; boleto e comprovante = só o inquilino) e em
+      vinculado à locação, menos o laudo de vistoria ao fiador, regra em
+      documentoServeAoPapel; boleto e comprovante = só o inquilino) e em
       server/mappers/portal-locacao.mapper.ts (repasse = só o proprietário).
     -->
     <p>

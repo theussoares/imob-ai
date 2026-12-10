@@ -1,5 +1,6 @@
 import { formatoPelaAssinatura, type MimeDeDocumento } from '~~/shared/utils/arquivo-documento'
 import { lerPagina, paginar } from './paginacao.ts'
+import type { PapelPortal } from '~~/shared/models/portal-gestao'
 import type { CategoriaDocumento, Documento, EstadoDocumento, Processo, StatusVenda } from './types'
 
 /**
@@ -22,12 +23,33 @@ import type { CategoriaDocumento, Documento, EstadoDocumento, Processo, StatusVe
  * contrário) sem a imobiliária ter de pensar documento a documento — quem quiser abrir um
  * documento liga a chave de propósito. Alternativa descartada: um requisito novo «contrato
  * assinado» para marcar o que é do cliente; mexeria no checklist da etapa 7 por uma regra de
- * visibilidade. Venda nunca aparece: a Área do Cliente é da locação.
+ * visibilidade. Venda nunca aparece: a Área do Cliente é da locação. Visível não quer dizer todo papel:
+ * ver `documentoServeAoPapel`, que tira o laudo de vistoria do fiador.
  */
 export function visivelPorPadrao(d: { alvoTipo: 'venda' | 'locacao'; categoria: CategoriaDocumento; requisito: string | null }): boolean {
   if (d.alvoTipo !== 'locacao') return false
   if (d.categoria === 'vistoria') return true
   return d.categoria === 'locacao' && d.requisito === null
+}
+
+/**
+ * Se o documento liberado («visível ao cliente») chega a este papel. A chave é uma só por documento e vale
+ * para a locação; esta função é a exceção por papel, e é a única: a lista da Área do Cliente
+ * (`recortarLocacao`), o download (`urlDoDocumento`), o cartão da Visão geral (`acessosRapidos`) e a
+ * demonstração a chamam, para lista e download não divergirem.
+ *
+ * O laudo de vistoria nunca chega ao fiador, e a política de privacidade o promete («o fiador não vê a
+ * vistoria»). O laudo traz fotos de dentro da casa de quem aluga, e a intimidade da casa é protegida (CF,
+ * art. 5º, X). O interesse do fiador é a dívida que ele garante, e ela ele já vê no resumo de atraso; o
+ * laudo é mais do que essa finalidade precisa (LGPD, art. 6º, III, necessidade). Se a imobiliária for
+ * cobrar reparos do fiador, mostra o laudo na notificação, fora do sistema.
+ *
+ * Alternativa descartada: nascer desligado (`visivelPorPadrao`) ou uma chave por papel. A primeira tira o
+ * laudo também do inquilino e do proprietário, que precisam dele; a segunda põe a decisão na mão de quem
+ * libera, documento a documento, e uma promessa da política não pode depender de alguém lembrar.
+ */
+export function documentoServeAoPapel(categoria: string, papel: PapelPortal): boolean {
+  return !(categoria === 'vistoria' && papel === 'fiador')
 }
 
 /** 422 de quem tenta ligar a chave num documento `financeiro`; a tela também esconde a chave. */

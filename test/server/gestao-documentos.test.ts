@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'vitest'
 import { matrizPadrao } from '~~/layers/gestao/domain/permissions'
 import type { Perfil } from '~~/layers/gestao/domain/types'
-import { visivelPorPadrao } from '~~/layers/gestao/domain/documentos'
+import { documentoServeAoPapel, visivelPorPadrao } from '~~/layers/gestao/domain/documentos'
 import { confirmarVersao, listarVisiveisAoCliente } from '~~/server/repositories/gestao-documento.repository'
 import {
   alterarVisibilidade,
@@ -361,6 +361,17 @@ describe('documento visível ao cliente (Área do Cliente)', () => {
     expect(visivelPorPadrao({ ...base, categoria: 'financeiro' })).toBe(false)
     for (const categoria of ['vistoria', 'locacao', 'venda'] as const) {
       expect(visivelPorPadrao({ alvoTipo: 'venda', categoria, requisito: null })).toBe(false)
+    }
+  })
+
+  test('visível não é para todo papel: o laudo de vistoria nunca chega ao fiador', () => {
+    // A política (`app/pages/privacidade.vue`) promete que o fiador não vê a vistoria. A chave «visível ao
+    // cliente» é uma só por documento, então é esta função, e não a chave, que tira o laudo do fiador.
+    expect(documentoServeAoPapel('vistoria', 'fiador')).toBe(false)
+    expect(documentoServeAoPapel('vistoria', 'inquilino')).toBe(true)
+    expect(documentoServeAoPapel('vistoria', 'proprietario')).toBe(true)
+    for (const categoria of ['locacao', 'contrato', 'pessoas', 'imoveis']) {
+      expect(documentoServeAoPapel(categoria, 'fiador'), categoria).toBe(true)
     }
   })
 

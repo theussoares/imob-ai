@@ -14,8 +14,9 @@ export type ChaveDoc = 'contrato' | 'vistoria' | 'garantia' | 'boleto' | 'outraL
  *
  * No portal novo a regra não é mais por papel e por documento (a audiência da
  * 0028): é a chave «visível ao cliente», e todos os papéis vinculados à locação
- * veem os visíveis (spec 2026-11-25). O que separa os papéis é o FINANCEIRO, que
- * nunca aparece em Documentos e só sai pela cobrança, para o inquilino.
+ * veem os visíveis (spec 2026-11-25), com uma exceção: o laudo de vistoria não
+ * vai ao fiador (`documentoServeAoPapel`). O que separa os papéis é o FINANCEIRO,
+ * que nunca aparece em Documentos e só sai pela cobrança, para o inquilino.
  *
  * - `garantia` existe para provar que «não visível» some para todo mundo — é o
  *   documento pessoal do fiador, o caso que motivou a chave.
@@ -37,6 +38,14 @@ export const DOCUMENTOS: Record<
 export const VISIVEIS_NA_LOCACAO_A = (Object.keys(DOCUMENTOS) as ChaveDoc[]).filter(
   (k) => DOCUMENTOS[k].locacao === 'A' && DOCUMENTOS[k].visivel && DOCUMENTOS[k].categoria !== 'financeiro',
 )
+
+/**
+ * O mesmo recorte para um papel: o laudo de vistoria sai do fiador, como a política promete. Escrito aqui à mão,
+ * e não importado de `documentoServeAoPapel`: além de o Playwright não resolver o alias (ver o topo), o e2e
+ * serve de segunda opinião. Importar a regra faria o teste concordar com qualquer mudança dela.
+ */
+export const visiveisNaLocacaoA = (papel: 'inquilino' | 'proprietario' | 'fiador'): ChaveDoc[] =>
+  VISIVEIS_NA_LOCACAO_A.filter((k) => !(papel === 'fiador' && DOCUMENTOS[k].categoria === 'vistoria'))
 
 export const LOCACAO_A = 'L-2026-9001'
 export const LOCACAO_B = 'L-2026-9002'

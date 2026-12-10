@@ -38,6 +38,7 @@ const D_LIXEIRA = '77777777-7777-4777-8777-777777777777'
 const D_OUTRO_TENANT = '88888888-8888-4888-8888-888888888888'
 const D_COMPROVANTE = '99999999-9999-4999-8999-999999999999'
 const D_BOLETO_ALHEIO = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+const D_VISTORIA = 'ffffffff-ffff-4fff-8fff-ffffffffffff'
 
 const PDF = new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 1, 2, 3])], { type: 'application/pdf' })
 const EXE = new Blob([new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0])])
@@ -230,6 +231,33 @@ describe('documentos liberados pelo painel', () => {
   test('papel que o cliente não tem nesta locação: 404', async () => {
     expect(await erro(urlDoDocumento(ctx(), ID, 'proprietario', D_CONTRATO))).toMatchObject({ statusCode: 404, statusMessage: MSG_LOCACAO_NAO_ENCONTRADA })
     expect(await erro(urlDoDocumento(ctx(), ID, 'admin', D_CONTRATO))).toMatchObject({ statusCode: 404, statusMessage: MSG_LOCACAO_NAO_ENCONTRADA })
+  })
+})
+
+describe('laudo de vistoria: liberado pelo painel, mas nunca ao fiador', () => {
+  /*
+   * A política promete que o fiador não vê a vistoria, e o laudo nasce visível (`visivelPorPadrao`). A lista
+   * do fiador já não traz o laudo, mas o id é uuid de uma tabela que outros papéis leem: quem o tem (a mesma
+   * pessoa inquilina noutra locação, um link reaproveitado) pediria o download direto. Por isso o 404 tem de
+   * vir também daqui, com a mesma frase de documento inexistente, para o fiador não saber que o laudo existe.
+   */
+  const comLaudo = (papel: string) => montar({ vinculos: [vinculo(papel)], docs: [doc(D_CONTRATO), doc(D_VISTORIA, { categoria: 'vistoria' })] })
+
+  test('fiador: 404 igual ao de documento inexistente, sem URL e sem registro de download', async () => {
+    comLaudo('fiador')
+    expect(await erro(urlDoDocumento(ctx(), ID, 'fiador', D_VISTORIA))).toMatchObject({ statusCode: 404, statusMessage: MSG_LOCACAO_NAO_ENCONTRADA })
+    expect(urlsEmitidas()).toEqual([])
+    expect(m.tabelas.gestao_eventos).toEqual([])
+  })
+
+  test('fiador continua baixando o documento visível de outra categoria', async () => {
+    comLaudo('fiador')
+    expect((await urlDoDocumento(ctx(), ID, 'fiador', D_CONTRATO)).url).toContain(D_CONTRATO)
+  })
+
+  test.each(['inquilino', 'proprietario'])('%s continua baixando o laudo', async (papel) => {
+    comLaudo(papel)
+    expect((await urlDoDocumento(ctx(), ID, papel, D_VISTORIA)).url).toContain(`${T}/locacao/${ID}/${D_VISTORIA}/1`)
   })
 })
 

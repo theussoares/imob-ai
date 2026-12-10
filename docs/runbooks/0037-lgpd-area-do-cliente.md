@@ -74,7 +74,9 @@ lugar:
 | link `wa.me` da segunda via | montado **no aparelho** (`shared/utils/segunda-via.ts`); nome, imóvel, código da locação, mês, vencimento e valor. Sem CPF, telefone nem e-mail. O servidor não envia nada ao WhatsApp | inquilino | — (a mensagem é enviada por ele) |
 
 **Quem vê o quê** (o código é a barreira: service_role, sem RLS por baixo):
-documento marcado «visível ao cliente» → todos os papéis vinculados à locação;
+documento marcado «visível ao cliente» → todos os papéis vinculados à locação,
+menos o laudo de vistoria (categoria `vistoria`), que nunca vai ao fiador, nem
+na lista nem no download (`documentoServeAoPapel`, em `layers/gestao/domain/documentos.ts`);
 boleto, comprovantes e segunda via → só o inquilino (`portal-arquivos.ts`);
 extrato de repasse → só o proprietário (`portal-locacao.mapper.ts`). Vistoria
 (`server/utils/portal-vistorias.ts`, `server/mappers/portal-vistoria.ts`): o laudo
@@ -186,7 +188,7 @@ O que o cliente final precisa saber, e que o sistema de fato faz:
 2. **O quê:** nome, e-mail, CPF/CNPJ, telefone, e os documentos do contrato.
 3. **Para quê:** dar acesso aos documentos da locação.
 4. **Quem mais vê:** documento marcado como visível vai a todos os papéis da
-   locação; boleto e comprovantes só ao inquilino; extrato de repasse só ao
+   locação, menos o laudo de vistoria, que não vai ao fiador; boleto e comprovantes só ao inquilino; extrato de repasse só ao
    proprietário. **Adimplência do inquilino sai para os outros dois papéis**
    (`portal-locacao.mapper.ts`): o proprietário vê a `situacao` de cada mês
    (paga, aberta ou atrasada, sem multa e juros), e o fiador vê `emDia`,

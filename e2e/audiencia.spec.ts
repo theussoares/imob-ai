@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { apagarAmbiente, criarAmbiente, type Ambiente, type Cliente } from './support/tenant'
 import { apiDoPortal, entrarNoPortal } from './support/portal'
-import { DOCUMENTOS, LOCACAO_A, VISIVEIS_NA_LOCACAO_A, type ChaveDoc } from './support/dados'
+import { DOCUMENTOS, LOCACAO_A, visiveisNaLocacaoA, type ChaveDoc } from './support/dados'
 
 /**
  * O recorte por papel, ponta a ponta: o servidor monta um JSON diferente para
@@ -27,12 +27,15 @@ test.afterAll(async () => {
 
 const ESCONDIDOS: ChaveDoc[] = ['garantia', 'boleto', 'outraLocacao']
 
-async function conferirDocumentos(page: Page): Promise<void> {
+async function conferirDocumentos(page: Page, papel: 'inquilino' | 'proprietario' | 'fiador'): Promise<void> {
   await page.goto('/area-cliente/documentos')
-  for (const k of VISIVEIS_NA_LOCACAO_A) {
+  const visiveis = visiveisNaLocacaoA(papel)
+  for (const k of visiveis) {
     await expect(page.getByText(DOCUMENTOS[k].nome, { exact: true })).toBeVisible()
   }
-  for (const k of ESCONDIDOS) {
+  // O laudo de vistoria que o fiador não recebe entra nos escondidos dele, para a tela provar a ausência.
+  const escondidos = [...ESCONDIDOS, ...(['vistoria'] as ChaveDoc[]).filter((k) => !visiveis.includes(k))]
+  for (const k of escondidos) {
     await expect(page.getByText(DOCUMENTOS[k].nome, { exact: true })).toHaveCount(0)
   }
 }
@@ -58,7 +61,7 @@ test('o inquilino vê cobranças com boleto e valor atualizado, sem a taxa', asy
   expect(cobrancas.some((c) => c.boleto !== null)).toBe(true)
   expect(cobrancas.every((c) => typeof c.atualizado === 'number')).toBe(true)
 
-  await conferirDocumentos(page)
+  await conferirDocumentos(page, 'inquilino')
 })
 
 test('o proprietário vê repasses e a taxa, sem os detalhes de cobrança do inquilino', async ({ page }) => {
@@ -75,7 +78,7 @@ test('o proprietário vê repasses e a taxa, sem os detalhes de cobrança do inq
     expect(c).not.toHaveProperty('comprovantes')
   }
 
-  await conferirDocumentos(page)
+  await conferirDocumentos(page, 'proprietario')
 })
 
 test('o fiador vê só a situação, sem cobrança, taxa nem boleto', async ({ page }) => {
@@ -89,10 +92,11 @@ test('o fiador vê só a situação, sem cobrança, taxa nem boleto', async ({ p
   const situacao = d.situacao as { emDia: boolean; mesesEmAtraso: number }
   expect(situacao.emDia).toBe(false)
   expect(situacao.mesesEmAtraso).toBeGreaterThan(0)
-  // O nome do arquivo do boleto não pode aparecer em lugar nenhum do JSON dele.
+  // O nome do arquivo do boleto não pode aparecer em lugar nenhum do JSON dele, nem o do laudo de vistoria.
   expect(JSON.stringify(d)).not.toContain(DOCUMENTOS.boleto.nome)
+  expect(JSON.stringify(d)).not.toContain(DOCUMENTOS.vistoria.nome)
 
-  await conferirDocumentos(page)
+  await conferirDocumentos(page, 'fiador')
 })
 
 test('papel sem vínculo dá 404, mesmo na locação certa', async ({ page }) => {

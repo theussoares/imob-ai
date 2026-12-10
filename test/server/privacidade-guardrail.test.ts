@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, test } from 'vitest'
+import { documentoServeAoPapel } from '~~/layers/gestao/domain/documentos'
 
 /**
  * A política de `/privacidade` afirma o que o site coleta, com quem
@@ -224,6 +225,22 @@ describe('privacidade: o que a política afirma continua verdade', () => {
     for (const tabela of ['gestao_vistorias', 'gestao_vistoria_midias', 'gestao_vistoria_eventos', 'gestao_vistoria_ocorrencias']) {
       expect(corpo.slice(0, corpo.indexOf('\n}\n') + 1), `O expurgo não apaga ${tabela}.`).toContain(`'${tabela}'`)
     }
+  })
+
+  // A política diz «o fiador não vê a vistoria», e o laudo nasce visível ao cliente: por meses a frase foi
+  // falsa, porque o documento visível ia a todo papel. O comportamento é provado em portal-acoes.test.ts e
+  // portal-gestao.test.ts; este teste guarda a ligação entre a frase e os dois caminhos que entregam o laudo
+  // (lista e download). Se a regra mudar, ou um dos caminhos deixar de chamá-la, a mensagem diz qual frase rever.
+  test('o fiador não recebe o laudo de vistoria, como a política diz', () => {
+    const politica = semComentarios(ler(POLITICA)).replace(/\s+/g, ' ')
+    expect(politica).toContain('e o fiador não vê a vistoria')
+    expect(documentoServeAoPapel('vistoria', 'fiador'), `O laudo voltou a chegar ao fiador. Reveja "Na vistoria" em ${POLITICA}.`).toBe(false)
+    const lista = semComentarios(ler('server/utils/portal-gestao.ts'))
+    const corpoLista = lista.slice(lista.indexOf('export async function recortarLocacao'))
+    expect(corpoLista.slice(0, corpoLista.indexOf('\n}\n')), 'A lista de documentos do portal não aplica documentoServeAoPapel.').toMatch(/documentoServeAoPapel\(d\.categoria, papel\)/)
+    const download = semComentarios(ler('server/utils/portal-arquivos.ts'))
+    const corpoDownload = download.slice(download.indexOf('export async function urlDoDocumento'))
+    expect(corpoDownload.slice(0, corpoDownload.indexOf('\n}\n')), 'O download de documento do portal não aplica documentoServeAoPapel.').toMatch(/documentoServeAoPapel\(achado\.doc\.categoria, vinculo\.papel\)/)
   })
 
   test('nenhum campo novo gravado sobre o visitante', () => {

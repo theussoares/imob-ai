@@ -4,6 +4,7 @@ import type { Database } from '~~/shared/types/database.types'
 import type { Tenant } from '~~/shared/models/tenant'
 import type { DocumentoPortal, ImovelPortal, LocacaoPortal, PapelPortal, ResumoLocacaoPortal } from '~~/shared/models/portal-gestao'
 import { encargosDaConfig } from '~~/layers/gestao/domain/configuracoes'
+import { documentoServeAoPapel } from '~~/layers/gestao/domain/documentos'
 import { hojeISO } from '~~/layers/gestao/domain/avisos-locacao'
 import type { Locacao } from '~~/layers/gestao/domain/types'
 import { acessoPortalEncerrado } from '~~/layers/gestao/domain/retencao-portal'
@@ -135,7 +136,9 @@ export async function recortarLocacao(ctx: CtxPortal, l: Locacao, papel: PapelPo
     hoje: hojeISO(agoraBrasil()),
     encargos: encargosDaConfig(settings.config),
     imovel,
-    documentos: documentos.map(documentoParaPortal),
+    // A query lista o que a imobiliária liberou para a LOCAÇÃO; o corte por papel (o laudo de vistoria não vai ao
+    // fiador) é este filtro, o mesmo do download em `urlDoDocumento`.
+    documentos: documentos.filter((d) => documentoServeAoPapel(d.categoria, papel)).map(documentoParaPortal),
   })
 }
 
