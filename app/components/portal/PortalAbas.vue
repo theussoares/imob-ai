@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { PapelPortal } from '~~/shared/models/portal-gestao'
-import { abaAtiva, abasDoPortal, itensDoMais } from '~~/shared/utils/portal-navegacao'
+import { abaAtiva, abasDoPortal, itensDoMais, type ItemMais } from '~~/shared/utils/portal-navegacao'
 
 /**
  * Abas fixas no pé do celular (Início, Financeiro, Documentos) e o botão «Mais», que abre uma folha com o
@@ -25,6 +25,9 @@ const query = computed(() => (selecionada.value ? { l: selecionada.value.id, p: 
 const abas = computed(() => abasDoPortal(props.papel))
 const itens = computed(() => itensDoMais(props.papel, props.temVistorias))
 const ativa = computed(() => abaAtiva(route.path))
+// Mesma regra de prefixo de `abaAtiva` (o caminho ou um filho dele): `startsWith` puro marcaria
+// `/area-cliente/imovel` também em `/area-cliente/imovel-novo`. «Atividades» é âncora da Visão geral, nunca página.
+const itemAtual = (i: ItemMais) => !i.hash && (route.path === i.rota || route.path.startsWith(`${i.rota}/`))
 
 const folha = ref(false)
 // Navegar (item da folha, aba, voltar do navegador) fecha a folha: ela é modal e não pode ficar por cima da
@@ -68,7 +71,7 @@ watch(celular, (e) => { if (!e) folha.value = false })
   <GestaoFolha :aberta="folha" titulo="Mais" @fechar="folha = false">
     <ul class="mais-lista">
       <li v-for="i in itens" :key="i.rotulo">
-        <NuxtLink :to="{ path: i.rota, query, hash: i.hash }" class="mais-item" :aria-current="!i.hash && route.path.startsWith(i.rota) ? 'page' : undefined" @click="folha = false">
+        <NuxtLink :to="{ path: i.rota, query, hash: i.hash }" class="mais-item" :aria-current="itemAtual(i) ? 'page' : undefined" @click="folha = false">
           <svg class="mais-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="i.icone" /></svg>
           {{ i.rotulo }}
         </NuxtLink>
