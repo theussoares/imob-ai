@@ -170,6 +170,31 @@ describe('detalhe: o que sai', () => {
   })
 })
 
+describe('detalhe: o laudo de vistoria não chega ao fiador', () => {
+  // A política diz «o fiador não vê a vistoria», e o laudo nasce visível ao cliente. A query não sabe o papel
+  // (lista o que a imobiliária liberou para a locação), então o recorte por papel tem de tirar o laudo depois.
+  const VISTORIA = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+  const como = (papel: string, pessoaRef: string) => ctx({
+    gestao_portal_vinculos: { data: linhaVinc({ papel, pessoa_ref: pessoaRef }), error: null },
+    gestao_locacoes: { data: linhaLoc(), error: null },
+    properties: { data: imovelRow, error: null },
+    gestao_documentos: { data: [linhaDoc(), linhaDoc({ id: VISTORIA, nome: 'laudo-entrada.pdf', categoria: 'vistoria' })], error: null },
+    gestao_settings: { data: null, error: null },
+  } as never)
+
+  test('fiador: recebe o contrato, e o laudo não aparece em lugar nenhum do JSON', async () => {
+    const r = await detalhe(como('fiador', 'fiador:0').c, ID, 'fiador')
+    expect(r.documentos.map((d) => d.categoria)).toEqual(['contrato'])
+    expect(JSON.stringify(r)).not.toContain(VISTORIA)
+    expect(JSON.stringify(r)).not.toContain('laudo-entrada.pdf')
+  })
+
+  test.each([['inquilino', 'locatario'], ['proprietario', 'locador']])('%s continua recebendo o laudo', async (papel, ref) => {
+    const r = await detalhe(como(papel, ref).c, ID, papel)
+    expect(r.documentos.map((d) => d.categoria)).toEqual(['contrato', 'vistoria'])
+  })
+})
+
 describe('mesmo cliente em duas posições de fiador (fiador:0 e fiador:1)', () => {
   const dois = [linhaVinc({ papel: 'fiador', pessoa_ref: 'fiador:0' }), linhaVinc({ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', papel: 'fiador', pessoa_ref: 'fiador:1' })]
 

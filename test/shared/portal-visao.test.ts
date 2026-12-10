@@ -171,6 +171,16 @@ describe('acessosRapidos', () => {
     expect(de(r, 'imovel')?.titulo).toBe('Imóvel garantido')
   })
 
+  test('fiador: nenhum cartão de vistoria, nem com laudo no detalhe nem com o módulo de vistorias', () => {
+    // O servidor já não entrega o laudo ao fiador; o cartão repete a regra para não oferecer um atalho que
+    // a política diz não existir, se um dia o detalhe ou a lista do módulo chegarem com um laudo por engano.
+    const f: LocacaoFiador = { ...base, papel: 'fiador', documentos: [doc('c', 'locacao'), doc('v', 'vistoria')], situacao: { emDia: true, mesesEmAtraso: 0, valorEmAtraso: 0 } }
+    const resumo: ResumoVistoriaPortal = { id: 'v1', tipo: 'entrada', estado: 'aceita', publicadaEm: '2026-12-01T10:00:00Z', prazoAte: '2026-12-09T10:00:00Z' }
+    expect(chaves(acessosRapidos(f))).not.toContain('vistoria')
+    expect(chaves(acessosRapidos(f, [resumo]))).not.toContain('vistoria')
+    expect(de(acessosRapidos(f), 'documentos')?.linha).toBe('1 arquivo')
+  })
+
   test('imóvel mostra o fim do contrato; encerrada diz que encerrou', () => {
     expect(de(acessosRapidos(inquilino()), 'imovel')?.linha).toBe('Contrato até 01/2028')
     expect(de(acessosRapidos(inquilino({ encerrada: true })), 'imovel')?.linha).toBe('Contrato encerrado')

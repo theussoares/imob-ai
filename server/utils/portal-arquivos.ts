@@ -2,6 +2,7 @@ import { agora, type Estado, type Resultado } from '~~/layers/gestao/domain/acoe
 import { hojeDe } from '~~/layers/gestao/domain/acoes-locacao'
 import { enviarComprovanteCliente, pedirSegundaVia } from '~~/layers/gestao/domain/acoes-cobranca-cliente'
 import { cobrancaDe } from '~~/layers/gestao/domain/cobranca'
+import { documentoServeAoPapel } from '~~/layers/gestao/domain/documentos'
 import type { Locacao } from '~~/layers/gestao/domain/types'
 import type { LocacaoInquilino } from '~~/shared/models/portal-gestao'
 import { ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
@@ -35,7 +36,7 @@ import { exigirVinculo, MSG_LOCACAO_NAO_ENCONTRADA, recortarLocacao, type CtxPor
  * papel) e o que vem do corpo é só o que o cliente QUER: o `documentoId` de um boleto ou de um comprovante
  * baixado sai da cobrança gravada, nunca do corpo, e o caminho do objeto é calculado aqui. Boleto,
  * comprovante e segunda via são do INQUILINO (o papel é fixo no código, não vem do pedido); só o documento
- * liberado pelo painel serve a qualquer papel.
+ * liberado pelo painel serve a qualquer papel, menos o laudo de vistoria ao fiador (`documentoServeAoPapel`).
  *
  * Alternativa descartada: assinar a URL com o token do cliente, como o portal antigo fazia com `portal-docs`.
  * As tabelas do gestão não têm policy de portal por decisão da 0065 e o bucket `gestao-docs` não tem policy
@@ -166,11 +167,18 @@ export async function urlDoBoleto(ctx: CtxPortal, locacaoId: string, cobrancaId:
   return assinar(ctx, await documentoEntregavel(ctx, item.locacao.id, boleto.documentoId, 'financeiro'), 'baixarBoleto')
 }
 
-/** O papel vem do pedido (a mesma pessoa pode ser inquilina e fiadora), mas só vale o que o vínculo no banco confirma. */
+/**
+ * O papel vem do pedido (a mesma pessoa pode ser inquilina e fiadora), mas só vale o que o vínculo no banco confirma.
+ * O laudo de vistoria pedido pelo fiador é o mesmo 404 de documento inexistente, ANTES de assinar e de registrar o
+ * download: a lista dele já não traz o laudo, mas o id pode ser adivinhado ou reaproveitado de outro papel, e uma
+ * resposta diferente contaria ao fiador que o laudo existe.
+ */
 export async function urlDoDocumento(ctx: CtxPortal, locacaoId: string, papel: unknown, docId: unknown): Promise<{ url: string }> {
   if (!ehIdDeDocumento(docId)) throw naoEncontrada()
-  const { item } = await comVinculo(ctx, locacaoId, papel)
-  return assinar(ctx, await documentoEntregavel(ctx, item.locacao.id, docId, 'visivel'), 'baixarDocumento')
+  const { vinculo, item } = await comVinculo(ctx, locacaoId, papel)
+  const achado = await documentoEntregavel(ctx, item.locacao.id, docId, 'visivel')
+  if (!documentoServeAoPapel(achado.doc.categoria, vinculo.papel)) throw naoEncontrada()
+  return assinar(ctx, achado, 'baixarDocumento')
 }
 
 export async function urlDoComprovante(ctx: CtxPortal, locacaoId: string, cobrancaId: unknown, comprovanteId: unknown): Promise<{ url: string }> {

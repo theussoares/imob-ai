@@ -1,5 +1,5 @@
 import type { Documento, Locacao } from '../domain/types.ts'
-import { visivelPorPadrao } from '../domain/documentos.ts'
+import { documentoServeAoPapel, visivelPorPadrao } from '../domain/documentos.ts'
 import { enviarComprovanteCliente, pedirSegundaVia } from '../domain/acoes-cobranca-cliente.ts'
 import { hojeISO } from '../domain/avisos-locacao.ts'
 import { configuracoesPadrao, encargosDaConfig } from '../domain/configuracoes.ts'
@@ -85,10 +85,14 @@ const PUBLICADOS: Documento[] = [
   apagado: null,
 }))
 
-/** Mesmo filtro de `listarVisiveisAoCliente`: visível, não pendente, não financeiro, não apagado. */
-function documentosVisiveis(locacaoId: string): DocumentoPortal[] {
+/**
+ * Mesmo filtro de `listarVisiveisAoCliente` (visível, não pendente, não financeiro, não apagado) e o mesmo corte
+ * por papel de `recortarLocacao` e `urlDoDocumento`: o laudo de vistoria não chega ao fiador.
+ */
+function documentosVisiveis(locacaoId: string, papel: PapelPortal): DocumentoPortal[] {
   return [...PUBLICADOS, ...documentosLocacaoSeed()]
     .filter((d) => d.processoId === locacaoId && d.visivelCliente && d.estado !== 'pendente' && d.categoria !== 'financeiro' && !d.apagado)
+    .filter((d) => documentoServeAoPapel(d.categoria, papel))
     .map((d) => ({ id: d.id, nome: d.nome, categoria: d.categoria, tamanho: d.tamanho }))
 }
 
@@ -98,7 +102,7 @@ function recortar(l: Locacao, papel: PapelPortal, hoje: string): LocacaoPortal {
     encargos: encargosDaConfig(configuracoesPadrao()),
     // Imóvel do seed não é do catálogo (o id não é uuid): o servidor real cai no mesmo texto, sem foto.
     imovel: { titulo: l.imovel, endereco: l.imovel, tipo: null, bairro: null, cidade: null, foto: null },
-    documentos: documentosVisiveis(l.id),
+    documentos: documentosVisiveis(l.id, papel),
   })
 }
 
@@ -119,7 +123,8 @@ export function detalheDemo(id: string, papel: unknown, hoje = hojeISO()): Locac
 
 /** Documento baixável pelo papel nesta locação: só os que a tela Documentos lista. */
 export function podeBaixarDemo(id: string, papel: unknown, docId: string): boolean {
-  return VINCULOS.some((v) => v.locacaoId === id && v.papel === papel) && documentosVisiveis(id).some((d) => d.id === docId)
+  const v = VINCULOS.find((x) => x.locacaoId === id && x.papel === papel)
+  return !!v && documentosVisiveis(id, v.papel).some((d) => d.id === docId)
 }
 
 const ATOR = { nome: 'Cliente da demonstração' }

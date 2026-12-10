@@ -104,6 +104,17 @@ describe('dados da demonstração', () => {
     expect(podeBaixarDemo('L-2026-0002', 'inquilino', d!.documentos[0]!.id)).toBe(false)
   })
 
+  test('o laudo de vistoria da demonstração não chega ao fiador, nem na lista nem no download', () => {
+    // A demonstração é a cara da Área do Cliente de verdade: mostrar o laudo ao fiador seria vender o que a
+    // política diz que não acontece.
+    const laudo = 'demo-vistoria'
+    expect(detalheDemo('L-2026-0001', 'inquilino', HOJE)!.documentos.map((d) => d.id)).toContain(laudo)
+    expect(detalheDemo('L-2026-0001', 'fiador', HOJE)!.documentos.map((d) => d.id)).not.toContain(laudo)
+    expect(detalheDemo('L-2026-0001', 'fiador', HOJE)!.documentos.length).toBeGreaterThan(0)
+    expect(podeBaixarDemo('L-2026-0001', 'inquilino', laudo)).toBe(true)
+    expect(podeBaixarDemo('L-2026-0001', 'fiador', laudo)).toBe(false)
+  })
+
   test('segunda via e comprovante usam o domínio do gestão e devolvem o efeito', () => {
     const aberta = locacoesSeed(HOJE).find((l) => l.id === 'L-2026-0001')!.cobrancas.find((c) => !c.pago)!
     expect(segundaViaDemo('L-2026-0001', aberta.id, HOJE)?.pedidoEm).toBeTruthy()
