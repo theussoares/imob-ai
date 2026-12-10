@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ROTULO_PAPEL } from '~~/shared/models/portal-gestao'
 import { SCRIPT_TEMA_GESTAO } from '~~/shared/tema-gestao'
+import { faixaDoPortal, linhasDaEncerrada, TEXTO_SEM_CONEXAO } from '~~/shared/utils/portal-estados'
 import {
   ICONE_DOCUMENTOS, ICONE_FINANCEIRO, ICONE_IMOVEL, ICONE_SOLICITACOES, ICONE_VISAO_GERAL, ICONE_VISTORIAS,
 } from '~~/shared/utils/portal-navegacao'
@@ -40,6 +41,8 @@ const route = useRoute()
 const tenant = useTenant()
 const { user, init, signOut } = usePortalAuth()
 const { expired, reconnect } = usePortalSessionExpired()
+const conexao = usePortalConexao()
+const bloqueada = usePortalBloqueada()
 const { name: builtByName, link: builtByLink } = useBuiltBy()
 const tema = useGestaoTema()
 const { selecionada, detalhe, carregarDetalhe, recarregar, limpar, erro } = usePortalLocacao()
@@ -54,6 +57,14 @@ const abertura = usePortalAbertura()
 const comAbertura = route.query.bemvindo === '1'
 
 const vistorias = usePortalVistorias()
+
+// Uma faixa por vez, decidida em `faixaDoPortal`. Alternativa descartada: três `v-if` independentes, que
+// empilhavam «sem conexão» sobre a sessão caída e a recarga que falhou por falta de rede.
+const faixa = computed(() => faixaDoPortal({
+  online: conexao.online.value,
+  expirada: expired.value,
+  erroComDetalhe: Boolean(erro.value && detalhe.value),
+}))
 
 // O dock fica `position: fixed` e sai do fluxo; sem reservar a altura dele o fim da página ficaria
 // escondido atrás. A altura muda (barra de ação aparece, safe-area, fonte maior), então é medida e não
@@ -116,8 +127,11 @@ function teclas(e: KeyboardEvent) {
   menuAvatar.value = false
 }
 
+// A leitura de `navigator.onLine` só acontece aqui (ver `usePortalConexao`), para não divergir do HTML do servidor.
+let desligarConexao: (() => void) | null = null
 onMounted(async () => {
   tema.iniciar()
+  desligarConexao = conexao.iniciar()
   document.addEventListener('keydown', teclas)
   if (user.value === null) await init()
   if (user.value) await recarregar()
@@ -125,6 +139,7 @@ onMounted(async () => {
 // Sair do layout (para o login) zera o estado, para o próximo a entrar no mesmo aparelho não ver as
 // locações de quem saiu.
 onBeforeUnmount(() => {
+  desligarConexao?.()
   document.removeEventListener('keydown', teclas)
   limpar()
   vistorias.limpar()
@@ -208,16 +223,39 @@ watch(
         O de erro só aparece com o detalhe na tela (uma recarga que falhou
         depois de um envio): sem detalhe, a própria página mostra «Não foi
         possível carregar» com o botão, e dois «Tentar de novo» confundiam.
-        No celular o botão da faixa some e a ação vai para `.barra-sessao`, no pé, onde o polegar alcança; a
-        faixa continua só com o texto e com `role="alert"`, sem roubar o foco de quem está lendo.
+        Só o botão da faixa de sessão (`.aviso-entrar`) some no celular: a ação vai para `.barra-sessao`, no pé,
+        onde o polegar alcança, e a faixa fica com o texto e `role="alert"`. As outras duas mantêm o botão.
       -->
-      <div v-if="expired" class="portal-aviso" role="alert">
+      <!--
+        A região viva existe sempre e só o texto muda: um `role="status"` inserido já com texto costuma não ser
+        anunciado. Alternativa descartada: `v-if` na própria faixa, que é o que fazia o leitor de tela perder o aviso.
+        A faixa visível fica `aria-hidden` para a frase não ser lida duas vezes.
+      -->
+      <div class="portal-sr" role="status">{{ faixa === 'sem-conexao' ? TEXTO_SEM_CONEXAO : '' }}</div>
+      <div v-if="faixa === 'sem-conexao'" class="portal-aviso" aria-hidden="true">
+        <span>{{ TEXTO_SEM_CONEXAO }}</span>
+      </div>
+      <div v-else-if="faixa === 'sessao'" class="portal-aviso" role="alert">
         <span>Sua sessão expirou. Entre novamente para continuar.</span>
         <button type="button" class="aviso-entrar" @click="reconnect(route.fullPath)">Entrar de novo</button>
       </div>
-      <div v-else-if="erro && detalhe" class="portal-aviso" role="alert">
-        <span>{{ erro }}</span>
-        <button type="button" @click="recarregar">Tentar de novo</button>
+      <div v-else-if="faixa === 'recarga'" class="portal-aviso portal-aviso-recarga" role="alert">
+        <span class="aviso-icone" aria-hidden="true">!</span>
+        <div class="aviso-texto">
+          <b>Não foi possível atualizar.</b>
+          <span>{{ erro }}</span>
+        </div>
+        <button type="button" class="aviso-tentar" @click="recarregar">Tentar de novo</button>
+      </div>
+
+      <!--
+        Independente da cadeia acima: a locação pode estar encerrada e sem rede ao mesmo tempo. Mora no layout
+        porque cada página tinha a sua versão (caixa cinza, borda, só texto) e as de Documentos e Imóvel não
+        tinham nenhuma. Alternativa descartada: um componente chamado por cada página, que repete o erro de
+        esquecer uma. Lê só `vistorias.itens`, já carregado aqui pelo watch da locação: não abre pedido novo.
+      -->
+      <div v-if="detalhe?.encerrada" class="portal-encerrada" role="status">
+        <p v-for="linha in linhasDaEncerrada(detalhe.papel, vistorias.itens.value)" :key="linha">{{ linha }}</p>
       </div>
 
       <main id="portal-conteudo" class="portal-main" tabindex="-1">
@@ -236,12 +274,12 @@ watch(
     <!-- No celular, fixo no pé: a ação da página (`PortalBarraAcao`, teleportada) em cima e as abas
          embaixo. Fora do celular é `display: contents`, sem caixa nenhuma. -->
     <div ref="dock" class="dock">
-      <div v-if="expired" class="barra-sessao" role="region" aria-label="Sessão expirada">
+      <div v-if="faixa === 'sessao'" class="barra-sessao" role="region" aria-label="Sessão expirada">
         <button type="button" @click="reconnect(route.fullPath)">Entrar de novo</button>
       </div>
       <!-- `v-show`, e não `v-if`: este é o alvo do Teleport das páginas. Desmontá-lo quebraria o teleporte, e
            a ação da página não voltaria depois do login sem recarregar. -->
-      <div id="portal-acao" v-show="!expired" />
+      <div id="portal-acao" v-show="!bloqueada" />
       <PortalAbas :papel="selecionada?.papel ?? null" :tem-vistorias="vistorias.itens.value.length > 0" />
     </div>
   </div>
@@ -413,6 +451,18 @@ watch(
 .portal-sair:hover {
   background: var(--surface);
 }
+/* Fora da tela, mas lida: é a região viva do «Sem conexão». `nowrap` para o quadro de 1px não partir a frase. */
+.portal-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  clip: rect(0 0 0 0);
+  border: 0;
+}
 .portal-aviso {
   display: flex;
   flex-wrap: wrap;
@@ -435,6 +485,37 @@ watch(
   font-size: var(--fs-label);
   font-weight: 600;
   cursor: pointer;
+}
+/* Contorno, e não o fundo da marca: a tela por baixo já tem o seu botão principal, e dois cheios brigam. */
+.portal-aviso .aviso-tentar {
+  min-height: 44px;
+  border: 1px solid var(--ink);
+  background: transparent;
+  color: var(--ink);
+}
+.aviso-texto {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.aviso-icone {
+  font-weight: 700;
+}
+.portal-encerrada {
+  padding: 10px 16px;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-soft);
+  font-size: var(--fs-label);
+}
+.portal-encerrada p {
+  margin: 0;
+}
+.portal-encerrada p + p {
+  margin-top: 4px;
 }
 /* Fora do celular a barra do pé não existe: o botão fica na faixa. */
 .barra-sessao {

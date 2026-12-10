@@ -226,7 +226,9 @@ describe('layout do portal em 360px', () => {
     const fonte = readFileSync('app/pages/area-cliente/documentos.vue', 'utf8')
     const css = estilos(fonte)
     expect(fonte).not.toMatch(/:disabled=/)
-    expect(fonte).toMatch(/:aria-disabled=/)
+    // O par aria-disabled/aria-describedby sai de `attrsBaixar` (junta o erro, o outro download e o bloqueio).
+    expect(fonte).toMatch(/v-bind="attrsBaixar\(/)
+    expect(fonte).toMatch(/'aria-disabled':/)
     // A ligação, e não só a palavra: o botão aponta para `doc-motivo` (outro arquivo abrindo) e `doc-erro-<id>`.
     expect(fonte).toContain('doc-motivo')
     expect(fonte).toContain('`doc-erro-${')
@@ -281,7 +283,7 @@ describe('layout do portal em 360px', () => {
     const layout = readFileSync('app/layouts/portal.vue', 'utf8')
     expect(layout).toMatch(/class="barra-sessao"/)
     expect(layout).toMatch(/aria-label="Sessão expirada"/)
-    expect(layout).toMatch(/<div(?=[^>]*\bid="portal-acao")(?=[^>]*\bv-show="!expired")[^>]*>/)
+    expect(layout).toMatch(/<div(?=[^>]*\bid="portal-acao")(?=[^>]*\bv-show="!bloqueada")[^>]*>/)
     expect(layout).toContain('reconnect(route.fullPath)')
     const composable = readFileSync('app/composables/usePortalSessionExpired.ts', 'utf8')
     expect(composable).toContain('loginDaSessaoExpirada(')

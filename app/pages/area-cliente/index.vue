@@ -49,7 +49,6 @@ async function entendi() {
   await nextTick()
   document.getElementById('portal-titulo')?.focus()
 }
-const vistoriaPendente = computed(() => !!resumo.value?.pendencias.some((p) => p.tipo === 'vistoria'))
 
 /*
  * Relógio da contagem do prazo. Um minuto basta: a contagem diz horas ou dias, nunca minutos.
@@ -191,12 +190,6 @@ onBeforeUnmount(pararContagem)
   <PortalPagina :titulo="titulo">
     <div v-if="detalhe && resumo" :class="['vg', { 'vg-entra': animar }]">
       <div class="vg-principal">
-        <p v-if="detalhe.encerrada" class="vg-encerrada" role="status">
-          <template v-if="detalhe.papel === 'inquilino'">Locação encerrada: boleto e comprovante ficam só para consulta.</template>
-          <template v-else>Locação encerrada: os dados ficam só para consulta.</template>
-          <template v-if="vistoriaPendente">A vistoria de saída ainda pode ser aceita ou contestada até o fim do prazo.</template>
-        </p>
-
         <PortalBoasVindas v-if="mostraBoasVindas" :linhas="linhasBemVindo" @entendi="entendi" />
 
         <section class="vg-secao" aria-labelledby="vg-agora">
@@ -295,14 +288,6 @@ onBeforeUnmount(pararContagem)
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 20px;
-}
-.vg-encerrada {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: var(--fs-ui);
-  color: var(--ink-soft);
 }
 .vg-secao {
   display: grid;
