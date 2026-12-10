@@ -81,11 +81,15 @@ export function criarUrlsDeMidia(
     async renovar(id) {
       const ultima = renovadaEm.get(id)
       if (ultima !== undefined && agora() - ultima < IDADE_RENOVACAO_MS) {
+        // Esquece o pedido antigo: o ↻ da miniatura chama `pedir`, que senão devolveria a promessa já resolvida.
+        pedidas.delete(id)
         gravar(id, null)
         return
       }
       renovadaEm.set(id, agora())
-      gravar(id, await buscarSeguro(id))
+      const u = await buscarSeguro(id)
+      if (u === null) pedidas.delete(id)
+      gravar(id, u)
     },
   }
 }

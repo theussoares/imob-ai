@@ -92,6 +92,25 @@ describe('urls de mídia', () => {
     expect(n).toBe(2)
   })
 
+  it('a renovação que fica sem URL deixa o ↻ da miniatura pedir de novo', async () => {
+    // O ↻ chama `pedir`. Sem esquecer o pedido antigo, ele devolvia a promessa já resolvida e o toque não fazia nada.
+    let falhar = false
+    const chamadas: string[] = []
+    let t = 0
+    const u = criarUrlsDeMidia(async (id) => (chamadas.push(id), falhar ? null : `u:${id}:${chamadas.length}`), () => {}, () => t)
+    await u.pedir(['a'])
+    falhar = true
+    await u.renovar('a')
+    expect(u.url('a')).toBeNull()
+    falhar = false
+    await u.pedir(['a'])
+    expect(u.url('a')).toBe('u:a:3')
+    t += 1 // a segunda renovação em menos de 50 s também grava null sem buscar, e o ↻ ainda tem de funcionar
+    await u.renovar('a')
+    expect(u.url('a')).toBeNull()
+    await u.pedir(['a'])
+    expect(u.url('a')).toBe('u:a:4')
+  })
   it('avisa quem observa a cada mudança', async () => {
     let avisos = 0
     const u = criarUrlsDeMidia(async () => 'x', () => avisos++)
