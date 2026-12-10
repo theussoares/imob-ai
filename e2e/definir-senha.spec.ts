@@ -40,7 +40,7 @@ test('o fiador define a senha e entra', async ({ page }) => {
   const novaSenha = `E2e!${Date.now()}`
   await page.locator('#senha').fill(novaSenha)
   await page.locator('#confirma').fill(novaSenha)
-  await page.getByRole('button', { name: /Definir senha e entrar/ }).click()
+  await page.getByRole('button', { name: /Criar senha e entrar/ }).click()
 
   await expect(page.getByRole('heading', { level: 1, name: /^Olá/ })).toBeVisible()
 })
@@ -62,5 +62,5 @@ test('sem token, a tela explica em vez de girar', async ({ page }) => {
   // O texto mudou na MELHORIA 04 ("já foi usado ou passou do prazo", que cobre
   // os dois casos sem chutar) e este teste tinha ficado para trás.
   await expect(page.getByText(/já foi usado ou passou do prazo/)).toBeVisible()
-  await expect(page.getByRole('link', { name: /Ir para o login/ })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Entrar', exact: true })).toBeVisible()
 })

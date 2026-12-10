@@ -137,3 +137,216 @@ describe('recurso atrás de flag', () => {
     expect(t.slice(0, i)).toMatch(/v-if="tenant\?\.portalEnabled"[\s\S]*$/)
   })
 })
+
+describe('Área do Cliente: entrar', () => {
+  const login = ler('app', 'pages', 'area-cliente', 'login.vue')
+  const tpl = template(login)
+
+  test('toda entrada cumpre a volta que o aviso promete, inclusive a da demonstração', () => {
+    // O aviso diz «você volta para Financeiro»; uma entrada que fosse direto à Início desmentiria a frase.
+    const codigo = stripComments(login)
+    expect(codigo.match(/navigateTo\('\/area-cliente'\)/g)).toBeNull()
+    expect(codigo.match(/navigateTo\(destinoDepoisDoLogin\(route\.query\.volta\)\)/g)?.length).toBeGreaterThanOrEqual(3)
+    // Aviso e rótulo leem a rota a cada mudança: calculados uma vez, uma troca de query na mesma tela os deixaria velhos.
+    expect(codigo).toMatch(/const aviso = computed\(/)
+    expect(codigo).toMatch(/const rotuloVolta = computed\(/)
+  })
+
+  test('a barra do pé, o aviso de sessão e o rótulo da volta existem', () => {
+    expect(tpl).toContain('<PortalAuthBarra rotulo="Entrar"')
+    expect(tpl).toContain('type="submit"')
+    expect(tpl).toContain('role="status"')
+    expect(login).toContain('rotuloDaVolta(')
+  })
+
+  test('os textos antigos saíram', () => {
+    expect(tpl).not.toContain('Bem-vindo de volta')
+    expect(tpl).not.toContain('Acesse sua conta')
+  })
+
+  test('a senha usa o campo com o botão em texto', () => {
+    expect(tpl).toMatch(/<AuthPasswordField[^>]*\btextual\b/)
+  })
+
+  test('só há um botão «Entrar» fora do bloco da demonstração', () => {
+    // O e2e acha o botão por nome acessível, por substring e em modo estrito:
+    // um segundo «Entrar» fora da demo quebraria o login de todos os testes.
+    const semDemo = tpl.replace(/<div v-if="emDemo"[\s\S]*?<\/div>/, '')
+    const botoes = [...semDemo.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/g)]
+      .filter(m => /Entrar/.test(m[1]!))
+    expect(botoes).toHaveLength(1)
+  })
+
+  test('o painel não muda: sem textual nem a barra do pé', () => {
+    for (const f of ['login.vue', 'definir-senha.vue']) {
+      const fonte = ler('app', 'pages', 'admin', f)
+      expect(fonte, f).not.toMatch(/\btextual\b/)
+      expect(fonte, f).not.toContain('PortalAuthBarra')
+    }
+  })
+
+  test('todo seletor do rótulo da marca no AuthShell está sob .pa-gestao, salvo o que o esconde', () => {
+    const css = ler('app', 'components', 'AuthShell.vue').split('<style>')[1]!.replace(/\/\*[\s\S]*?\*\//g, '')
+    const seletores = [...css.matchAll(/([^{}]+)\{/g)].map(m => m[1]!.trim()).filter(s => s.includes('pa-tenant-marca'))
+    expect(seletores.length).toBeGreaterThan(0)
+    const semGestao = seletores.filter(s => !s.includes('.pa-gestao'))
+    expect(semGestao).toEqual(['.pa-tenant-marca'])
+  })
+
+  test('a barra do pé é uma região e só usa max-width no @media', () => {
+    const b = ler('app', 'components', 'PortalAuthBarra.vue')
+    expect(b).toContain('role="region"')
+    expect(b).toContain('max-width: 767px')
+    expect(b).not.toMatch(/@media[^{]*min-width/)
+  })
+})
+
+describe('Área do Cliente: recuperar senha', () => {
+  const fonte = ler('app', 'pages', 'area-cliente', 'recuperar-senha.vue')
+  const tpl = template(fonte)
+
+  test('pedido e resposta têm a barra do pé, e a espera tem relógio que se limpa', () => {
+    expect(tpl).toContain('<PortalAuthBarra rotulo="Recuperar senha"')
+    expect(tpl).toContain('<PortalAuthBarra rotulo="Confira seu e-mail"')
+    expect(fonte).toContain('relogioDaEspera(')
+    expect(tpl).toContain('aria-disabled')
+    expect(fonte).toContain('clearInterval')
+    expect(fonte).toContain('onBeforeUnmount')
+  })
+
+  test('o relógio vive só na memória', () => {
+    // Guardar o instante do último pedido no navegador criaria um rastro de
+    // quem pediu recuperação, e o servidor já impõe o intervalo de verdade.
+    const codigo = stripComments(fonte)
+    expect(codigo).not.toContain('localStorage')
+    expect(codigo).not.toContain('sessionStorage')
+  })
+
+  test('«Pedir outro link» não usa a classe amarela do «Enviar link»', () => {
+    const botao = (rotulo: string) =>
+      [...tpl.matchAll(/<(button|NuxtLink)\b([^>]*)>([^<]*)/g)].find(m => m[3]!.includes(rotulo))
+    const enviar = botao('Enviar link') ?? /<button\b([^>]*)>[\s\S]*?Enviar link/.exec(tpl)
+    expect(enviar, 'não achei «Enviar link»').toBeTruthy()
+    const amarela = /class="([^"]*)"/.exec(enviar![0])![1]!.split(/\s+/)[0]!
+    expect(amarela).toBe('pa-btn')
+    for (const rotulo of ['Pedir outro link', 'Voltar para o login']) {
+      const el = [...tpl.matchAll(/<(?:button|NuxtLink)\b[^>]*>[\s\S]*?<\/(?:button|NuxtLink)>/g)]
+        .map(m => m[0])
+        .filter(s => s.includes(rotulo) && /<(?:button|NuxtLink)\b[^>]*aria-disabled|class="pa-btn-contorno/.test(s))
+      expect(el.length, rotulo).toBeGreaterThan(0)
+      for (const s of el) expect(s.match(/class="([^"]*)"/)![1]!.split(/\s+/), rotulo).not.toContain(amarela)
+    }
+  })
+})
+
+describe('Área do Cliente: recuperar senha, validação e falha de rede', () => {
+  const fonte = ler('app', 'pages', 'area-cliente', 'recuperar-senha.vue')
+  const codigo = stripComments(fonte)
+  const tpl = template(fonte)
+
+  test('e-mail vazio ou sem formato não chama o servidor nem inicia o relógio', () => {
+    // Sem isto a tela dizia «Confira seu e-mail» com «E-mail digitado:» em branco, para um pedido que o servidor ignora em silêncio.
+    const enviar = codigo.slice(codigo.indexOf('async function enviar()'), codigo.indexOf('async function pedirOutro'))
+    expect(enviar).toMatch(/FORMATO_EMAIL\.test\(/)
+    expect(enviar.indexOf('FORMATO_EMAIL')).toBeLessThan(enviar.indexOf('pedirLink()'))
+    expect(tpl).toContain(":aria-invalid=\"erroDoCampo ? 'true' : undefined\"")
+    expect(tpl).toContain('role="alert"')
+    const falha = codigo.slice(codigo.indexOf('async function falhouEnvio'), codigo.indexOf('async function enviar()'))
+    expect(falha).toContain("getElementById('email')?.focus()")
+  })
+
+  test('falha de rede não marca o e-mail como inválido', () => {
+    // O endereço está certo; com aria-invalid o leitor de tela diria «inválido» e a pessoa redigitaria à toa.
+    expect(codigo).toContain('falhouEnvio(MSG_FALHA_REDE, false)')
+    expect(codigo).not.toMatch(/:aria-invalid="error\b/)
+  })
+
+  test('a tela e o endpoint usam a mesma regra de formato do e-mail', () => {
+    // Duas cópias da regex divergiriam: o que só o servidor recusasse ganharia «Confira seu e-mail» sem e-mail nenhum.
+    const endpoint = stripComments(ler('server', 'api', 'portal', 'recuperar-senha.post.ts'))
+    for (const f of [codigo, endpoint]) {
+      expect(f).toMatch(/import \{[^}]*FORMATO_EMAIL[^}]*\} from '~~\/shared\/utils\/portal-entrada'/)
+      expect(f).not.toContain('[^@\\s]')
+    }
+  })
+
+  test('falha de rede mostra erro e não inicia o relógio', () => {
+    const pedir = codigo.slice(codigo.indexOf('async function pedirLink'), codigo.indexOf('async function falhouEnvio'))
+    const catchBloco = pedir.slice(pedir.indexOf('catch'), pedir.indexOf('iniciarRelogio()'))
+    expect(catchBloco).toContain('return false')
+    expect(codigo).toContain('Não foi possível enviar agora. Tente de novo.')
+  })
+
+  test('enviar zera o aviso de reenvio de uma rodada anterior', () => {
+    const enviar = codigo.slice(codigo.indexOf('async function enviar()'), codigo.indexOf('async function pedirOutro'))
+    expect(enviar).toContain("avisoReenvio.value = ''")
+  })
+
+  test('«Voltar para o login» do pedido tem alvo de 44px', () => {
+    expect(fonte.split('<style>')[1]).toMatch(/\.pa-voltar \.pa-link \{[^}]*min-height: 44px/)
+  })
+})
+
+describe('AuthPasswordField: padding do modo textual', () => {
+  test('a regra textual tem especificidade maior que .pa-inp.com-olho do AuthShell', () => {
+    // Empate (0,2,0) deixava a ordem dos chunks no build decidir se o rótulo «Mostrar» cobria o texto digitado.
+    expect(ler('app', 'components', 'AuthPasswordField.vue')).toMatch(/\.pa-inp\.com-olho\.com-olho-texto \{[^}]*padding-right: 84px/)
+  })
+})
+
+describe('PortalAuthBarra: rótulo que quebra de linha', () => {
+  test('o botão principal da barra cresce e centraliza, só sob .pa-gestao', () => {
+    // `.pa-btn` do AuthShell tem height: 50px e o /admin o usa: com fonte ampliada o rótulo de duas linhas encostava
+    // nas bordas. A correção fica sob `.pa-gestao .pa-barra`, para o painel não mudar.
+    const css = ler('app', 'components', 'PortalAuthBarra.vue').split('@media (max-width: 767px)')[1]!
+    expect(css).toMatch(/\.pa-gestao \.pa-barra \.pa-btn \{[^}]*height: auto;[^}]*min-height: 48px;[^}]*padding-block: 10px;[^}]*text-align: center/)
+    expect(css).toMatch(/\.pa-gestao \.pa-barra \.pa-btn-contorno \{[^}]*padding-block: 10px;[^}]*text-align: center/)
+  })
+})
+
+describe('Área do Cliente: definir senha', () => {
+  const fonte = ler('app', 'pages', 'area-cliente', 'definir-senha.vue')
+  const tpl = template(fonte)
+
+  test('usa a lista do portal, a regra única da senha e o e-mail da sessão', () => {
+    for (const trecho of [
+      'RECURSOS_DO_PORTAL', 'readonly', 'autocomplete="username"', 'aria-invalid',
+      'senhaTemOTamanho(', 'validarNovaSenha(', 'getUser(',
+    ]) expect(fonte, trecho).toContain(trecho)
+  })
+
+  test('cada estado tem a barra do pé com o próprio rótulo', () => {
+    for (const r of ['Confirmar o convite', 'Criar senha', 'Link usado ou vencido']) {
+      expect(tpl, r).toContain(`<PortalAuthBarra rotulo="${r}"`)
+    }
+  })
+
+  test('o link vencido explica e leva a pedir outro ou entrar', () => {
+    expect(tpl).toContain('Este link não vale mais')
+    expect(fonte).toContain(
+      'Se você já criou sua senha, é só entrar. Se não lembra ou ainda não criou, peça um link novo: ele chega no seu e-mail em instantes.',
+    )
+    expect(fonte).not.toContain('Ir para o login')
+  })
+
+  test('o primeiro h1 nomeia a Área do Cliente e o contorno vive no componente da barra', () => {
+    expect(/<h1[^>]*>([\s\S]*?)<\/h1>/.exec(tpl)![1]!.trim()).toBe('Seu acesso à Área do Cliente')
+    expect(ler('app', 'components', 'PortalAuthBarra.vue')).toContain('.pa-btn-contorno')
+    expect(ler('app', 'pages', 'area-cliente', 'recuperar-senha.vue').split('<style>')[1]).not.toContain('.pa-btn-contorno')
+  })
+
+  test('não usa a classe pa-recursos', () => {
+    // `.pa-recursos` é global e do painel escuro do AuthShell (grade com ícone e
+    // texto branco): na página branca os títulos somem e a lista vira escada.
+    expect(fonte).not.toContain('pa-recursos')
+  })
+
+  test('a barra empilha com espaço em qualquer largura', () => {
+    const css = ler('app', 'components', 'PortalAuthBarra.vue').split('<style>')[1]!
+    expect(css.split('@media')[0]).toMatch(/\.pa-barra \{[^}]*flex-direction: column;[^}]*gap: 8px/)
+  })
+
+  test('o campo de senha repassa aria-invalid e aria-describedby ao input', () => {
+    expect(ler('app', 'components', 'AuthPasswordField.vue')).toContain('v-bind="$attrs"')
+  })
+})

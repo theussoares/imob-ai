@@ -65,7 +65,12 @@ export function credencialDaUrl(href: string): Credencial {
 }
 
 /** Mínimo de caracteres da senha. É a regra do Supabase Auth do projeto. */
-const MINIMO_DA_SENHA = 8
+export const MINIMO_DA_SENHA = 8
+
+/** Só o tamanho, para a tela marcar o requisito ao digitar. `validarNovaSenha` segue sendo a regra de envio. */
+export function senhaTemOTamanho(senha: string): boolean {
+  return senha.length >= MINIMO_DA_SENHA
+}
 
 /**
  * Valida o par senha/confirmação. Devolve a frase a mostrar, ou `null`.

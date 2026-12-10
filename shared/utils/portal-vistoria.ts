@@ -85,10 +85,13 @@ export const ROTULO_TIPO_VISTORIA = { entrada: 'Vistoria de entrada', saida: 'Vi
  * destino faria do login um redirecionamento aberto (o link de phishing manda a pessoa, logo depois da senha,
  * para um site que imita a imobiliária). Barra dupla, barra invertida e `..` caem fora porque o navegador as
  * resolve para outro host ou outra pasta. O próprio login também cai fora, para não voltar a ele em laço.
+ *
+ * A Início com query (`/area-cliente?l=&p=`) também entra: é o link do e-mail de «acesso liberado», que abre o
+ * contrato certo. Sem ela o login descartava a query e quem tem vários contratos caía no seletor.
  */
 export function destinoDepoisDoLogin(volta: unknown): string {
   const padrao = '/area-cliente'
-  if (typeof volta !== 'string' || !volta.startsWith('/area-cliente/')) return padrao
+  if (typeof volta !== 'string' || !(volta.startsWith('/area-cliente/') || volta.startsWith('/area-cliente?'))) return padrao
   if (volta.includes('//') || volta.includes('\\') || volta.includes('..')) return padrao
   if (volta.startsWith('/area-cliente/login')) return padrao
   return volta

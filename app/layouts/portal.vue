@@ -208,10 +208,12 @@ watch(
         O de erro só aparece com o detalhe na tela (uma recarga que falhou
         depois de um envio): sem detalhe, a própria página mostra «Não foi
         possível carregar» com o botão, e dois «Tentar de novo» confundiam.
+        No celular o botão da faixa some e a ação vai para `.barra-sessao`, no pé, onde o polegar alcança; a
+        faixa continua só com o texto e com `role="alert"`, sem roubar o foco de quem está lendo.
       -->
       <div v-if="expired" class="portal-aviso" role="alert">
         <span>Sua sessão expirou. Entre novamente para continuar.</span>
-        <button type="button" @click="reconnect">Entrar de novo</button>
+        <button type="button" class="aviso-entrar" @click="reconnect(route.fullPath)">Entrar de novo</button>
       </div>
       <div v-else-if="erro && detalhe" class="portal-aviso" role="alert">
         <span>{{ erro }}</span>
@@ -234,7 +236,12 @@ watch(
     <!-- No celular, fixo no pé: a ação da página (`PortalBarraAcao`, teleportada) em cima e as abas
          embaixo. Fora do celular é `display: contents`, sem caixa nenhuma. -->
     <div ref="dock" class="dock">
-      <div id="portal-acao" />
+      <div v-if="expired" class="barra-sessao" role="region" aria-label="Sessão expirada">
+        <button type="button" @click="reconnect(route.fullPath)">Entrar de novo</button>
+      </div>
+      <!-- `v-show`, e não `v-if`: este é o alvo do Teleport das páginas. Desmontá-lo quebraria o teleporte, e
+           a ação da página não voltaria depois do login sem recarregar. -->
+      <div id="portal-acao" v-show="!expired" />
       <PortalAbas :papel="selecionada?.papel ?? null" :tem-vistorias="vistorias.itens.value.length > 0" />
     </div>
   </div>
@@ -429,6 +436,10 @@ watch(
   font-weight: 600;
   cursor: pointer;
 }
+/* Fora do celular a barra do pé não existe: o botão fica na faixa. */
+.barra-sessao {
+  display: none;
+}
 .portal-main {
   flex: 1;
   width: 100%;
@@ -475,6 +486,27 @@ watch(
      depois, ficava sempre escondido atrás das abas. */
   .portal-corpo {
     padding-bottom: var(--portal-dock-h, 0px);
+  }
+  .aviso-entrar {
+    display: none;
+  }
+  /* Mesmo acabamento da `.barra-acao` de `PortalBarraAcao` (padding, borda de cima, fundo). */
+  .barra-sessao {
+    display: block;
+    padding: 10px 16px;
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+  }
+  .barra-sessao button {
+    width: 100%;
+    min-height: 48px;
+    border: 0;
+    border-radius: 10px;
+    background: var(--gestao-amarelo);
+    color: #17171a;
+    font-size: var(--fs-ui);
+    font-weight: 700;
+    cursor: pointer;
   }
   .portal-main {
     padding: 20px 16px 40px;

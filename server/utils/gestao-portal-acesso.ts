@@ -19,7 +19,7 @@ import { areaClienteAtiva } from '~~/server/utils/entitlement'
 import { escopo } from '~~/server/utils/gestao-locacao-servico'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { enviarEmail } from '~~/server/utils/mailer'
-import { portalOrigin, urlDefinirSenha, urlLoginPortal } from '~~/server/utils/portal-origin'
+import { portalOrigin, urlContratoPortal, urlDefinirSenha } from '~~/server/utils/portal-origin'
 
 /**
  * Libera e revoga a Área do Cliente por PESSOA da locação (locatário, locador, fiadores),
@@ -41,9 +41,9 @@ export interface AcessoPessoa {
  * e-mail, e o teste não pode depender de nenhum dos dois; o par real vem de `depsReais`.
  */
 export interface DepsPortal {
-  convidar: (input: PortalUserInput) => Promise<{ cliente: PortalUser; emailEnviado: boolean; motivoFalha: 'nao_configurado' | 'provedor' | null }>
+  convidar: (input: PortalUserInput, destino: { locacaoId: string; papel: PapelPortal }) => Promise<{ cliente: PortalUser; emailEnviado: boolean; motivoFalha: 'nao_configurado' | 'provedor' | null }>
   /** Aviso sem token para quem já tem conta: entra com a senha que já usa. `false` = não saiu. */
-  avisarAcesso: (c: { nome: string; email: string }) => Promise<boolean>
+  avisarAcesso: (c: { nome: string; email: string; locacaoId: string; papel: PapelPortal }) => Promise<boolean>
   /** O tenant tem a Área do Cliente contratada (entitlement `portal`)? Lê `tenant_features`, por isso entra por aqui. */
   portalAtivo: (tenantId: string) => Promise<boolean>
 }
@@ -79,13 +79,13 @@ function depsReais(ctx: ContextoGestao): DepsPortal {
   })
   return {
     portalAtivo: areaClienteAtiva,
-    async convidar(input) {
+    async convidar(input, destino) {
       const { origem, remetente } = await contexto()
-      return convidarClientePortal(ctx.db, ctx.membro.tenantId, remetente, input, urlDefinirSenha(origem), urlLoginPortal(origem))
+      return convidarClientePortal(ctx.db, ctx.membro.tenantId, remetente, input, urlDefinirSenha(origem), urlContratoPortal(origem, destino.locacaoId, destino.papel))
     },
-    async avisarAcesso({ nome, email }) {
+    async avisarAcesso({ nome, email, locacaoId, papel }) {
       const { origem, remetente } = await contexto()
-      const corpo = emailAcessoLiberado({ nomeCliente: nome, nomeImobiliaria: remetente.nome, urlPortal: urlLoginPortal(origem) })
+      const corpo = emailAcessoLiberado({ nomeCliente: nome, nomeImobiliaria: remetente.nome, urlPortal: urlContratoPortal(origem, locacaoId, papel) })
       return (await enviarEmail({ para: email, assunto: corpo.assunto, html: corpo.html, texto: corpo.texto, remetente })).enviado
     },
   }
@@ -193,6 +193,7 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
   if (!email) throw createError({ statusCode: 422, statusMessage: MSG_SEM_EMAIL })
 
   const existente = await buscarClientePorEmail(ctx.db, tenantId, email)
+  const papel = papelDaPessoa(pessoaRef)
 
   let cliente: PortalUser
   let emailEnviado = true
@@ -202,7 +203,7 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
     // senha (ver a nota em `convidarClientePortal`). Só o aviso, sem token.
     cliente = existente
     try {
-      emailEnviado = await d.avisarAcesso({ nome: cliente.name, email })
+      emailEnviado = await d.avisarAcesso({ nome: cliente.name, email, locacaoId: locacao.id, papel })
     } catch (e) {
       // O vínculo vale sem o e-mail; a pessoa entra com a conta que já tem.
       emailEnviado = false
@@ -211,7 +212,7 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
     if (!emailEnviado) motivoFalha = MSG_AVISO_FALHOU
   } else {
     // Sem cadastro, ou cadastro sem acesso (0050): o convite cria/liga a conta e avisa.
-    const r = await d.convidar({ name: pessoa.nome, email, doc: pessoa.cpf?.trim() || null, phone: pessoa.telefone?.trim() || null })
+    const r = await d.convidar({ name: pessoa.nome, email, doc: pessoa.cpf?.trim() || null, phone: pessoa.telefone?.trim() || null }, { locacaoId: locacao.id, papel })
     cliente = r.cliente
     emailEnviado = r.emailEnviado
     if (!emailEnviado) motivoFalha = MOTIVO_CONVITE[r.motivoFalha ?? 'provedor']
@@ -219,7 +220,7 @@ export async function liberarAcesso(ctx: ContextoGestao, locacaoId: string, pess
 
   const criado = await criarVinculo(ctx.db, tenantId, {
     locacaoId: locacao.id,
-    papel: papelDaPessoa(pessoaRef),
+    papel,
     pessoaRef,
     portalUserId: cliente.id,
     criadoPor: ctx.membro.userId,

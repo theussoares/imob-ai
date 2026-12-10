@@ -53,7 +53,7 @@ describe('as duas telas se identificam', () => {
   test('o botão que entrega a senha diz para onde leva', () => {
     // Última chance de perceber o engano antes de entregar a credencial.
     expect(fonte(...PAINEL)).toContain('Definir senha e entrar no painel')
-    expect(fonte(...PORTAL)).toContain('Definir senha e entrar na Área do Cliente')
+    expect(fonte(...PORTAL)).toContain('Criar senha e entrar na Área do Cliente')
   })
 
   test('a aba do navegador também distingue as duas', () => {

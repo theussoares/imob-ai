@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { destinoDepoisDoLogin } from '~~/shared/utils/portal-vistoria'
+import { rotuloDaVolta } from '~~/shared/utils/portal-entrada'
 /**
  * Porta de entrada do cliente.
  *
@@ -36,13 +37,28 @@ const MENSAGENS: Record<MotivoLogin, string> = {
   sessao:
     'Sua sessão expirou. Entre novamente para continuar.',
 }
-const error = ref(MENSAGENS[String(route.query.erro || '') as MotivoLogin] || '')
+const motivoInicial = String(route.query.erro || '') as MotivoLogin
+// Sessão expirada não é falha de quem digita: vira aviso neutro (`role="status"`),
+// sem o vermelho e sem tirar o foco do campo. Só nao-e-cliente e desativado são erro.
+const aviso = computed(() => (route.query.erro === 'sessao' ? MENSAGENS.sessao : ''))
+const error = ref(motivoInicial !== 'sessao' ? MENSAGENS[motivoInicial] || '' : '')
+const desativado = ref(motivoInicial === 'desativado')
+const rotuloVolta = computed(() => rotuloDaVolta(route.query.volta))
+const blocoErro = ref<HTMLElement | null>(null)
+
+/** O foco vai ao erro: sem isso um leitor de tela e quem usa só o teclado não sabem que falhou. */
+async function falhou(msg: string, contaDesativada = false) {
+  error.value = msg
+  desativado.value = contaDesativada
+  await nextTick()
+  blocoErro.value?.focus()
+}
 
 /** Só em `pnpm dev:gestao` (ver `portalEmDemo`): entra sem senha, com o seed do /gestao. */
 const emDemo = portalEmDemo()
 async function entrarNaDemo() {
   await signIn('', '')
-  await navigateTo('/area-cliente')
+  await navigateTo(destinoDepoisDoLogin(route.query.volta))
 }
 
 onMounted(async () => {
@@ -53,6 +69,7 @@ onMounted(async () => {
 async function entrar() {
   loading.value = true
   error.value = ''
+  desativado.value = false
   try {
     await signIn(email.value.trim(), password.value)
 
@@ -63,13 +80,13 @@ async function entrar() {
     const negado = tenant.value ? await portalAccessDenial(tenant.value.id) : null
     if (negado) {
       await signOut()
-      error.value = MENSAGENS[negado]
+      await falhou(MENSAGENS[negado], negado === 'desativado')
       return
     }
 
     await navigateTo(destinoDepoisDoLogin(route.query.volta))
   } catch {
-    error.value = 'E-mail ou senha incorretos. Confira e tente de novo.'
+    await falhou('E-mail ou senha incorretos. Confira e tente de novo.')
   } finally {
     loading.value = false
   }
@@ -88,9 +105,24 @@ useHead({
 
 <template>
   <PortalAuthShell>
-    <form @submit.prevent="entrar">
-      <h1>Acesse sua conta</h1>
-      <p class="pa-sub">Bem-vindo de volta! Entre para ver seus contratos e documentos.</p>
+    <form :aria-describedby="error ? 'login-msg' : undefined" @submit.prevent="entrar">
+      <h1>Entrar</h1>
+      <p class="pa-sub">Para ver seus contratos, boletos e documentos.</p>
+
+      <div v-if="error" id="login-msg" ref="blocoErro" class="pa-erro pa-erro-bloco" role="alert" tabindex="-1">
+        <span class="pa-simbolo" aria-hidden="true">!</span>
+        <div>
+          <p>{{ error }}</p>
+          <PortalContato v-if="desativado" />
+        </div>
+      </div>
+      <div v-else-if="aviso" id="login-msg" class="pa-caixa pa-aviso" role="status">
+        <span class="pa-simbolo" aria-hidden="true">i</span>
+        <div>
+          <p>{{ aviso }}</p>
+          <p v-if="rotuloVolta"><b>Depois de entrar, você volta para {{ rotuloVolta }}.</b></p>
+        </div>
+      </div>
 
       <label class="pa-lbl" for="email">E-mail</label>
       <div class="pa-campo">
@@ -109,36 +141,92 @@ useHead({
       </div>
 
       <label class="pa-lbl" for="senha">Senha</label>
-      <AuthPasswordField id="senha" v-model="password" autocomplete="current-password" placeholder="Digite sua senha" />
+      <AuthPasswordField id="senha" v-model="password" textual autocomplete="current-password" placeholder="Digite sua senha" />
 
-      <div class="pa-linha-direita">
+      <div class="pa-linha-esquerda">
         <NuxtLink to="/area-cliente/recuperar-senha" class="pa-link">Esqueci minha senha</NuxtLink>
       </div>
 
-      <p v-if="error" class="pa-erro" role="alert">{{ error }}</p>
+      <!-- Não existe "criar conta": o acesso nasce do convite que a imobiliária
+           manda ao cadastrar o contrato. O caminho de quem perdeu o convite é o
+           mesmo link de recuperação — o endpoint aceita qualquer cliente ativo
+           da imobiliária, com ou sem senha definida. -->
+      <section class="pa-caixa pa-primeiro-acesso" aria-labelledby="primeiro-acesso">
+        <h2 id="primeiro-acesso">Primeiro acesso?</h2>
+        <p>
+          O acesso é criado pela {{ tenant?.name || 'imobiliária' }}: abra o link do
+          convite que chegou no seu e-mail para definir sua senha.
+        </p>
+        <NuxtLink to="/area-cliente/recuperar-senha" class="pa-link">Não recebeu ou o link venceu? Peça outro</NuxtLink>
+      </section>
 
       <div v-if="emDemo" class="pa-caixa">
         <p>Modo demonstração: as telas usam os contratos de exemplo do /gestao, sem banco e sem senha.</p>
         <button class="pa-btn" type="button" @click="entrarNaDemo">Entrar na demonstração</button>
       </div>
 
-      <button class="pa-btn" type="submit" :disabled="loading">
-        {{ loading ? 'Entrando…' : 'Entrar' }}
-        <AppIcon v-if="!loading" name="arrow-right" />
-      </button>
-
-      <div class="pa-divisor">Primeiro acesso?</div>
-      <!-- Não existe "criar conta": o acesso nasce do convite que a imobiliária
-           manda ao cadastrar o contrato. O caminho de quem perdeu o convite é o
-           mesmo link de recuperação — o endpoint aceita qualquer cliente ativo
-           da imobiliária, com ou sem senha definida. -->
-      <div class="pa-caixa">
-        <p>
-          O acesso é criado pela {{ tenant?.name || 'imobiliária' }}: abra o link do
-          convite que chegou no seu e-mail para definir sua senha.
-        </p>
-        <NuxtLink to="/area-cliente/recuperar-senha" class="pa-link">Não recebeu ou o link venceu? Peça outro</NuxtLink>
-      </div>
+      <PortalAuthBarra rotulo="Entrar">
+        <button class="pa-btn" type="submit" :disabled="loading">
+          {{ loading ? 'Entrando…' : 'Entrar' }}
+        </button>
+      </PortalAuthBarra>
     </form>
   </PortalAuthShell>
 </template>
+
+<style>
+.pa-linha-esquerda {
+  display: flex;
+  margin: -4px 0 20px;
+}
+.pa-linha-esquerda .pa-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.pa-erro-bloco,
+.pa-aviso {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  text-align: left;
+  margin: 0 0 16px;
+}
+.pa-erro-bloco p,
+.pa-aviso p {
+  margin: 0;
+}
+.pa-erro-bloco p + p,
+.pa-aviso p + p {
+  margin-top: 6px;
+}
+.pa-erro-bloco:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.pa-simbolo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+}
+.pa-primeiro-acesso {
+  margin-bottom: 16px;
+  text-align: left;
+}
+.pa-primeiro-acesso h2 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+.pa-primeiro-acesso .pa-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+</style>

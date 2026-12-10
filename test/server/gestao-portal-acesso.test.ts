@@ -148,7 +148,7 @@ describe('liberar', () => {
     })
     const { d, convidar, avisarAcesso } = deps()
     const r = await liberarAcesso(c, 'L-2026-0001', 'locatario', d)
-    expect(convidar).toHaveBeenCalledWith({ name: 'Bruno Lima', email: 'bruno@ex.com', doc: '111.111.111-11', phone: '11999990000' })
+    expect(convidar).toHaveBeenCalledWith({ name: 'Bruno Lima', email: 'bruno@ex.com', doc: '111.111.111-11', phone: '11999990000' }, { locacaoId: 'L-2026-0001', papel: 'inquilino' })
     expect(avisarAcesso).not.toHaveBeenCalled()
     expect(em(calls, 'gestao_portal_vinculos', 'insert')[0]!.args[0]).toEqual({
       tenant_id: T, locacao_id: 'L-2026-0001', papel: 'inquilino', pessoa_ref: 'locatario', portal_user_id: PU, criado_por: 'u1',
@@ -165,8 +165,31 @@ describe('liberar', () => {
     const { d, convidar, avisarAcesso } = deps()
     await liberarAcesso(c, 'L-2026-0001', 'locador', d)
     expect(convidar).not.toHaveBeenCalled()
-    expect(avisarAcesso).toHaveBeenCalledWith({ nome: 'Ana Souza', email: 'ana@ex.com' })
+    expect(avisarAcesso).toHaveBeenCalledWith({ nome: 'Ana Souza', email: 'ana@ex.com', locacaoId: 'L-2026-0001', papel: 'proprietario' })
     expect(em(calls, 'gestao_portal_vinculos', 'insert')[0]!.args[0]).toMatchObject({ papel: 'proprietario', pessoa_ref: 'locador', portal_user_id: PU })
+  })
+
+  test('o fiador da segunda posição é avisado com papel fiador', async () => {
+    const l = locacao({ garantia: { tipo: 'Fiador', detalhe: '', fiadores: [{ nome: 'Um', cpf: '1', email: 'um@ex.com' }, { nome: 'Carla Dois', cpf: '2', email: 'carla@ex.com' }] } })
+    const { c } = ctx({
+      gestao_locacoes: { data: linhaLoc(l), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc({ papel: 'fiador', pessoa_ref: 'fiador:1' }), error: null }, { data: [], error: null }],
+      portal_users: { data: linhaPU({ name: 'Carla Dois', email: 'carla@ex.com' }), error: null },
+    })
+    const { d, avisarAcesso } = deps()
+    await liberarAcesso(c, 'L-2026-0001', 'fiador:1', d)
+    expect(avisarAcesso).toHaveBeenCalledWith({ nome: 'Carla Dois', email: 'carla@ex.com', locacaoId: 'L-2026-0001', papel: 'fiador' })
+  })
+
+  test('o convite leva a locação e o papel', async () => {
+    const { c } = ctx({
+      gestao_locacoes: { data: linhaLoc(comEmail(locacao())), error: null },
+      gestao_portal_vinculos: [{ data: [], error: null }, { data: linhaVinc({ papel: 'proprietario', pessoa_ref: 'locador' }), error: null }, { data: [], error: null }],
+      portal_users: [{ data: null, error: null }, { data: [linhaPU()], error: null }],
+    })
+    const { d, convidar } = deps()
+    await liberarAcesso(c, 'L-2026-0001', 'locador', d)
+    expect(convidar).toHaveBeenCalledWith(expect.anything(), { locacaoId: 'L-2026-0001', papel: 'proprietario' })
   })
 
   test('mesma pessoa em outra locação, como fiador: reaproveita o portal_user, novo vínculo', async () => {

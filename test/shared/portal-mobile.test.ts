@@ -274,4 +274,16 @@ describe('layout do portal em 360px', () => {
       expect(fonte, caminho).not.toMatch(/window\.confirm/)
     }
   })
+  test('sessão expirada: a barra do pé fica só com «Entrar de novo»', () => {
+    // Em cima o aviso é só texto no celular, e a ação mora no pé, onde o polegar alcança. O alvo do
+    // Teleport das páginas (`#portal-acao`) é escondido com `v-show`, nunca desmontado: sem o alvo o
+    // teleporte quebra e a ação da página não voltaria depois do login sem recarregar.
+    const layout = readFileSync('app/layouts/portal.vue', 'utf8')
+    expect(layout).toMatch(/class="barra-sessao"/)
+    expect(layout).toMatch(/aria-label="Sessão expirada"/)
+    expect(layout).toMatch(/<div(?=[^>]*\bid="portal-acao")(?=[^>]*\bv-show="!expired")[^>]*>/)
+    expect(layout).toContain('reconnect(route.fullPath)')
+    const composable = readFileSync('app/composables/usePortalSessionExpired.ts', 'utf8')
+    expect(composable).toContain('loginDaSessaoExpirada(')
+  })
 })
