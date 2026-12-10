@@ -401,7 +401,7 @@ export class MockGestaoRepository implements GestaoRepository {
       .ler()
       .map((r) => this.paraTela(r))
       .filter((v) => (!filtro.estado || v.estado === filtro.estado) && (!filtro.locacaoId || v.locacaoId === filtro.locacaoId))
-      .map(({ id, tipo, estado, locacaoId, imovel, versao, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm }) => ({ id, tipo, estado, locacaoId, imovel, versao, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm }))
+      .map(({ id, tipo, estado, locacaoId, imovel, versao, podeEditar, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm }) => ({ id, tipo, estado, locacaoId, imovel, versao, podeEditar, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm }))
     return { ok: true, vistorias }
   }
 

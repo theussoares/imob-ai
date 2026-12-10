@@ -246,7 +246,9 @@ export async function listarParaSessao(ctx: CtxVistorias, filtro: unknown): Prom
     const l = locacoes.get(v.locacaoId)
     if (!l) return []
     if (corretor !== undefined && l.corretorId !== corretor && v.vistoriadorId !== ctx.membro.id) return []
-    const r: ResumoVistoria = { id: v.id, tipo: v.tipo, estado: estadoEfetivo(v, agora), locacaoId: v.locacaoId, imovel: { endereco: l.imovel }, versao }
+    const estado = estadoEfetivo(v, agora)
+    const podeEditar = !locacaoFechada(l) && podeGravarLaudo({ ...v, estado }, ator(ctx))
+    const r: ResumoVistoria = { id: v.id, tipo: v.tipo, estado, locacaoId: v.locacaoId, imovel: { endereco: l.imovel }, versao, podeEditar }
     if (!gestao) return [r]
     return [{
       ...r,

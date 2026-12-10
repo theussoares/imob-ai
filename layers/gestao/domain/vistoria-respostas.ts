@@ -84,6 +84,12 @@ export interface ResumoVistoria {
   locacaoId: string
   imovel: { endereco: string }
   versao: number
+  /**
+   * Quem pediu a lista pode preencher esta vistoria no campo agora: a mesma regra do detalhe (`podeGravarLaudo`,
+   * locação aberta). Vem do servidor, e não da tela comparando o id da sessão com o do vistoriador, porque quem
+   * gere também pode atribuir a vistoria a si mesmo, e a comparação de ids errava no demo.
+   */
+  podeEditar: boolean
   /** Só para a gestão. */
   vistoriadorId?: string | null
   vistoriadorNome?: string | null

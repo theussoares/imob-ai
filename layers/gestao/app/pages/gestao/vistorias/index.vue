@@ -48,9 +48,20 @@ onMounted(carregar)
 async function aoVoltarRede() {
   if (campo.semRede.value && (await campo.reconectar()) === 'ok') await carregar()
 }
-onMounted(() => window.addEventListener('online', aoVoltarRede))
-onBeforeUnmount(() => window.removeEventListener('online', aoVoltarRede))
-const EDITAVEIS_NO_CAMPO: EstadoVistoria[] = ['rascunho', 'devolvida']
+// O app instalado não tem botão de recarregar, e no iPhone nem puxar para baixo recarrega: sem isto, a lista
+// ficava a do momento em que a tela abriu (a vistoria atribuída depois não aparecia até fechar o app). Volta ao
+// primeiro plano recarrega; o botão «Atualizar» cobre quem ficou com a tela aberta.
+function aoVoltarAoApp() {
+  if (document.visibilityState === 'visible' && !carregando.value) void carregar()
+}
+onMounted(() => {
+  window.addEventListener('online', aoVoltarRede)
+  document.addEventListener('visibilitychange', aoVoltarAoApp)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('online', aoVoltarRede)
+  document.removeEventListener('visibilitychange', aoVoltarAoApp)
+})
 
 // Contagem por aba sobre a lista inteira (o servidor devolve até 200, o volume de uma imobiliária pequena).
 const contagens = computed(() => {
@@ -93,15 +104,27 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
           {{ vistoriador ? 'As vistorias atribuídas a você.' : 'Do rascunho do vistoriador à ciência do inquilino.' }}
         </p>
       </div>
-      <button
-        v-if="podeCriar && ligado"
-        type="button"
-        class="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] bg-[var(--gestao-amarelo)] px-4 font-bold text-[var(--brand)] hover:opacity-90"
-        data-testid="nova-vistoria"
-        @click="modal?.abrir()"
-      >
-        + Nova vistoria
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button
+          v-if="ligado && !campo.semRede.value"
+          type="button"
+          class="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-4 font-bold text-[var(--ink)] hover:bg-[var(--brand-ghost)] disabled:cursor-wait disabled:opacity-60"
+          :disabled="carregando"
+          data-testid="vistorias-atualizar"
+          @click="carregar"
+        >
+          {{ carregando ? 'Atualizando…' : 'Atualizar' }}
+        </button>
+        <button
+          v-if="podeCriar && ligado"
+          type="button"
+          class="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[10px] bg-[var(--gestao-amarelo)] px-4 font-bold text-[var(--brand)] hover:opacity-90"
+          data-testid="nova-vistoria"
+          @click="modal?.abrir()"
+        >
+          + Nova vistoria
+        </button>
+      </div>
     </header>
 
     <section v-if="campo.semRede.value" class="[display:grid] gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4" data-testid="vistorias-no-aparelho">
@@ -172,7 +195,7 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
                 <NuxtLink :to="`/gestao/vistorias/${v.id}`" class="font-bold text-[var(--brand)]">{{ v.imovel.endereco }}</NuxtLink>
                 <div class="text-[length:var(--fs-caption)] text-[var(--ink-soft)]">{{ v.locacaoId }}</div>
                 <NuxtLink
-                  v-if="vistoriador && EDITAVEIS_NO_CAMPO.includes(v.estado)"
+                  v-if="v.podeEditar"
                   :to="`/gestao/vistorias/${v.id}/campo`"
                   class="mt-1 inline-flex font-semibold text-[var(--brand)]"
                   data-testid="vistorias-abrir-campo"
