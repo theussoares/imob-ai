@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { EventoVistoria } from '~~/layers/gestao/domain/types'
 import { ehUuid } from '~~/shared/utils/uuid'
-import { buscarVistoria, listarEventos, registrarEvento, transicionarComEvento } from '~~/server/repositories/gestao-vistoria.repository'
+import { buscarVistoria, listarEventos, registrarEventoSeNovo, transicionarComEvento } from '~~/server/repositories/gestao-vistoria.repository'
 import { mesmoSegredo } from '~~/server/utils/segredo'
 
 /**
@@ -114,16 +114,17 @@ export async function registrarAvisoDeEntrega(db: SupabaseClient, aviso: AvisoDe
   if (!envio) return 'desconhecido'
 
   const tipo = TIPO_EVENTO[aviso.tipo]
-  const repetido = eventos.some((e) => e.tipo === tipo && e.dados.mensagemId === aviso.mensagemId)
+  let repetido = eventos.some((e) => e.tipo === tipo && e.dados.mensagemId === aviso.mensagemId)
   if (!repetido) {
     const portalUserId = enviosDe(envio).find((x) => x.mensagemId === aviso.mensagemId)!.portalUserId
-    await registrarEvento(db, aviso.tenantId, {
+    // A leitura acima não basta contra dois reenvios simultâneos: quem decide é o índice único da 0069.
+    repetido = !(await registrarEventoSeNovo(db, aviso.tenantId, {
       vistoriaId: v.id,
       locacaoId: v.locacaoId,
       tipo,
       ator: SISTEMA,
       dados: { mensagemId: aviso.mensagemId, portalUserId, quando: aviso.quando, ...(aviso.motivo ? { motivo: aviso.motivo } : {}) },
-    })
+    }))
   }
   if (aviso.tipo !== 'devolvido') return repetido ? 'repetido' : 'registrado'
 

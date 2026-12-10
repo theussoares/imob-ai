@@ -130,6 +130,30 @@ describe('registro', () => {
     expect(eventos('email_entregue')).toHaveLength(1)
   })
 
+  test('dois reenvios simultâneos: o segundo perde no índice único (23505) e vira repetido, sem erro ao provedor', async () => {
+    // Os dois leram o histórico antes de qualquer um gravar; o banco é quem decide. Um 500 aqui faria o provedor
+    // reenviar para sempre um aviso que já está registrado.
+    banco(enviado([{ portalUserId: INQ, mensagemId: 'm1' }]))
+    const from = m.db.from.bind(m.db)
+    m.db.from = ((t: string) => {
+      const c = from(t) as Record<string, unknown>
+      if (t === 'gestao_vistoria_eventos') c.insert = () => Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate key' } })
+      return c
+    }) as typeof m.db.from
+    expect(await registrarAvisoDeEntrega(m.db, aviso('entregue', 'm1'))).toBe('repetido')
+  })
+
+  test('outro erro ao gravar o evento propaga: o provedor recebe 500 e reenvia', async () => {
+    banco(enviado([{ portalUserId: INQ, mensagemId: 'm1' }]))
+    const from = m.db.from.bind(m.db)
+    m.db.from = ((t: string) => {
+      const c = from(t) as Record<string, unknown>
+      if (t === 'gestao_vistoria_eventos') c.insert = () => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } })
+      return c
+    }) as typeof m.db.from
+    await expect(registrarAvisoDeEntrega(m.db, aviso('entregue', 'm1'))).rejects.toThrow()
+  })
+
   test('mensagem que não está num email_enviado desta vistoria: nada gravado', async () => {
     banco(enviado([{ portalUserId: INQ, mensagemId: 'm1' }]))
     expect(await registrarAvisoDeEntrega(m.db, aviso('devolvido', 'de-outra-vistoria'))).toBe('desconhecido')

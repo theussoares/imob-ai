@@ -142,4 +142,13 @@ end;
 $$;
 
 revoke execute on function public.gestao_vistoria_transicao(uuid, uuid, integer, text, jsonb, jsonb) from public, anon, authenticated;
+
+-- Um aviso de entrega ou devolução por mensagem (webhook do provedor, server/utils/vistoria-entrega.ts). O
+-- servidor já confere antes de gravar, mas o provedor reenvia o mesmo aviso sem esperar a resposta do primeiro:
+-- duas requisições ao mesmo tempo passariam as duas pela conferência e o histórico, que é append-only e não
+-- se corrige depois, ficaria com o evento em dobro. O índice decide a corrida; o servidor trata a violação
+-- (23505) como aviso repetido. Parcial: os outros tipos de evento não têm `mensagemId` e não entram.
+create unique index if not exists gestao_vistoria_eventos_entrega_unica
+  on public.gestao_vistoria_eventos (tenant_id, vistoria_id, tipo, (dados ->> 'mensagemId'))
+  where tipo in ('email_entregue', 'email_devolvido');
 grant execute on function public.gestao_vistoria_transicao(uuid, uuid, integer, text, jsonb, jsonb) to service_role;

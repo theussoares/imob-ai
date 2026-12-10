@@ -71,7 +71,13 @@ describe('migration 0069: transição com evento (L7)', () => {
   })
 })
 
-test('o rollback desfaz as duas peças', () => {
+test('um aviso de entrega ou devolução por mensagem: o índice único decide a corrida dos reenvios (L2)', () => {
+  // Sem ele, dois reenvios simultâneos do provedor gravam o evento em dobro num histórico que não se corrige.
+  expect(sql).toContain("create unique index if not exists gestao_vistoria_eventos_entrega_unica on public.gestao_vistoria_eventos (tenant_id, vistoria_id, tipo, (dados ->> 'mensagemid')) where tipo in ('email_entregue', 'email_devolvido')")
+})
+
+test('o rollback desfaz as três peças', () => {
+  expect(rollback).toContain('drop index if exists public.gestao_vistoria_eventos_entrega_unica')
   expect(rollback).toContain('drop trigger if exists gestao_vistorias_trava_laudo on public.gestao_vistorias')
   expect(rollback).toContain('drop function if exists public.gestao_vistorias_trava_laudo()')
   expect(rollback).toContain('drop function if exists public.gestao_vistoria_transicao(uuid, uuid, integer, text, jsonb, jsonb)')

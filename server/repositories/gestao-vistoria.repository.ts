@@ -228,6 +228,22 @@ export async function registrarEvento(db: SupabaseClient, tenantId: string, e: N
   if (error) falha(error, 'registrar o evento da vistoria')
 }
 
+/**
+ * Como `registrarEvento`, para o evento que um índice único da 0069 limita a um por mensagem do provedor.
+ * `false` = já existia (violação 23505, a corrida entre dois reenvios do mesmo aviso); outro erro propaga.
+ */
+export async function registrarEventoSeNovo(db: SupabaseClient, tenantId: string, e: NovoEvento): Promise<boolean> {
+  const { error } = await db.from('gestao_vistoria_eventos').insert({
+    tenant_id: tenantId,
+    vistoria_id: e.vistoriaId,
+    locacao_id: e.locacaoId,
+    ...linhaDoEvento(e),
+  })
+  if (error && (error as { code?: string }).code === '23505') return false
+  if (error) falha(error, 'registrar o evento da vistoria')
+  return true
+}
+
 export async function listarEventos(db: SupabaseClient, tenantId: string, vistoriaId: string): Promise<EventoVistoria[]> {
   const { data, error } = await db
     .from('gestao_vistoria_eventos')
