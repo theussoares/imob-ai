@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { destinoDepoisDoLogin, itensParaEnviar, rotuloSituacao } from '~~/shared/utils/portal-vistoria'
+import { contagemDoPrazo, destinoDepoisDoLogin, frasePrazo, itensParaEnviar, rotuloSituacao } from '~~/shared/utils/portal-vistoria'
 
 /**
  * A frase da situação é o que o inquilino lê para saber se ainda pode responder e até quando. O prazo é um
@@ -83,5 +83,28 @@ describe('itensParaEnviar', () => {
 
   test('nenhum item com texto: não envia', () => {
     expect(itensParaEnviar(['a'], { a: { texto: '', midias: [] } })).toEqual({ ok: false, erro: 'Escreva o que você contesta em ao menos um item.' })
+  })
+})
+
+describe('contagemDoPrazo e frasePrazo', () => {
+  const PRAZO_ATE = '2026-12-15T21:00:00Z'
+  const contagem = (agora: string) => contagemDoPrazo(PRAZO_ATE, new Date(agora))
+
+  test('a partir de 24 h conta dias inteiros para baixo', () => {
+    expect(contagem('2026-12-10T21:00:00Z')).toBe('Faltam 5 dias')
+    expect(contagem('2026-12-14T20:59:00Z')).toBe('Falta 1 dia')
+  })
+  test('abaixo de 24 h conta horas inteiras para baixo, e abaixo de 1 h não conta minutos', () => {
+    expect(contagem('2026-12-15T12:01:00Z')).toBe('Faltam 8 horas')
+    expect(contagem('2026-12-15T19:30:00Z')).toBe('Falta 1 hora')
+    expect(contagem('2026-12-15T20:30:00Z')).toBe('Falta menos de 1 hora')
+  })
+  test('no instante do prazo ou depois, nada: o estado efetivo do servidor é quem diz que venceu', () => {
+    expect(contagem('2026-12-15T21:00:00Z')).toBeNull()
+    expect(contagem('2026-12-16T09:00:00Z')).toBeNull()
+  })
+  // 21:00Z é 17:00 em Campo Grande (UTC-4, sem horário de verão), e não 18:00.
+  test('frasePrazo diz o dia e a hora no relógio da imobiliária', () => {
+    expect(frasePrazo(PRAZO_ATE)).toBe('até 15/12 às 17:00 (horário de Mato Grosso do Sul)')
   })
 })

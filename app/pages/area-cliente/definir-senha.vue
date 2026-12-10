@@ -101,7 +101,7 @@ async function salvar() {
     const client = await getPortalSupabase()
     const { error: e } = await client.auth.updateUser({ password: password.value })
     if (e) throw e
-    await navigateTo('/area-cliente')
+    await navigateTo({ path: '/area-cliente', query: { bemvindo: '1' } })
   } catch (e: unknown) {
     // Antes isto mostrava `err.message` cru, que vem do Supabase em INGLÊS.
     // `friendly-error.ts` existe exatamente para isso ("nunca a frase crua do

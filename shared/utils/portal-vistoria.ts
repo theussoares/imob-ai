@@ -14,6 +14,27 @@ function diaEHora(iso: string): { dia: string; hora: string } {
   return { dia: data!.slice(0, 5), hora: hora! }
 }
 
+/**
+ * «Faltam 5 dias», «Falta 1 hora»: quanto resta do prazo, sempre arredondado PARA BAIXO. Arredondar para cima
+ * diria «Faltam 2 dias» a quem tem 1 dia e 2 horas, e a pessoa deixaria para o último dia achando que sobra um.
+ * `null` no instante do prazo ou depois: quem diz que venceu é o estado efetivo do servidor, não esta contagem.
+ */
+export function contagemDoPrazo(prazoAte: string, agora: Date): string | null {
+  const ms = new Date(prazoAte).getTime() - agora.getTime()
+  if (!(ms > 0)) return null
+  const horas = Math.floor(ms / 3_600_000)
+  if (horas < 1) return 'Falta menos de 1 hora'
+  if (horas < 24) return horas === 1 ? 'Falta 1 hora' : `Faltam ${horas} horas`
+  const dias = Math.floor(horas / 24)
+  return dias === 1 ? 'Falta 1 dia' : `Faltam ${dias} dias`
+}
+
+/** «até 15/12 às 18:00 (horário de Mato Grosso do Sul)»: o relógio nomeado, para quem lê de outro fuso não duvidar da hora. */
+export function frasePrazo(prazoAte: string): string {
+  const { dia, hora } = diaEHora(prazoAte)
+  return `até ${dia} às ${hora} (horário de Mato Grosso do Sul)`
+}
+
 /** «07/12/2026», no relógio da imobiliária: a data de publicação e de envio que a tela mostra. */
 export const dataDaVistoria = (iso: string): string => rotuloQuando(iso, FUSO_GESTAO).split(' ')[0]!
 

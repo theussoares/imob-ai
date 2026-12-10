@@ -45,6 +45,14 @@ const tema = useGestaoTema()
 const { selecionada, detalhe, carregarDetalhe, recarregar, limpar, erro } = usePortalLocacao()
 const abertura = usePortalAbertura()
 
+// A abertura só toca na chegada do convite (`definir-senha` leva a `?bemvindo=1`). Quem volta pelo link do
+// boleto pela décima vez não espera 1,8 s por um efeito. Alternativa descartada: lembrar «já viu» em
+// localStorage/cookie, que poria uma marca nova no navegador e pediria revisão da política de privacidade;
+// a URL não grava nada. Constante, não `computed`: o «Entendi» do cartão de boas-vindas tira o parâmetro da
+// URL, e a abertura não pode sumir no meio da animação por isso. Sem abertura, `fase` fica `pendente` e a
+// entrada animada do Início não roda: a tela aparece direto.
+const comAbertura = route.query.bemvindo === '1'
+
 const vistorias = usePortalVistorias()
 
 // O dock fica `position: fixed` e sai do fluxo; sem reservar a altura dele o fim da página ficaria
@@ -139,7 +147,7 @@ watch(
     <a href="#portal-conteudo" class="portal-pular">Ir para o conteúdo</a>
 
     <!-- Depois do «Ir para o conteúdo» no DOM, para ele continuar o primeiro Tab; por cima de tudo na tela. -->
-    <PortalAbertura :nome="tenant?.name || 'Área do Cliente'" :logo="tenant?.logoUrl ?? null" />
+    <PortalAbertura v-if="comAbertura" :nome="tenant?.name || 'Área do Cliente'" :logo="tenant?.logoUrl ?? null" />
 
     <PortalMenu :itens="ITENS" />
 

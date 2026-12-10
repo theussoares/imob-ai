@@ -28,9 +28,10 @@ export async function entrarNoPortal(page: Page, slug: string, cliente: Cliente)
   await page.locator('#email').fill(cliente.email)
   await page.locator('#senha').fill(cliente.senha)
   await page.getByRole('button', { name: 'Entrar' }).click()
-  // A Visão geral abre com «Olá, <nome>» — é o primeiro título que só existe depois do login e da lista de
-  // locações carregada. Esperar a URL não basta: o middleware do portal ainda pode devolver para o login.
-  await expect(page.getByRole('heading', { level: 1, name: /^Olá/ })).toBeVisible()
+  // O Início abre com «Olá, <nome>» (ou «Início», sem nome cadastrado) — é o primeiro título que só existe
+  // depois do login e da lista de locações carregada. Esperar a URL não basta: o middleware do portal ainda
+  // pode devolver para o login.
+  await expect(page.getByRole('heading', { level: 1, name: /^(Olá|Início)/ })).toBeVisible()
 }
 
 /**
