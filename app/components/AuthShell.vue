@@ -78,6 +78,7 @@ const year = new Date().getFullYear()
         <!-- A imobiliária no topo do formulário: é o nome dela que a pessoa
              reconhece, e o que diz de QUAL imobiliária é este acesso. -->
         <div class="pa-tenant">
+          <span class="pa-tenant-marca">{{ marca }}</span>
           <img v-if="tenant?.logoUrl" :src="tenant.logoUrl" :alt="tenant?.name || ''" class="pa-tenant-logo" >
           <b v-else class="pa-tenant-nome">{{ tenant?.name || 'Moradi' }}</b>
         </div>
@@ -519,6 +520,12 @@ const year = new Date().getFullYear()
   }
 }
 
+/* Escondido por padrão: o rótulo só existe na versão estreita do portal (regras
+   sob .pa-gestao, abaixo). Painel e telas largas não o mostram. */
+.pa-tenant-marca {
+  display: none;
+}
+
 /* ---------- tema do /gestao (Área do Cliente) ----------
    O resto deste arquivo lê a paleta Moradi (--ipe, --muted, --ink-2, --night). Aqui elas passam a apontar
    para os tokens do gestão, que mudam sozinhos no tema escuro (`html.gestao-escuro`). O que era cor fixa
@@ -562,5 +569,49 @@ const year = new Date().getFullYear()
 }
 .pa-gestao .pa-rotulo {
   background: var(--ipe);
+}
+
+/* Sem o lado escuro (some até 880px) a marca "Área do Cliente" precisa vir de
+   algum lugar: vira o rótulo acima do nome da imobiliária, que passa a
+   cabeçalho da página. Manter a caixa tracejada deixaria o nome parecendo um
+   campo de upload de logo, e aqui o espaço vertical vale mais que a moldura.
+   Tudo sob .pa-gestao: o painel usa a mesma moldura e não pode mudar. */
+@media (max-width: 880px) {
+  .pa-gestao .pa-side {
+    display: none;
+  }
+  .pa-gestao .pa-tenant {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 0;
+    padding: 0;
+    margin-bottom: 20px;
+    border: 0;
+    background: none;
+  }
+  .pa-gestao .pa-tenant-marca {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--ink-soft);
+  }
+  .pa-gestao .pa-tenant-marca::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ipe);
+  }
+  .pa-gestao .pa-tenant-nome {
+    text-align: left;
+    font-size: 22px;
+    color: var(--ink);
+  }
 }
 </style>

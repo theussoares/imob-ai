@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { credencialDaUrl, linkRecusadoNaUrl, validarNovaSenha, type TipoDeLink } from '~~/shared/utils/auth-credencial'
+import { credencialDaUrl, linkRecusadoNaUrl, MINIMO_DA_SENHA, senhaTemOTamanho, validarNovaSenha, type TipoDeLink } from '~~/shared/utils/auth-credencial'
+import { RECURSOS_DO_PORTAL } from '~~/shared/utils/portal-entrada'
 
 /**
  * Destino do link de convite do cliente.
@@ -23,6 +24,54 @@ const state = ref<'verificando' | 'confirmar' | 'confirmando' | 'pronto' | 'salv
 const error = ref('')
 
 const pendente = ref<{ tokenHash: string; otp: TipoDeLink } | null>(null)
+
+const titulo = ref<HTMLElement | null>(null)
+const emailDaConta = ref('')
+// Problema de validação e o campo que o causou; o erro do servidor fica em
+// `error`, num bloco à parte, porque não pertence a campo nenhum.
+const erroDeCampo = ref<{ campo: 'senha' | 'confirma'; texto: string } | null>(null)
+
+/**
+ * A tela, e não o `state`: `confirmar`/`confirmando` e `pronto`/`salvando` trocam
+ * só o botão, e a volta de `salvando` para `pronto` após um erro do servidor não
+ * pode roubar o foco de quem está lendo a mensagem.
+ */
+const tela = computed(() => {
+  if (state.value === 'confirmar' || state.value === 'confirmando') return 'confirmar'
+  if (state.value === 'pronto' || state.value === 'salvando') return 'pronto'
+  return state.value
+})
+
+// Cada troca de tela leva o foco ao h1 dela: sem isto o foco ficava no botão que
+// acabou de sumir e o leitor de tela não anunciava que a tela mudou. A primeira
+// (`verificando`) fica de fora para não puxar o foco ao abrir a página.
+watch(tela, async (nova) => {
+  if (nova === 'pronto') void lerEmailDaConta()
+  if (nova === 'verificando') return
+  await nextTick()
+  titulo.value?.focus()
+})
+
+watch([password, confirmPassword], () => {
+  erroDeCampo.value = null
+})
+
+/**
+ * O e-mail aparece só para o gerenciador de senhas associar a senha nova à conta
+ * certa (`autocomplete="username"`) e para a pessoa conferir em qual conta está.
+ * Vem da sessão que o token acabou de criar, não da URL nem de um parâmetro.
+ * Se a leitura falhar, o campo some: um e-mail vazio e somente leitura seria pior
+ * do que nenhum.
+ */
+async function lerEmailDaConta() {
+  try {
+    const client = await getPortalSupabase()
+    const { data } = await client.auth.getUser()
+    emailDaConta.value = data.user?.email ?? ''
+  } catch {
+    emailDaConta.value = ''
+  }
+}
 
 async function continuar() {
   if (!pendente.value) return
@@ -92,11 +141,18 @@ onMounted(async () => {
 async function salvar() {
   const problema = validarNovaSenha(password.value, confirmPassword.value)
   if (problema) {
-    error.value = problema
+    // O problema vai para baixo do campo que o tem, e o foco para lá: no celular
+    // a mensagem no topo ficava fora da tela, atrás do teclado.
+    const campo = senhaTemOTamanho(password.value) ? 'confirma' : 'senha'
+    erroDeCampo.value = { campo, texto: problema }
+    error.value = ''
+    await nextTick()
+    document.getElementById(campo)?.focus()
     return
   }
   state.value = 'salvando'
   error.value = ''
+  erroDeCampo.value = null
   try {
     const client = await getPortalSupabase()
     const { error: e } = await client.auth.updateUser({ password: password.value })
@@ -140,58 +196,137 @@ useHead({
         O `PortalAuthShell` já põe logo e nome da imobiliária no topo; o que
         faltava era dizer QUAL acesso está sendo criado.
       -->
-      <h1>Definir sua senha da Área do Cliente</h1>
+      <div v-if="tela === 'verificando' || tela === 'confirmar'">
+        <h1 ref="titulo" tabindex="-1">Seu acesso à Área do Cliente</h1>
 
-      <p v-if="state === 'verificando'" class="pa-sub">Verificando o convite…</p>
+        <p v-if="tela === 'verificando'" class="pa-sub">Verificando o convite…</p>
+
+        <template v-else>
+          <p class="pa-sub">
+            A <b>{{ tenant?.name || 'imobiliária' }}</b> criou seu acesso. Contratos,
+            boletos, vistorias e extratos num lugar só, no celular ou no computador,
+            a qualquer hora.
+          </p>
+          <!-- Em qualquer largura: no desktop repete o painel escuro do lado, e
+               esse custo é pequeno perto de manter dois caminhos de texto. -->
+          <ul class="ds-recursos">
+            <li v-for="r in RECURSOS_DO_PORTAL" :key="r.t">
+              <b>{{ r.t }}</b>
+              <span>{{ r.d }}</span>
+            </li>
+          </ul>
+          <p class="pa-proximo">Em seguida você escolhe a sua senha.</p>
+
+          <PortalAuthBarra rotulo="Confirmar o convite">
+            <button class="pa-btn" type="button" :disabled="state === 'confirmando'" @click="continuar">
+              {{ state === 'confirmando' ? 'Conferindo o link…' : 'Continuar' }}
+            </button>
+          </PortalAuthBarra>
+        </template>
+      </div>
+
+      <form v-else-if="tela === 'pronto'" @submit.prevent="salvar">
+        <h1 ref="titulo" tabindex="-1">Crie sua senha da Área do Cliente</h1>
+        <p class="pa-sub">
+          Escolha uma senha para acessar seus contratos e documentos<template v-if="tenant?.name"> na {{ tenant.name }}</template>.
+        </p>
+
+        <p v-if="error" class="pa-erro" role="alert">{{ error }}</p>
+
+        <!-- Somente leitura e preenchido pela sessão: é o par que o gerenciador
+             de senhas procura ao lado de `new-password` para salvar a credencial
+             na conta certa. Sem e-mail, o campo não aparece. -->
+        <template v-if="emailDaConta">
+          <label class="pa-lbl" for="email-da-conta">E-mail da conta</label>
+          <div class="pa-campo">
+            <AppIcon name="mail" class="pa-campo-ic" />
+            <input
+              id="email-da-conta"
+              class="pa-inp"
+              type="email"
+              :value="emailDaConta"
+              readonly
+              autocomplete="username"
+            >
+          </div>
+        </template>
+
+        <label class="pa-lbl" for="senha">Nova senha</label>
+        <AuthPasswordField
+          id="senha"
+          v-model="password"
+          textual
+          autocomplete="new-password"
+          :aria-invalid="erroDeCampo?.campo === 'senha' ? 'true' : undefined"
+          :aria-describedby="erroDeCampo?.campo === 'senha' ? 'regra-senha erro-senha' : 'regra-senha'"
+        />
+        <p id="regra-senha" class="pa-regra" :class="{ 'pa-regra-ok': senhaTemOTamanho(password) }">
+          <span v-if="senhaTemOTamanho(password)" aria-hidden="true">✓ </span>Pelo menos {{ MINIMO_DA_SENHA }} caracteres
+        </p>
+        <p v-if="erroDeCampo?.campo === 'senha'" id="erro-senha" class="pa-erro pa-erro-campo">
+          <span class="pa-simbolo" aria-hidden="true">!</span>
+          <span>{{ erroDeCampo.texto }}</span>
+        </p>
+
+        <label class="pa-lbl" for="confirma">Repita a senha</label>
+        <AuthPasswordField
+          id="confirma"
+          v-model="confirmPassword"
+          textual
+          autocomplete="new-password"
+          :aria-invalid="erroDeCampo?.campo === 'confirma' ? 'true' : undefined"
+          :aria-describedby="erroDeCampo?.campo === 'confirma' ? 'erro-confirma' : undefined"
+        />
+        <p v-if="erroDeCampo?.campo === 'confirma'" id="erro-confirma" class="pa-erro pa-erro-campo">
+          <span class="pa-simbolo" aria-hidden="true">!</span>
+          <span>{{ erroDeCampo.texto }}</span>
+        </p>
+
+        <!-- O rótulo diz para onde leva: é a última chance de perceber que se
+             está na tela errada antes de entregar a senha. Último filho do
+             form, para o `AuthPasswordField` esconder a senha no envio. -->
+        <PortalAuthBarra rotulo="Criar senha">
+          <button class="pa-btn" type="submit" :disabled="state === 'salvando'">
+            {{ state === 'salvando' ? 'Salvando…' : 'Criar senha e entrar na Área do Cliente' }}
+          </button>
+        </PortalAuthBarra>
+      </form>
 
       <!-- MELHORIA 04: o porquê e o próximo passo, em vez de só "não é válido".
            O Supabase não distingue "já usado" de "vencido"; a frase cobre os
-           dois sem chutar. -->
-      <div v-else-if="state === 'invalido'">
+           dois sem chutar. Sem `<form>`: a barra funciona do mesmo jeito fora dele. -->
+      <div v-else>
+        <svg
+          class="pa-quebrado"
+          viewBox="0 0 24 24"
+          width="40"
+          height="40"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M9 15l3 -3m2 -2l1 -1" />
+          <path d="M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464" />
+          <path d="M3 3l18 18" />
+          <path d="M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463" />
+        </svg>
+        <h1 ref="titulo" tabindex="-1">Este link não vale mais</h1>
         <p class="pa-sub">
           Este link já foi usado ou passou do prazo. Por segurança, cada link
           vale uma vez só e por pouco tempo.
         </p>
         <p class="pa-sub">
-          Se você já definiu sua senha, é só entrar. Se não lembra, peça um link
-          novo — ele chega no seu e-mail em instantes.
+          Se você já criou sua senha, é só entrar. Se não lembra ou ainda não criou, peça um link novo: ele chega no seu e-mail em instantes.
         </p>
-        <NuxtLink to="/area-cliente/login" class="pa-link">Ir para o login</NuxtLink>
-        <NuxtLink to="/area-cliente/recuperar-senha" class="pa-link">Pedir um link novo</NuxtLink>
+
+        <PortalAuthBarra rotulo="Link usado ou vencido">
+          <NuxtLink to="/area-cliente/recuperar-senha" class="pa-btn">Pedir um link novo</NuxtLink>
+          <NuxtLink to="/area-cliente/login" class="pa-btn-contorno">Entrar</NuxtLink>
+        </PortalAuthBarra>
       </div>
-
-      <div v-else-if="state === 'confirmar' || state === 'confirmando'">
-        <p class="pa-sub">
-          Continue para escolher a senha do seu acesso
-          <template v-if="tenant?.name">à {{ tenant.name }}</template>.
-        </p>
-        <button class="pa-btn" type="button" :disabled="state === 'confirmando'" @click="continuar">
-          {{ state === 'confirmando' ? 'Conferindo o link…' : 'Continuar' }}
-        </button>
-      </div>
-
-      <template v-else>
-        <p class="pa-sub">
-          Escolha uma senha para acessar seus contratos e documentos
-          <template v-if="tenant?.name">na {{ tenant.name }}</template>.
-        </p>
-
-        <form @submit.prevent="salvar">
-          <label class="pa-lbl" for="senha">Nova senha</label>
-          <AuthPasswordField id="senha" v-model="password" autocomplete="new-password" />
-
-          <label class="pa-lbl" for="confirma">Repita a senha</label>
-          <AuthPasswordField id="confirma" v-model="confirmPassword" autocomplete="new-password" />
-
-          <p v-if="error" class="pa-erro" role="alert">{{ error }}</p>
-
-          <!-- O rótulo diz para onde leva: é a última chance de perceber que se
-               está na tela errada antes de entregar a senha. -->
-          <button class="pa-btn" type="submit" :disabled="state === 'salvando'">
-            {{ state === 'salvando' ? 'Salvando…' : 'Definir senha e entrar na Área do Cliente' }}
-          </button>
-        </form>
-      </template>
     </div>
   </PortalAuthShell>
 </template>
@@ -200,11 +335,56 @@ useHead({
 .pa-sub {
   margin: 8px 0 16px;
 }
-.pa-link {
-  display: inline-block;
-  margin-top: 4px;
+.ds-recursos {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.4;
 }
-.pa-link + .pa-link {
-  margin-left: 16px;
+.ds-recursos b,
+.ds-recursos span {
+  display: block;
+}
+.ds-recursos span {
+  color: var(--muted);
+}
+.pa-proximo {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.pa-quebrado {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.pa-regra {
+  margin: -8px 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pa-regra-ok {
+  color: var(--ink);
+}
+.pa-erro-campo {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: -8px 0 16px;
+}
+.pa-erro-campo .pa-simbolo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
 }
 </style>

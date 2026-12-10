@@ -1,4 +1,5 @@
 import type { Tenant } from '~~/shared/models/tenant'
+import type { PapelPortal } from '~~/shared/models/portal-gestao'
 import { getPrimaryDomain } from '~~/server/repositories/tenant.repository'
 import { ADMIN_HOST_PREFIX } from '~~/shared/utils/admin-host'
 
@@ -43,6 +44,14 @@ export async function portalOrigin(client: ReturnType<typeof serviceSupabase>, t
 /** Destino do link de definir senha. */
 export function urlDefinirSenha(origem: string): string {
   return `${origem}/area-cliente/definir-senha`
+}
+
+/**
+ * Link do contrato no e-mail de acesso liberado: a Início já no contrato e no papel certos. Quem tem vários
+ * contratos não precisa adivinhar qual a imobiliária liberou; sem sessão, o login devolve a este endereço.
+ */
+export function urlContratoPortal(origem: string, locacaoId: string, papel: PapelPortal): string {
+  return `${origem}/area-cliente?l=${encodeURIComponent(locacaoId)}&p=${papel}`
 }
 
 /** Endereço do login do portal, para o aviso sem token. */

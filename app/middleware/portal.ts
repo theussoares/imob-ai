@@ -18,9 +18,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
 
   const { user, init, signOut } = usePortalAuth()
   if (user.value === null) await init()
-  // Leva o caminho pedido, para o link do e-mail (a vistoria a responder) sobreviver ao login. O login só aceita
-  // caminho da Área do Cliente (`destinoDepoisDoLogin`), então o parâmetro não vira redirecionamento aberto.
-  if (!user.value) return navigateTo({ path: '/area-cliente/login', query: to.path === '/area-cliente' ? {} : { volta: to.fullPath } })
+  // Leva o caminho pedido, para o link do e-mail (a vistoria a responder, o contrato liberado) sobreviver ao
+  // login. Só a Início pura fica sem `volta` (é o padrão); com `?l=&p=` ela leva, senão o contrato do e-mail se
+  // perdia. O login só aceita caminho da Área do Cliente (`destinoDepoisDoLogin`), então não vira redirecionamento aberto.
+  if (!user.value) return navigateTo({ path: '/area-cliente/login', query: to.fullPath === '/area-cliente' ? {} : { volta: to.fullPath } })
 
   const tenant = useTenant()
   if (!tenant.value) return

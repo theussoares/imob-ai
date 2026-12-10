@@ -68,6 +68,15 @@ describe('destinoDepoisDoLogin', () => {
     expect(destinoDepoisDoLogin('/area-cliente/vistorias/abc?l=L-2026-0001&p=inquilino')).toBe('/area-cliente/vistorias/abc?l=L-2026-0001&p=inquilino')
   })
 
+  // O e-mail de «acesso liberado» (D12) aponta para a Início com `?l=&p=`; sem aceitá-la, o login a descartava.
+  test('a Início com query volta; prefixo parecido e query com destino externo, não', () => {
+    expect(destinoDepoisDoLogin('/area-cliente?l=L1&p=inquilino')).toBe('/area-cliente?l=L1&p=inquilino')
+    expect(destinoDepoisDoLogin('/area-cliente-falso')).toBe('/area-cliente')
+    expect(destinoDepoisDoLogin('/area-cliente?x=//outro.site')).toBe('/area-cliente')
+    expect(destinoDepoisDoLogin('/area-cliente?x=\\outro')).toBe('/area-cliente')
+    expect(destinoDepoisDoLogin('/area-cliente/login?erro=sessao')).toBe('/area-cliente')
+  })
+
   test.each([
     ['site externo', 'https://exemplo.test/area-cliente/'],
     ['protocolo relativo', '//exemplo.test/area-cliente/x'],
