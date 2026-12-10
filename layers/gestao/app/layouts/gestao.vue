@@ -278,7 +278,10 @@ const btn =
 
       <div v-if="drawer" class="fixed inset-0 z-40 bg-black/40 md:hidden" aria-hidden="true" @click="drawer = false" />
 
-      <main id="gestao-conteudo" class="min-w-0 flex-1 p-3 outline-none md:overflow-y-auto md:p-5" tabindex="-1">
+      <!-- `relative`: o `sr-only` (absolute) sem ancestral posicionado ia parar no documento, na altura em que
+           nasceu dentro deste rolador, e esticava a página por baixo do `h-dvh`. Na tela de permissões o
+           `<caption class="sr-only">` da matriz fazia o fim da rolagem mostrar uma faixa branca. -->
+      <main id="gestao-conteudo" class="relative min-w-0 flex-1 p-3 outline-none md:overflow-y-auto md:p-5" tabindex="-1">
         <!-- Avisa, não troca: no campo a troca no meio de um laudo recarregaria a tela que está sendo preenchida. -->
         <div
           v-if="atualizacao.temAtualizacao.value"
