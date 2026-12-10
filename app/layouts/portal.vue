@@ -29,7 +29,8 @@ import type { ItemMenuPortal } from '~/components/portal/PortalMenu.vue'
 // `viewport-fit=cover` só aqui: sem ele o iOS resolve `env(safe-area-inset-*)` como 0 e o `.dock` ficaria
 // sob a barra do indicador inicial. Alternativa descartada: pôr no `nuxt.config.ts`, que vale para o site
 // todo; o site público não trata os recuos e passaria a desenhar sob o notch. O Nuxt deduplica `meta` por
-// `name`, então este sobrepõe o global só nas páginas do portal.
+// `name`, então este sobrepõe o global só nas páginas do portal. Com ele em paisagem a página também
+// desenha sob as laterais: os quatro recuos (topo, pé, esquerda, direita) são tratados abaixo.
 useHead({
   meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }],
   script: [{ innerHTML: SCRIPT_TEMA_GESTAO, tagPosition: 'head' }],
@@ -283,6 +284,8 @@ watch(
   padding: 10px 16px;
   /* Com `viewport-fit=cover` a barra pode ir para baixo do notch em paisagem ou app instalado. */
   padding-top: max(10px, env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
@@ -433,6 +436,8 @@ watch(
   align-items: center;
   gap: 10px;
   padding: 10px 16px;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
   background: var(--brand-ghost);
   border-bottom: 1px solid var(--line-2);
   font-size: var(--fs-label);
@@ -454,10 +459,14 @@ watch(
   max-width: 1100px;
   margin: 0 auto;
   padding: 24px 28px 48px;
+  padding-left: max(28px, env(safe-area-inset-left));
+  padding-right: max(28px, env(safe-area-inset-right));
   outline: none;
 }
 .portal-foot {
   padding: 18px 16px 26px;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
   text-align: center;
   font-size: var(--fs-caption);
   color: var(--ink-soft);
@@ -494,6 +503,8 @@ watch(
   }
   .portal-main {
     padding: 20px 16px calc(40px + var(--portal-dock-h, 0px));
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
   }
   /* Regra para os botões que as páginas põem na barra de ação: é aqui, e só aqui, que o amarelo da marca
      aparece no celular. O CSS não impede nada; quem põe o botão é que cumpre. */
@@ -502,7 +513,9 @@ watch(
     position: fixed;
     inset: auto 0 0;
     z-index: 30;
-    padding-bottom: env(safe-area-inset-bottom);
+    /* Os recuos ficam no próprio dock, que corre de borda a borda; a barra e as abas dentro dele têm o
+       padding delas e já começam depois do recuo. */
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--paper);
   }
 }
