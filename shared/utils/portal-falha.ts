@@ -27,7 +27,7 @@ export interface FalhaAcao {
 
 type ErroHttp = { statusCode?: unknown; status?: unknown; statusMessage?: unknown; response?: { status?: unknown }; data?: { statusMessage?: unknown; message?: unknown } }
 
-function statusDe(e: unknown): number {
+export function statusDe(e: unknown): number {
   if (!e || typeof e !== 'object') return 0
   const x = e as ErroHttp
   return Number(x.statusCode ?? x.status ?? x.response?.status ?? 0) || 0
@@ -37,7 +37,7 @@ function statusDe(e: unknown): number {
  * O texto do `createError` vem no corpo (`data.statusMessage`). O `statusMessage` do topo é a linha de status
  * HTTP, que o h3 limpa de caractere fora do ASCII: «Esta cobrança já está paga.» chegaria sem os acentos.
  */
-function textoDoServidor(e: unknown): string {
+export function textoDoServidor(e: unknown): string {
   const x = (e ?? {}) as ErroHttp
   const t = x.data?.statusMessage ?? x.data?.message ?? x.statusMessage
   return typeof t === 'string' ? t.trim() : ''

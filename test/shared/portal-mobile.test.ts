@@ -250,4 +250,28 @@ describe('layout do portal em 360px', () => {
     expect(css.replace(/outline[^;]*;/g, '')).not.toMatch(/--brand/)
     expect(css).not.toMatch(/background(-color)?:[^;]*--brand/)
   })
+  test('a textarea das telas de vistoria tem 16px', () => {
+    // Abaixo de 16 px o iOS dá zoom na página ao focar o campo, e a pessoa escreve a contestação com o texto
+    // fora da tela. O teste lê o literal `16px` porque não resolve `var(--fs-ui)`. A lista cresce com cada
+    // tela que ganha textarea (a de problemas é `PortalOcorrencias.vue`).
+    const arquivos = ['app/pages/area-cliente/vistorias/[vistoriaId]/index.vue', 'app/components/portal/PortalOcorrencias.vue']
+    for (const caminho of arquivos) {
+      const css = semComentarios(estilos(readFileSync(caminho, 'utf8')))
+      const regras = [...css.matchAll(/(?<=^|[{}])\s*([^{}]*\btextarea\b[^{}]*)\{([^}]*)\}/g)].filter((m) => !/:focus|::/.test(m[1]!))
+      expect(regras.length, caminho).toBeGreaterThan(0)
+      for (const m of regras) expect(m[2], `${caminho}: ${m[1]!.trim()}`).toMatch(/font-size:\s*16px/)
+    }
+  })
+  test('as telas de vistoria não usam confirm()', () => {
+    // O `confirm()` nativo some em webview e em iframe, e no iOS bloqueia a página sem dizer o quê: quem aceita
+    // um laudo precisa ler o texto jurídico, e ele mora na folha, não num diálogo do navegador.
+    const dir = join(PAGINAS_PORTAL, 'vistorias')
+    const arquivos = arquivosVue(dir)
+    expect(arquivos.length).toBeGreaterThan(0)
+    for (const caminho of arquivos) {
+      const fonte = semComentarios(readFileSync(caminho, 'utf8'))
+      expect(fonte, caminho).not.toMatch(/\bconfirm\(/)
+      expect(fonte, caminho).not.toMatch(/window\.confirm/)
+    }
+  })
 })
