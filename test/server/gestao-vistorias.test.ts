@@ -262,6 +262,18 @@ describe('o que o vistoriador vê', () => {
     expect(lista.map((v) => v.vistoriadorNome).sort()).toEqual(['Vistoriador Dois', 'Vistoriador Um'])
   })
 
+  // O link «Abrir no campo» da lista sai daqui. A tela decidia pelo perfil: quem gere e atribuía a vistoria a si
+  // mesmo («ou a si mesmo», spec) ficava com ela e sem caminho para preenchê-la.
+  test('a lista diz a cada um se pode preencher no campo: só o atribuído, só antes da revisão', async () => {
+    const doGestor = vistoria({ vistoriadorId: GESTOR })
+    const doV1 = vistoria({ vistoriadorId: V1, locacaoId: SEM_CONTRATO })
+    const emRevisao = vistoria({ vistoriadorId: GESTOR, tipo: 'saida', estado: 'em_revisao' })
+    semear({ gestao_vistorias: [linhaVistoria(doGestor), linhaVistoria(doV1), linhaVistoria(emRevisao)] })
+    const doGestorNaLista = Object.fromEntries((await listarParaSessao(gestor(), {})).map((v) => [v.id, v.podeEditar]))
+    expect(doGestorNaLista).toEqual({ [doGestor.id]: true, [doV1.id]: false, [emRevisao.id]: false })
+    expect((await listarParaSessao(vist(), {})).map((v) => [v.id, v.podeEditar])).toEqual([[doV1.id, true]])
+  })
+
   test('vistoriadores para atribuir: só perfil vistoriador e gestores do tenant, sem e-mail', async () => {
     const r = await listarVistoriadores(gestor())
     expect(r.map((x) => x.id).sort()).toEqual([GESTOR, V1, V2].sort())

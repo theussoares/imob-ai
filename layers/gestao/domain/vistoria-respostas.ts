@@ -84,6 +84,12 @@ export interface ResumoVistoria {
   locacaoId: string
   imovel: { endereco: string }
   versao: number
+  /**
+   * Quem pediu a lista pode preencher esta vistoria no campo agora: a mesma regra do detalhe (`podeGravarLaudo`,
+   * locação aberta). Vem do servidor, e não do perfil na tela: a tela mostrava o campo só ao perfil vistoriador, e
+   * quem gere e atribuía a vistoria a si mesmo ficava com ela e sem caminho para preenchê-la.
+   */
+  podeEditar: boolean
   /** Só para a gestão. */
   vistoriadorId?: string | null
   vistoriadorNome?: string | null
