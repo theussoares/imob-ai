@@ -30,6 +30,10 @@ const folha = ref(false)
 // Navegar (item da folha, aba, voltar do navegador) fecha a folha: ela é modal e não pode ficar por cima da
 // página nova.
 watch(() => route.fullPath, () => { folha.value = false })
+// Alargar a janela com a folha aberta (girar o aparelho) escondia as abas e deixava a folha como diálogo
+// centrado, sem o botão que a abriu.
+const celular = usePortalCelular()
+watch(celular, (e) => { if (!e) folha.value = false })
 </script>
 
 <template>

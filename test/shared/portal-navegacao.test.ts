@@ -5,7 +5,15 @@ describe('abasDoPortal', () => {
   test('inquilino e proprietário: Início, Financeiro, Documentos, Mais', () => {
     expect(abasDoPortal('inquilino').map((a) => a.chave)).toEqual(['inicio', 'financeiro', 'documentos', 'mais'])
     expect(abasDoPortal('proprietario').map((a) => a.chave)).toEqual(['inicio', 'financeiro', 'documentos', 'mais'])
-    expect(abasDoPortal('inquilino')[1].rotulo.replace(/­/g, '')).toBe('Financeiro')
+    expect(abasDoPortal('inquilino')[1].rotulo.replace(/\u00ad/g, '')).toBe('Financeiro')
+  })
+  test('Financeiro e Documentos têm hífen suave em toda sílaba (3 linhas a 200% sem ele)', () => {
+    const abas = abasDoPortal('inquilino')
+    expect(abas[1].rotulo).toContain('\u00ad')
+    expect(abas[2].rotulo).toContain('\u00ad')
+    expect(abas[1].rotulo.split('\u00ad')).toHaveLength(4)
+    expect(abas[2].rotulo.split('\u00ad')).toHaveLength(4)
+    expect(abas[2].rotulo.replace(/\u00ad/g, '')).toBe('Documentos')
   })
   test('fiador: a segunda aba é Situação, na mesma rota', () => {
     const fin = abasDoPortal('fiador')[1]

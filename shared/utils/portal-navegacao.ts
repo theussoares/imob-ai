@@ -29,12 +29,14 @@ export interface AbaPortal {
 }
 
 /**
- * Os rótulos «Financeiro» e «Documentos» levam hífen suave (U+00AD): numa aba de ~90px o iOS quebraria a
- * palavra no meio sem hífen, ou estouraria a largura. Quebrar por CSS (`hyphens`) foi descartado porque
- * depende do `lang` e do navegador; o hífen suave só aparece se a quebra for mesmo necessária.
+ * Os rótulos «Financeiro» e «Documentos» levam hífen suave (U+00AD) em CADA sílaba: numa aba de ~90px o iOS
+ * quebraria a palavra no meio sem hífen, ou estouraria a largura. Com fonte a 200% (94px por aba) um só ponto
+ * de quebra ainda deixava «nanceiro» e «mentos» sem caber e o rótulo ia a 3 linhas. Quebrar por CSS (`hyphens`)
+ * foi descartado porque depende do `lang` e do navegador; o hífen suave só aparece se a quebra for necessária.
+ * Escrito como escape `\u00ad`, não como o caractere invisível: um editor pode removê-lo sem ninguém notar.
  */
-const ROTULO_FINANCEIRO = 'Fi­nanceiro'
-const ROTULO_DOCUMENTOS = 'Docu­mentos'
+const ROTULO_FINANCEIRO = 'Fi\u00adnan\u00adcei\u00adro'
+const ROTULO_DOCUMENTOS = 'Do\u00adcu\u00admen\u00adtos'
 
 /**
  * Para o fiador a aba financeira vira «Situação», na mesma rota: ele não paga nem recebe, só acompanha a
