@@ -7,6 +7,7 @@ const tenant = useTenant()
 const { sessao, sair } = useGestaoSessao()
 const store = useGestaoStore()
 const toast = useToast()
+const versaoApp = useRuntimeConfig().public.versaoApp
 
 await store.carregar(false, ['base'])
 
@@ -46,12 +47,16 @@ const GRUPOS: { nome: string; chaves: string[] }[] = [
   { nome: 'Operação', chaves: ['dashboard', 'imoveis', 'vendas', 'locacao', 'vistorias'] },
   { nome: 'Financeiro', chaves: ['financeiro', 'consulta'] },
 ]
+// Fixos no rodapé, junto da conta: Configurações é o que se abre de vez em quando, não no dia a dia, e
+// no rodapé não empurra as telas de trabalho para baixo. Continua sujeito à mesma permissão de antes.
+const RODAPE = ['config']
 const grupos = computed(() => {
-  const usados = new Set(GRUPOS.flatMap((g) => g.chaves))
+  const usados = new Set([...GRUPOS.flatMap((g) => g.chaves), ...RODAPE])
   const lista = GRUPOS.map((g) => ({ nome: g.nome, itens: itens.value.filter((m) => g.chaves.includes(m.chave)) }))
   lista.push({ nome: 'Administração', itens: itens.value.filter((m) => !usados.has(m.chave)) })
   return lista.filter((g) => g.itens.length)
 })
+const fixos = computed(() => itens.value.filter((m) => RODAPE.includes(m.chave)))
 
 // Ícones de linha (24x24, traço); um caminho por item.
 const ICONES: Record<string, string> = {
@@ -68,16 +73,34 @@ const ICONES: Record<string, string> = {
   config: 'M4 7h10m4 0h2M4 17h2m4 0h10M16 4v6M8 14v6',
 }
 
-// Menu do avatar e paleta de navegação (Ctrl/Cmd+K). Fecham com Esc ou clique fora.
-const menuAberto = ref(false)
+// Menu da conta e paleta de navegação (Ctrl/Cmd+K). Fecham com Esc ou clique fora. O menu da conta
+// abre do cabeçalho no celular e do rodapé do menu lateral no desktop; guardar DE ONDE abriu é o que
+// impede os dois de abrirem juntos quando a tela muda de largura com ele aberto.
+const menuAberto = ref<'' | 'topo' | 'rodape'>('')
 const drawer = ref(false)
-const tema = useGestaoTema()
-const TEMAS = [
-  { v: 'sistema', r: 'Sistema' },
-  { v: 'claro', r: 'Claro' },
-  { v: 'escuro', r: 'Escuro' },
-] as const
-watch(() => route.path, () => { drawer.value = false })
+
+// Menu recolhido (só ícones), no desktop. No celular o menu é a gaveta de sempre: as classes que
+// recolhem levam `md:`, então a gaveta ignora a escolha mesmo com ela gravada.
+const { recolhido, alternar: alternarMenu } = useGestaoMenuRecolhido()
+// Dica com o nome do item no menu recolhido. Fica FORA do <nav>, em `fixed`: a lista rola
+// (overflow), e uma dica absoluta dentro dela seria cortada na borda do menu, que é justamente onde
+// ela aparece. Alternativa descartada: `title` — só surge com o mouse parado, nunca no foco do teclado.
+const dica = ref<{ texto: string; top: number; left: number } | null>(null)
+function mostrarDica(e: Event, texto: string) {
+  if (!recolhido.value || !window.matchMedia('(min-width: 768px)').matches) return
+  const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  dica.value = { texto, top: r.top + r.height / 2, left: r.right + 8 }
+}
+function recolherOuExpandir() {
+  dica.value = null
+  menuAberto.value = ''
+  alternarMenu()
+}
+
+watch(() => route.path, () => {
+  drawer.value = false
+  dica.value = null
+})
 const buscaAberta = ref(false)
 const termo = ref('')
 const campoBusca = ref<HTMLInputElement | null>(null)
@@ -105,7 +128,7 @@ const resultados = computed(() => {
   return [...telas, ...vendas, ...locs, ...imoveis]
 })
 async function abrirBusca() {
-  menuAberto.value = false
+  menuAberto.value = ''
   drawer.value = false
   buscaAberta.value = true
   termo.value = ''
@@ -122,16 +145,14 @@ function teclas(e: KeyboardEvent) {
     e.preventDefault()
     void abrirBusca()
   } else if (e.key === 'Escape') {
-    menuAberto.value = false
+    menuAberto.value = ''
     buscaAberta.value = false
     drawer.value = false
+    dica.value = null
   }
 }
 onMounted(() => document.addEventListener('keydown', teclas))
 onBeforeUnmount(() => document.removeEventListener('keydown', teclas))
-
-const btn =
-  'min-h-11 cursor-pointer rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3.5 font-bold hover:bg-[var(--brand-ghost)]'
 </script>
 
 <template>
@@ -185,14 +206,15 @@ const btn =
           <span class="hidden sm:inline">Ir para…</span>
           <kbd class="hidden rounded border border-[var(--line-2)] px-1.5 text-[length:var(--fs-caption)] sm:inline">Ctrl K</kbd>
         </button>
-        <div class="relative">
+        <!-- No desktop a conta mora no rodapé do menu lateral; aqui fica só para o celular, onde o menu é gaveta. -->
+        <div class="relative md:hidden">
           <button
             type="button"
             class="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-full border border-[var(--line)] bg-[var(--paper)] py-1 pr-3 pl-1 outline-none hover:bg-[var(--brand-ghost)] focus-visible:ring-2 focus-visible:ring-[var(--line-2)]"
             aria-haspopup="menu"
-            :aria-expanded="menuAberto"
+            :aria-expanded="menuAberto === 'topo'"
             data-testid="menu-avatar"
-            @click="menuAberto = !menuAberto"
+            @click="menuAberto = menuAberto === 'topo' ? '' : 'topo'"
           >
             <span class="[display:grid] size-9 place-items-center rounded-full bg-[var(--brand)] font-bold text-[var(--on-brand)]" aria-hidden="true">
               {{ sessao.nome.slice(0, 1) }}
@@ -202,34 +224,7 @@ const btn =
               <small class="text-[var(--ink-soft)]">{{ PERFIS[sessao.perfil].nome }}</small>
             </span>
           </button>
-          <div
-            v-if="menuAberto"
-            role="menu"
-            class="absolute right-0 z-40 mt-2 flex w-56 flex-col gap-1 rounded-xl border border-[var(--line)] bg-[var(--paper)] p-2 shadow-[0_8px_24px_rgba(20,22,26,0.12)]"
-          >
-            <p class="m-0 px-3 py-1 text-[var(--ink-soft)]">{{ PERFIS[sessao.perfil].nome }}</p>
-            <div role="group" aria-label="Tema" class="flex gap-1 px-1 pb-1" data-testid="tema">
-              <button
-                v-for="t in TEMAS"
-                :key="t.v"
-                type="button"
-                class="min-h-9 flex-1 cursor-pointer rounded-lg border px-2 text-[length:var(--fs-caption)] font-semibold"
-                :class="tema.preferencia.value === t.v ? 'border-[var(--brand)] bg-[var(--brand)] text-[var(--on-brand)]' : 'border-[var(--line-2)] text-[var(--ink-soft)]'"
-                :aria-pressed="tema.preferencia.value === t.v"
-                :data-testid="`tema-${t.v}`"
-                @click="tema.definir(t.v)"
-              >
-                {{ t.r }}
-              </button>
-            </div>
-            <button v-if="!store.http" type="button" role="menuitem" class="min-h-11 cursor-pointer rounded-lg border-0 bg-transparent px-3 text-left font-semibold hover:bg-[var(--surface)]" @click="menuAberto = false; restaurarDados()">
-              Restaurar dados
-            </button>
-            <button type="button" role="menuitem" class="min-h-11 cursor-pointer rounded-lg border-0 bg-transparent px-3 text-left font-semibold hover:bg-[var(--surface)]" data-testid="sair" @click="menuAberto = false; trocarPerfil()">
-              {{ store.http ? 'Sair' : 'Trocar perfil' }}
-            </button>
-          </div>
-          <div v-if="menuAberto" class="fixed inset-0 z-30" aria-hidden="true" @click="menuAberto = false" />
+          <GestaoMenuConta v-if="menuAberto === 'topo'" class="right-0 mt-2" @fechar="menuAberto = ''" @restaurar="restaurarDados" @sair="trocarPerfil" />
         </div>
       </div>
     </header>
@@ -238,43 +233,157 @@ const btn =
       <nav
         v-if="sessao"
         id="gestao-menu"
-        class="flex-none flex-col gap-1 border-[var(--line)] bg-[var(--paper)] p-3 md:static md:z-auto md:flex md:w-58 md:overflow-y-auto md:border-r md:shadow-none"
-        :class="drawer ? 'fixed inset-y-0 left-0 z-50 flex w-72 overflow-y-auto shadow-[0_0_40px_rgba(20,22,26,0.3)]' : 'hidden'"
+        class="flex-none flex-col gap-1 border-[var(--line)] bg-[var(--paper)] p-3 md:static md:z-auto md:flex md:border-r md:shadow-none md:transition-[width] md:duration-150 motion-reduce:transition-none"
+        :class="[
+          drawer ? 'fixed inset-y-0 left-0 z-50 flex w-72 shadow-[0_0_40px_rgba(20,22,26,0.3)]' : 'hidden',
+          recolhido ? 'md:w-[4.5rem] md:px-2' : 'md:w-58',
+        ]"
         aria-label="Seções do painel"
       >
-        <button type="button" class="mb-1 ml-auto min-h-11 cursor-pointer rounded-[10px] border-0 bg-transparent px-3 font-bold text-[var(--ink-soft)] md:hidden" @click="drawer = false">Fechar</button>
-        <div v-for="g in grupos" :key="g.nome" class="flex flex-none flex-col gap-1">
-          <p class="m-0 px-3 pb-1 pt-3 text-[length:var(--fs-caption)] font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
-            {{ g.nome }}
-          </p>
+        <div class="flex flex-none items-center" :class="recolhido ? 'md:justify-center' : 'md:justify-end'">
+          <button type="button" class="mb-1 ml-auto min-h-11 cursor-pointer rounded-[10px] border-0 bg-transparent px-3 font-bold text-[var(--ink-soft)] md:hidden" @click="drawer = false">Fechar</button>
+          <button
+            type="button"
+            class="hidden size-10 cursor-pointer place-items-center rounded-[10px] border-0 bg-transparent text-[var(--ink-soft)] hover:bg-[var(--surface)] hover:text-[var(--ink)] md:[display:grid]"
+            :aria-label="recolhido ? 'Expandir menu' : 'Recolher menu'"
+            :aria-expanded="!recolhido"
+            data-testid="menu-recolher"
+            @click="recolherOuExpandir"
+            @mouseenter="mostrarDica($event, 'Expandir menu')"
+            @mouseleave="dica = null"
+            @focus="mostrarDica($event, 'Expandir menu')"
+            @blur="dica = null"
+          >
+            <svg class="size-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2.5" />
+              <path d="M9.5 4v16" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" @scroll="dica = null">
+          <div v-for="(g, i) in grupos" :key="g.nome" class="flex flex-none flex-col gap-1">
+            <p
+              class="m-0 px-3 pb-1 pt-3 text-[length:var(--fs-caption)] font-semibold uppercase tracking-wide text-[var(--ink-soft)]"
+              :class="recolhido && 'md:hidden'"
+            >
+              {{ g.nome }}
+            </p>
+            <hr v-if="recolhido && i > 0" class="mx-2 my-2 hidden border-0 border-t border-[var(--line)] md:block" />
+            <NuxtLink
+              v-for="m in g.itens"
+              :key="m.chave"
+              :to="m.rota"
+              class="flex min-h-11 items-center gap-2.5 whitespace-nowrap rounded-[10px] px-3 font-semibold no-underline hover:bg-[var(--surface)]"
+              :class="[
+                ativo(m.rota)
+                  ? 'bg-[var(--surface)] font-bold text-[var(--brand)] shadow-[inset_3px_0_0_var(--brand)]'
+                  : 'text-[var(--ink-soft)]',
+                recolhido && 'md:justify-center md:px-0',
+              ]"
+              :aria-current="ativo(m.rota) ? 'page' : undefined"
+              :aria-label="recolhido ? m.rotulo : undefined"
+              @mouseenter="mostrarDica($event, m.rotulo)"
+              @mouseleave="dica = null"
+              @focus="mostrarDica($event, m.rotulo)"
+              @blur="dica = null"
+            >
+              <svg
+                class="size-[18px] flex-none"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path :d="ICONES[m.chave]" />
+              </svg>
+              <span :class="recolhido && 'md:sr-only'">{{ m.rotulo }}</span>
+            </NuxtLink>
+          </div>
+        </div>
+
+        <!-- Rodapé: itens fixos e, por último, a conta com a versão do build (ver shared/versao-build.ts). -->
+        <div class="relative flex flex-none flex-col gap-1 border-t border-[var(--line)] pt-2" data-testid="menu-rodape">
           <NuxtLink
-            v-for="m in g.itens"
+            v-for="m in fixos"
             :key="m.chave"
             :to="m.rota"
             class="flex min-h-11 items-center gap-2.5 whitespace-nowrap rounded-[10px] px-3 font-semibold no-underline hover:bg-[var(--surface)]"
-            :class="
+            :class="[
               ativo(m.rota)
                 ? 'bg-[var(--surface)] font-bold text-[var(--brand)] shadow-[inset_3px_0_0_var(--brand)]'
-                : 'text-[var(--ink-soft)]'
-            "
+                : 'text-[var(--ink-soft)]',
+              recolhido && 'md:justify-center md:px-0',
+            ]"
             :aria-current="ativo(m.rota) ? 'page' : undefined"
+            :aria-label="recolhido ? m.rotulo : undefined"
+            @mouseenter="mostrarDica($event, m.rotulo)"
+            @mouseleave="dica = null"
+            @focus="mostrarDica($event, m.rotulo)"
+            @blur="dica = null"
           >
-            <svg
-              class="size-[18px] flex-none"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.8"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            >
+            <svg class="size-[18px] flex-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path :d="ICONES[m.chave]" />
             </svg>
-            {{ m.rotulo }}
+            <span :class="recolhido && 'md:sr-only'">{{ m.rotulo }}</span>
           </NuxtLink>
+
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-[10px] border-0 bg-transparent px-1.5 text-left hover:bg-[var(--surface)]"
+              :class="recolhido && 'md:justify-center md:px-0'"
+              aria-haspopup="menu"
+              :aria-expanded="menuAberto === 'rodape'"
+              :aria-label="recolhido ? `Conta de ${sessao.nome}` : undefined"
+              data-testid="menu-conta"
+              @click="menuAberto = menuAberto === 'rodape' ? '' : 'rodape'; dica = null"
+              @mouseenter="mostrarDica($event, sessao.nome)"
+              @mouseleave="dica = null"
+              @focus="mostrarDica($event, sessao.nome)"
+              @blur="dica = null"
+            >
+              <span class="[display:grid] size-8 flex-none place-items-center rounded-full bg-[var(--brand)] font-bold text-[var(--on-brand)]" aria-hidden="true">
+                {{ sessao.nome.slice(0, 1) }}
+              </span>
+              <span class="flex min-w-0 flex-col leading-tight" :class="recolhido && 'md:hidden'">
+                <strong class="truncate text-[var(--ink)]">{{ sessao.nome }}</strong>
+                <small class="truncate text-[length:var(--fs-caption)] tabular-nums text-[var(--ink-soft)]" data-testid="versao-app">{{ versaoApp }}</small>
+              </span>
+            </button>
+            <button
+              type="button"
+              class="[display:grid] size-10 flex-none cursor-pointer place-items-center rounded-[10px] border-0 bg-transparent text-[var(--ink-soft)] hover:bg-[var(--danger-ghost)] hover:text-[var(--danger)]"
+              :class="recolhido && 'md:hidden'"
+              :aria-label="store.http ? 'Sair' : 'Trocar perfil'"
+              :title="store.http ? 'Sair' : 'Trocar perfil'"
+              data-testid="sair-rodape"
+              @click="trocarPerfil"
+            >
+              <svg class="size-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M10 16l4-4-4-4M14 12H4" />
+              </svg>
+            </button>
+          </div>
+          <GestaoMenuConta v-if="menuAberto === 'rodape'" class="bottom-full left-0 mb-2" @fechar="menuAberto = ''" @restaurar="restaurarDados" @sair="trocarPerfil" />
         </div>
       </nav>
+      <!-- z-[35]: acima do aviso de versão nova (`sticky z-30` no <main>), que senão ficava clicável com o menu
+           aberto; abaixo do menu (z-40). Aberto do cabeçalho, some no desktop junto com o avatar, para não
+           sobrar uma camada invisível engolindo o próximo clique quando a tela alarga com ele aberto. -->
+      <div v-if="menuAberto" class="fixed inset-0 z-[35]" :class="menuAberto === 'topo' && 'md:hidden'" aria-hidden="true" @click="menuAberto = ''" />
+      <div
+        v-if="dica"
+        role="tooltip"
+        class="pointer-events-none fixed z-50 -translate-y-1/2 whitespace-nowrap rounded-lg bg-[var(--ink)] px-2.5 py-1.5 text-[length:var(--fs-caption)] font-semibold text-[var(--paper)] shadow-[0_4px_12px_rgba(20,22,26,0.2)]"
+        :style="{ top: `${dica.top}px`, left: `${dica.left}px` }"
+        data-testid="menu-dica"
+      >
+        {{ dica.texto }}
+      </div>
 
       <div v-if="drawer" class="fixed inset-0 z-40 bg-black/40 md:hidden" aria-hidden="true" @click="drawer = false" />
 

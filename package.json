@@ -1,6 +1,7 @@
 {
   "name": "imob-ai",
   "private": true,
+  "version": "1.0.0",
   "type": "module",
   "description": "Plataforma imobiliária multitenant (Nuxt fullstack + Supabase)",
   "scripts": {
