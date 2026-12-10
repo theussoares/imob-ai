@@ -51,6 +51,12 @@ administração entre a imobiliária e o proprietário.
 
 Nenhuma delas impede o uso. Cada uma enfraquece uma frase da cláusula, e a seção 5 diz qual.
 
+> **Atualização de 09/12:** as cinco foram corrigidas no PR 172 (theussoares/imob-ai#172), ainda não mesclado.
+> Elas só valem em produção **depois do merge e das migrations 0069 e 0070**. A L2 depende também do webhook
+> configurado no provedor de e-mail. Até lá, as ressalvas das cláusulas continuam valendo. O que o PR fez está
+> em cada lacuna da seção 5, na linha «Corrigida».
+
+
 ## 1. Como o sistema funciona hoje (premissas das cláusulas)
 
 Conferido no código em 09/12 (`main` em `fd2d8c5`):
@@ -116,7 +122,8 @@ qualquer deles valem para todos.
 pedir à ADMINISTRADORA cópia do laudo e entregar a contestação por escrito no endereço [da ADMINISTRADORA] ou
 pelo e-mail [da ADMINISTRADORA]. A ADMINISTRADORA registra a contestação na plataforma com a data do
 recebimento. *(Depende da lacuna L10: hoje não há como registrar essa contestação no sistema. Até lá, a
-ADMINISTRADORA precisa de procedimento manual, e o decurso não pode ser tratado como aceite nesse caso.)*
+ADMINISTRADORA precisa de procedimento manual, e o decurso não pode ser tratado como aceite nesse caso.
+Corrigida no PR 172: depois do deploy, a ressalva sai.)*
 
 **Cláusula [X+2]: Do prazo para aceitar ou contestar**
 
@@ -130,7 +137,10 @@ prorroga** por sábado, domingo ou feriado e **não exclui o dia do começo**.
 [X+2].3. Considera-se envio o registro da aceitação da mensagem pelo serviço de envio de e-mail da plataforma.
 Se a mensagem retornar como não entregue, o prazo não corre até novo envio com sucesso. *(Segunda frase
 condicionada à lacuna L2: hoje o sistema não sabe de devoluções. Sem L2 resolvida, retire a frase e mantenha a
-L4 como regra operacional.)*
+L4 como regra operacional. Corrigida no PR 172, com uma diferença de redação: o sistema suspende o prazo
+quando **nenhuma** das mensagens do envio é entregue (havendo dois locatários, basta um receber para o prazo
+correr), e só quando o provedor informa a devolução. Sugestão: «Se nenhuma das mensagens for entregue e o
+serviço de envio informar a devolução, o prazo não corre até novo envio».)*
 
 **Cláusula [X+3]: Da contestação e do efeito do silêncio**
 
@@ -180,7 +190,9 @@ detalhes estão na política de privacidade disponível na Área do Cliente.
 [X+6].2. Os registros são guardados por **5 (cinco) anos contados do encerramento da locação** e eliminados em
 seguida, salvo se houver processo ou procedimento em curso sobre a locação, caso em que são guardados até o fim
 dele. *(A ressalva final depende da lacuna L11: hoje não há suspensão do expurgo. Até ela existir, a
-ADMINISTRADORA precisa exportar e guardar fora da plataforma o que estiver em disputa.)*
+ADMINISTRADORA precisa exportar e guardar fora da plataforma o que estiver em disputa. Corrigida no PR 172. O
+PR também presume encerrada, no dia da última movimentação, a locação que parou antes do contrato e ficou 5
+anos parada. Sugestão de acréscimo: «ou, se a locação não chegar a ser contratada, da última movimentação».)*
 
 [X+6].3. O LOCATÁRIO evitará fotografar pessoas, documentos e objetos pessoais nas fotos de contestação e de
 relato de problema, limitando-se ao item do imóvel.
@@ -297,7 +309,7 @@ Mudar o prazo muda código (`PORTAL_RETENCAO_ANOS`, migration 0068), política e
 | R7 | **Prescrição decenal** cobrada depois do expurgo | Baixa × médio | Decisão D1. Exportar o PDF assinado e guardá-lo fora quando houver disputa à vista |
 | R8 | **Fiador** contesta laudo que não acompanhou | Média × médio | Cláusula 2.3. Opção de produto: mostrar o laudo publicado ao fiador, só leitura (decisão de produto, não jurídica) |
 | R9 | **Dado sensível** ou de criança em foto de contestação | Baixa × médio | Orientação na tela e na cláusula [X+6].3. A imobiliária pode recortar ou ocultar ao repassar ao proprietário |
-| R10 | **Expurgo durante processo** apaga a prova | Baixa × alto | L11 (suspensão do expurgo). Até lá, procedimento manual de exportação |
+| R10 | **Expurgo durante processo** apaga a prova | Baixa × alto | L11 (suspensão do expurgo, corrigida no PR 172). Até o deploy, procedimento manual de exportação |
 
 ## 5. Conferência com o código
 
@@ -342,6 +354,11 @@ depois; **C** = melhoria.
     - receber os webhooks de entrega e devolução;
     - na devolução, gravar evento e suspender o prazo.
   - Sem isso, retirar a segunda frase de [X+2].3.
+  - **Corrigida no PR 172:**
+    - `email_enviado` guarda, por destinatário, o `portalUserId` e o id da mensagem, o que resolve também a L3;
+    - o webhook assinado `/api/webhooks/email` grava `email_entregue` e `email_devolvido`;
+    - quando todas as mensagens do envio atual voltam, o evento `prazo_suspenso` zera o prazo, e a imobiliária
+      reenvia depois de corrigir o endereço.
 - **L3 (B): os destinatários do aviso não ficam registrados.**
   - O prazo abre se **ao menos um** inquilino recebeu (`algum = true`), e o evento não diz quais.
   - O aceite de qualquer inquilino encerra o ciclo para todos.
@@ -360,6 +377,11 @@ depois; **C** = melhoria.
     - trigger que recuse mudar `laudo` fora de rascunho e devolvida, e mudar `adendos` além de acrescentar;
     - SHA-256 do laudo canônico no evento `publicada` e de cada adendo no `adendo_publicado`;
     - o PDF mostrar esses hashes.
+  - **Corrigida no PR 172:**
+    - o trigger `gestao_vistorias_trava_laudo` (0069) impede três coisas: mudar o laudo fora de rascunho e
+      devolvida, mexer em `adendos` além de acrescentar, e trocar `publicada_em`;
+    - todo evento de transição leva o SHA-256 do laudo e dos adendos, calculado pelo banco;
+    - o laudo impresso mostra o selo.
 - **L6 (C): hash e datas das fotos.**
   - O hash prova a integridade do recebimento em diante, não do aparelho ao servidor. É aceitável, e a cláusula
     não promete mais.
@@ -373,6 +395,8 @@ depois; **C** = melhoria.
   - Aceite sem evento faz `desfechoDe` devolver `null`: **o PDF sai sem a data do aceite**.
   - Pendência: gravar estado e evento na mesma transação (RPC), ou uma reconciliação diária que alerte sobre
     estado sem evento.
+  - **Corrigida no PR 172:** a RPC `gestao_vistoria_transicao` grava estado e evento na mesma transação. Toda
+    transição passa por ela, e uma falha devolve erro em vez de deixar o estado sem evento.
 - **L8 (B): nenhum IP ou user-agent nas respostas do inquilino.**
   - A autoria do aceite repousa no login (senha). Somado ao Marco Civil, art. 15 (6 meses de registros de
     acesso, seção 3.3), há pendência geral de guarda de logs.
@@ -391,6 +415,12 @@ depois; **C** = melhoria.
   - Pendência: ação da gestão «registrar contestação recebida por outro meio» (com anexo e data do
     recebimento) ou «prorrogar prazo» (com motivo e evento).
   - Sem isso, [X+1].4 vira procedimento manual.
+  - **Corrigida no PR 172:**
+    - a gestão ganhou a ação «Registrar contestação recebida por outro meio», com data do recebimento, meio,
+      itens do laudo e documento opcional da mesma locação;
+    - a contestação é julgada pela data do recebimento, então vale mesmo lançada depois do decurso;
+    - o evento registra quem lançou;
+    - «prorrogar prazo» não foi feito.
 - **L11 (A para a guarda): o expurgo tem dois buracos.**
   - Depende de `encerrada_em`: locação cancelada ou arquivada sem encerramento **nunca** é expurgada, e a
     política promete 5 anos.
@@ -399,6 +429,13 @@ depois; **C** = melhoria.
     evento e motivo.
   - Fora do sistema, e a política deve dizer: PDFs assinados em serviço externo, e-mails e downloads ficam com
     quem os baixou.
+  - **Corrigida no PR 172:**
+    - a locação que parou antes do contrato e ficou 5 anos sem movimento é presumida encerrada no dia da
+      última movimentação;
+    - a Ativa sem movimento fica de fora, porque o contrato pode estar vigendo por prazo indeterminado;
+    - a suspensão da guarda por locação exige a permissão jurídica e um motivo, e fica no histórico;
+    - o cron e o trigger dos eventos (0070) respeitam a suspensão;
+    - a política de privacidade foi atualizada no mesmo PR.
 - **L12 (C): a saída sem entrada no módulo não tem comparação.**
   - O laudo antigo entra como PDF anexo. A cláusula [X].2 compara com o laudo de entrada «vigente», que nesse
     caso é o PDF.
@@ -445,7 +482,7 @@ publicado, com as fotos do vistoriador, aparece aqui»:
 > Se {{ nome }} ou você baixar o laudo em PDF ou assiná-lo num serviço de assinatura eletrônica, essa cópia fica
 > com quem a guardou e não é apagada por esta rotina.
 
-**P5 (só depois de L11):** «Se houver processo sobre a locação, a vistoria fica guardada até o fim dele.» Não
+**P5 (só depois de L11; o PR 172 já publica uma versão desta frase em `privacidade.vue`):** «Se houver processo sobre a locação, a vistoria fica guardada até o fim dele.» Não
 publicar antes de existir a suspensão: a frase seria falsa.
 
 **P6 (só se D2 for «gravar IP»):** substituir «não guardamos o endereço de internet (IP) de quem baixa ou envia
