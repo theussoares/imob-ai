@@ -14,10 +14,11 @@ await store.carregar(false, ['base'])
 // sai para um cliente por vez. Sem a flag a tela diria «não está ativo», um item de menu que leva a um aviso.
 // Começa desligado (sem piscar o item) e liga depois da consulta, que no mock responde na hora.
 const vistoriasLigadas = ref(false)
+const atualizacao = usePwaUpdate()
 onMounted(async () => {
   vistoriasLigadas.value = await store.vistoriasLigadas()
   // O app instalável do vistoriador vai junto com o módulo (ver `sincronizarPwaGestao`).
-  await sincronizarPwaGestao(store.vistoriasFlag())
+  await sincronizarPwaGestao(store.vistoriasFlag(), atualizacao)
 })
 
 const itens = computed(() =>
@@ -278,6 +279,22 @@ const btn =
       <div v-if="drawer" class="fixed inset-0 z-40 bg-black/40 md:hidden" aria-hidden="true" @click="drawer = false" />
 
       <main id="gestao-conteudo" class="min-w-0 flex-1 p-3 outline-none md:overflow-y-auto md:p-5" tabindex="-1">
+        <!-- Avisa, não troca: no campo a troca no meio de um laudo recarregaria a tela que está sendo preenchida. -->
+        <div
+          v-if="atualizacao.temAtualizacao.value"
+          role="status"
+          class="sticky top-0 z-30 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-[var(--line-2)] bg-[var(--brand-ghost)] px-3 py-2"
+          data-testid="gestao-versao-nova"
+        >
+          <span><strong>Nova versão disponível.</strong> Atualize quando terminar o que está fazendo.</span>
+          <button
+            type="button"
+            class="inline-flex min-h-11 cursor-pointer items-center rounded-[10px] bg-[var(--brand)] px-4 font-bold text-white"
+            @click="atualizacao.aplicarAtualizacao()"
+          >
+            Atualizar agora
+          </button>
+        </div>
         <p
           v-if="store.erroCarga.value"
           role="alert"

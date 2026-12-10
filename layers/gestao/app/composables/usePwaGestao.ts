@@ -19,7 +19,7 @@ const MANIFEST_GESTAO = '/gestao/manifest.webmanifest'
  * escopo do config, que é o do painel (`/`). Um SW na raiz só pode governar um escopo MENOR que o próprio
  * caminho, e `/gestao/` é menor; o contrário não valeria.
  */
-export async function sincronizarPwaGestao(vistorias: boolean | null): Promise<void> {
+export async function sincronizarPwaGestao(vistorias: boolean | null, atualizacao?: AvisoDeVersao): Promise<void> {
   if (!import.meta.client || !('serviceWorker' in navigator)) return
   const { hostname, pathname, origin } = window.location
 
@@ -31,7 +31,8 @@ export async function sincronizarPwaGestao(vistorias: boolean | null): Promise<v
       document.head.appendChild(link)
     }
     try {
-      await navigator.serviceWorker.register('/sw.js', { scope: ESCOPO_GESTAO })
+      const reg = await navigator.serviceWorker.register('/sw.js', { scope: ESCOPO_GESTAO })
+      if (atualizacao) vigiarVersaoNova(reg, atualizacao)
     } catch (e) {
       // Em `pnpm dev` não há sw.js (o módulo só o gera no build): erro esperado, que não pode virar toast.
       console.warn('[pwa-gestao] SW não registrado', e)
@@ -45,4 +46,45 @@ export async function sincronizarPwaGestao(vistorias: boolean | null): Promise<v
   // exato é o que garante não tocar em outro SW desta origem.
   const reg = await navigator.serviceWorker.getRegistration(ESCOPO_GESTAO).catch(() => undefined)
   if (reg?.scope === `${origin}${ESCOPO_GESTAO}`) await reg.unregister()
+}
+
+// `usePwaUpdate` lido por quem chama, no setup: aqui já se passou por `await` e o contexto do Nuxt (useState) se perdeu.
+type AvisoDeVersao = ReturnType<typeof usePwaUpdate>
+
+let vigiado: ServiceWorkerRegistration | null = null
+
+/**
+ * Avisa quando há versão nova do app instalado e troca quando a pessoa pede.
+ *
+ * O SW serve o shell do /gestao do cache (`navigateFallback`) e não assume sozinho (`skipWaiting: false`,
+ * `shared/pwa-workbox.ts`): sem isto, o deploy só chegava a quem fechasse o app de vez, duas vezes — uma para
+ * baixar o SW novo, outra para ele assumir. No iPhone quase ninguém fecha o app; uma correção subiu e o
+ * aparelho seguiu na versão anterior sem dar sinal. O painel tem o mesmo aviso por `registerSW`
+ * (`app/plugins/pwa.client.ts`), que aqui não serve pelo escopo (ver acima); o estado é o mesmo
+ * `usePwaUpdate`, então o aviso da tela é um só.
+ */
+function vigiarVersaoNova(reg: ServiceWorkerRegistration, estado: AvisoDeVersao) {
+  if (vigiado === reg) return
+  vigiado = reg
+  // Só há o que trocar se esta página já roda sob um SW: na primeira instalação o «installed» não é versão nova.
+  const avisar = () => {
+    if (reg.waiting && navigator.serviceWorker.controller) estado.temAtualizacao.value = true
+  }
+  avisar()
+  reg.addEventListener('updatefound', () => {
+    const novo = reg.installing
+    novo?.addEventListener('statechange', () => novo.state === 'installed' && avisar())
+  })
+  // Voltar ao app é quando alguém que deixou o app aberto desde ontem pode ter perdido o deploy.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine) reg.update().catch(() => {})
+  })
+  estado.aplicarAtualizacao = async () => {
+    estado.temAtualizacao.value = false
+    const esperando = reg.waiting
+    if (!esperando) return window.location.reload()
+    navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), { once: true })
+    // O sw.js gerado pelo workbox com `skipWaiting: false` escuta exatamente esta mensagem.
+    esperando.postMessage({ type: 'SKIP_WAITING' })
+  }
 }
