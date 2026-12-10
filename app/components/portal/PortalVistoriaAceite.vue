@@ -19,6 +19,21 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ fechar: []; confirmar: []; verComparacao: []; recarregar: [] }>()
 
+/**
+ * Sem rede ou com a sessão expirada, «Sim, aceitar» fica `aria-disabled` (o botão segue no foco, o motivo é lido)
+ * e o clique não emite: o navegador ainda o entrega. O motivo mora na folha, porque o diálogo modal deixa a
+ * página atrás inerte; o id é próprio para não repetir o da página enquanto as duas estão no documento.
+ */
+const bloqueio = usePortalBloqueio('vistoria')
+/** «Recarregar a vistoria» busca no servidor: sem rede o erro era engolido e a folha fechava como se tivesse recarregado. */
+const attrsRecarregar = computed(() =>
+  bloqueio.value ? { 'aria-disabled': 'true' as const, 'aria-describedby': 'va-motivo' } : {},
+)
+const attrsConfirma = computed(() => ({
+  'aria-disabled': props.registrando || bloqueio.value ? ('true' as const) : undefined,
+  'aria-describedby': bloqueio.value ? 'va-motivo' : undefined,
+}))
+
 const raiz = ref<HTMLElement | null>(null)
 /**
  * O Chrome fecha o `<dialog>` num segundo Esc sem `cancel` cancelável: o elemento fecha e `aberta` segue
@@ -44,14 +59,15 @@ function fechar() {
         O que mudou desde a entrada: {{ diferencas }} {{ diferencas === 1 ? 'item' : 'itens' }}
         <button type="button" class="va-ver" :aria-disabled="registrando ? 'true' : undefined" @click="!registrando && emit('verComparacao')">Ver</button>
       </p>
+      <p v-if="bloqueio" id="va-motivo" class="va-motivo">{{ bloqueio }}</p>
       <p v-if="registrando" role="status" class="va-aguarde">Aguarde: o aceite está sendo registrado.</p>
       <p v-if="erro" role="alert" class="va-erro"><span aria-hidden="true">!</span> {{ erro }}</p>
-      <button v-if="erro && saida === 'recarregar'" type="button" class="va-sec" @click="emit('recarregar')">Recarregar a vistoria</button>
+      <button v-if="erro && saida === 'recarregar'" type="button" class="va-sec" v-bind="attrsRecarregar" @click="!bloqueio && emit('recarregar')">Recarregar a vistoria</button>
     </div>
 
     <template #acoes>
       <button type="button" class="va-sec" :aria-disabled="registrando ? 'true' : undefined" @click="fechar">Voltar</button>
-      <button type="button" class="va-escuro" :aria-disabled="registrando ? 'true' : undefined" data-testid="vistoria-aceitar-confirma" @click="!registrando && emit('confirmar')">
+      <button type="button" class="va-escuro" data-testid="vistoria-aceitar-confirma" v-bind="attrsConfirma" @click="!registrando && !bloqueio && emit('confirmar')">
         {{ registrando ? 'Registrando…' : 'Sim, aceitar' }}
       </button>
     </template>
@@ -84,6 +100,12 @@ function fechar() {
 }
 .va-aguarde {
   color: var(--ink-soft);
+}
+/* `.va p` (mais específico) fixa o tamanho do parágrafo; sem o prefixo o `--fs-label` daqui nunca valeria. */
+.va .va-motivo {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--fs-label);
 }
 .va-erro {
   padding: 8px 12px;

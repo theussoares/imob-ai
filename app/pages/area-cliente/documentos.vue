@@ -16,8 +16,33 @@ const { selecionada, detalhe, recarregar } = usePortalLocacao()
 
 const grupos = computed(() => documentosDoPortal(detalhe.value?.documentos ?? []))
 
+/**
+ * Sem rede ou com a sessão expirada o «Baixar» fica `aria-disabled` (não `disabled`: o botão segue no foco e o
+ * motivo é lido) e `baixar` confere o bloqueio, porque o navegador ainda entrega o clique e o Enter.
+ */
+const bloqueio = usePortalBloqueio('documento')
+
+/** «Atualizar a lista» recarrega a locação no servidor: bloqueio de `atualizar`, com o motivo ao lado do botão. */
+const bloqueioAtualizar = usePortalBloqueio('atualizar')
+const attrsAtualizar = computed(() =>
+  bloqueioAtualizar.value ? { 'aria-disabled': 'true' as const, 'aria-describedby': 'doc-atualizar-motivo' } : {},
+)
+
 const baixando = ref<string | null>(null)
 const erro = ref<{ id: string; mensagem: string; atualizar: boolean } | null>(null)
+
+/**
+ * Atributos do «Baixar» de uma linha. O `aria-describedby` junta o que já existia (o erro desta linha, o aviso de
+ * que outro arquivo está abrindo) com o motivo do bloqueio: um `v-bind` com o motivo sozinho apagaria os dois.
+ */
+function attrsBaixar(docId: string) {
+  const ocupado = baixando.value !== null && baixando.value !== docId
+  const ids = [erro.value?.id === docId ? `doc-erro-${docId}` : '', ocupado ? 'doc-motivo' : '', bloqueio.value ? 'doc-bloqueio' : ''].filter(Boolean).join(' ')
+  return {
+    'aria-disabled': ocupado || bloqueio.value ? ('true' as const) : undefined,
+    'aria-describedby': ids || undefined,
+  }
+}
 
 // Só o nome do arquivo que abre, para o leitor de tela: o botão mantém o próprio rótulo («Baixar {nome}»).
 const abrindoNome = computed(() => {
@@ -31,6 +56,7 @@ const abrindoNome = computed(() => {
 
 // `location.assign` e não janela nova: o iOS bloqueia a janela aberta depois do `await` (ver `portal-mobile.test.ts`).
 async function baixar(docId: string) {
+  if (bloqueio.value) return
   const sel = selecionada.value
   if (!sel || baixando.value) return
   erro.value = null
@@ -51,6 +77,7 @@ async function baixar(docId: string) {
 // O foco vai para o título e não para a linha: depois de recarregar, o documento que deu 404 pode ter sumido,
 // e o foco ficaria num botão que já não existe.
 async function atualizarLista() {
+  if (bloqueioAtualizar.value) return
   erro.value = null
   await recarregar()
   await nextTick()
@@ -73,6 +100,7 @@ async function atualizarLista() {
           <span id="doc-motivo" :class="{ 'doc-oculto': !baixando }">Espere o outro arquivo terminar de abrir.</span>
         </span>
       </div>
+      <p v-if="bloqueio && grupos.length" id="doc-bloqueio" class="doc-bloqueio">{{ bloqueio }}</p>
       <p class="sr" role="status">{{ baixando ? `Abrindo ${abrindoNome}…` : '' }}</p>
       <section v-for="g in grupos" :key="g.categoria" class="doc-grupo" :aria-labelledby="`doc-${g.categoria}`">
         <h2 :id="`doc-${g.categoria}`">{{ g.rotulo }}</h2>
@@ -94,8 +122,7 @@ async function atualizarLista() {
                 class="doc-btn"
                 :aria-label="`Baixar ${d.nome}`"
                 :aria-busy="baixando === d.id ? 'true' : undefined"
-                :aria-disabled="baixando !== null && baixando !== d.id ? 'true' : undefined"
-                :aria-describedby="erro?.id === d.id ? `doc-erro-${d.id}` : baixando !== null && baixando !== d.id ? 'doc-motivo' : undefined"
+                v-bind="attrsBaixar(d.id)"
                 @click="baixar(d.id)"
               >
                 <template v-if="baixando === d.id"><AppIcon name="refresh" class="doc-gira" /> Abrindo…</template>
@@ -105,7 +132,10 @@ async function atualizarLista() {
             <div v-if="erro?.id === d.id" class="doc-erro">
               <span class="doc-erro-ic" aria-hidden="true">!</span>
               <span :id="`doc-erro-${d.id}`" class="doc-erro-txt" role="alert">{{ erro.mensagem }}</span>
-              <button v-if="erro.atualizar" type="button" class="doc-btn" @click="atualizarLista">Atualizar a lista</button>
+              <template v-if="erro.atualizar">
+                <button type="button" class="doc-btn" v-bind="attrsAtualizar" @click="atualizarLista">Atualizar a lista</button>
+                <span v-if="bloqueioAtualizar" id="doc-atualizar-motivo" class="doc-atualizar-motivo">{{ bloqueioAtualizar }}</span>
+              </template>
             </div>
           </li>
         </ul>
@@ -144,6 +174,16 @@ async function atualizarLista() {
 }
 .doc-oculto {
   visibility: hidden;
+}
+.doc-atualizar-motivo {
+  flex-basis: 100%;
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+.doc-bloqueio {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
 }
 /* Fora da tela mas lido pelo leitor de tela. O `nowrap` evita que o quadro de 1px quebre a frase em pedaços
    que alguns leitores leem emendados; a caixa é absoluta e recortada, então não alarga a página. */

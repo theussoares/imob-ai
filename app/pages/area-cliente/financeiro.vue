@@ -48,7 +48,6 @@ watch(() => `${selecionada.value?.id}:${selecionada.value?.papel}`, () => (envia
 <template>
   <PortalPagina :titulo="papel === 'fiador' ? 'Situação' : 'Financeiro'" :subtitulo="papel === 'proprietario' ? 'Seus repasses e o aluguel de cada mês.' : papel === 'fiador' ? 'A situação da locação que você garante.' : 'Seus aluguéis, boletos e comprovantes.'">
     <template v-if="inquilino">
-      <p v-if="inquilino.encerrada" class="fin-encerrada" role="status">Locação encerrada: boleto e comprovante ficam só para consulta.</p>
       <p v-if="enviado" class="fin-ok" role="status"><span aria-hidden="true">✓</span> Comprovante enviado. A imobiliária confere e você vê o resultado aqui.</p>
 
       <section aria-labelledby="fin-aberto" class="fin-sec">
@@ -110,14 +109,6 @@ watch(() => `${selecionada.value?.id}:${selecionada.value?.papel}`, () => (envia
 .fin-vazio-ico {
   font-weight: 800;
   color: var(--ink);
-}
-.fin-encerrada {
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: var(--fs-ui);
 }
 .fin-ok {
   margin: 0;

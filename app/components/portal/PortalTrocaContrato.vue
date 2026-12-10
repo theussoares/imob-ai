@@ -13,7 +13,8 @@ import { imovelCurto, opcoesDeContrato, type OpcaoContrato } from '~~/shared/uti
  * depender do `GestaoFolha` (`<dialog>` nativo), não mais do seletor do sistema. O dropdown desenhado à mão
  * continua descartado, pelos mesmos motivos.
  *
- * Só aparece com mais de um vínculo: com um só não há o que escolher. A seleção mora só na URL
+ * Só aparece com mais de um vínculo (`podeTrocar`): com um só não há o que escolher. `aberta` vem de
+ * `usePortalTrocaContrato`, porque a tela de locação indisponível abre esta mesma folha. A seleção mora só na URL
  * (`usePortalLocacao().trocar`); nada vai para `localStorage` nem cookie.
  *
  * Qualquer clique que não seja de seta (mouse, toque, leitor de tela) troca na hora; no teclado as setas só
@@ -25,13 +26,12 @@ import { imovelCurto, opcoesDeContrato, type OpcaoContrato } from '~~/shared/uti
  * Sem amarelo da marca: no celular ele é reservado à barra de ação.
  */
 const { lista, selecionada, trocar } = usePortalLocacao()
+const { aberta, podeTrocar, abrir } = usePortalTrocaContrato()
 const route = useRoute()
 
 const opcoes = computed(() => opcoesDeContrato(lista.value))
 const atual = computed(() => (selecionada.value ? `${selecionada.value.id}:${selecionada.value.papel}` : ''))
-const mostrar = computed(() => lista.value.length > 1 && !!selecionada.value)
 
-const aberta = ref(false)
 /** Rádio marcado na folha: só vira contrato ao aplicar. Volta à seleção real ao abrir e ao fechar (Esc). */
 const marcada = ref(atual.value)
 watch([aberta, atual], () => { marcada.value = atual.value })
@@ -67,14 +67,14 @@ function aplicar(chave: string) {
 </script>
 
 <template>
-  <template v-if="mostrar">
+  <template v-if="podeTrocar">
     <button
       type="button"
       class="troca"
       aria-haspopup="dialog"
       :aria-expanded="aberta"
       data-testid="trocar-contrato"
-      @click="aberta = true"
+      @click="abrir"
     >
       <svg class="troca-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7" /></svg>
       <span class="troca-imovel">{{ imovelCurto(selecionada!.imovel) }}</span>

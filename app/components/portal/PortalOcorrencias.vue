@@ -31,6 +31,19 @@ interface Anexo {
   url: string
 }
 
+/**
+ * Sem rede ou com a sessão expirada, «Registrar problema» e «Enviar» ficam `aria-disabled`, nunca `disabled`: o
+ * botão segue no foco e o motivo é lido. O navegador ainda entrega o clique e o Enter, então cada handler confere
+ * o bloqueio. A folha tem motivo próprio: o diálogo modal deixa a página inerte, e o texto da página não se vê.
+ */
+const bloqueio = usePortalBloqueio('problema')
+const attrsAbrir = computed(() => (bloqueio.value ? { 'aria-disabled': 'true' as const, 'aria-describedby': 'po-motivo' } : {}))
+// A rede pode cair com a folha já aberta; o envio em curso termina, o que não começou fica bloqueado.
+const attrsEnviar = computed(() => ({
+  'aria-disabled': enviando.value || bloqueio.value ? ('true' as const) : undefined,
+  'aria-describedby': bloqueio.value ? 'po-motivo-folha' : undefined,
+}))
+
 const lista = ref<OcorrenciaPortal[] | null>(null)
 const abrindo = ref(false)
 const texto = ref('')
@@ -139,8 +152,13 @@ async function enviarFoto(ocorrenciaId: string, f: File) {
   await portalFetch(`${url}/${encodeURIComponent(id)}/confirmar`, { method: 'POST' })
 }
 
+function abrir() {
+  if (bloqueio.value) return
+  abrindo.value = true
+}
+
 async function enviar() {
-  if (enviando.value) return
+  if (enviando.value || bloqueio.value) return
   erro.value = ''
   erroLimite.value = false
   aviso.value = ''
@@ -181,7 +199,6 @@ async function enviar() {
 
     <template v-if="lista">
       <p class="po-caixa">{{ TEXTO_VISTORIA.privacidadeProblema }}</p>
-      <p v-if="encerrada" class="po-caixa">Locação encerrada: boleto e comprovante ficam só para consulta.</p>
 
       <section aria-labelledby="po-titulo">
         <h2 id="po-titulo">Seus relatos · {{ lista.length }}</h2>
@@ -197,12 +214,14 @@ async function enviar() {
         </ul>
       </section>
 
+      <p v-if="bloqueio && !encerrada" id="po-motivo" class="po-motivo">{{ bloqueio }}</p>
       <PortalBarraAcao v-if="!encerrada" rotulo="Problemas no imóvel">
-        <button ref="botaoAbrir" type="button" class="po-escuro" data-testid="ocorrencia-abrir" @click="abrindo = true">Registrar problema</button>
+        <button ref="botaoAbrir" type="button" class="po-escuro" data-testid="ocorrencia-abrir" v-bind="attrsAbrir" @click="abrir">Registrar problema</button>
       </PortalBarraAcao>
 
       <GestaoFolha :aberta="abrindo && !reabrindo" titulo="Registrar problema" @fechar="fechar">
         <div ref="raiz" class="po-form">
+          <p v-if="bloqueio" id="po-motivo-folha" class="po-motivo">{{ bloqueio }}</p>
           <p v-if="erro" class="po-erro" role="alert">
             <span aria-hidden="true">!</span> {{ erro }}
             <NuxtLink v-if="erroLimite" :to="{ path: '/area-cliente/ajuda', query: route.query }" class="po-link">Falar com a imobiliária</NuxtLink>
@@ -232,7 +251,7 @@ async function enviar() {
 
         <template #acoes>
           <button type="button" class="po-sec" :aria-disabled="enviando ? 'true' : undefined" @click="cancelar">Cancelar</button>
-          <button type="button" class="po-forte" :aria-disabled="enviando ? 'true' : undefined" data-testid="ocorrencia-enviar" @click="enviar">
+          <button type="button" class="po-forte" data-testid="ocorrencia-enviar" v-bind="attrsEnviar" @click="enviar">
             {{ enviando ? 'Enviando…' : 'Enviar à imobiliária' }}
           </button>
         </template>
@@ -260,6 +279,10 @@ async function enviar() {
 /* Sem texto a região viva não ocupa linha nem espaço entre os blocos. */
 .po-aviso:empty {
   display: contents;
+}
+.po-motivo {
+  color: var(--ink-soft);
+  font-size: var(--fs-label);
 }
 .po-caixa {
   padding: 10px 12px;
@@ -397,6 +420,7 @@ textarea:focus-visible {
   background: var(--gestao-amarelo);
   color: #17171a;
 }
+.po-escuro[aria-disabled='true'],
 .po-forte[aria-disabled='true'],
 .po-sec[aria-disabled='true'] {
   cursor: wait;

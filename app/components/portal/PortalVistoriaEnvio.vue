@@ -18,6 +18,17 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ fechar: []; confirmar: []; recarregar: [] }>()
 
+/** Mesmo bloqueio e mesmo motivo de `PortalVistoriaAceite`, com id próprio (as duas folhas coexistem no documento). */
+const bloqueio = usePortalBloqueio('vistoria')
+/** «Recarregar a vistoria» busca no servidor: sem rede o erro era engolido e a folha fechava como se tivesse recarregado. */
+const attrsRecarregar = computed(() =>
+  bloqueio.value ? { 'aria-disabled': 'true' as const, 'aria-describedby': 've-motivo' } : {},
+)
+const attrsConfirma = computed(() => ({
+  'aria-disabled': props.enviando || bloqueio.value ? ('true' as const) : undefined,
+  'aria-describedby': bloqueio.value ? 've-motivo' : undefined,
+}))
+
 const raiz = ref<HTMLElement | null>(null)
 /** Mesmo motivo de `PortalVistoriaAceite`: o segundo Esc do Chrome fecha o `<dialog>` sem `cancel` cancelável. */
 const reabrindo = ref(false)
@@ -34,8 +45,9 @@ function fechar() {
 <template>
   <GestaoFolha :aberta="aberta && !reabrindo" titulo="Enviar a contestação?" @fechar="fechar">
     <div ref="raiz" class="ve">
+      <p v-if="bloqueio" id="ve-motivo" class="ve-motivo">{{ bloqueio }}</p>
       <p v-if="erro" role="alert" class="ve-erro"><span aria-hidden="true">!</span> {{ erro }}</p>
-      <button v-if="erro && saida === 'recarregar'" type="button" class="ve-sec" @click="emit('recarregar')">Recarregar a vistoria</button>
+      <button v-if="erro && saida === 'recarregar'" type="button" class="ve-sec" v-bind="attrsRecarregar" @click="!bloqueio && emit('recarregar')">Recarregar a vistoria</button>
       <ul class="ve-itens">
         <li v-for="i in itens" :key="i.itemId" class="ve-item">
           <p class="ve-nome">{{ i.numero }} {{ i.nome }}</p>
@@ -48,7 +60,7 @@ function fechar() {
 
     <template #acoes>
       <button type="button" class="ve-sec" :aria-disabled="enviando ? 'true' : undefined" @click="fechar">Voltar</button>
-      <button type="button" class="ve-escuro" :aria-disabled="enviando ? 'true' : undefined" data-testid="vistoria-enviar-confirma" @click="!enviando && emit('confirmar')">
+      <button type="button" class="ve-escuro" data-testid="vistoria-enviar-confirma" v-bind="attrsConfirma" @click="!enviando && !bloqueio && emit('confirmar')">
         {{ enviando ? 'Enviando…' : 'Enviar contestação' }}
       </button>
     </template>
@@ -64,6 +76,12 @@ function fechar() {
 .ve p {
   margin: 0;
   font-size: var(--fs-ui);
+}
+/* Prefixo pelo mesmo motivo de `.va .va-motivo`: `.ve p` ganharia do tamanho só da classe. */
+.ve .ve-motivo {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: var(--fs-label);
 }
 .ve-erro {
   padding: 8px 12px;

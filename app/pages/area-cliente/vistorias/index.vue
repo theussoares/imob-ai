@@ -175,10 +175,10 @@ const alvoDaBarra = computed(() => (papel.value === 'inquilino' ? linhas.value.f
           </NuxtLink>
         </section>
 
-        <PortalBarraAcao v-if="alvoDaBarra" :rotulo="ROTULO_TIPO_VISTORIA[alvoDaBarra.tipo]">
+        <PortalBarraAcao v-if="alvoDaBarra" v-slot="{ bloqueada }" :rotulo="ROTULO_TIPO_VISTORIA[alvoDaBarra.tipo]">
           <NuxtLink
             :to="{ path: `/area-cliente/vistorias/${alvoDaBarra.id}`, query: route.query }"
-            class="vl-pri"
+            :class="bloqueada ? 'vl-sec' : 'vl-pri'"
             data-testid="vistorias-conferir"
           >
             Conferir e responder
@@ -266,17 +266,26 @@ const alvoDaBarra = computed(() => (papel.value === 'inquilino' ? linhas.value.f
   font-size: var(--fs-caption);
   color: var(--ink-soft);
 }
-.vl-pri {
+.vl-pri,
+.vl-sec {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 44px;
   padding: 0 14px;
   border-radius: 10px;
-  background: var(--gestao-amarelo);
-  color: #17171a;
   font-size: var(--fs-ui);
   font-weight: 700;
   text-decoration: none;
+}
+.vl-pri {
+  background: var(--gestao-amarelo);
+  color: #17171a;
+}
+/* Sem rede a barra volta ao cartão: o amarelo é só de ação que funciona (mesma troca do Financeiro). */
+.vl-sec {
+  border: 1px solid var(--line-2);
+  background: var(--paper);
+  color: var(--ink);
 }
 </style>

@@ -23,7 +23,17 @@ const emit = defineEmits<{ comprovante: [cobranca: CobrancaInquilino] }>()
 const tenant = useTenant()
 const { nome } = usePortalNome()
 
+/**
+ * Sem rede ou com a sessão expirada, o que chama o servidor fica bloqueado com `aria-disabled` e não `disabled`:
+ * o botão continua no foco e o motivo, em `aria-describedby`, é lido. O navegador ainda entrega o clique e o
+ * Enter, então cada handler confere `bloqueio` antes de agir. Copiar a linha digitável fica de fora: o número
+ * já está na tela e não usa rede.
+ */
+const bloqueio = usePortalBloqueio('cobranca')
+
 const c = computed(() => props.cobranca)
+// Por cobrança: vários cartões na mesma página não podem repetir o id do motivo.
+const idMotivo = computed(() => `cob-motivo-${c.value.id}`)
 const acoes = computed(() => acoesDaCobranca(c.value, { encerrada: props.locacao.encerrada, hoje: props.hoje }))
 const comprovante = computed(() => comprovanteAtual(c.value))
 const base = computed(() => `/api/portal/locacoes/${encodeURIComponent(props.locacao.id)}`)
@@ -54,6 +64,7 @@ const erroNaBarra = computed(() => erroDoBoleto.value && !!props.naBarra)
  * `portal-mobile.test.ts`), e a URL assinada já vem marcada como anexo, então o navegador baixa sem sair daqui.
  */
 async function baixar(tipo: 'boleto' | 'comprovante') {
+  if (bloqueio.value) return
   if (baixando.value) return
   erroAcao.value = ''
   baixando.value = tipo
@@ -122,6 +133,7 @@ const emailImobiliaria = computed(() => tenant.value?.email?.trim() || null)
  * Alternativa descartada: registrar primeiro e abrir depois, que no iPhone não abriria nada.
  */
 function registrarSegundaVia() {
+  if (bloqueio.value) return
   falhaSegundaVia.value = ''
   portalFetch<{ pedidoEm: string }>(`${base.value}/segunda-via`, { method: 'POST', query: PAPEL, body: { cobrancaId: c.value.id } })
     .then((r) => {
@@ -132,7 +144,25 @@ function registrarSegundaVia() {
     })
 }
 
+/**
+ * O `<a>` bloqueado continua link com `href` (não some do foco), mas o clique não pode abrir o WhatsApp sem
+ * rede: `preventDefault` segura a navegação. Desbloqueado, segue o caminho de sempre, sem `await` (ver acima).
+ */
+function cliqueSegundaVia(e: Event) {
+  if (bloqueio.value) {
+    e.preventDefault()
+    return
+  }
+  registrarSegundaVia()
+}
+
+function pedirComprovante(cobranca: CobrancaInquilino) {
+  if (bloqueio.value) return
+  emit('comprovante', cobranca)
+}
+
 function pedirSemWhats() {
+  if (bloqueio.value) return
   pedidoSemWhats.value = true
   registrarSegundaVia()
 }
@@ -166,11 +196,14 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
           class="cob-link"
           :disabled="baixando !== null"
           :aria-label="`Ver comprovante enviado de ${mes}`"
+          :aria-disabled="bloqueio ? 'true' : undefined"
+          :aria-describedby="bloqueio ? idMotivo : undefined"
           @click="baixar('comprovante')"
         >
           {{ baixando === 'comprovante' ? 'Abrindo…' : 'Ver comprovante enviado' }}
         </button>
       </div>
+      <p v-if="bloqueio && comprovante" :id="idMotivo" class="cob-motivo">{{ bloqueio }}</p>
       <p v-if="erroAcao" class="cob-aviso" role="alert">{{ erroAcao }}</p>
     </template>
 
@@ -196,7 +229,7 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
           <span aria-hidden="true">×</span> Comprovante recusado<template v-if="comprovante.motivo">: {{ comprovante.motivo }}</template>
         </p>
         <p v-else><AppIcon name="check" /> Comprovante aceito.</p>
-        <button type="button" class="cob-link" :disabled="baixando !== null" @click="baixar('comprovante')">
+        <button type="button" class="cob-link" :disabled="baixando !== null" :aria-disabled="bloqueio ? 'true' : undefined" :aria-describedby="bloqueio ? idMotivo : undefined" @click="baixar('comprovante')">
           {{ baixando === 'comprovante' ? 'Abrindo…' : 'Ver arquivo enviado' }}
         </button>
         <NuxtLink v-if="c.situacao === 'em-conferencia'" :to="{ path: '/area-cliente/ajuda', query }" class="cob-link">
@@ -218,19 +251,33 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
       <div v-if="acoes.boleto || acoes.enviarComprovante || acoes.segundaVia" class="cob-acoes">
         <template v-if="acoes.boleto">
           <!-- Em conferência o boleto já foi pago (ou o inquilino diz que foi): vira link, não chamada para pagar. -->
-          <button v-if="c.situacao === 'em-conferencia'" type="button" class="cob-link" :disabled="baixando !== null" @click="baixar('boleto')">
+          <button
+            v-if="c.situacao === 'em-conferencia'"
+            type="button"
+            class="cob-link"
+            :disabled="baixando !== null"
+            :aria-disabled="bloqueio ? 'true' : undefined" :aria-describedby="bloqueio ? idMotivo : undefined"
+            @click="baixar('boleto')"
+          >
             {{ baixando === 'boleto' ? 'Abrindo…' : `Baixar boleto de ${mes}` }}
           </button>
-          <PortalBarraAcao v-else-if="naBarra" :rotulo="`Pagar ${mesPorExtenso(c.competencia)}`">
+          <PortalBarraAcao v-else-if="naBarra" v-slot="{ bloqueada }" :rotulo="`Pagar ${mesPorExtenso(c.competencia)}`">
             <!-- Um filho só: a barra dá `flex: 1` a cada filho, e o erro como irmão do botão dividiria a linha com ele. -->
             <div class="cob-barra">
-              <button type="button" class="cob-pri" :disabled="baixando !== null" @click="baixar('boleto')">
+              <!-- Bloqueada, a barra volta para o cartão: o boleto fica ao lado de «Já paguei», no estilo secundário. -->
+              <button
+                type="button"
+                :class="bloqueada ? 'cob-sec' : 'cob-pri'"
+                :disabled="baixando !== null"
+                :aria-disabled="bloqueio ? 'true' : undefined" :aria-describedby="bloqueio ? idMotivo : undefined"
+                @click="baixar('boleto')"
+              >
                 <AppIcon name="download" /> {{ baixando === 'boleto' ? 'Abrindo…' : `Baixar boleto de ${mes}` }}
               </button>
               <p v-if="erroAcao && erroNaBarra" class="cob-aviso" role="alert">{{ erroAcao }}</p>
             </div>
           </PortalBarraAcao>
-          <button v-else type="button" class="cob-sec" :disabled="baixando !== null" @click="baixar('boleto')">
+          <button v-else type="button" class="cob-sec" :disabled="baixando !== null" :aria-disabled="bloqueio ? 'true' : undefined" :aria-describedby="bloqueio ? idMotivo : undefined" @click="baixar('boleto')">
             <AppIcon name="download" /> {{ baixando === 'boleto' ? 'Abrindo…' : `Baixar boleto de ${mes}` }}
           </button>
         </template>
@@ -239,7 +286,8 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
           type="button"
           class="cob-sec"
           :aria-label="comprovante?.estado === 'recusado' ? `Enviar outro comprovante de ${mes}` : `Já paguei: enviar comprovante de ${mes}`"
-          @click="emit('comprovante', c)"
+          :aria-disabled="bloqueio ? 'true' : undefined" :aria-describedby="bloqueio ? idMotivo : undefined"
+          @click="pedirComprovante(c)"
         >
           <AppIcon name="notes" /> {{ comprovante?.estado === 'recusado' ? 'Enviar outro comprovante' : 'Já paguei: enviar comprovante' }}
         </button>
@@ -251,16 +299,25 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
             rel="noopener noreferrer"
             class="cob-link"
             :aria-label="`Boleto vencido? Pedir segunda via de ${mes}`"
-            @click="registrarSegundaVia"
+            :aria-disabled="bloqueio ? 'true' : undefined" :aria-describedby="bloqueio ? idMotivo : undefined"
+            @click="cliqueSegundaVia"
           >
             Boleto vencido? Pedir segunda via
           </a>
-          <button v-else type="button" class="cob-link" :aria-label="`Boleto vencido? Pedir segunda via de ${mes}`" @click="pedirSemWhats">
+          <button
+            v-else
+            type="button"
+            class="cob-link"
+            :aria-label="`Boleto vencido? Pedir segunda via de ${mes}`"
+            :aria-disabled="bloqueio ? 'true' : undefined" :aria-describedby="bloqueio ? idMotivo : undefined"
+            @click="pedirSemWhats"
+          >
             Boleto vencido? Pedir segunda via
           </button>
         </template>
       </div>
 
+      <p v-if="bloqueio && (acoes.boleto || acoes.enviarComprovante || acoes.segundaVia || (comprovante && !locacao.encerrada))" :id="idMotivo" class="cob-motivo">{{ bloqueio }}</p>
       <p v-if="acoes.segundaVia && pedidoEm" class="cob-nota">Segunda via pedida em {{ diaMesDoPedido(pedidoEm) }}.</p>
       <p v-if="acoes.segundaVia && !linkWhats && pedidoSemWhats" class="cob-nota">
         <template v-if="emailImobiliaria">
@@ -484,6 +541,17 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
 .cob-link:disabled {
   cursor: wait;
   opacity: 0.6;
+}
+/* Bloqueado por falta de rede ou sessão: continua no foco, só perde a cara de clicável. Nunca amarelo. */
+.cob-sec[aria-disabled='true'],
+.cob-link[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.cob-motivo {
+  margin: 0;
+  font-size: var(--fs-label);
+  color: var(--ink-soft);
 }
 .cob-link {
   /* «Mandou o arquivo errado? Fale com a imobiliária» e «Ver comprovante enviado» no mesmo extremo de 188 px. */

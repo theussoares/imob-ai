@@ -49,7 +49,7 @@ const email = computed(() => tenant.value?.email?.trim() || null)
 .contato {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
 }
 .canal {
   display: flex;

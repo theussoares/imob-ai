@@ -46,6 +46,24 @@ const { lista, carregada, selecionada } = usePortalLocacao()
 const { carregar: recarregarLista } = usePortalVistorias()
 const vistoriaId = computed(() => String(route.params.vistoriaId))
 
+/**
+ * Sem rede ou com a sessão expirada, o que responde à vistoria (contestar, aceitar, enviar) fica `aria-disabled`
+ * e não `disabled`: o botão segue no foco e o motivo, ligado por `aria-describedby`, é lido. O navegador ainda
+ * entrega o clique e o Enter, então cada handler confere `bloqueio`. Um objeto de atributos só, ligado com
+ * `v-bind` em cada botão, em vez de repetir o par em todos. «Laudo para impressão» e as abas ficam de fora: são
+ * navegação, e o laudo já carregado continua legível sem rede.
+ */
+const bloqueio = usePortalBloqueio('vistoria')
+const attrsBloqueio = computed(() => (bloqueio.value ? { 'aria-disabled': 'true' as const, 'aria-describedby': 'vi-motivo' } : {}))
+/**
+ * «Tentar de novo» (da carga e de cada foto) chama o servidor de novo, mas não é «responder à vistoria»: o
+ * motivo é o de `atualizar`. Cada botão aponta para o motivo ao lado dele (`idMotivo`), porque uma foto por
+ * falha pode coexistir na tela e um id só ficaria duplicado. «Anexar foto» não entra: redimensionar é local.
+ */
+const bloqueioTentar = usePortalBloqueio('atualizar')
+const attrsTentar = (idMotivo: string) =>
+  bloqueioTentar.value ? { 'aria-disabled': 'true' as const, 'aria-describedby': idMotivo } : {}
+
 const v = ref<VistoriaPortal | null>(null)
 const naoEncontrada = ref(false)
 const erro = ref('')
@@ -181,6 +199,10 @@ async function aoPrazo(chave: string) {
   limparRelogio()
   agora.value = new Date()
   await recarregarSemPerderRascunho(chave)
+  // A lista (e a faixa de «locação encerrada», que lê as vistorias dela) também envelhece com o prazo: só
+  // recarregar `v` deixava a faixa dizendo que a vistoria ainda podia ser respondida. Sem rede, não: a falha
+  // esvazia a lista (é assim que o 404 do módulo desligado esconde o menu) e a aba «Vistorias» sumiria.
+  if (!bloqueioTentar.value) void recarregarLista()
   armarRelogio(chave === chaveDaTela())
 }
 watch(() => [v.value?.id, v.value?.estado, v.value?.prazoAte], () => armarRelogio(), { immediate: true })
@@ -344,6 +366,7 @@ function descartarRascunho() {
 onBeforeUnmount(descartarRascunho)
 
 function contestarItem(id: string) {
+  if (bloqueio.value) return
   if (!rascunho[id]) rascunho[id] = { texto: '', midias: [] }
 }
 function desistirDoItem(id: string) {
@@ -417,6 +440,7 @@ async function subirFoto(itemId: string, midia: MidiaDoRascunho) {
 }
 /** Só há o que reenviar se a redução chegou a terminar; sem o blob guardado a foto só pode ser removida. */
 function tentarFotoDeNovo(itemId: string, id: string) {
+  if (bloqueioTentar.value) return
   const m = rascunho[itemId]?.midias.find((x) => x.id === id)
   if (m?.estado === 'falhou' && fotosGuardadas.has(id)) {
     void subirFoto(itemId, m)
@@ -448,6 +472,7 @@ const saidaFolhaEnvio = ref<SaidaResposta | null>(null)
  * subindo ou que falhou barra aqui, com a frase na própria barra, em vez de abrir uma folha que não pode enviar.
  */
 function abrirEnvio() {
+  if (bloqueio.value) return
   erroEnvio.value = ''
   const corpo = itensParaEnviar(ordemDosItens.value, rascunho)
   if (!corpo.ok) return void (erroEnvio.value = corpo.erro)
@@ -467,7 +492,7 @@ function fecharEnvio() {
   if (!enviando.value) envioAberto.value = false
 }
 async function enviarContestacao() {
-  if (enviando.value) return
+  if (enviando.value || bloqueio.value) return
   const corpo = itensParaEnviar(ordemDosItens.value, rascunho)
   if (!corpo.ok) {
     erroFolhaEnvio.value = corpo.erro
@@ -526,6 +551,7 @@ const saidaAceite = ref<SaidaResposta | null>(null)
 const diferencasDoAceite = computed(() => (v.value?.tipo === 'saida' && diferencas.value ? itensDiferentes.value : null))
 
 function abrirAceite() {
+  if (bloqueio.value) return
   erroEnvio.value = ''
   erroAceite.value = ''
   saidaAceite.value = null
@@ -535,7 +561,7 @@ function fecharAceite() {
   if (!aceitando.value) aceiteAberto.value = false
 }
 async function aceitar() {
-  if (aceitando.value) return
+  if (aceitando.value || bloqueio.value) return
   erroAceite.value = ''
   saidaAceite.value = null
   aceitando.value = true
@@ -630,7 +656,10 @@ function abrirAmbiente(id: string | null) {
     resumo?.focus()
   })
 }
-const contestarItens = () => abrirAmbiente(v.value ? ambienteParaContestar(v.value.laudo, mudaram.value) : null)
+const contestarItens = () => {
+  if (bloqueio.value) return
+  abrirAmbiente(v.value ? ambienteParaContestar(v.value.laudo, mudaram.value) : null)
+}
 
 const totalDeItens = computed(() => v.value?.laudo.ambientes.reduce((n, a) => n + a.itens.length, 0) ?? 0)
 const resumoDoLaudo = computed(() => {
@@ -648,6 +677,18 @@ watch(
   },
   { immediate: true },
 )
+
+async function tentarCarregar() {
+  if (bloqueioTentar.value) return
+  await carregar()
+}
+
+/**
+ * O motivo mora dentro da barra, ao lado dos botões que o citam: bloqueada ela volta ao cartão, e um motivo
+ * no topo da página ficaria longe deles. O do topo só sobra para quem não tem barra (reenvio depois do prazo,
+ * com os «Contestar este item» nos ambientes). Um id só, sempre em um lugar só.
+ */
+const motivoNaBarra = computed(() => !!bloqueio.value && (barra.value === 'enviar' || barra.value === 'responder'))
 
 /** A barra: o que cabe nela agora. Marcar item troca os dois botões pelo envio, que é o próximo passo. */
 const barra = computed<'enviar' | 'responder' | 'contestada' | 'proprietario' | null>(() => {
@@ -668,7 +709,8 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
     <p v-if="fiador" class="vi-fiador"><span aria-hidden="true">i</span> {{ TEXTO_VISTORIA.fiador }}</p>
     <div v-else-if="erro" class="vi-falha">
       <p class="vi-erro" role="alert"><span aria-hidden="true">!</span> {{ erro }}</p>
-      <button type="button" class="vi-btn" @click="carregar">Tentar de novo</button>
+      <button type="button" class="vi-btn" v-bind="attrsTentar('vi-falha-motivo')" @click="tentarCarregar">Tentar de novo</button>
+      <p v-if="bloqueioTentar" id="vi-falha-motivo" class="vi-meta">{{ bloqueioTentar }}</p>
     </div>
     <div v-else-if="!v && !naoEncontrada" class="vi-esqueleto" aria-busy="true">
       <span class="sr">Carregando a vistoria</span>
@@ -692,10 +734,6 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
         </NuxtLink>
         <p v-if="v.publicadaEm" class="vi-meta">Publicada em {{ dataCurta(v.publicadaEm).slice(0, 5) }}</p>
         <p v-if="inquilino" class="vi-meta vi-ciencia">{{ TEXTO_VISTORIA.ciencia }}</p>
-        <div v-if="selecionada?.encerrada" class="vi-encerrada">
-          <p>Locação encerrada: boleto e comprovante ficam só para consulta.</p>
-          <p v-if="inquilino?.podeResponder">{{ TEXTO_VISTORIA.encerradaPodeResponder }}</p>
-        </div>
       </section>
 
       <section class="vi-caixa" aria-label="Situação" data-testid="vistoria-situacao">
@@ -712,6 +750,7 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
           <span aria-hidden="true">!</span> Sua contestação não chegou completa à imobiliária. Marque os itens de novo e envie.
         </p>
         <p v-if="erroEnvio && !barra" class="vi-erro" role="alert"><span aria-hidden="true">!</span> {{ erroEnvio }}</p>
+        <p v-if="bloqueio && podeContestar && !motivoNaBarra" id="vi-motivo" class="vi-meta">{{ bloqueio }}</p>
       </section>
 
       <section v-if="inquilino?.contestacao" class="vi-bloco" aria-labelledby="vi-cont">
@@ -819,7 +858,7 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
             </div>
 
             <template v-if="podeContestar">
-              <button v-if="!rascunho[i.id]" type="button" class="vi-link vi-contestar" :data-testid="`contestar-${i.id}`" @click="contestarItem(i.id)">
+              <button v-if="!rascunho[i.id]" type="button" class="vi-link vi-contestar" :data-testid="`contestar-${i.id}`" v-bind="attrsBloqueio" @click="contestarItem(i.id)">
                 Contestar este item
               </button>
               <div v-else class="vi-rascunho">
@@ -851,7 +890,10 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
                     </button>
                     <template v-if="m.estado === 'falhou'">
                       <p class="vi-anexo-erro"><span aria-hidden="true">!</span> A foto não subiu</p>
-                      <button v-if="fotosGuardadas.has(m.id)" type="button" class="vi-btn" @click="tentarFotoDeNovo(i.id, m.id)">Tentar de novo</button>
+                      <template v-if="fotosGuardadas.has(m.id)">
+                        <button type="button" class="vi-btn" v-bind="attrsTentar(`vi-foto-motivo-${m.id}`)" @click="tentarFotoDeNovo(i.id, m.id)">Tentar de novo</button>
+                        <p v-if="bloqueioTentar" :id="`vi-foto-motivo-${m.id}`" class="vi-meta">{{ bloqueioTentar }}</p>
+                      </template>
                     </template>
                   </li>
                 </ul>
@@ -869,21 +911,24 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
         </ul>
       </details>
 
-      <PortalBarraAcao v-if="barra" :rotulo="ROTULO_TIPO_VISTORIA[v.tipo]">
+      <PortalBarraAcao v-if="barra" v-slot="{ bloqueada }" :rotulo="ROTULO_TIPO_VISTORIA[v.tipo]">
         <div v-if="barra === 'enviar'" class="vi-barra-conteudo">
           <p>{{ contestando.length }} {{ contestando.length === 1 ? 'item marcado' : 'itens marcados' }} para contestar.</p>
           <p v-if="erroEnvio" class="vi-erro" role="alert"><span aria-hidden="true">!</span> {{ erroEnvio }}</p>
-          <button ref="botaoEnviar" type="button" class="vi-btn vi-btn-forte" data-testid="vistoria-enviar-contestacao" @click="abrirEnvio">
+          <!-- Bloqueada, a barra volta ao cartão e o botão perde o amarelo: ação bloqueada nunca é amarela. -->
+          <button ref="botaoEnviar" type="button" :class="bloqueada ? 'vi-btn' : 'vi-btn vi-btn-forte'" data-testid="vistoria-enviar-contestacao" v-bind="attrsBloqueio" @click="abrirEnvio">
             Enviar contestação
           </button>
+          <p v-if="bloqueio" id="vi-motivo" class="vi-meta">{{ bloqueio }}</p>
         </div>
         <div v-else-if="barra === 'responder'" class="vi-barra-conteudo">
           <p>{{ v.prazoAte ? `Leu tudo? Responda ${frasePrazo(v.prazoAte)}.` : 'Leu tudo? Você já pode responder.' }}</p>
           <p v-if="erroEnvio" class="vi-erro" role="alert"><span aria-hidden="true">!</span> {{ erroEnvio }}</p>
           <div class="vi-par">
-            <button type="button" class="vi-btn" data-testid="vistoria-contestar-itens" @click="contestarItens">Contestar itens</button>
-            <button ref="botaoAceitar" type="button" class="vi-btn" data-testid="vistoria-aceitar" @click="abrirAceite">Aceitar vistoria</button>
+            <button type="button" class="vi-btn" data-testid="vistoria-contestar-itens" v-bind="attrsBloqueio" @click="contestarItens">Contestar itens</button>
+            <button ref="botaoAceitar" type="button" class="vi-btn" data-testid="vistoria-aceitar" v-bind="attrsBloqueio" @click="abrirAceite">Aceitar vistoria</button>
           </div>
+          <p v-if="bloqueio" id="vi-motivo" class="vi-meta">{{ bloqueio }}</p>
         </div>
         <div v-else class="vi-barra-conteudo">
           <p>{{ barra === 'contestada' ? TEXTO_VISTORIA.nadaContestada : TEXTO_VISTORIA.nadaProprietario }}</p>
@@ -953,19 +998,6 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
 }
 .vi-ciencia {
   font-size: var(--fs-caption);
-}
-.vi-encerrada {
-  margin-top: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--surface);
-  font-size: var(--fs-ui);
-}
-.vi-encerrada p {
-  margin: 0;
-}
-.vi-encerrada p + p {
-  margin-top: 6px;
 }
 .vi-fiador {
   margin: 0;
@@ -1139,6 +1171,11 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
 .vi-btn-forte:hover {
   background: var(--gestao-amarelo);
   opacity: 0.9;
+}
+.vi-btn[aria-disabled='true'],
+.vi-link[aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 .vi-btn:disabled {
   cursor: wait;
