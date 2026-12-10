@@ -151,6 +151,8 @@ watch(
           <b>{{ secao || 'Área do cliente' }}</b>
         </nav>
 
+        <PortalTrocaContrato />
+
         <div class="portal-top-acoes">
           <PortalSino v-if="detalhe" :atividades="detalhe.atividades" :locacao-id="detalhe.id" />
 
@@ -207,7 +209,6 @@ watch(
       </div>
 
       <main id="portal-conteudo" class="portal-main" tabindex="-1">
-        <PortalSeletores />
         <slot />
       </main>
 

@@ -1,0 +1,168 @@
+<script setup lang="ts">
+import { ROTULO_PAPEL } from '~~/shared/models/portal-gestao'
+import { opcoesDeContrato, type OpcaoContrato } from '~~/shared/utils/portal-navegacao'
+
+/**
+ * Botão «Trocar contrato» no cabeçalho e a folha com as opções. Cada opção é um vínculo (contrato + papel):
+ * a mesma pessoa pode ser inquilina de um imóvel e proprietária de outro, e uma escolha só substitui as
+ * duas dependentes de antes («Visualizando como» e «Imóvel»).
+ *
+ * Reverte o `<select>` nativo de `PortalSeletores`, escolhido por dar área de toque, leitor de tela e o
+ * seletor do sistema de graça. Dois selects dependentes pediam ao cliente decidir o papel antes de achar o
+ * imóvel; uma lista de rádios mostra tudo de uma vez. O custo assumido: foco, Esc e fechamento passam a
+ * depender do `GestaoFolha` (`<dialog>` nativo), não mais do seletor do sistema. O dropdown desenhado à mão
+ * continua descartado, pelos mesmos motivos.
+ *
+ * Só aparece com mais de um vínculo: com um só não há o que escolher. A seleção mora só na URL
+ * (`usePortalLocacao().trocar`); nada vai para `localStorage` nem cookie.
+ *
+ * Sem amarelo da marca: no celular ele é reservado à barra de ação.
+ */
+const { lista, selecionada, trocar } = usePortalLocacao()
+const celular = usePortalCelular()
+
+const opcoes = computed(() => opcoesDeContrato(lista.value))
+const atual = computed(() => (selecionada.value ? `${selecionada.value.id}:${selecionada.value.papel}` : ''))
+const mostrar = computed(() => lista.value.length > 1 && !!selecionada.value)
+const resumo = computed(() => (selecionada.value ? `${selecionada.value.imovel} · ${ROTULO_PAPEL[selecionada.value.papel]}` : ''))
+
+const aberta = ref(false)
+// Alargar a janela com a folha aberta esconde o botão que a abriu (a folha vira diálogo centrado, sem dono).
+watch(celular, (e) => { if (!e) aberta.value = false })
+
+function escolher(o: OpcaoContrato) {
+  aberta.value = false
+  if (o.chave !== atual.value) void trocar(o.id, o.papel)
+}
+</script>
+
+<template>
+  <template v-if="mostrar">
+    <button
+      type="button"
+      class="troca"
+      :aria-label="`Trocar contrato. Atual: ${resumo}`"
+      aria-haspopup="dialog"
+      :aria-expanded="aberta"
+      data-testid="trocar-contrato"
+      @click="aberta = true"
+    >
+      <svg class="troca-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7" /></svg>
+      <span class="troca-txt">{{ resumo }}</span>
+    </button>
+
+    <GestaoFolha :aberta="aberta" titulo="Trocar contrato" @fechar="aberta = false">
+      <fieldset class="opcoes">
+        <legend class="sr">Contrato e papel</legend>
+        <label v-for="o in opcoes" :key="o.chave" class="opcao" :class="{ marcada: o.chave === atual }">
+          <input
+            type="radio"
+            name="portal-contrato"
+            class="opcao-radio"
+            :value="o.chave"
+            :checked="o.chave === atual"
+            @change="escolher(o)"
+          >
+          <span class="opcao-txt">
+            <span class="opcao-imovel">{{ o.imovel }}</span>
+            <span class="opcao-papel">{{ o.papelRotulo }}<template v-if="o.encerrada"> · Encerrada</template></span>
+          </span>
+        </label>
+      </fieldset>
+    </GestaoFolha>
+  </template>
+</template>
+
+<style scoped>
+.troca {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 50%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--fs-label);
+  font-weight: 600;
+  cursor: pointer;
+}
+.troca:hover {
+  background: var(--surface);
+}
+.troca:focus-visible,
+.opcao:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.troca-ic {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.troca-txt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.opcoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+.opcao {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.opcao.marcada {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+.opcao-radio {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--ink);
+}
+.opcao-txt {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.opcao-imovel {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.opcao-papel {
+  color: var(--ink-soft);
+  font-size: var(--fs-label);
+}
+</style>
