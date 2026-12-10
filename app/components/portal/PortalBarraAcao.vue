@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { usePortalCelular } from '~/composables/usePortalCelular'
-
 /**
  * Ação principal da página, fixa no pé do celular (acima das abas) e no lugar de sempre no desktop.
  *
@@ -16,8 +14,6 @@ defineProps<{
   rotulo: string
 }>()
 
-// Import explícito: os tipos dos auto-imports (.nuxt) só se regeneram ao subir o Nuxt, e o typecheck
-// quebraria até lá. Em runtime dá no mesmo.
 const celular = usePortalCelular()
 </script>
 

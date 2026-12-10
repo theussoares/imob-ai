@@ -26,7 +26,14 @@ import type { ItemMenuPortal } from '~/components/portal/PortalMenu.vue'
  * Deliberadamente sem o header do site público: quem está aqui veio para resolver uma coisa, e o menu de
  * imóveis à venda não é ela. O CSS do tema já chega por `layers/gestao`, para todas as páginas.
  */
-useHead({ script: [{ innerHTML: SCRIPT_TEMA_GESTAO, tagPosition: 'head' }] })
+// `viewport-fit=cover` só aqui: sem ele o iOS resolve `env(safe-area-inset-*)` como 0 e o `.dock` ficaria
+// sob a barra do indicador inicial. Alternativa descartada: pôr no `nuxt.config.ts`, que vale para o site
+// todo; o site público não trata os recuos e passaria a desenhar sob o notch. O Nuxt deduplica `meta` por
+// `name`, então este sobrepõe o global só nas páginas do portal.
+useHead({
+  meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }],
+  script: [{ innerHTML: SCRIPT_TEMA_GESTAO, tagPosition: 'head' }],
+})
 
 const route = useRoute()
 const tenant = useTenant()
@@ -274,6 +281,8 @@ watch(
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
+  /* Com `viewport-fit=cover` a barra pode ir para baixo do notch em paisagem ou app instalado. */
+  padding-top: max(10px, env(safe-area-inset-top));
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
@@ -486,7 +495,8 @@ watch(
   .portal-main {
     padding: 20px 16px calc(40px + var(--portal-dock-h, 0px));
   }
-  /* A única aparição do amarelo da marca no celular é a barra de ação, aqui dentro. */
+  /* Regra para os botões que as páginas põem na barra de ação: é aqui, e só aqui, que o amarelo da marca
+     aparece no celular. O CSS não impede nada; quem põe o botão é que cumpre. */
   .dock {
     display: block;
     position: fixed;
