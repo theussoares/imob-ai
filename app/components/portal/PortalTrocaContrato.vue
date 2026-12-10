@@ -41,7 +41,13 @@ watch(() => route.fullPath, () => { aberta.value = false })
 /** Seta apertada e ainda não solta: o `click` sintético que o rádio nativo dispara nela é marca, não escolha. */
 let setaRecente = false
 function aoApertar(e: KeyboardEvent) {
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) setaRecente = true
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
+  setaRecente = true
+  // No Chromium a ordem é keydown, blur no rádio antigo, foco no novo, click, change, keyup. O click
+  // simulado roda dentro da ação padrão do keydown, antes deste timer; `blur` e `keyup` foram descartados
+  // porque o blur limpava a flag antes do click (a primeira seta trocava o contrato) e o keyup se perde se
+  // o foco sair com Tab.
+  setTimeout(() => { setaRecente = false }, 0)
 }
 function aoClicar(o: OpcaoContrato) {
   if (setaRecente) {
@@ -89,8 +95,6 @@ function aplicar(chave: string) {
             @change="marcada = o.chave"
             @click="aoClicar(o)"
             @keydown="aoApertar"
-            @keyup="setaRecente = false"
-            @blur="setaRecente = false"
             @keydown.enter.prevent="aplicar(marcada)"
             @keydown.space.prevent="aplicar(marcada)"
           >
