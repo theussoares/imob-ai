@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { buildGestaoManifest, manifestDaPagina } from '~~/server/utils/pwa'
+import { ICONES_GESTAO_ARQUIVOS, ehArquivoIconeGestao } from '~~/shared/pwa-gestao-icone'
 import { ESCOPO_GESTAO, SHELL_GESTAO, deveLigarPwaGestao, noGestao, workboxPwa } from '~~/shared/pwa-workbox'
 
 /**
@@ -11,22 +12,57 @@ import { ESCOPO_GESTAO, SHELL_GESTAO, deveLigarPwaGestao, noGestao, workboxPwa }
  */
 describe('manifest do gestão', () => {
   test('escopo e id em /gestao/: o app instalado não governa o site público', () => {
-    const m = buildGestaoManifest('Olmi Imóveis', '#123456')
+    const m = buildGestaoManifest('Imobiliária Exemplo')
     expect(m.scope).toBe('/gestao/')
     expect(m.id).toBe('/gestao/')
     expect(m.start_url.startsWith(m.scope)).toBe(true)
     expect(m.display).toBe('standalone')
   })
 
-  test('leva o nome da imobiliária e cai no genérico sem tenant', () => {
-    expect(buildGestaoManifest('Olmi Imóveis', '#123456').name).toBe('Gestão · Olmi Imóveis')
-    expect(buildGestaoManifest(null, '#0f3d38').name).toBe('Gestão')
-    expect(buildGestaoManifest('  ', '#0f3d38').name).toBe('Gestão')
+  test('o rótulo é o nome curto da imobiliária, e cai no genérico sem tenant', () => {
+    // O rótulo era «Gestão» em todo tenant: quem atende duas imobiliárias via dois apps iguais.
+    const m = buildGestaoManifest('Imobiliária Exemplo')
+    expect(m.short_name).toBe('Exemplo')
+    expect(m.name).toBe('Imobiliária Exemplo · Vistorias')
+    expect(buildGestaoManifest(null).short_name).toBe('Vistorias')
+    expect(buildGestaoManifest('  ').name).toBe('Vistorias')
   })
 
-  test('tem os ícones que a instalação exige', () => {
-    const sizes = buildGestaoManifest('X', '#0f3d38').icons.map((i) => `${i.sizes}:${i.purpose}`)
-    expect(sizes).toEqual(expect.arrayContaining(['192x192:any', '512x512:any', '512x512:maskable']))
+  test('tem os ícones que a instalação exige, todos do gestão e não os do painel', () => {
+    const icons = buildGestaoManifest('Imobiliária Exemplo').icons
+    expect(icons.map((i) => `${i.sizes}:${i.purpose}`)).toEqual(expect.arrayContaining(['192x192:any', '512x512:any', '512x512:maskable']))
+    // O «M» de public/pwa-*.png é o ícone do painel. Dividir o arquivo deixava os dois apps idênticos lado a lado.
+    for (const i of icons) expect(i.src.startsWith('/gestao/icone/')).toBe(true)
+  })
+
+  test('a URL do ícone muda quando a letra muda, para o Android trocar o ícone instalado', () => {
+    const exemplo = buildGestaoManifest('Imobiliária Exemplo').icons[0]!.src
+    const modelo = buildGestaoManifest('Casa Modelo Imóveis').icons[0]!.src
+    expect(exemplo).toContain('v=E')
+    expect(modelo).toContain('v=C')
+  })
+
+  test('a barra de status é o preto do app, não a cor da imobiliária', () => {
+    expect(buildGestaoManifest('Imobiliária Exemplo').theme_color).toBe('#17171a')
+  })
+})
+
+describe('arquivos de ícone do gestão', () => {
+  test('a rota só serve os nomes conhecidos', () => {
+    expect(ehArquivoIconeGestao('192.png')).toBe(true)
+    expect(ehArquivoIconeGestao('apple-180.png')).toBe(true)
+    // `hasOwn`, e não `in`: «toString» casaria com o protótipo e a rota tentaria desenhar um ícone undefined.
+    expect(ehArquivoIconeGestao('toString')).toBe(false)
+    expect(ehArquivoIconeGestao('../pwa-512.png')).toBe(false)
+    expect(ehArquivoIconeGestao(undefined)).toBe(false)
+  })
+
+  test('todo arquivo que o manifest cita existe na rota', () => {
+    for (const i of buildGestaoManifest('Imobiliária Exemplo').icons) {
+      const arquivo = i.src.replace('/gestao/icone/', '').split('?')[0]
+      expect(ehArquivoIconeGestao(arquivo)).toBe(true)
+      expect(`${ICONES_GESTAO_ARQUIVOS[arquivo as keyof typeof ICONES_GESTAO_ARQUIVOS].tamanho}`).toBe(i.sizes.split('x')[0])
+    }
   })
 })
 

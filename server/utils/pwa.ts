@@ -1,5 +1,7 @@
 import { isAdminHost } from '~~/shared/utils/admin-host'
 import { SHELL_GESTAO } from '~~/shared/pwa-workbox'
+import { COR_APP_GESTAO, urlIconeGestao } from '~~/shared/pwa-gestao-icone'
+import { letraDoIcone, nomeCurto } from '~~/shared/utils/nome-curto'
 
 /**
  * Caminhos que o navegador busca na RAIZ da origem por conta do PWA.
@@ -85,13 +87,23 @@ export function buildPanelManifest(name: string | null, themeColor: string) {
  * faria o site público do cliente abrir dentro da janela do app. O `start_url` é a lista de vistorias, e não
  * `/gestao/`: o app existe para a vistoria, e o vistoriador (o perfil que o instala) só tem essa tela — o
  * middleware o mandaria para lá de qualquer jeito, depois de um salto a mais sem rede.
+ *
+ * O rótulo na tela de início (`short_name`) é o nome curto da imobiliária, e o ícone é a prancheta com a
+ * letra dele (`server/utils/gestao-icone.ts`): o ícone diz o que o app é, o rótulo diz de quem. Até 12/2026
+ * eram «Gestão» e o «M» do painel, iguais em todo tenant, e quem atende duas imobiliárias não tinha como
+ * separar os dois apps.
+ *
+ * `theme_color` é o preto do app, e não a cor da imobiliária: ela pintava a barra de status por cima de uma
+ * tela preta, branca e amarela, que é o tema do /gestao em todo tenant. Com o app aberto quem manda na barra
+ * é o `<meta name="theme-color">` da página, por isso `app/app.vue` usa a mesma cor nas rotas do /gestao.
  */
-export function buildGestaoManifest(name: string | null, themeColor: string) {
+export function buildGestaoManifest(name: string | null) {
   const nome = name?.trim() || null
+  const letra = letraDoIcone(nome)
   return {
     id: '/gestao/',
-    name: nome ? `Gestão · ${nome}` : 'Gestão',
-    short_name: 'Gestão',
+    name: nome ? `${nome} · Vistorias` : 'Vistorias',
+    short_name: nomeCurto(nome) ?? 'Vistorias',
     description: nome ? `Vistorias e contratos de ${nome}` : 'Vistorias e contratos',
     lang: 'pt-BR',
     dir: 'ltr',
@@ -99,8 +111,12 @@ export function buildGestaoManifest(name: string | null, themeColor: string) {
     scope: '/gestao/',
     display: 'standalone',
     background_color: '#ffffff',
-    theme_color: themeColor,
-    icons: ICONES,
+    theme_color: COR_APP_GESTAO,
+    icons: [
+      { src: urlIconeGestao('192.png', letra), sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: urlIconeGestao('512.png', letra), sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: urlIconeGestao('maskable-512.png', letra), sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
   }
 }
 

@@ -18,7 +18,7 @@ const atualizacao = usePwaUpdate()
 onMounted(async () => {
   vistoriasLigadas.value = await store.vistoriasLigadas()
   // O app instalável do vistoriador vai junto com o módulo (ver `sincronizarPwaGestao`).
-  await sincronizarPwaGestao(store.vistoriasFlag(), atualizacao)
+  await sincronizarPwaGestao(store.vistoriasFlag(), tenant.value?.name ?? null, atualizacao)
 })
 
 const itens = computed(() =>

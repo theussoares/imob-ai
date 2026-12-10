@@ -1,7 +1,33 @@
+import { urlIconeGestao } from '~~/shared/pwa-gestao-icone'
 import { ESCOPO_GESTAO, deveLigarPwaGestao } from '~~/shared/pwa-workbox'
 import { isAdminHost } from '~~/shared/utils/admin-host'
+import { letraDoIcone, nomeCurto } from '~~/shared/utils/nome-curto'
 
 const MANIFEST_GESTAO = '/gestao/manifest.webmanifest'
+/** Marca o que este arquivo pôs no `<head>`, para tirar só isso ao desligar. */
+const MARCA = 'data-pwa-gestao'
+
+/**
+ * Ícone e rótulo do iPhone, que não vêm do manifest de forma confiável: conforme a versão, o iOS usa o
+ * manifest, o título da página ou um print dela, e pinta de preto o que for transparente. Com estas duas
+ * tags ele usa o mesmo ícone (opaco) e o mesmo nome curto do Android.
+ *
+ * Entram e saem junto com o manifest, atrás da flag, e não no head fixo do /gestao: o «Adicionar à Tela de
+ * Início» funciona em qualquer site, e sem a flag o atalho que ele cria deve continuar sendo o genérico.
+ */
+function porNoHead(nomeImobiliaria: string | null) {
+  const tags: [string, Record<string, string>][] = [
+    ['link', { rel: 'manifest', href: MANIFEST_GESTAO }],
+    ['link', { rel: 'apple-touch-icon', href: urlIconeGestao('apple-180.png', letraDoIcone(nomeImobiliaria)) }],
+    ['meta', { name: 'apple-mobile-web-app-title', content: nomeCurto(nomeImobiliaria) ?? 'Vistorias' }],
+  ]
+  for (const [tag, atributos] of tags) {
+    const seletor = `${tag}[${MARCA}]${tag === 'link' ? `[rel="${atributos.rel}"]` : `[name="${atributos.name}"]`}`
+    const el = document.head.querySelector(seletor) ?? document.head.appendChild(document.createElement(tag))
+    el.setAttribute(MARCA, '')
+    for (const [k, v] of Object.entries(atributos)) el.setAttribute(k, v)
+  }
+}
 
 /**
  * Liga ou desliga o app instalável do /gestao NESTE aparelho, conforme a flag de vistorias.
@@ -19,17 +45,16 @@ const MANIFEST_GESTAO = '/gestao/manifest.webmanifest'
  * escopo do config, que é o do painel (`/`). Um SW na raiz só pode governar um escopo MENOR que o próprio
  * caminho, e `/gestao/` é menor; o contrário não valeria.
  */
-export async function sincronizarPwaGestao(vistorias: boolean | null, atualizacao?: AvisoDeVersao): Promise<void> {
+export async function sincronizarPwaGestao(
+  vistorias: boolean | null,
+  nomeImobiliaria: string | null = null,
+  atualizacao?: AvisoDeVersao,
+): Promise<void> {
   if (!import.meta.client || !('serviceWorker' in navigator)) return
   const { hostname, pathname, origin } = window.location
 
   if (deveLigarPwaGestao(hostname, pathname, vistorias === true)) {
-    if (!document.querySelector(`link[rel="manifest"][href="${MANIFEST_GESTAO}"]`)) {
-      const link = document.createElement('link')
-      link.rel = 'manifest'
-      link.href = MANIFEST_GESTAO
-      document.head.appendChild(link)
-    }
+    porNoHead(nomeImobiliaria)
     try {
       const reg = await navigator.serviceWorker.register('/sw.js', { scope: ESCOPO_GESTAO })
       if (atualizacao) vigiarVersaoNova(reg, atualizacao)
@@ -41,7 +66,7 @@ export async function sincronizarPwaGestao(vistorias: boolean | null, atualizaca
   }
 
   if (vistorias !== false || isAdminHost(hostname)) return
-  document.querySelector(`link[rel="manifest"][href="${MANIFEST_GESTAO}"]`)?.remove()
+  for (const el of document.head.querySelectorAll(`[${MARCA}]`)) el.remove()
   // Só o registro do /gestao/: o do painel (escopo `/`) mora em outro host, mas a conferência pelo escopo
   // exato é o que garante não tocar em outro SW desta origem.
   const reg = await navigator.serviceWorker.getRegistration(ESCOPO_GESTAO).catch(() => undefined)
