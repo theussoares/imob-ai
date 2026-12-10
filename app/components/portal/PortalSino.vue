@@ -127,9 +127,11 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 .sino-ponto {
+  /* Deslocamento calculado para que «9+» a 200% cubra no máximo um quinto do ícone: mais para dentro
+     cobre o sino, e para fora o selo sai do cabeçalho. */
   position: absolute;
-  top: -.4em;
-  right: -.4em;
+  top: -.6em;
+  right: -.6em;
   box-sizing: border-box;
   display: grid;
   place-items: center;
