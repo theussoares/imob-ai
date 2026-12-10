@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { linhaDoItem, linhasDaComparacao, linhasDosAdendos, numeracao, resumoDaComparacao } from '~~/layers/gestao/domain/vistoria-modelo'
 import type { ItemVigente } from '~~/layers/gestao/domain/vistoria-laudo'
+import type { MidiaNaTela } from '~~/layers/gestao/domain/vistoria-tela'
 import { MAX_FOTOS_POR_ITEM, type MidiaVistoriaPortal, type VistoriaPortal } from '~~/shared/models/portal-vistoria'
 import { classificarFalha } from '~~/shared/utils/session-error'
 import { subirParaUrlAssinada } from '~~/shared/utils/upload-assinado'
@@ -119,21 +120,56 @@ const urls = ref<Record<string, string | null>>({})
 const abrindoFotos = ref(new Set<string>())
 
 /** URL de 60 s, pedida só ao abrir as fotos do item: o laudo tem dezenas de itens e quase ninguém abre todos. */
+async function carregarUrl(midiaId: string) {
+  if (!v.value) return
+  try {
+    const r = await portalFetch<{ url: string }>(`${urlBase.value}/midias/${encodeURIComponent(midiaId)}`, { query: { papel: v.value.papel } })
+    urls.value = { ...urls.value, [midiaId]: r.url }
+  } catch {
+    urls.value = { ...urls.value, [midiaId]: null }
+  }
+}
 async function abrirFotos(chave: string, midias: MidiaVistoriaPortal[]) {
   if (!v.value || abrindoFotos.value.has(chave)) return
   abrindoFotos.value = new Set(abrindoFotos.value).add(chave)
-  const sel = { papel: v.value.papel }
-  await Promise.all(
-    midias.map(async (m) => {
-      try {
-        const r = await portalFetch<{ url: string }>(`${urlBase.value}/midias/${encodeURIComponent(m.id)}`, { query: sel })
-        urls.value = { ...urls.value, [m.id]: r.url }
-      } catch {
-        urls.value = { ...urls.value, [m.id]: null }
-      }
-    }),
-  )
+  await Promise.all(midias.map((m) => carregarUrl(m.id)))
 }
+
+/**
+ * O portal não manda o mime e o payload público não ganha coluna só para isso. O servidor aceita `video/mp4` e
+ * `video/quicktime` (.mov do iPhone, muitas vezes HEVC), então `video/mp4` aqui é um palpite otimista, não um
+ * fato: o que cobre o `.mov` é o visualizador, que ao falhar mostra a mensagem de formato com «Baixar vídeo», e o
+ * link «Baixar vídeo» ao lado do «▶ Vídeo». Alternativa descartada: expor o mime no payload público.
+ */
+const paraTela = (midias: MidiaVistoriaPortal[], legenda: string): MidiaNaTela[] =>
+  midias.map((m, i) => ({
+    id: m.id,
+    tipo: m.tipo,
+    mime: m.tipo === 'video' ? 'video/mp4' : 'image/jpeg',
+    legenda: midias.length > 1 ? `${legenda} · ${i + 1} de ${midias.length}` : legenda,
+  }))
+/** Uma lista por item (e por item contestado), calculada uma vez por mudança de dados e não a cada render. */
+const telaDoItem = computed(() => {
+  const mapa = new Map<string, MidiaNaTela[]>()
+  for (const a of v.value?.laudo.ambientes ?? []) {
+    for (const i of a.itens) mapa.set(i.id, paraTela(fotosDo(i.id), `Item ${numeros.value.get(i.id)} ${i.nome}`))
+  }
+  return mapa
+})
+const telaDaContestacao = computed(() => {
+  const mapa = new Map<string, MidiaNaTela[]>()
+  for (const c of inquilino.value?.contestacao?.itens ?? []) {
+    mapa.set(c.itemId, paraTela(fotosDaContestacao(c.itemId, c.midiaIds), 'Foto enviada na contestação'))
+  }
+  return mapa
+})
+const urlDaMidia = (id: string) => urls.value[id]
+const visor = ref<{ midias: MidiaNaTela[]; inicial: number } | null>(null)
+const abrirVisor = (midias: MidiaNaTela[] | undefined, inicial: number) => {
+  if (midias?.length) visor.value = { midias, inicial }
+}
+/** O visualizador já limita a uma renovação por mídia a cada abertura; aqui só se busca a URL de novo. */
+const renovarUrl = (id: string) => void carregarUrl(id)
 
 // ---- Contestação ---------------------------------------------------------------
 
@@ -299,7 +335,15 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
                 Ver {{ c.midiaIds.length }} foto(s) enviada(s)
               </button>
               <div v-else class="vi-fotos">
-                <img v-for="m in fotosDaContestacao(c.itemId, c.midiaIds)" v-show="urls[m.id]" :key="m.id" :src="urls[m.id] ?? undefined" alt="Foto enviada na contestação" loading="lazy" />
+                <template v-for="(m, n) in telaDaContestacao.get(c.itemId)" :key="m.id">
+                  <button v-if="m.tipo === 'foto' && urls[m.id]" type="button" class="vi-foto" :aria-label="`Abrir ${m.legenda}`" @click="abrirVisor(telaDaContestacao.get(c.itemId), n)">
+                    <img :src="urls[m.id]!" alt="" loading="lazy" />
+                  </button>
+                  <template v-else-if="m.tipo === 'video'">
+                    <button type="button" class="vi-video" @click="abrirVisor(telaDaContestacao.get(c.itemId), n)">▶ Vídeo</button>
+                    <a v-if="urls[m.id]" class="vi-video" :href="urls[m.id]!" download>Baixar vídeo</a>
+                  </template>
+                </template>
               </div>
             </template>
           </li>
@@ -354,9 +398,14 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
                 Ver {{ fotosDo(i.id).length }} {{ fotosDo(i.id).length === 1 ? 'foto' : 'fotos' }}
               </button>
               <div v-else class="vi-fotos">
-                <template v-for="m in fotosDo(i.id)" :key="m.id">
-                  <img v-if="m.tipo === 'foto' && urls[m.id]" :src="urls[m.id]!" :alt="`Foto do item ${i.nome}`" loading="lazy" />
-                  <a v-else-if="urls[m.id]" :href="urls[m.id]!" target="_blank" rel="noopener" class="vi-link">Abrir vídeo</a>
+                <template v-for="(m, n) in telaDoItem.get(i.id)" :key="m.id">
+                  <button v-if="m.tipo === 'foto' && urls[m.id]" type="button" class="vi-foto" :aria-label="`Abrir ${m.legenda}`" @click="abrirVisor(telaDoItem.get(i.id), n)">
+                    <img :src="urls[m.id]!" :alt="`Foto do item ${i.nome}`" loading="lazy" />
+                  </button>
+                  <template v-else-if="m.tipo === 'video'">
+                    <button type="button" class="vi-video" @click="abrirVisor(telaDoItem.get(i.id), n)">▶ Vídeo</button>
+                    <a v-if="urls[m.id]" class="vi-video" :href="urls[m.id]!" download>Baixar vídeo</a>
+                  </template>
                 </template>
               </div>
             </template>
@@ -394,6 +443,14 @@ const nomeDo = (id: string) => original.value.get(id)?.nome ?? ''
           {{ enviando ? 'Enviando…' : 'Enviar contestação' }}
         </button>
       </div>
+
+      <GestaoVisualizadorMidia
+        :midias="visor?.midias ?? []"
+        :inicial="visor?.inicial ?? null"
+        :url="urlDaMidia"
+        @fechar="visor = null"
+        @renovar="renovarUrl"
+      />
     </template>
   </PortalPagina>
 </template>
@@ -579,11 +636,31 @@ textarea {
   gap: 8px;
   margin-top: 8px;
 }
-.vi-fotos img {
+.vi-foto {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.vi-foto img {
+  display: block;
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
   border-radius: 8px;
+}
+.vi-video {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
 }
 .vi-barra {
   position: sticky;

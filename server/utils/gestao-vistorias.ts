@@ -5,6 +5,7 @@ import { marcarVistoriaPublicada } from '~~/layers/gestao/domain/acoes-locacao'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
 import type { AdendoVistoria, CorrecaoItem, LaudoVistoria, Locacao, OcorrenciaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { estadoEfetivo, podeGravarLaudo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
+import { progressoEmItens } from '~~/layers/gestao/domain/vistoria-tela'
 import { erroNaContestacaoExterna, erroNaDataDaContestacao, erroNasCorrecoes, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import {
   laudoDaNovaVistoria,
@@ -254,7 +255,7 @@ export async function listarParaSessao(ctx: CtxVistorias, filtro: unknown): Prom
     if (corretor !== undefined && l.corretorId !== corretor && v.vistoriadorId !== ctx.membro.id) return []
     const estado = estadoEfetivo(v, agora)
     const podeEditar = !locacaoFechada(l) && podeGravarLaudo({ ...v, estado }, ator(ctx))
-    const r: ResumoVistoria = { id: v.id, tipo: v.tipo, estado, locacaoId: v.locacaoId, imovel: { endereco: l.imovel }, versao, podeEditar }
+    const r: ResumoVistoria = { id: v.id, tipo: v.tipo, estado, locacaoId: v.locacaoId, imovel: { endereco: l.imovel }, versao, podeEditar, progresso: progressoEmItens(v.laudo) }
     if (!gestao) return [r]
     return [{
       ...r,

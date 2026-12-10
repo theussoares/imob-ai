@@ -97,6 +97,10 @@ export function useFilaVistoria() {
     return { fila: estado.value.fila.filter((i) => i.dono === d), retidos: estado.value.retidos.filter((r) => r.item.dono === d) }
   }
 
+  /**
+   * Tira a espera de quem está nela e envia já. Exposto como `tentarAgora` para o botão da folha de envio:
+   * `processar` sozinho só manda o que já venceu a espera, e um item a 5 min do próximo intervalo não saía.
+   */
   async function aoVoltarSinal() {
     if (estado.value.fila.some((i) => i.proximaEm > Date.now())) await mudar(sinalVoltou(estado.value, Date.now()))
     await processar()
@@ -211,6 +215,7 @@ export function useFilaVistoria() {
     disponivel,
     iniciar,
     processar,
+    tentarAgora: aoVoltarSinal,
     adicionarMidia,
     salvarLaudo,
     rascunho,
@@ -220,10 +225,25 @@ export function useFilaVistoria() {
     pendentes: (vistoriaId: string) => pendentesNoEstado(doMembro(), vistoriaId),
     podeFinalizar: (vistoriaId: string) => podeFinalizarNoEstado(doMembro(), vistoriaId),
     retidos: (vistoriaId: string) => doMembro().retidos.filter((r) => r.item.vistoriaId === vistoriaId),
-    /** Fotos e vídeos deste membro que ainda estão no aparelho (na fila), para a contagem por item. */
-    midiasNoAparelho: async (vistoriaId: string) => {
+    /**
+     * Fotos e vídeos deste membro que ainda estão no aparelho (na fila), para o campo mostrá-los no item. Sem os
+     * bytes: a lista é relida a cada envio, e copiar dezenas de fotos da IndexedDB para a memória só para contar
+     * pesaria no celular. Quem precisa da imagem pede `blobDaMidia`.
+     */
+    midiasNoAparelho: async (vistoriaId: string): Promise<{ midiaId: string; alvoId: string; tipo: 'foto' | 'video'; mime: string }[]> => {
       const ids = new Set(doMembro().fila.flatMap((i) => (i.tipo === 'midia' && i.vistoriaId === vistoriaId ? [i.midiaId] : [])))
-      return ((await (await abrir())?.midiasDaVistoria(vistoriaId)) ?? []).filter((m) => ids.has(m.midiaId)).map((m) => ({ alvoId: m.alvoId }))
+      return ((await (await abrir())?.midiasDaVistoria(vistoriaId)) ?? [])
+        .filter((m) => ids.has(m.midiaId))
+        .map((m) => ({ midiaId: m.midiaId, alvoId: m.alvoId, tipo: m.tipo, mime: m.mime }))
+    },
+    /**
+     * A mídia do aparelho como `Blob`, para a tela criar uma object URL (miniatura, visualizador). O `Blob` nasce
+     * aqui, na leitura, e não fica guardado: a IndexedDB guarda `ArrayBuffer` porque o WebKit já perdeu Blob
+     * gravado nela. `null` se os bytes já saíram (subiu, ou o navegador despejou a origem).
+     */
+    blobDaMidia: async (midiaId: string): Promise<Blob | null> => {
+      const m = await (await abrir())?.lerMidia(midiaId)
+      return m ? new Blob([m.bytes], { type: m.mime }) : null
     },
     midiasRetidas: async (vistoriaId: string) => {
       const ids = new Set(doMembro().retidos.flatMap((r) => (r.item.tipo === 'midia' && r.item.vistoriaId === vistoriaId ? [r.item.midiaId] : [])))

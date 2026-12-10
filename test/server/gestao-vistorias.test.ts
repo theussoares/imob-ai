@@ -227,6 +227,17 @@ describe('o que o vistoriador vê', () => {
     expect(JSON.stringify(lista)).not.toContain('Pessoa Loca')
   })
 
+  test('a lista traz só a contagem de itens avaliados, sem o laudo', async () => {
+    const minha = vistoria()
+    minha.laudo.ambientes[0]!.itens[0]!.estado = 'bom'
+    semear({ gestao_vistorias: [linhaVistoria(minha)] })
+    const lista = await listarParaSessao(vist(), {})
+    const total = minha.laudo.ambientes.reduce((s, a) => s + a.itens.length, 0)
+    expect(lista[0]!.progresso).toEqual({ avaliados: 1, total })
+    expect(chavesProibidas(lista)).toEqual([])
+    expect(lista[0]).not.toHaveProperty('laudo')
+  })
+
   test('abre a dele com o laudo; a de outro vistoriador é 404', async () => {
     const minha = vistoria()
     const alheia = vistoria({ vistoriadorId: V2 })
