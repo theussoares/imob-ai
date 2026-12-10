@@ -478,6 +478,19 @@ watch(
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     background: var(--paper);
   }
+  /* A 375px a trilha, o botão de trocar contrato e o sino não cabem juntos; as páginas têm o próprio h1, então
+     a trilha fica só para leitor de tela (não `display: none`, que a tiraria da árvore de acessibilidade). */
+  .portal-top:has(.troca) .portal-trilha {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
 }
 @media (max-width: 639px) {
   .portal-avatar-txt,

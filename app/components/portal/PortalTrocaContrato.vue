@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ROTULO_PAPEL } from '~~/shared/models/portal-gestao'
-import { opcoesDeContrato, type OpcaoContrato } from '~~/shared/utils/portal-navegacao'
+import { imovelCurto, opcoesDeContrato, type OpcaoContrato } from '~~/shared/utils/portal-navegacao'
 
 /**
  * Botão «Trocar contrato» no cabeçalho e a folha com as opções. Cada opção é um vínculo (contrato + papel):
@@ -16,9 +16,11 @@ import { opcoesDeContrato, type OpcaoContrato } from '~~/shared/utils/portal-nav
  * Só aparece com mais de um vínculo: com um só não há o que escolher. A seleção mora só na URL
  * (`usePortalLocacao().trocar`); nada vai para `localStorage` nem cookie.
  *
- * Toque e clique trocam na hora; no teclado as setas só movem a marca e Enter ou Espaço aplicam. O rádio
- * nativo dispara `change` e `click` a cada seta, e trocar o contrato (e fechar) na primeira seta tiraria o
- * cliente da folha antes de ele ler as opções: o teclado paga uma tecla a mais.
+ * Qualquer clique que não seja de seta (mouse, toque, leitor de tela) troca na hora; no teclado as setas só
+ * movem a marca e Enter ou Espaço aplicam. O rádio nativo dispara `change` e `click` a cada seta, e trocar o
+ * contrato na primeira tiraria o cliente da folha antes de ele ler as opções: o teclado paga uma tecla a mais.
+ * Distinguir pela seta (e não pelo ponteiro) é o que mantém o leitor de tela, que clica sem pointerdown nem
+ * tecla, funcionando.
  *
  * Sem amarelo da marca: no celular ele é reservado à barra de ação.
  */
@@ -36,14 +38,22 @@ watch([aberta, atual], () => { marcada.value = atual.value })
 // Voltar do navegador com a folha aberta não pode deixá-la por cima da página anterior.
 watch(() => route.fullPath, () => { aberta.value = false })
 
-/** Ponteiro (toque, mouse, caneta) apertou a linha: o `click` que vem em seguida é escolha, não seta. */
-let viaPonteiro = false
+/** Seta apertada e ainda não solta: o `click` sintético que o rádio nativo dispara nela é marca, não escolha. */
+let setaRecente = false
+function aoApertar(e: KeyboardEvent) {
+  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) setaRecente = true
+}
 function aoClicar(o: OpcaoContrato) {
-  if (!viaPonteiro) return
-  viaPonteiro = false
+  if (setaRecente) {
+    setaRecente = false
+    return
+  }
   aplicar(o.chave)
 }
 function aplicar(chave: string) {
+  // Firefox ainda dispara o `click` do Espaço no keyup depois de o keydown já ter aplicado: com a folha
+  // fechada e `atual` ainda velho, `trocar` rodaria duas vezes.
+  if (!aberta.value) return
   const o = opcoes.value.find((x) => x.chave === chave)
   aberta.value = false
   if (o && o.chave !== atual.value) void trocar(o.id, o.papel)
@@ -61,7 +71,7 @@ function aplicar(chave: string) {
       @click="aberta = true"
     >
       <svg class="troca-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7" /></svg>
-      <span class="troca-imovel">{{ selecionada?.imovel }}</span>
+      <span class="troca-imovel">{{ imovelCurto(selecionada!.imovel) }}</span>
       <span class="troca-papel">· {{ ROTULO_PAPEL[selecionada!.papel] }}</span>
       <span class="sr">, trocar contrato</span>
     </button>
@@ -69,7 +79,7 @@ function aplicar(chave: string) {
     <GestaoFolha :aberta="aberta" titulo="Trocar contrato" @fechar="aberta = false">
       <fieldset class="opcoes">
         <legend class="sr">Contrato e papel</legend>
-        <label v-for="o in opcoes" :key="o.chave" class="opcao" :class="{ marcada: o.chave === marcada }" @pointerdown="viaPonteiro = true">
+        <label v-for="o in opcoes" :key="o.chave" class="opcao" :class="{ marcada: o.chave === marcada }">
           <input
             type="radio"
             name="portal-contrato"
@@ -78,7 +88,9 @@ function aplicar(chave: string) {
             :checked="o.chave === marcada"
             @change="marcada = o.chave"
             @click="aoClicar(o)"
-            @keydown="viaPonteiro = false"
+            @keydown="aoApertar"
+            @keyup="setaRecente = false"
+            @blur="setaRecente = false"
             @keydown.enter.prevent="aplicar(marcada)"
             @keydown.space.prevent="aplicar(marcada)"
           >
@@ -99,7 +111,6 @@ function aplicar(chave: string) {
   gap: 8px;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 50%;
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line-2);

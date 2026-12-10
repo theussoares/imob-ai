@@ -119,3 +119,11 @@ export function opcoesDeContrato(lista: readonly ResumoLocacaoPortal[]): OpcaoCo
     }))
     .sort((a, b) => Number(a.encerrada) - Number(b.encerrada))
 }
+
+/**
+ * Só o nome do imóvel, sem o endereço que o cadastro costuma anexar depois de « · »: no botão do cabeçalho a
+ * 375px o texto inteiro deixava o nome em uma letra. A folha de troca mostra o texto completo.
+ */
+export function imovelCurto(imovel: string): string {
+  return imovel.split(' · ')[0]!.trim()
+}

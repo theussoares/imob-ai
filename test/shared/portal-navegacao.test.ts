@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { abaAtiva, abasDoPortal, itensDoMais, opcoesDeContrato } from '../../shared/utils/portal-navegacao'
+import { abaAtiva, abasDoPortal, imovelCurto, itensDoMais, opcoesDeContrato } from '../../shared/utils/portal-navegacao'
 
 describe('abasDoPortal', () => {
   test('inquilino e proprietário: Início, Financeiro, Documentos, Mais', () => {
@@ -71,5 +71,15 @@ describe('opcoesDeContrato', () => {
       { id: 'B', papel: 'inquilino', imovel: 'b', encerrada: false },
     ] as const
     expect(opcoesDeContrato(lista).map((o) => o.id)).toEqual(['B', 'A'])
+  })
+})
+
+describe('imovelCurto', () => {
+  test('corta no primeiro « · »', () => {
+    expect(imovelCurto('Apartamento 12 · Edifício Aurora · Rua das Flores, 200')).toBe('Apartamento 12')
+  })
+  test('sem separador fica igual, e aparando espaços', () => {
+    expect(imovelCurto('Casa 3')).toBe('Casa 3')
+    expect(imovelCurto('  Casa 3  ')).toBe('Casa 3')
   })
 })
