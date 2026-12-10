@@ -9,6 +9,7 @@ import {
   inquilinoAbriu,
   rotuloEvento,
   ROTULO_TIPO_VISTORIA,
+  temAcaoNaCaixa,
   type AcaoNaTela,
   type MidiaDaVistoria,
   type VistoriaDaSessao,
@@ -284,7 +285,7 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
         </form>
       </div>
 
-      <div v-if="vistoria.acoes.some((a) => a !== 'reatribuir') || vistoria.podeEditar" class="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-3" data-testid="vistoria-acoes">
+      <div v-if="temAcaoNaCaixa(vistoria)" class="flex flex-wrap items-center gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-3" data-testid="vistoria-acoes">
         <button v-if="vistoria.podeEditar" type="button" :class="btnPrimario" :disabled="ocupado || !sujo" data-testid="vistoria-salvar" @click="salvarLaudo">
           {{ sujo ? 'Salvar laudo' : 'Laudo salvo' }}
         </button>
@@ -310,7 +311,9 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
             ? 'Nada a fazer aqui agora: a vistoria está com outra pessoa.'
             : vistoria.estado === 'substituida'
               ? 'Laudo substituído: o que vale é o da nova vistoria vinculada.'
-              : 'Laudo publicado: só muda por adendo.'
+              : vistoria.estado === 'contestada'
+                ? 'Laudo contestado pelo inquilino: a resposta é por adendo ou por nova vistoria vinculada.'
+                : 'Laudo publicado: só muda por adendo.'
         }}
       </p>
 

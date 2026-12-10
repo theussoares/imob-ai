@@ -12,6 +12,17 @@ import { rotuloQuando } from './fuso'
 /** Ações que a tela oferece. `reenviarEmail` é o `registrarEmail` da máquina, pedido pela gestão. */
 export type AcaoNaTela = 'enviarRevisao' | 'devolver' | 'publicar' | 'reenviarEmail' | 'reatribuir' | 'publicarAdendo'
 
+/**
+ * As ações que têm botão na caixa de ações da vistoria. `reatribuir` mora no cartão do vistoriador e
+ * `publicarAdendo` na seção da contestação. A caixa decidia por «qualquer ação menos reatribuir», e na
+ * contestada, onde só o adendo cabe, ela aparecia vazia.
+ */
+const ACOES_DA_CAIXA: readonly AcaoNaTela[] = ['enviarRevisao', 'devolver', 'publicar', 'reenviarEmail']
+
+export function temAcaoNaCaixa(p: PermissoesNaVistoria): boolean {
+  return p.podeEditar || p.acoes.some((a) => ACOES_DA_CAIXA.includes(a))
+}
+
 export interface PermissoesNaVistoria {
   podeEditar: boolean
   acoes: AcaoNaTela[]
