@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * Menu lateral da Área do Cliente. No computador é uma coluna fixa; no celular é uma gaveta que abre por
- * cima do conteúdo (`aberto`), como no mockup.
+ * Menu lateral da Área do Cliente, só no computador (coluna fixa). Abaixo de 768 px ele some: quem navega
+ * no celular são as abas do pé (`PortalAbas`). A gaveta que existia aqui foi descartada porque escondia a
+ * navegação atrás de um botão no topo, longe do polegar.
  *
  * O logo é o da imobiliária (`tenant.logoUrl`), num selo claro: logo de imobiliária quase sempre é escuro
  * sobre transparente, e no tema escuro, direto sobre o fundo, sumia. Sem logo, o nome dela. A identidade
@@ -17,8 +18,7 @@ export interface ItemMenuPortal {
   icone: string
 }
 
-defineProps<{ itens: readonly ItemMenuPortal[]; aberto: boolean }>()
-const emit = defineEmits<{ fechar: [] }>()
+defineProps<{ itens: readonly ItemMenuPortal[] }>()
 
 const route = useRoute()
 const tenant = useTenant()
@@ -30,18 +30,15 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
 </script>
 
 <template>
-  <nav id="portal-menu" class="menu" :class="{ aberto }" aria-label="Seções da Área do Cliente">
+  <nav class="menu" aria-label="Seções">
     <div class="menu-topo">
-      <NuxtLink :to="{ path: '/area-cliente', query }" class="marca" @click="emit('fechar')">
+      <NuxtLink :to="{ path: '/area-cliente', query }" class="marca">
         <span v-if="tenant?.logoUrl" class="marca-selo">
           <img :src="tenant.logoUrl" :alt="tenant?.name || ''" class="marca-logo">
         </span>
         <b v-else class="marca-nome">{{ tenant?.name || 'Área do Cliente' }}</b>
-        <small>Área do Cliente</small>
+        <small v-if="tenant?.logoUrl">Área do Cliente</small>
       </NuxtLink>
-      <button type="button" class="fechar" aria-label="Fechar menu" @click="emit('fechar')">
-        <AppIcon name="close" />
-      </button>
     </div>
 
     <p class="menu-rotulo">Menu principal</p>
@@ -52,7 +49,6 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
           class="item"
           :class="{ ativo: ativo(i.rota) }"
           :aria-current="ativo(i.rota) ? 'page' : undefined"
-          @click="emit('fechar')"
         >
           <svg class="item-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="i.icone" /></svg>
           {{ i.rotulo }}
@@ -66,7 +62,7 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
       </span>
       <b>Precisa de ajuda?</b>
       <p>Fale com a {{ tenant?.name || 'imobiliária' }}: o contato dela está na Central de ajuda.</p>
-      <NuxtLink :to="{ path: '/area-cliente/ajuda', query }" class="ajuda-link" :aria-current="ajudaAtiva ? 'page' : undefined" @click="emit('fechar')">
+      <NuxtLink :to="{ path: '/area-cliente/ajuda', query }" class="ajuda-link" :aria-current="ajudaAtiva ? 'page' : undefined">
         Central de ajuda
         <AppIcon name="chevron-right" />
       </NuxtLink>
@@ -80,18 +76,13 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
   flex-direction: column;
   gap: 4px;
   width: 272px;
+  /* Paisagem em iPhone com notch (812–932 px já é layout de menu lateral): com `viewport-fit=cover` o menu
+     desenharia sob o notch. */
   padding: 16px 12px;
+  padding-left: max(12px, env(safe-area-inset-left));
   overflow-y: auto;
   border-right: 1px solid var(--line);
   background: var(--paper);
-}
-/* Gaveta no celular. */
-.menu.aberto {
-  display: flex;
-  position: fixed;
-  inset: 0 auto 0 0;
-  z-index: 50;
-  box-shadow: 0 0 40px rgba(20, 22, 26, 0.3);
 }
 @media (min-width: 768px) {
   .menu {
@@ -101,17 +92,6 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
     flex: none;
     height: 100dvh;
     width: 248px;
-  }
-  /* Gaveta aberta e janela alargada depois: volta a ser a coluna fixa em vez de ficar sobreposta. */
-  .menu.aberto {
-    position: sticky;
-    inset: auto;
-    top: 0;
-    z-index: auto;
-    box-shadow: none;
-  }
-  .fechar {
-    display: none !important;
   }
 }
 .menu-topo {
@@ -132,8 +112,7 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
 }
 .marca:focus-visible,
 .item:focus-visible,
-.ajuda-link:focus-visible,
-.fechar:focus-visible {
+.ajuda-link:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
   border-radius: 8px;
@@ -164,19 +143,6 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ink-soft);
-}
-.fechar {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 20px;
-  cursor: pointer;
 }
 .menu-rotulo {
   margin: 8px 0 4px;

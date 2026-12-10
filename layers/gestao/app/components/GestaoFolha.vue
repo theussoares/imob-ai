@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 
 /**
  * Folha (celular) / diálogo (desktop) sobre `<dialog>` nativo. O `showModal()` entrega de graça o fundo inerte,
@@ -13,8 +13,10 @@ const emit = defineEmits<{ fechar: [] }>()
 const dialogo = ref<HTMLDialogElement | null>(null)
 /** Não pode se chamar `titulo`: no template o ref engoliria a prop de mesmo nome e `{{ titulo }}` mostrava o elemento. */
 const tituloEl = ref<HTMLElement | null>(null)
-const idTitulo = `folha-t-${Math.random().toString(36).slice(2, 8)}`
-const idDescricao = `folha-d-${Math.random().toString(36).slice(2, 8)}`
+// useId e não Math.random: ids sorteados no servidor e de novo no cliente divergiam e geravam hydration mismatch.
+const id = useId()
+const idTitulo = `folha-t-${id}`
+const idDescricao = `folha-d-${id}`
 
 /**
  * Teclado do celular. No iOS ele não encolhe o viewport de layout, só o visual: a folha, presa ao fundo do layout,

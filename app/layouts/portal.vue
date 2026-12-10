@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ROTULO_PAPEL } from '~~/shared/models/portal-gestao'
 import { SCRIPT_TEMA_GESTAO } from '~~/shared/tema-gestao'
+import {
+  ICONE_DOCUMENTOS, ICONE_FINANCEIRO, ICONE_IMOVEL, ICONE_SOLICITACOES, ICONE_VISAO_GERAL, ICONE_VISTORIAS,
+} from '~~/shared/utils/portal-navegacao'
 import type { ItemMenuPortal } from '~/components/portal/PortalMenu.vue'
 
 /**
@@ -23,7 +26,15 @@ import type { ItemMenuPortal } from '~/components/portal/PortalMenu.vue'
  * Deliberadamente sem o header do site público: quem está aqui veio para resolver uma coisa, e o menu de
  * imóveis à venda não é ela. O CSS do tema já chega por `layers/gestao`, para todas as páginas.
  */
-useHead({ script: [{ innerHTML: SCRIPT_TEMA_GESTAO, tagPosition: 'head' }] })
+// `viewport-fit=cover` só aqui: sem ele o iOS resolve `env(safe-area-inset-*)` como 0 e o `.dock` ficaria
+// sob a barra do indicador inicial. Alternativa descartada: pôr no `nuxt.config.ts`, que vale para o site
+// todo; o site público não trata os recuos e passaria a desenhar sob o notch. O Nuxt deduplica `meta` por
+// `name`, então este sobrepõe o global só nas páginas do portal. Com ele em paisagem a página também
+// desenha sob as laterais: os quatro recuos (topo, pé, esquerda, direita) são tratados abaixo e, na esquerda do menu lateral, em `PortalMenu`.
+useHead({
+  meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }],
+  script: [{ innerHTML: SCRIPT_TEMA_GESTAO, tagPosition: 'head' }],
+})
 
 const route = useRoute()
 const tenant = useTenant()
@@ -36,18 +47,30 @@ const abertura = usePortalAbertura()
 
 const vistorias = usePortalVistorias()
 
+// O dock fica `position: fixed` e sai do fluxo; sem reservar a altura dele o fim da página ficaria
+// escondido atrás. A altura muda (barra de ação aparece, safe-area, fonte maior), então é medida e não
+// fixada em px. Alternativa descartada: `padding-bottom` constante, que sobra ou falta conforme a página.
+const raiz = ref<HTMLElement | null>(null)
+const dock = ref<HTMLElement | null>(null)
+// `border-box` porque o padrão (content-box) ignora o padding: uma mudança só no safe-area inferior (que é
+// padding do dock) não disparava a medição e o recuo ficava defasado.
+useResizeObserver(dock, ([entrada]) => {
+  const h = entrada?.target instanceof HTMLElement ? entrada.target.offsetHeight : 0
+  raiz.value?.style.setProperty('--portal-dock-h', `${h}px`)
+}, { box: 'border-box' })
+
 // Ícones de linha (24x24, traço), no mesmo estilo do menu do painel.
 const ITENS_BASE: readonly ItemMenuPortal[] = [
-  { rota: '/area-cliente', rotulo: 'Visão geral', icone: 'M3 13h8V3H3v10Zm10 8h8V11h-8v10ZM3 21h8v-6H3v6Zm10-12h8V3h-8v6Z' },
-  { rota: '/area-cliente/imovel', rotulo: 'Meu imóvel', icone: 'M3 11 12 3l9 8M5 10v10h14V10M10 20v-5h4v5' },
-  { rota: '/area-cliente/financeiro', rotulo: 'Financeiro', icone: 'M3 7a2 2 0 0 1 2-2h12v3M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-1Zm13 6.5h2' },
-  { rota: '/area-cliente/documentos', rotulo: 'Documentos', icone: 'M6 3h9l3 3v15H6V3Zm3 7h6M9 14h6M9 18h4' },
-  { rota: '/area-cliente/solicitacoes', rotulo: 'Solicitações', icone: 'M4 5h16v11H9l-5 4V5Zm4 4h8M8 12h5' },
+  { rota: '/area-cliente', rotulo: 'Visão geral', icone: ICONE_VISAO_GERAL },
+  { rota: '/area-cliente/imovel', rotulo: 'Meu imóvel', icone: ICONE_IMOVEL },
+  { rota: '/area-cliente/financeiro', rotulo: 'Financeiro', icone: ICONE_FINANCEIRO },
+  { rota: '/area-cliente/documentos', rotulo: 'Documentos', icone: ICONE_DOCUMENTOS },
+  { rota: '/area-cliente/solicitacoes', rotulo: 'Solicitações', icone: ICONE_SOLICITACOES },
 ]
 const ITEM_VISTORIAS: ItemMenuPortal = {
   rota: '/area-cliente/vistorias',
   rotulo: 'Vistorias',
-  icone: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  icone: ICONE_VISTORIAS,
 }
 // Vistorias só com laudo publicado para este papel (ver `usePortalVistorias`): com a flag desligada, um item que
 // leva a «não encontrada» ensinaria o cliente a desconfiar do menu. Fica depois de Documentos, onde o laudo
@@ -66,9 +89,8 @@ const secao = computed(() => {
   return achada?.rotulo ?? (route.path.startsWith('/area-cliente/ajuda') ? 'Ajuda' : '')
 })
 
-const gaveta = ref(false)
 const menuAvatar = ref(false)
-watch(() => route.fullPath, () => { gaveta.value = false; menuAvatar.value = false })
+watch(() => route.fullPath, () => { menuAvatar.value = false })
 
 const inicial = computed(() => (user.value?.email || '?').slice(0, 1).toUpperCase())
 
@@ -83,7 +105,6 @@ async function sair() {
 
 function teclas(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
-  gaveta.value = false
   menuAvatar.value = false
 }
 
@@ -114,28 +135,16 @@ watch(
 </script>
 
 <template>
-  <div class="gestao-tema portal">
+  <div ref="raiz" class="gestao-tema portal">
     <a href="#portal-conteudo" class="portal-pular">Ir para o conteúdo</a>
 
     <!-- Depois do «Ir para o conteúdo» no DOM, para ele continuar o primeiro Tab; por cima de tudo na tela. -->
     <PortalAbertura :nome="tenant?.name || 'Área do Cliente'" :logo="tenant?.logoUrl ?? null" />
 
-    <PortalMenu :itens="ITENS" :aberto="gaveta" @fechar="gaveta = false" />
-    <div v-if="gaveta" class="portal-veu" aria-hidden="true" @click="gaveta = false" />
+    <PortalMenu :itens="ITENS" />
 
     <div class="portal-corpo">
       <header class="portal-top">
-        <button
-          type="button"
-          class="portal-burger"
-          aria-label="Abrir menu"
-          :aria-expanded="gaveta"
-          aria-controls="portal-menu"
-          @click="gaveta = true"
-        >
-          <AppIcon name="menu" />
-        </button>
-
         <!-- Abaixo de 640 px o caminho inteiro não cabe ao lado do sino e do avatar (no mockup ele
              encavalava os três): some o «Área do cliente ›» e fica só o nome da seção. -->
         <nav class="portal-trilha" aria-label="Você está em">
@@ -143,6 +152,8 @@ watch(
           <span class="portal-trilha-sep" aria-hidden="true">›</span>
           <b>{{ secao || 'Área do cliente' }}</b>
         </nav>
+
+        <PortalTrocaContrato />
 
         <div class="portal-top-acoes">
           <PortalSino v-if="detalhe" :atividades="detalhe.atividades" :locacao-id="detalhe.id" />
@@ -200,7 +211,6 @@ watch(
       </div>
 
       <main id="portal-conteudo" class="portal-main" tabindex="-1">
-        <PortalSeletores />
         <slot />
       </main>
 
@@ -211,6 +221,13 @@ watch(
           <b v-else>{{ builtByName }}</b>
         </p>
       </footer>
+    </div>
+
+    <!-- No celular, fixo no pé: a ação da página (`PortalBarraAcao`, teleportada) em cima e as abas
+         embaixo. Fora do celular é `display: contents`, sem caixa nenhuma. -->
+    <div ref="dock" class="dock">
+      <div id="portal-acao" />
+      <PortalAbas :papel="selecionada?.papel ?? null" :tem-vistorias="vistorias.itens.value.length > 0" />
     </div>
   </div>
 </template>
@@ -235,13 +252,6 @@ watch(
 .portal-pular:focus {
   left: 8px;
 }
-.portal-veu {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgba(0, 0, 0, 0.4);
-}
 .portal-corpo {
   display: flex;
   flex: 1;
@@ -254,23 +264,13 @@ watch(
   align-items: center;
   gap: 12px;
   padding: 10px 16px;
+  /* Com `viewport-fit=cover` a barra pode ir para baixo do notch em paisagem ou app instalado. */
+  padding-top: max(10px, env(safe-area-inset-top));
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
-.portal-burger {
-  display: none;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 22px;
-  cursor: pointer;
-}
-.portal-burger:focus-visible,
 .portal-avatar:focus-visible,
 .portal-temas button:focus-visible,
 .portal-sair:focus-visible {
@@ -404,6 +404,8 @@ watch(
   align-items: center;
   gap: 10px;
   padding: 10px 16px;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
   background: var(--brand-ghost);
   border-bottom: 1px solid var(--line-2);
   font-size: var(--fs-label);
@@ -425,10 +427,14 @@ watch(
   max-width: 1100px;
   margin: 0 auto;
   padding: 24px 28px 48px;
+  padding-left: max(28px, env(safe-area-inset-left));
+  padding-right: max(28px, env(safe-area-inset-right));
   outline: none;
 }
 .portal-foot {
   padding: 18px 16px 26px;
+  padding-left: max(16px, env(safe-area-inset-left));
+  padding-right: max(16px, env(safe-area-inset-right));
   text-align: center;
   font-size: var(--fs-caption);
   color: var(--ink-soft);
@@ -449,18 +455,57 @@ watch(
   text-underline-offset: 3px;
 }
 
+.dock {
+  display: contents;
+}
+
 /* Os pontos de corte são `max-width`, e a base é a tela larga: `test/shared/portal-mobile.test.ts` proíbe
    `min-width` com px neste arquivo (a regra existe para o elemento que trava a tela, e não distingue
-   media query). O de 768 px é o mesmo de `PortalMenu`, que vira gaveta abaixo dele. */
+   media query). O de 768 px é o mesmo de `PortalMenu`, que some abaixo dele (no celular quem navega são as abas). */
 @media (max-width: 767px) {
-  .portal-burger {
-    display: grid;
-  }
-  .portal-veu {
-    display: block;
+  /* O recuo do dock fica no contêiner que envolve o conteúdo e o rodapé: no `.portal-main` o rodapé, que vem
+     depois, ficava sempre escondido atrás das abas. */
+  .portal-corpo {
+    padding-bottom: var(--portal-dock-h, 0px);
   }
   .portal-main {
     padding: 20px 16px 40px;
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+  }
+  /* Regra para os botões que as páginas põem na barra de ação: é aqui, e só aqui, que o amarelo da marca
+     aparece no celular. O CSS não impede nada; quem põe o botão é que cumpre. */
+  .dock {
+    display: block;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    /* Os recuos ficam no próprio dock, que corre de borda a borda; a barra e as abas dentro dele têm o
+       padding delas e já começam depois do recuo. */
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: var(--paper);
+  }
+  /* A 375px a trilha, o botão de trocar contrato e o sino não cabem juntos; as páginas têm o próprio h1, então
+     a trilha fica só para leitor de tela (não `display: none`, que a tiraria da árvore de acessibilidade). */
+  .portal-top:has(.troca) .portal-trilha {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+}
+/* A4 (~718 px) cai no corte de 767 px e imprimiria a barra de abas fixa por cima do conteúdo. */
+@media print {
+  .dock {
+    display: none;
+  }
+  .portal-corpo {
+    padding-bottom: 0;
   }
 }
 @media (max-width: 639px) {

@@ -1,0 +1,85 @@
+import { describe, expect, test } from 'vitest'
+import { abaAtiva, abasDoPortal, imovelCurto, itensDoMais, opcoesDeContrato } from '../../shared/utils/portal-navegacao'
+
+describe('abasDoPortal', () => {
+  test('inquilino e proprietário: Início, Financeiro, Documentos, Mais', () => {
+    expect(abasDoPortal('inquilino').map((a) => a.chave)).toEqual(['inicio', 'financeiro', 'documentos', 'mais'])
+    expect(abasDoPortal('proprietario').map((a) => a.chave)).toEqual(['inicio', 'financeiro', 'documentos', 'mais'])
+    expect(abasDoPortal('inquilino')[1].rotulo.replace(/\u00ad/g, '')).toBe('Financeiro')
+  })
+  test('Financeiro e Documentos têm hífen suave em toda sílaba (3 linhas a 200% sem ele)', () => {
+    const abas = abasDoPortal('inquilino')
+    expect(abas[1].rotulo).toContain('\u00ad')
+    expect(abas[2].rotulo).toContain('\u00ad')
+    expect(abas[1].rotulo.split('\u00ad')).toHaveLength(4)
+    expect(abas[2].rotulo.split('\u00ad')).toHaveLength(4)
+    expect(abas[2].rotulo.replace(/\u00ad/g, '')).toBe('Documentos')
+  })
+  test('fiador: a segunda aba é Situação, na mesma rota', () => {
+    const fin = abasDoPortal('fiador')[1]
+    expect(fin.rotulo).toContain('\u00ad')
+    expect(fin.rotulo.replace(/\u00ad/g, '')).toBe('Situação')
+    expect(fin.rota).toBe('/area-cliente/financeiro')
+  })
+  test('«Mais» não tem rota', () => expect(abasDoPortal(null)[3].rota).toBeNull())
+})
+
+describe('itensDoMais', () => {
+  test('ordem com vistorias: Imóvel, Vistorias, Solicitações, Ajuda, Atividades', () => {
+    expect(itensDoMais('inquilino', true).map((i) => i.rotulo)).toEqual(['Meu imóvel', 'Vistorias', 'Solicitações', 'Ajuda', 'Atividades'])
+  })
+  test('sem vistorias o item some', () => {
+    expect(itensDoMais('inquilino', false).some((i) => i.rotulo === 'Vistorias')).toBe(false)
+  })
+  test('fiador nunca recebe Vistorias, mesmo com itens', () => {
+    expect(itensDoMais('fiador', true).some((i) => i.rotulo === 'Vistorias')).toBe(false)
+  })
+  test('Atividades leva à âncora da Visão geral', () => {
+    expect(itensDoMais('inquilino', false).at(-1)).toMatchObject({ rota: '/area-cliente', hash: '#vg-ativ' })
+  })
+})
+
+describe('abaAtiva', () => {
+  test.each([
+    ['/area-cliente', 'inicio'],
+    ['/area-cliente/financeiro', 'financeiro'],
+    ['/area-cliente/documentos', 'documentos'],
+    ['/area-cliente/imovel', 'mais'],
+    ['/area-cliente/vistorias/abc', 'mais'],
+    ['/area-cliente/solicitacoes', 'mais'],
+    ['/area-cliente/ajuda', 'mais'],
+    ['/area-cliente/login', null],
+  ])('%s → %s', (path, chave) => expect(abaAtiva(path)).toBe(chave))
+})
+
+describe('opcoesDeContrato', () => {
+  test('uma opção por vínculo, chave id:papel, papel em rótulo', () => {
+    const lista = [
+      { id: 'L1', papel: 'inquilino', imovel: 'Apto 12', encerrada: false },
+      { id: 'L2', papel: 'proprietario', imovel: 'Casa · Rua dos Ipês, 45', encerrada: false },
+      { id: 'L3', papel: 'inquilino', imovel: 'Casa antiga', encerrada: true },
+    ] as const
+    expect(opcoesDeContrato(lista)).toEqual([
+      expect.objectContaining({ chave: 'L1:inquilino', papelRotulo: 'Inquilino', encerrada: false }),
+      expect.objectContaining({ chave: 'L2:proprietario', papelRotulo: 'Proprietário' }),
+      expect.objectContaining({ chave: 'L3:inquilino', encerrada: true }),
+    ])
+  })
+  test('encerradas vão para o fim, mantendo a ordem do servidor entre as ativas', () => {
+    const lista = [
+      { id: 'A', papel: 'inquilino', imovel: 'a', encerrada: true },
+      { id: 'B', papel: 'inquilino', imovel: 'b', encerrada: false },
+    ] as const
+    expect(opcoesDeContrato(lista).map((o) => o.id)).toEqual(['B', 'A'])
+  })
+})
+
+describe('imovelCurto', () => {
+  test('corta no primeiro « · »', () => {
+    expect(imovelCurto('Apartamento 12 · Edifício Aurora · Rua das Flores, 200')).toBe('Apartamento 12')
+  })
+  test('sem separador fica igual, e aparando espaços', () => {
+    expect(imovelCurto('Casa 3')).toBe('Casa 3')
+    expect(imovelCurto('  Casa 3  ')).toBe('Casa 3')
+  })
+})

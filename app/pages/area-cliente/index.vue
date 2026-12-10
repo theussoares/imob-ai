@@ -26,8 +26,8 @@ const query = computed(() => (selecionada.value ? { l: selecionada.value.id, p: 
 
 /*
  * Perfis em botões na própria tela, como no portal de referência (spec 2026-12-02), mas só com mais de um
- * papel: um botão sozinho não é escolha. O `<select>` do cabeçalho continua, porque também troca de imóvel
- * e aparece em todas as páginas; os dois trocam pela mesma regra (`alvoAoTrocarPapel`).
+ * papel: um botão sozinho não é escolha. A folha «Trocar contrato» do cabeçalho também troca de papel, mas escolhe o
+ * vínculo exato; aqui, sem vínculo escolhido, `alvoAoTrocarPapel` decide a locação.
  */
 const papeis = computed(() => papeisDaLista(lista.value))
 const ICONE_PAPEL: Record<PapelPortal, string> = { inquilino: 'home', proprietario: 'key', fiador: 'user' }
