@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { ROTULO_PAPEL } from '~~/shared/models/portal-gestao'
 import { SCRIPT_TEMA_GESTAO } from '~~/shared/tema-gestao'
+import {
+  ICONE_DOCUMENTOS, ICONE_FINANCEIRO, ICONE_IMOVEL, ICONE_SOLICITACOES, ICONE_VISAO_GERAL, ICONE_VISTORIAS,
+} from '~~/shared/utils/portal-navegacao'
 import type { ItemMenuPortal } from '~/components/portal/PortalMenu.vue'
 
 /**
@@ -38,16 +41,16 @@ const vistorias = usePortalVistorias()
 
 // Ícones de linha (24x24, traço), no mesmo estilo do menu do painel.
 const ITENS_BASE: readonly ItemMenuPortal[] = [
-  { rota: '/area-cliente', rotulo: 'Visão geral', icone: 'M3 13h8V3H3v10Zm10 8h8V11h-8v10ZM3 21h8v-6H3v6Zm10-12h8V3h-8v6Z' },
-  { rota: '/area-cliente/imovel', rotulo: 'Meu imóvel', icone: 'M3 11 12 3l9 8M5 10v10h14V10M10 20v-5h4v5' },
-  { rota: '/area-cliente/financeiro', rotulo: 'Financeiro', icone: 'M3 7a2 2 0 0 1 2-2h12v3M3 7v11a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1V9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-1Zm13 6.5h2' },
-  { rota: '/area-cliente/documentos', rotulo: 'Documentos', icone: 'M6 3h9l3 3v15H6V3Zm3 7h6M9 14h6M9 18h4' },
-  { rota: '/area-cliente/solicitacoes', rotulo: 'Solicitações', icone: 'M4 5h16v11H9l-5 4V5Zm4 4h8M8 12h5' },
+  { rota: '/area-cliente', rotulo: 'Visão geral', icone: ICONE_VISAO_GERAL },
+  { rota: '/area-cliente/imovel', rotulo: 'Meu imóvel', icone: ICONE_IMOVEL },
+  { rota: '/area-cliente/financeiro', rotulo: 'Financeiro', icone: ICONE_FINANCEIRO },
+  { rota: '/area-cliente/documentos', rotulo: 'Documentos', icone: ICONE_DOCUMENTOS },
+  { rota: '/area-cliente/solicitacoes', rotulo: 'Solicitações', icone: ICONE_SOLICITACOES },
 ]
 const ITEM_VISTORIAS: ItemMenuPortal = {
   rota: '/area-cliente/vistorias',
   rotulo: 'Vistorias',
-  icone: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  icone: ICONE_VISTORIAS,
 }
 // Vistorias só com laudo publicado para este papel (ver `usePortalVistorias`): com a flag desligada, um item que
 // leva a «não encontrada» ensinaria o cliente a desconfiar do menu. Fica depois de Documentos, onde o laudo
