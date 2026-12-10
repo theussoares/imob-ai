@@ -541,7 +541,8 @@ describe('GestaoRepository — mock: vistoria publicada no demo', () => {
     const criada = await repo.criarVistoria({ locacaoId, tipo: 'entrada', vistoriadorId: vs.ok ? vs.vistoriadores[0]!.id : '' })
     const v = criada.ok ? criada.vistoria : null!
     const r = await repo.acaoVistoria(v.id, 'publicar', v.versao)
-    expect(r.ok && r.vistoria).toMatchObject({ estado: 'publicada', acoes: [] })
+    // Com o prazo correndo, o que sobra à gestão é lançar a contestação que chegar por fora (L10).
+    expect(r.ok && r.vistoria).toMatchObject({ estado: 'publicada', acoes: ['registrarContestacao'] })
     expect(r.ok && ehVistoriaDaGestao(r.vistoria) && r.vistoria.prazoAte).toBeTruthy()
     expect(armazem.atual().locacoes.find((l) => l.id === locacaoId)!.vistoriaEntradaPublicada?.vistoriaId).toBe(v.id)
   })

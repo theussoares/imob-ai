@@ -65,7 +65,7 @@ describe('aplicarDecurso', () => {
     expect(linhaDe(a.id)).toMatchObject({ tenant_id: T, estado: 'aprovada_por_decurso', versao: 4 })
     expect(linhaDe(b.id)).toMatchObject({ tenant_id: T2, estado: 'aprovada_por_decurso' })
     expect(eventos('aprovada_por_decurso')).toEqual([
-      expect.objectContaining({ tenant_id: T, vistoria_id: a.id, locacao_id: a.locacaoId, ator_member_id: null, ator_portal_user_id: null, dados: { prazoAte: VENCIDO } }),
+      expect.objectContaining({ tenant_id: T, vistoria_id: a.id, locacao_id: a.locacaoId, ator_member_id: null, ator_portal_user_id: null, dados: { prazoAte: VENCIDO, laudoSha256: expect.stringMatching(/^[0-9a-f]{64}$/) } }),
       expect.objectContaining({ tenant_id: T2, vistoria_id: b.id, locacao_id: 'L-2026-0009' }),
     ])
   })
@@ -102,26 +102,21 @@ describe('aplicarDecurso', () => {
   test('o inquilino aceitou entre a leitura e a gravação: o aceite fica, sem evento de decurso', async () => {
     const v = vistoria()
     banco([[v]])
-    // A corrida real: o update do cron chega depois de o aceite do portal ter subido a versão.
-    const from = m.db.from.bind(m.db)
-    m.db.from = (tabela: string) => {
-      const c = from(tabela)
-      if (tabela !== 'gestao_vistorias') return c
-      const update = c.update.bind(c)
-      c.update = (valores: unknown) => {
-        Object.assign(linhaDe(v.id), { estado: 'aceita', versao: 4 })
-        return update(valores)
-      }
-      return c
+    // A corrida real: a transição do cron chega depois de o aceite do portal ter subido a versão.
+    const rpc = m.db.rpc.bind(m.db)
+    m.db.rpc = (nome: string, args: unknown) => {
+      Object.assign(linhaDe(v.id), { estado: 'aceita', versao: 4 })
+      return rpc(nome, args)
     }
     expect(await aplicarDecurso(m.db, AGORA)).toEqual({ aprovadas: 0 })
     expect(linhaDe(v.id)).toMatchObject({ estado: 'aceita', versao: 4 })
     expect(eventos('aprovada_por_decurso')).toEqual([])
   })
 
-  test('o evento falha depois do estado gravado: o decurso vale, conta, e a próxima vistoria segue', async () => {
-    // O cron não volta a uma linha que já não está publicada, então o evento perdido não é refeito; o que
-    // segura o laudo é a data do desfecho vir do prazo (`desfechoDe`), e não do evento.
+  test('o evento falha: o estado volta junto, a vistoria entra na próxima execução, e a próxima vistoria segue', async () => {
+    // Antes o estado subia e o evento se perdia para sempre (o cron não volta a uma linha que já não está
+    // publicada). Com os dois na mesma transação (0069), a falha deixa a vistoria publicada, e a próxima
+    // execução grava os dois.
     const primeira = vistoria()
     const segunda = vistoria()
     banco([[primeira], [segunda]])
@@ -134,36 +129,32 @@ describe('aplicarDecurso', () => {
       c.insert = (linha: unknown) => (falhas-- > 0 ? (Promise.resolve({ data: null, error: { message: 'timeout simulado' } }) as never) : insert(linha))
       return c
     }
-    expect(await aplicarDecurso(m.db, AGORA)).toEqual({ aprovadas: 2 })
-    expect(linhaDe(primeira.id).estado).toBe('aprovada_por_decurso')
+    expect(await aplicarDecurso(m.db, AGORA)).toEqual({ aprovadas: 1 })
+    expect(linhaDe(primeira.id)).toMatchObject({ estado: 'publicada', versao: 3 })
     expect(linhaDe(segunda.id).estado).toBe('aprovada_por_decurso')
     expect(eventos('aprovada_por_decurso').map((e) => e.vistoria_id)).toEqual([segunda.id])
+
+    expect(await aplicarDecurso(m.db, AGORA)).toEqual({ aprovadas: 1 })
+    expect(eventos('aprovada_por_decurso').map((e) => e.vistoria_id)).toEqual([segunda.id, primeira.id])
   })
 
   test('falha ao gravar uma vistoria não derruba as outras', async () => {
     const primeira = vistoria()
     const segunda = vistoria()
     banco([[primeira], [segunda]])
-    const from = m.db.from.bind(m.db)
+    const rpc = m.db.rpc.bind(m.db)
     let vez = 0
-    m.db.from = (tabela: string) => {
-      const c = from(tabela)
-      if (tabela === 'gestao_vistorias') {
-        const update = c.update.bind(c)
-        c.update = (valores: unknown) => {
-          if (vez++ === 0) throw new Error('banco fora')
-          return update(valores)
-        }
-      }
-      return c
+    m.db.rpc = (nome: string, args: unknown) => {
+      if (vez++ === 0) throw new Error('banco fora')
+      return rpc(nome, args)
     }
     expect(await aplicarDecurso(m.db, AGORA)).toEqual({ aprovadas: 1 })
     expect([linhaDe(primeira.id).estado, linhaDe(segunda.id).estado]).toEqual(['publicada', 'aprovada_por_decurso'])
   })
 
   test('o laudo publicado não é regravado: só estado e versão mudam', async () => {
-    // `gravarVistoria` reescreveria o laudo passando pelo schema; num laudo publicado, que é prova, qualquer
-    // normalização do schema seria alteração feita por ninguém.
+    // Gravar a vistoria inteira reescreveria o laudo passando pelo schema; num laudo publicado, que é prova,
+    // qualquer normalização do schema seria alteração feita por ninguém (e a trava da 0069 recusaria).
     const v = vistoria()
     banco([[v]])
     const antes = structuredClone(linhaDe(v.id))

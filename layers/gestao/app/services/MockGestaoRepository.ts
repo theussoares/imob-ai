@@ -87,6 +87,8 @@ const LOCACAO: Record<string, Fn> = {
   encerrarLocacao: (e, id, _d, a) => loc.encerrarLocacao(e, id, a),
   arquivarLocacao: (e, id, _d, a) => loc.arquivarLocacao(e, id, a),
   restaurarLocacao: (e, id, _d, a) => loc.restaurarLocacao(e, id, a),
+  suspenderGuarda: (e, id, d, a) => loc.suspenderGuarda(e, id, String(d.motivo ?? ''), a),
+  retomarGuarda: (e, id, _d, a) => loc.retomarGuarda(e, id, a),
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -140,7 +142,7 @@ const MSG_OCORRENCIA_NAO_ENCONTRADA = 'Problema relatado não encontrado.'
 const TEXTO_OCORRENCIA_DEMO = 'Apareceu uma goteira no teto do banheiro depois da chuva de ontem. A mancha está crescendo perto da luminária.'
 const MSG_VERSAO_VISTORIA = 'Esta vistoria foi alterada em outro lugar. Recarregue.'
 const novoId = () => globalThis.crypto.randomUUID()
-const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida' }
+const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida', registrarContestacao: 'contestada' }
 
 /**
  * O que o store fazia sozinho antes do backend: o domínio puro sobre dados guardados no
@@ -484,7 +486,10 @@ export class MockGestaoRepository implements GestaoRepository {
     } else {
       const motivo = typeof dados.motivo === 'string' ? dados.motivo.trim() : ''
       if (acao === 'devolver' && !motivo) return { ok: false, erro: 'Diga o que precisa ser refeito.' }
-      const t = transicionar(v, acao === 'reenviarEmail' ? 'registrarEmail' : acao, this.atorVistoria(), agora)
+      // A contestação lançada pela gestão vale na data em que foi recebida, como no servidor.
+      const recebidaEm = acao === 'registrarContestacao' ? new Date(String(dados.recebidaEm ?? '')) : null
+      if (recebidaEm && (Number.isNaN(recebidaEm.getTime()) || recebidaEm.getTime() > agora.getTime())) return { ok: false, erro: 'Informe quando a contestação foi recebida.' }
+      const t = transicionar(v, acao === 'reenviarEmail' ? 'registrarEmail' : acao, this.atorVistoria(), recebidaEm ?? agora)
       if (!t.ok) return { ok: false, erro: t.erro }
       if (a.r.versao !== versao) return { ok: false, erro: MSG_VERSAO_VISTORIA, conflito: true }
       const correcoes = (Array.isArray(dados.correcoes) ? dados.correcoes : []) as CorrecaoItem[]
@@ -509,6 +514,16 @@ export class MockGestaoRepository implements GestaoRepository {
       }
       nova = { ...v, ...t.ciclo }
       let dadosEvento: Record<string, unknown> = acao === 'devolver' ? { motivo } : {}
+      if (acao === 'registrarContestacao') {
+        const itens = (Array.isArray(dados.itens) ? dados.itens : []) as { itemId: string; texto: string }[]
+        if (!itens.length || itens.some((i) => !String(i?.texto ?? '').trim())) return { ok: false, erro: 'Descreva o que foi contestado em cada item.' }
+        dadosEvento = {
+          itens: itens.map((i) => ({ itemId: i.itemId, texto: i.texto.trim(), midiaIds: [] })),
+          meio: dados.meio,
+          recebidaEm: recebidaEm!.toISOString(),
+          ...(dados.documentoId ? { documentoId: dados.documentoId } : {}),
+        }
+      }
       if (acao === 'publicarAdendo') {
         const numero = Math.max(0, ...v.adendos.map((x) => x.numero)) + 1
         nova = { ...nova, adendos: [...v.adendos, { id: novoId(), numero, publicadoEm: agora.toISOString(), correcoes: correcoes.map((c) => ({ ...c, justificativa: c.justificativa.trim() })) }] }

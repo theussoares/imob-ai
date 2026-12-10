@@ -10,7 +10,7 @@ import { rotuloQuando } from './fuso'
  */
 
 /** Ações que a tela oferece. `reenviarEmail` é o `registrarEmail` da máquina, pedido pela gestão. */
-export type AcaoNaTela = 'enviarRevisao' | 'devolver' | 'publicar' | 'reenviarEmail' | 'reatribuir' | 'publicarAdendo'
+export type AcaoNaTela = 'enviarRevisao' | 'devolver' | 'publicar' | 'reenviarEmail' | 'reatribuir' | 'publicarAdendo' | 'registrarContestacao'
 
 export interface PermissoesNaVistoria {
   podeEditar: boolean
@@ -135,6 +135,9 @@ export function permissoesNaVistoria(c: CicloVistoria, ator: AtorVistoria, agora
   if (pode('publicar')) acoes.push('publicar')
   if (pode('registrarEmail')) acoes.push('reenviarEmail')
   if (pode('publicarAdendo')) acoes.push('publicarAdendo')
+  // Conferida no último instante do prazo, e não agora: a carta recebida no prazo ainda pode ser lançada depois
+  // dele, e o botão sumiria justo quando a imobiliária vai lançar.
+  if (transicionar(c, 'registrarContestacao', ator, c.prazoAte ? new Date(c.prazoAte) : agora).ok) acoes.push('registrarContestacao')
   if (ator.tipo === 'membro' && ator.podeGerir && EDITAVEIS.includes(c.estado)) acoes.push('reatribuir')
   return { podeEditar: podeGravarLaudo(c, ator), acoes }
 }
@@ -162,6 +165,24 @@ const MOTIVO_EMAIL: Record<string, string> = {
 
 const texto = (v: unknown) => (typeof v === 'string' ? v : '')
 
+/** Por onde chegou a contestação que a gestão lançou (`registrarContestacao`). */
+export const ROTULO_MEIO_CONTESTACAO: Record<string, string> = {
+  presencial: 'entregue em mãos',
+  escrito: 'por carta ou documento escrito',
+  email: 'por e-mail',
+  outro: 'por outro meio',
+}
+
+/**
+ * Quando a contestação valeu. Na lançada pela gestão é a data de RECEBIMENTO informada, não a do lançamento: o
+ * inquilino que entregou a carta no último dia do prazo contestou no prazo, mesmo que a imobiliária só lance na
+ * semana seguinte. A data do lançamento continua no histórico (`criadoEm`), ao lado.
+ */
+export function momentoDaContestacao(e: Pick<EventoVistoria, 'dados' | 'criadoEm'>): string {
+  const r = texto(e.dados.recebidaEm)
+  return r && !Number.isNaN(Date.parse(r)) ? r : e.criadoEm
+}
+
 /** Linha do histórico da vistoria. Tipo que ainda não existe aqui (evento de fase futura) aparece cru, sem quebrar. */
 export function rotuloEvento(e: EventoVistoria): string {
   switch (e.tipo) {
@@ -184,7 +205,15 @@ export function rotuloEvento(e: EventoVistoria): string {
     case 'aceita':
       return 'O inquilino aceitou o laudo'
     case 'contestada':
-      return 'O inquilino contestou o laudo'
+      return e.ator.tipo === 'membro'
+        ? `Contestação do inquilino recebida ${ROTULO_MEIO_CONTESTACAO[texto(e.dados.meio)] ?? 'por outro meio'} em ${rotuloQuando(momentoDaContestacao(e))}, registrada por ${e.ator.nome}`
+        : 'O inquilino contestou o laudo'
+    case 'email_entregue':
+      return 'O e-mail chegou à caixa do inquilino'
+    case 'email_devolvido':
+      return 'O e-mail ao inquilino voltou (endereço não recebe)'
+    case 'prazo_suspenso':
+      return 'Prazo suspenso: nenhum e-mail chegou ao inquilino. Corrija o e-mail na Área do Cliente e reenvie'
     case 'aprovada_por_decurso':
       return 'Aprovada por decurso do prazo'
     case 'substituida':
@@ -221,10 +250,16 @@ const ehItemContestado = (x: unknown): x is ItemContestado => {
  * o layer roda no navegador; um item fora da forma derruba a lista inteira, como no portal, em vez de mostrar
  * meia contestação como se fosse inteira.
  */
-export function contestacaoDoCiclo(eventos: EventoVistoria[]): { enviadaEm: string; itens: ItemContestado[] } | null {
+export function contestacaoDoCiclo(
+  eventos: EventoVistoria[],
+): { enviadaEm: string; itens: ItemContestado[]; porOutroMeio: { meio: string; registradaPor: string; documentoId: string | null } | null } | null {
   const ev = eventosDoCiclo(eventos).filter((e) => e.tipo === 'contestada').at(-1)
   if (!ev) return null
   const bruto = ev.dados.itens
   const itens = Array.isArray(bruto) && bruto.every(ehItemContestado) ? bruto.map((i) => ({ itemId: i.itemId, texto: i.texto, midiaIds: [...i.midiaIds] })) : []
-  return { enviadaEm: ev.criadoEm, itens }
+  const porOutroMeio =
+    ev.ator.tipo === 'membro'
+      ? { meio: ROTULO_MEIO_CONTESTACAO[texto(ev.dados.meio)] ?? 'por outro meio', registradaPor: ev.ator.nome, documentoId: texto(ev.dados.documentoId) || null }
+      : null
+  return { enviadaEm: momentoDaContestacao(ev), itens, porOutroMeio }
 }

@@ -6,6 +6,7 @@ import { ancoraDaCobranca, competenciaDoHash } from '../../../../domain/fila-cob
 import { validarArquivo } from '../../../../domain/documentos'
 import { pendenciasEtapaLocacao, requisitosDaEtapaLocacao } from '../../../../domain/locacao-requisitos'
 import { ETAPAS_LOCACAO, locacaoFinal, TOTAL_ETAPAS_LOCACAO } from '../../../../domain/locacao-status'
+import { MOTIVO_GUARDA_MAX } from '../../../../domain/acoes-locacao'
 import type { Requisito } from '../../../../domain/requisitos'
 import type { AcessoPortal, PessoaRefPortal } from '../../../../domain/portal-acesso'
 import type { ComprovanteCliente, ContratoLocacao, Documento, Pessoa, Vistoria } from '../../../../domain/types'
@@ -263,6 +264,29 @@ async function confirmar(titulo: string, descricao: string, rotulo: string, acao
 const renovar = () => confirmar('Renovar por 12 meses?', 'O fim do contrato avança 12 meses.', 'Renovar', 'renovarLocacao', 'Contrato renovado.')
 const encerrar = () => confirmar('Encerrar a locação?', 'Ela passa a aceitar só consulta.', 'Encerrar locação', 'encerrarLocacao', 'Locação encerrada.')
 
+/**
+ * Suspensão da guarda (L11): mantém a prova de uma locação em disputa além dos 5 anos do expurgo. Fica fora das
+ * etapas porque vale em qualquer status, e sobretudo na encerrada, que é quando o prazo corre. Só para quem tem a
+ * permissão jurídica, a mesma que o servidor exige.
+ */
+const suspendendo = ref(false)
+const motivoGuarda = ref('')
+const podeGuarda = computed(() => !!caps.value?.juridico && !!locacao.value && !locacao.value.expurgadaEm && !locacao.value.expurgoDocumentos)
+async function suspenderGuarda() {
+  if (await executar('suspenderGuarda', { motivo: motivoGuarda.value }, 'Apagamento suspenso. A prova desta locação fica guardada até você retomar o prazo.')) {
+    suspendendo.value = false
+    motivoGuarda.value = ''
+  }
+}
+const retomarGuarda = () =>
+  confirmar(
+    'Retomar o prazo de guarda?',
+    'O prazo de 5 anos volta a contar do encerramento, sem descontar o tempo suspenso. Se já tiver passado, a próxima rotina apaga os dados desta locação.',
+    'Retomar prazo',
+    'retomarGuarda',
+    'Prazo de guarda retomado.',
+  )
+
 async function arquivar() {
   const ok = await confirmar('Arquivar esta locação?', 'Ela sai da lista e vai para «Arquivados». Pode ser restaurada.', 'Arquivar', 'arquivarLocacao', 'Locação arquivada.')
   if (ok) await navigateTo('/gestao/locacao')
@@ -303,6 +327,44 @@ const btn =
         Locação encerrada: somente consulta. Nada mais pode ser alterado.
       </p>
     </header>
+
+    <section
+      v-if="locacao.guardaSuspensa || podeGuarda"
+      class="flex flex-col gap-2 rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3 py-2"
+      aria-label="Prazo de guarda dos dados"
+      data-testid="guarda"
+    >
+      <p v-if="locacao.guardaSuspensa" class="m-0" role="status" data-testid="guarda-suspensa">
+        <strong>Apagamento suspenso</strong> desde {{ locacao.guardaSuspensa.desde.split('-').reverse().join('/') }}, por {{ locacao.guardaSuspensa.por }}:
+        {{ locacao.guardaSuspensa.motivo }}
+      </p>
+      <p v-else class="m-0 text-[length:var(--fs-label)] text-[var(--ink-soft)]">
+        Os dados desta locação são apagados 5 anos depois do encerramento. Se houver processo ou notificação em que a vistoria ou os documentos sejam prova, suspenda o apagamento.
+      </p>
+      <div v-if="podeGuarda" class="flex flex-wrap gap-2">
+        <button v-if="locacao.guardaSuspensa" type="button" :class="btn" data-testid="guarda-retomar" @click="retomarGuarda">Retomar prazo de guarda</button>
+        <button v-else-if="!suspendendo" type="button" :class="btn" data-testid="guarda-suspender" @click="suspendendo = true">Suspender apagamento</button>
+      </div>
+      <form v-if="suspendendo && !locacao.guardaSuspensa" class="flex flex-col gap-2" data-testid="guarda-form" @submit.prevent="suspenderGuarda">
+        <label class="flex flex-col gap-1 text-[length:var(--fs-label)] font-semibold">
+          Motivo
+          <textarea
+            v-model="motivoGuarda"
+            rows="2"
+            :maxlength="MOTIVO_GUARDA_MAX"
+            required
+            class="rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] p-2 font-normal"
+            placeholder="Ex.: ação de cobrança de reparos, processo nº …"
+            data-testid="guarda-motivo"
+          />
+          <span class="font-normal text-[var(--ink-soft)]">Tipo e número do processo ou da notificação. Sem nome de pessoa: o motivo fica no histórico da locação.</span>
+        </label>
+        <div class="flex gap-2">
+          <button type="button" :class="btn" @click="suspendendo = false">Cancelar</button>
+          <button type="submit" :class="btn" data-testid="guarda-confirmar">Suspender apagamento</button>
+        </div>
+      </form>
+    </section>
 
     <GestaoAvisosLocacao :avisos="avisos" />
 

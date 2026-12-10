@@ -1,10 +1,10 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 
 type Row = Record<string, unknown>
 
 export interface ConsultaGravada {
   table: string
-  op: 'select' | 'insert' | 'update' | 'delete' | 'upsert'
+  op: 'select' | 'insert' | 'update' | 'delete' | 'upsert' | 'rpc'
   /** pares coluna=valor dos `.eq(...)`, para o teste afirmar o escopo de tenant. */
   eq: Record<string, unknown>
 }
@@ -172,6 +172,45 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
     },
   }
 
+  /**
+   * `gestao_vistoria_transicao` (0069), com a mesma garantia da função no banco: o UPDATE da vistoria e o INSERT do
+   * evento ficam os dois ou nenhum. O evento entra por `db.from(...)` — e não pelo `from` daqui — para o teste que
+   * troca `m.db.from` e faz o insert de eventos falhar continuar valendo: a falha agora desfaz o estado.
+   *
+   * O hash é de `JSON.stringify`, não de `jsonb::text` como no banco: o teste confere que ele vai no evento, e não
+   * o número.
+   */
+  const sha = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
+  const funcoes: Record<string, (a: Row) => Promise<{ data: unknown; error: unknown }>> = {
+    async gestao_vistoria_transicao(a) {
+      const v = (tabelas.gestao_vistorias ??= []).find(
+        (r) => r.tenant_id === a.p_tenant_id && r.id === a.p_id && r.versao === a.p_versao && (a.p_estado_exigido == null || r.estado === a.p_estado_exigido),
+      )
+      if (!v) return { data: false, error: null }
+      const antes = { ...v }
+      Object.assign(v, a.p_campos as Row, { versao: (v.versao as number) + 1 })
+      const ev = a.p_evento as Row
+      const adendos = (v.adendos as unknown[] | undefined) ?? []
+      const dados = { ...(ev.dados as Row), laudoSha256: sha(v.laudo), ...(adendos.length ? { adendosSha256: sha(adendos) } : {}) }
+      const { error } = await db.from('gestao_vistoria_eventos').insert({
+        tenant_id: v.tenant_id, vistoria_id: v.id, locacao_id: v.locacao_id, tipo: ev.tipo,
+        ator_member_id: ev.ator_member_id ?? null, ator_portal_user_id: ev.ator_portal_user_id ?? null, ator_nome: ev.ator_nome ?? '', dados,
+      })
+      if (error) {
+        for (const k of Object.keys(v)) delete v[k]
+        Object.assign(v, antes)
+        return { data: null, error }
+      }
+      return { data: true, error: null }
+    },
+  }
+  function rpc(nome: string, args: Row) {
+    consultas.push({ table: `rpc:${nome}`, op: 'rpc', eq: { tenant_id: args.p_tenant_id } })
+    const f = funcoes[nome]
+    return f ? f(args) : Promise.resolve({ data: null, error: { message: `função ${nome} não simulada` } })
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return { db: { from, storage } as any, tabelas, consultas, objetos, eventosStorage }
+  const db: any = { from, storage, rpc }
+  return { db, tabelas, consultas, objetos, eventosStorage }
 }

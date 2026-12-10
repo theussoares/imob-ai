@@ -92,6 +92,21 @@ describe('avisarPublicacao', () => {
     expect(c.enviados[0]!.corpo.html).toContain(`https://imob.exemplo.test/area-cliente/vistorias/${VID}`)
   })
 
+  test('o email_enviado guarda quem recebeu e por qual mensagem, e as etiquetas levam só ids', async () => {
+    // É o par que o webhook de entrega usa (L2): sem o id da mensagem, a devolução não teria a que envio se ligar.
+    // O endereço não vai no evento nem na etiqueta: o histórico é lido pela gestão e o provedor guarda as etiquetas.
+    const c = cenario()
+    let etiquetas: unknown
+    c.deps.enviar = async (_para, _corpo, _remetente, e) => {
+      etiquetas = e
+      return { enviado: true, provedor: 'resend', id: 'msg-1' }
+    }
+    await avisarPublicacao(c.ctx, c.v, c.deps)
+    expect(etiquetas).toEqual({ tenant: T, vistoria: VID })
+    expect(c.eventos('email_enviado')[0]!.dados).toMatchObject({ envios: [{ portalUserId: INQ, mensagemId: 'msg-1' }], falhas: [] })
+    expect(JSON.stringify(c.eventos('email_enviado'))).not.toContain('exemplo.test')
+  })
+
   test('depois de um adendo, o e-mail diz que o laudo foi corrigido e qual adendo, com o prazo novo', async () => {
     // O inquilino já respondeu ao laudo uma vez: «publicou a vistoria» de novo pareceria engano, e ele não saberia
     // que o prazo que corre agora é sobre a correção.

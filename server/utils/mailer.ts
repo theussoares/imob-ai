@@ -57,6 +57,12 @@ export interface Mensagem {
    * imobiliária e continuam sem rótulo.
    */
   rotuloDeLog?: string
+  /**
+   * Etiquetas que o provedor devolve no webhook de entrega e devolução (`server/api/webhooks/email.post.ts`).
+   * Só ids (tenant, vistoria): o provedor guarda as etiquetas, e e-mail ou nome ali seria dado pessoal num
+   * terceiro sem necessidade. O provedor aceita só letras, números, `_` e `-`.
+   */
+  etiquetas?: Record<string, string>
 }
 
 /** Caracteres de controle e quebra de linha — o vetor de injeção de cabeçalho. */
@@ -117,7 +123,10 @@ export function enderecoDeEnvio(
   return ENDERECO.test(limpo) ? limpo : fallback
 }
 
-export type ResultadoEnvio = { enviado: boolean; provedor: string }
+/** `id` é o da mensagem no provedor: é por ele que o webhook diz qual mensagem foi entregue ou voltou. */
+export type ResultadoEnvio = { enviado: boolean; provedor: string; id?: string }
+
+const ETIQUETA = /^[A-Za-z0-9_-]{1,256}$/
 
 /**
  * Envia a mensagem pelo provedor configurado.
@@ -167,8 +176,12 @@ export async function enviarEmail(msg: Mensagem): Promise<ResultadoEnvio> {
   const from = montarFrom(msg.remetente.nome, remetenteEndereco)
   const replyTo = replyToValido(msg.remetente.replyTo)
 
+  const tags = Object.entries(msg.etiquetas ?? {})
+    .filter(([nome, valor]) => ETIQUETA.test(nome) && ETIQUETA.test(valor))
+    .map(([name, value]) => ({ name, value }))
+
   try {
-    await $fetch('https://api.resend.com/emails', {
+    const resposta: { id?: unknown } | null = await $fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${chave}`, 'Content-Type': 'application/json' },
       body: {
@@ -178,9 +191,11 @@ export async function enviarEmail(msg: Mensagem): Promise<ResultadoEnvio> {
         html: msg.html,
         text: msg.texto,
         ...(replyTo ? { reply_to: replyTo } : {}),
+        ...(tags.length ? { tags } : {}),
       },
     })
-    return { enviado: true, provedor: 'resend' }
+    const id = typeof resposta?.id === 'string' ? resposta.id : undefined
+    return { enviado: true, provedor: 'resend', ...(id ? { id } : {}) }
   } catch (e) {
     // Falha de envio vira log SEM o corpo: o corpo carrega o link de definir
     // senha, e log é lido por mais gente que o e-mail.

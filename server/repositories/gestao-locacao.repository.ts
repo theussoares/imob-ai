@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Locacao } from '~~/layers/gestao/domain/types'
+import { STATUS_LOCACAO } from '~~/layers/gestao/domain/locacao-status'
 import {
   toLocacaoModel,
   toLocacaoRow,
@@ -259,12 +260,54 @@ export async function locacoesParaExpurgo(
     .select(COLUNAS)
     .lt('encerrada_em', corte)
     .is('dados->>expurgadaEm', null)
+    // Guarda suspensa (processo em curso) fica fora do lote, e não só pulada depois: pulada, ocuparia o lugar de
+    // outra todo dia, e `limite` suspensas travariam a fila inteira.
+    .is('guarda_suspensa_em', null)
     .order('encerrada_em', { ascending: true })
     .limit(limite)
   if (error) falha(error, 'consultar')
+  return legiveis(data).map(({ tenantId, item }) => ({ tenantId, item }))
+}
+
+/** Status de antes do contrato: a locação que parou aqui nunca vai ganhar `encerradaEm` pelo botão de encerrar. */
+const ANTES_DO_CONTRATO = STATUS_LOCACAO.filter((s) => s !== 'Ativa' && s !== 'Encerrada')
+
+/**
+ * Locações que pararam antes do contrato (proposta abandonada, inquilino que desistiu) e não foram tocadas
+ * desde antes de `corte`, de TODOS os tenants. Sem esta busca, o CPF, a renda e os documentos de quem só fez
+ * uma proposta ficariam para sempre: o expurgo conta a partir de `encerrada_em`, e ninguém encerra uma locação
+ * que nunca começou (`encerrarLocacao` exige Ativa).
+ *
+ * A Ativa sem movimento fica de fora por decisão: contrato vencido continua valendo por prazo indeterminado
+ * (Lei 8.245, art. 46, § 1º), e presumir o fim de uma locação que pode estar em curso apagaria a prova de quem
+ * ainda mora lá. Essa a imobiliária encerra pelo painel.
+ *
+ * `updated_at` é a última gravação da locação, de qualquer origem (painel, Área do Cliente, cron). Só o cron de
+ * retenção chama; cada escrita depois usa o `tenantId` devolvido, que é o da linha.
+ */
+export async function paradasAntesDoContrato(
+  db: SupabaseClient,
+  corte: string,
+  limite: number,
+): Promise<{ tenantId: string; item: LocacaoVersionada; ultimaGravacao: string }[]> {
+  const { data, error } = await db
+    .from('gestao_locacoes')
+    .select(COLUNAS)
+    .in('status', ANTES_DO_CONTRATO)
+    .is('encerrada_em', null)
+    .is('guarda_suspensa_em', null)
+    .lt('updated_at', corte)
+    .order('updated_at', { ascending: true })
+    .limit(limite)
+  if (error) falha(error, 'consultar')
+  return legiveis(data)
+}
+
+/** Linha que não passa no schema fica de fora (e no log), em vez de derrubar o lote inteiro. */
+function legiveis(data: unknown): { tenantId: string; item: LocacaoVersionada; ultimaGravacao: string }[] {
   return ((data ?? []) as GestaoLocacaoRow[]).flatMap((row) => {
     try {
-      return [{ tenantId: row.tenant_id, item: toLocacaoModel(row) }]
+      return [{ tenantId: row.tenant_id, item: toLocacaoModel(row), ultimaGravacao: row.updated_at }]
     } catch (e) {
       logError('gestao.locacao_ilegivel', { tenant: row.tenant_id, locacaoId: row.id, reason: errMessage(e) })
       return []

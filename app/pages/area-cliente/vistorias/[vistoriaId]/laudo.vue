@@ -77,6 +77,7 @@ const imprimir = () => window.print()
       :estado="v.estado"
       :publicada-em="v.publicadaEm"
       :desfecho="v.desfecho"
+      :integridade="v.integridade"
       :adendos="linhasDosAdendos(v.original, v.adendos)"
     />
   </main>

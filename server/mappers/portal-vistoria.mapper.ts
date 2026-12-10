@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import type { EventoVistoria, MidiaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
-import { desfechoDe, estadoEfetivo, eventosDoCiclo } from '~~/layers/gestao/domain/vistoria-estados'
+import { desfechoDe, estadoEfetivo, eventosDoCiclo, integridadeDoLaudo } from '~~/layers/gestao/domain/vistoria-estados'
 import type { LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import { laudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
+import { momentoDaContestacao } from '~~/layers/gestao/domain/vistoria-respostas'
 import type {
   ItemContestadoPortal,
   MidiaVistoriaPortal,
@@ -72,7 +73,8 @@ function lerContestacao(ev: EventoVistoria): { enviadaEm: string; itens: ItemCon
   const lido = itensContestados.safeParse(ev.dados.itens)
   // Evento malformado não derruba a leitura do laudo: o inquilino vê que contestou, sem os itens.
   const itens = lido.success ? lido.data.map((i) => ({ itemId: i.itemId, texto: i.texto, midiaIds: [...i.midiaIds] })) : []
-  return { enviadaEm: ev.criadoEm, itens }
+  // A data de recebimento, na contestação que a imobiliária lançou por ter chegado fora da Área do Cliente.
+  return { enviadaEm: momentoDaContestacao(ev), itens }
 }
 
 /**
@@ -108,6 +110,7 @@ export function vistoriaParaPortal(v: VistoriaModulo, papel: PapelVistoriaPortal
     midias: x.midias.filter((m) => midiaVisivelNoPortal(m, papel, x.portalUserId, anexadas)).map(midiaParaPortal),
     // A regra da data (prazo no decurso, evento no aceite) é a do domínio, a mesma do laudo do gestão.
     desfecho: desfechoDe(v, x.eventos, x.agora),
+    integridade: integridadeDoLaudo(x.eventos),
   }
   if (x.entrada) comum.entrada = x.entrada
   if (papel === 'proprietario') return { ...comum, papel }

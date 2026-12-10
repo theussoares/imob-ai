@@ -3,6 +3,7 @@ import { abrirLocacao } from '~~/layers/gestao/domain/acoes-locacao'
 import { matrizPadrao } from '~~/layers/gestao/domain/permissions'
 import type { LaudoVistoria, Locacao, Perfil, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { laudoPadrao } from '~~/layers/gestao/domain/vistoria-modelo'
+import { MSG_CONTESTACAO_FORA_DO_PRAZO } from '~~/layers/gestao/domain/vistoria-estados'
 import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
 import { toVistoriaRow } from '~~/server/mappers/gestao-vistoria'
 import { idDeRota } from '~~/server/utils/validate'
@@ -138,6 +139,8 @@ function ctx(id: string, perfil: Perfil, db = m.db) {
 const gestor = () => ctx(GESTOR, 'dono')
 const vist = (id = V1) => ctx(id, 'vistoriador')
 
+/** O hash do laudo (e dos adendos) que a 0069 põe em todo evento de transição: o banco em memória o calcula de verdade. */
+const HASH = expect.stringMatching(/^[0-9a-f]{64}$/)
 const falha = async (p: Promise<unknown>) => (await p.then(() => null, (e) => e)) as { statusCode?: number; statusMessage?: string; data?: unknown } | null
 const linhaDe = (id: string) => m.tabelas.gestao_vistorias!.find((r) => r.id === id)!
 const eventos = (tipo?: string) => (m.tabelas.gestao_vistoria_eventos ?? []).filter((e) => !tipo || e.tipo === tipo)
@@ -380,7 +383,7 @@ describe('ações', () => {
     await agirNaVistoria(gestor(), v.id, { acao: 'reatribuir', versao: 1, dados: { vistoriadorId: V2 } })
     expect((await falha(obterParaSessao(vist(V1), v.id)))?.statusCode).toBe(404)
     expect((await obterParaSessao(vist(V2), v.id)).id).toBe(v.id)
-    expect(eventos('reatribuida')[0]!.dados).toEqual({ de: V1, para: V2 })
+    expect(eventos('reatribuida')[0]!.dados).toEqual({ de: V1, para: V2, laudoSha256: HASH })
   })
 
   test('reatribuir para quem não é vistoriador do tenant → 422', async () => {
@@ -759,7 +762,7 @@ describe('adendo', () => {
     expect(publicadoEm).toBeGreaterThanOrEqual(antes)
     // O e-mail (mockado aqui; o real grava o prazo) é chamado com a vistoria já publicada de novo.
     expect(aviso.chamadas).toEqual([{ id: v.id, estado: 'publicada' }])
-    expect(eventos('adendo_publicado')).toEqual([expect.objectContaining({ tenant_id: T, vistoria_id: v.id, ator_member_id: GESTOR, dados: { numero: 1 } })])
+    expect(eventos('adendo_publicado')).toEqual([expect.objectContaining({ tenant_id: T, vistoria_id: v.id, ator_member_id: GESTOR, dados: { numero: 1, laudoSha256: HASH, adendosSha256: HASH } })])
     expect(auditoria()).toEqual([expect.objectContaining({ alvo_id: COM_CONTRATO })])
   })
 
@@ -891,7 +894,7 @@ describe('nova vistoria vinculada', () => {
     const r = await agirNaVistoria(gestor(), nova.id, { acao: 'publicar', versao: 1 })
     expect(r.estado).toBe('publicada')
     expect(linhaDe(o.id)).toMatchObject({ estado: 'substituida', versao: 2 })
-    expect(eventos('substituida')).toEqual([expect.objectContaining({ vistoria_id: o.id, tenant_id: T, dados: { por: nova.id } })])
+    expect(eventos('substituida')).toEqual([expect.objectContaining({ vistoria_id: o.id, tenant_id: T, dados: { por: nova.id, laudoSha256: HASH } })])
     const loc = m.tabelas.gestao_locacoes!.find((l) => l.id === COM_CONTRATO && l.tenant_id === T)!
     expect((loc.dados as Locacao).vistoriaEntradaPublicada?.vistoriaId).toBe(nova.id)
   })
@@ -984,5 +987,118 @@ describe('saída comparada com a entrada', () => {
     await agirNaVistoria(gestor(), saida.id, { acao: 'publicar', versao: 2 })
     const r = await encerrar()
     expect(r.locacao.status).toBe('Encerrada')
+  })
+})
+
+describe('contestação recebida fora da Área do Cliente (L10)', () => {
+  /**
+   * O inquilino entrega a contestação no balcão ou manda por e-mail à imobiliária, dentro do prazo. Sem este
+   * lançamento ela não existia para o sistema, e o decurso aprovava o laudo por cima dela. As ameaças agora:
+   * - a gestão lança contestação recebida DEPOIS do prazo, para reabrir um laudo que o decurso já fechou;
+   * - quem não gere a vistoria (vistoriador) lança contestação em nome do inquilino;
+   * - o anexo aponta para documento de outra locação (ou de outra imobiliária), e vira prova emprestada;
+   * - a data de recebimento é inventada no futuro, ou antes de o laudo existir.
+   */
+  const PUBLICADA_EM = '2026-12-02T10:00:00.000Z'
+  const PRAZO = '2026-12-07T10:00:00.000Z'
+  const publicada = (o: Partial<VistoriaModulo> = {}) =>
+    vistoria({ estado: 'publicada', publicadaEm: PUBLICADA_EM, emailEnviadoEm: PUBLICADA_EM, prazoAte: PRAZO, ...o })
+  const doc = (o: Record<string, unknown> = {}) => ({
+    tenant_id: T, id: gerarId(), alvo_tipo: 'locacao', alvo_id: COM_CONTRATO, requisito: null, nome: 'contestacao.pdf', categoria: 'Outros',
+    estado: 'enviado', tamanho: 10, versao: 1, mime: 'application/pdf', enviado_por: 'Gestora Teste', apagado_por: null, apagado_em: null,
+    visivel_cliente: false, created_at: '2026-12-05T10:00:00Z', updated_at: '2026-12-05T10:00:00Z', storage_path: `${T}/x.pdf`, ...o,
+  })
+  const itemDe = (v: VistoriaModulo) => v.laudo.ambientes[0]!.itens[0]!.id
+  const corpo = (v: VistoriaModulo, o: Record<string, unknown> = {}) => ({
+    recebidaEm: '2026-12-06T15:00:00.000Z',
+    meio: 'presencial',
+    itens: [{ itemId: itemDe(v), texto: 'A porta já estava riscada.' }],
+    ...o,
+  })
+  const registrar = (v: VistoriaModulo, dados: Record<string, unknown>, quem = gestor()) =>
+    agirNaVistoria(quem, v.id, { acao: 'registrarContestacao', versao: 1, dados })
+
+  test('dentro do prazo: vira contestada, com os itens, o meio e a data de recebimento no evento do membro', async () => {
+    const v = publicada()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    const r = await registrar(v, corpo(v))
+    expect(r).toMatchObject({ estado: 'contestada', versao: 2 })
+    expect(eventos('contestada')).toEqual([
+      expect.objectContaining({
+        ator_member_id: GESTOR,
+        ator_portal_user_id: null,
+        dados: { itens: [{ itemId: itemDe(v), texto: 'A porta já estava riscada.', midiaIds: [] }], meio: 'presencial', recebidaEm: '2026-12-06T15:00:00.000Z', laudoSha256: HASH },
+      }),
+    ])
+    expect(auditoria()).toEqual([expect.objectContaining({ alvo_tipo: 'locacao', alvo_id: COM_CONTRATO })])
+  })
+
+  test('recebida no prazo e lançada depois dele, já com o decurso materializado: a contestação vale', async () => {
+    const v = publicada({ estado: 'aprovada_por_decurso' })
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect(await registrar(v, corpo(v))).toMatchObject({ estado: 'contestada' })
+  })
+
+  test('recebida depois do prazo: 409 com a explicação, e nada muda', async () => {
+    const v = publicada({ estado: 'aprovada_por_decurso' })
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect(await falha(registrar(v, corpo(v, { recebidaEm: '2026-12-08T10:00:00.000Z' })))).toMatchObject({ statusMessage: MSG_CONTESTACAO_FORA_DO_PRAZO })
+    expect(linhaDe(v.id)).toMatchObject({ estado: 'aprovada_por_decurso', versao: 1 })
+    expect(eventos('contestada')).toEqual([])
+  })
+
+  test('aceita pelo inquilino: não há o que contestar por fora', async () => {
+    const v = publicada({ estado: 'aceita' })
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect((await falha(registrar(v, corpo(v))))?.statusCode).toBe(409)
+  })
+
+  test('o vistoriador não lança contestação', async () => {
+    const v = publicada()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect((await falha(registrar(v, corpo(v), vist())))?.statusCode).toBe(403)
+    expect(linhaDe(v.id).estado).toBe('publicada')
+  })
+
+  test.each([
+    ['no futuro', { recebidaEm: '2099-01-01T00:00:00.000Z' }],
+    ['antes da publicação', { recebidaEm: '2026-12-01T00:00:00.000Z' }],
+    ['item fora do laudo', { itens: [{ itemId: 'nao-existe', texto: 'x' }] }],
+    ['sem itens', { itens: [] }],
+    ['meio desconhecido', { meio: 'pombo' }],
+  ])('%s: 422 e nada muda', async (_n, o) => {
+    const v = publicada()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect((await falha(registrar(v, corpo(v, o))))?.statusCode).toBe(422)
+    expect(linhaDe(v.id)).toMatchObject({ estado: 'publicada', versao: 1 })
+  })
+
+  test('item repetido: 422', async () => {
+    const v = publicada()
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    const item = { itemId: itemDe(v), texto: 'x' }
+    expect((await falha(registrar(v, corpo(v, { itens: [item, item] }))))?.statusCode).toBe(422)
+  })
+
+  test('documento desta locação entra no evento', async () => {
+    const v = publicada()
+    const d = doc()
+    semear({ gestao_vistorias: [linhaVistoria(v)], gestao_documentos: [d] })
+    await registrar(v, corpo(v, { documentoId: d.id }))
+    expect(eventos('contestada')[0]!.dados).toMatchObject({ documentoId: d.id })
+  })
+
+  test.each([
+    ['de outra locação', { alvo_id: SEM_CONTRATO }],
+    ['de outra imobiliária', { tenant_id: OUTRO_TENANT }],
+    ['de uma venda', { alvo_tipo: 'venda' }],
+    ['que não terminou de subir', { estado: 'pendente' }],
+    ['na lixeira', { apagado_em: '2026-12-06T00:00:00Z', apagado_por: 'x' }],
+  ])('documento %s: 422, sem contestação', async (_n, o) => {
+    const v = publicada()
+    const d = doc(o)
+    semear({ gestao_vistorias: [linhaVistoria(v)], gestao_documentos: [d] })
+    expect((await falha(registrar(v, corpo(v, { documentoId: d.id }))))?.statusCode).toBe(422)
+    expect(linhaDe(v.id).estado).toBe('publicada')
   })
 })

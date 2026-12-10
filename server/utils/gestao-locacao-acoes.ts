@@ -199,6 +199,18 @@ export const ACOES_LOCACAO: Record<string, DefAcao<unknown>> = {
     schema: vazio,
     fn: (e, id, _d, a, q) => acoes.restaurarLocacao(e, id, a, q),
   }),
+  // A permissão jurídica, e não `arquivar`: manter dado pessoal além do prazo da política é decisão de quem
+  // responde pelo processo. O motivo entra solto (até um teto folgado) para o domínio devolver a frase certa.
+  suspenderGuarda: def({
+    permissao: () => ['juridico'],
+    schema: z.object({ motivo: z.string().max(acoes.MOTIVO_GUARDA_MAX * 2) }),
+    fn: (e, id, d, a, q) => acoes.suspenderGuarda(e, id, d.motivo, a, q),
+  }),
+  retomarGuarda: def({
+    permissao: () => ['juridico'],
+    schema: vazio,
+    fn: (e, id, _d, a, q) => acoes.retomarGuarda(e, id, a, q),
+  }),
 }
 
 /** Corpo de `POST /api/gestao/locacoes/:id/acoes`. `versao` é a que o cliente leu. */

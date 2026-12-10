@@ -3,12 +3,16 @@ import type {
   AtorEvento,
   EstadoVistoria,
   EventoVistoria,
+  LaudoVistoria,
   MidiaVistoria,
   OcorrenciaVistoria,
   RemetenteMidia,
   VistoriaModulo,
 } from '~~/layers/gestao/domain/types'
 import {
+  adendosSchema,
+  estadoVistoria,
+  laudoSchema,
   toCicloComPrazo,
   toEvento,
   toMidia,
@@ -93,25 +97,88 @@ export async function listarVistorias(db: SupabaseClient, tenantId: string, filt
 }
 
 /**
- * Grava a vistoria inteira se a versão no banco ainda for `versaoEsperada`. Zero linhas = alguém gravou antes
- * (o aparelho do vistoriador e o revisor no escritório): `'conflito'`, e o serviço devolve 409. Erro do banco
- * não vira conflito: um 409 faria o app recarregar e tentar de novo uma escrita que nunca vai passar.
+ * Grava o LAUDO (só ele) se a versão no banco ainda for `versaoEsperada` e a vistoria ainda estiver no campo.
+ * Zero linhas = alguém gravou antes (o aparelho do vistoriador e o revisor no escritório) ou a vistoria saiu do
+ * campo no meio: `'conflito'`, e o serviço devolve 409. Erro do banco não vira conflito: um 409 faria o app
+ * recarregar e tentar de novo uma escrita que nunca vai passar.
+ *
+ * Só o laudo, e não a linha inteira como antes: o resto da linha muda por `transicionarComEvento`, que grava o
+ * evento junto. O `estado` no where repete o trigger `gestao_vistorias_trava_laudo` (0069), que recusa o laudo
+ * fora do campo; aqui a recusa vira 409 em vez de 500.
  */
-export async function gravarVistoria(db: SupabaseClient, tenantId: string, v: VistoriaModulo, versaoEsperada: number): Promise<'ok' | 'conflito'> {
-  // tenant_id e id ficam fora do SET: a linha é achada por eles, não reescrita. Locação, tipo, origem e entrada
-  // nascem com a vistoria e não mudam: no SET, um serviço que montasse `{ ...atual, ...corpo }` deixaria o
-  // vistoriador virar a entrada em saída ou trocar a entrada da comparação que decide a caução.
-  const { tenant_id: _t, id: _i, locacao_id: _l, tipo: _tp, origem_id: _o, entrada_id: _e, ...campos } = toVistoriaRow(v, tenantId)
+export async function gravarLaudoDaVistoria(
+  db: SupabaseClient,
+  tenantId: string,
+  id: string,
+  laudo: LaudoVistoria,
+  versaoEsperada: number,
+): Promise<'ok' | 'conflito'> {
   const { data, error } = await db
     .from('gestao_vistorias')
-    .update({ ...campos, versao: versaoEsperada + 1 })
+    .update({ laudo: laudoSchema.parse(laudo), versao: versaoEsperada + 1 })
     .eq('tenant_id', tenantId)
-    .eq('id', v.id)
+    .eq('id', id)
     .eq('versao', versaoEsperada)
+    .in('estado', ['rascunho', 'devolvida'])
     .select('id')
-  if (error) falha(error, 'gravar a vistoria')
+  if (error) falha(error, 'gravar o laudo')
   return (data ?? []).length ? 'ok' : 'conflito'
 }
+
+export interface Transicao {
+  id: string
+  versaoEsperada: number
+  /** Grava só se o estado no banco ainda for este (o decurso exige `publicada`). */
+  estadoExigido?: EstadoVistoria
+  /** Colunas do ciclo a gravar; chave ausente fica como está. */
+  ciclo: Partial<Pick<VistoriaModulo, 'estado' | 'vistoriadorId' | 'publicadaEm' | 'emailEnviadoEm' | 'prazoAte'>>
+  /** Só no adendo: a lista inteira, que o trigger da 0069 confere que só cresceu. */
+  adendos?: VistoriaModulo['adendos']
+  evento: { tipo: string; ator: AtorEvento; dados: Record<string, unknown> }
+}
+
+const COLUNA_DO_CICLO = {
+  estado: 'estado',
+  vistoriadorId: 'vistoriador_member_id',
+  publicadaEm: 'publicada_em',
+  emailEnviadoEm: 'email_enviado_em',
+  prazoAte: 'prazo_ate',
+} as const
+
+/**
+ * Muda o ciclo da vistoria E grava o evento, numa transação (`gestao_vistoria_transicao`, 0069). Antes eram duas
+ * chamadas ao PostgREST, e o evento que falhava depois do estado ia só ao log: um aceite sem o evento `aceita`
+ * saía no laudo impresso sem a data. O evento é a prova do ciclo; estado sem ele não pode existir.
+ *
+ * O banco acrescenta aos `dados` o SHA-256 do laudo e dos adendos como estão na linha gravada. `'conflito'` =
+ * versão (ou estado exigido) mudou no meio, e nada foi gravado.
+ */
+export async function transicionarComEvento(db: SupabaseClient, tenantId: string, t: Transicao): Promise<'ok' | 'conflito'> {
+  const campos: Record<string, unknown> = {}
+  for (const [chave, coluna] of Object.entries(COLUNA_DO_CICLO)) {
+    if (chave in t.ciclo) campos[coluna] = t.ciclo[chave as keyof typeof COLUNA_DO_CICLO] ?? null
+  }
+  if (campos.estado !== undefined) campos.estado = estadoVistoria.parse(campos.estado)
+  if (t.adendos) campos.adendos = adendosSchema.parse(t.adendos)
+  const { data, error } = await db.rpc('gestao_vistoria_transicao', {
+    p_tenant_id: tenantId,
+    p_id: t.id,
+    p_versao: t.versaoEsperada,
+    p_estado_exigido: t.estadoExigido ?? null,
+    p_campos: campos,
+    p_evento: linhaDoEvento(t.evento),
+  })
+  if (error) falha(error, 'gravar a vistoria')
+  return data === true ? 'ok' : 'conflito'
+}
+
+const linhaDoEvento = (e: { tipo: string; ator: AtorEvento; dados: Record<string, unknown> }) => ({
+  tipo: e.tipo,
+  ator_member_id: e.ator.tipo === 'membro' ? e.ator.id : null,
+  ator_portal_user_id: e.ator.tipo === 'portal_user' ? e.ator.id : null,
+  ator_nome: e.ator.nome,
+  dados: e.dados,
+})
 
 // ---- Decurso (cron) ----------------------------------------------------------
 
@@ -139,25 +206,6 @@ export async function ciclosComPrazoVencido(
   return ((data ?? []) as GestaoVistoriaCicloRow[]).map(toCicloComPrazo)
 }
 
-/**
- * Grava o decurso: só `estado` e `versao`, e só se a versão ainda for a lida E o estado ainda for `publicada`.
- * `gravarVistoria` foi descartado aqui porque reescreve o laudo inteiro passando pelo schema, e o laudo
- * publicado é prova: qualquer normalização seria uma alteração feita por ninguém. Zero linhas = o inquilino
- * respondeu (ou outra execução gravou) no meio: `'conflito'`, e o cron desiste.
- */
-export async function gravarDecurso(db: SupabaseClient, tenantId: string, id: string, versaoEsperada: number): Promise<'ok' | 'conflito'> {
-  const { data, error } = await db
-    .from('gestao_vistorias')
-    .update({ estado: 'aprovada_por_decurso', versao: versaoEsperada + 1 })
-    .eq('tenant_id', tenantId)
-    .eq('id', id)
-    .eq('versao', versaoEsperada)
-    .eq('estado', 'publicada')
-    .select('id')
-  if (error) falha(error, 'gravar o decurso')
-  return (data ?? []).length ? 'ok' : 'conflito'
-}
-
 // ---- Eventos -----------------------------------------------------------------
 
 export interface NovoEvento {
@@ -169,16 +217,13 @@ export interface NovoEvento {
   dados: Record<string, unknown>
 }
 
+/** Evento sem mudança de estado (abertura, criação, falha de e-mail, entrega). Com mudança, `transicionarComEvento`. */
 export async function registrarEvento(db: SupabaseClient, tenantId: string, e: NovoEvento): Promise<void> {
   const { error } = await db.from('gestao_vistoria_eventos').insert({
     tenant_id: tenantId,
     vistoria_id: e.vistoriaId,
     locacao_id: e.locacaoId,
-    tipo: e.tipo,
-    ator_member_id: e.ator.tipo === 'membro' ? e.ator.id : null,
-    ator_portal_user_id: e.ator.tipo === 'portal_user' ? e.ator.id : null,
-    ator_nome: e.ator.nome,
-    dados: e.dados,
+    ...linhaDoEvento(e),
   })
   if (error) falha(error, 'registrar o evento da vistoria')
 }

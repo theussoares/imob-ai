@@ -440,6 +440,46 @@ function trocarArquivada(estado: Estado, id: string, arquivado: boolean, ator: A
 export const arquivarLocacao = (e: Estado, id: string, a: Ator, q = agora()) => trocarArquivada(e, id, true, a, q)
 export const restaurarLocacao = (e: Estado, id: string, a: Ator, q = agora()) => trocarArquivada(e, id, false, a, q)
 
+export const MOTIVO_GUARDA_MIN = 10
+export const MOTIVO_GUARDA_MAX = 300
+
+/**
+ * Suspensão da guarda (L11): o expurgo de 5 anos apagaria a vistoria, as fotos e o histórico de uma locação
+ * em disputa — exatamente a prova de que a imobiliária precisa. Vale em qualquer status, e sobretudo na
+ * encerrada (é quando o prazo corre), por isso não passa por `alterar`, que trava a locação final.
+ *
+ * Só quem tem a permissão jurídica: suspender estende a guarda de dado pessoal além do que a política promete,
+ * e isso precisa de motivo e de responsável — os dois ficam na locação e no histórico. Locação já expurgada não
+ * tem mais o que guardar: suspender ali daria a impressão de uma prova que não existe.
+ */
+export function suspenderGuarda(estado: Estado, id: string, motivo: string, ator: Ator, quando = agora()): Resultado {
+  const l = estado.locacoes.find((x) => x.id === id)
+  if (!l) return { ok: false, erro: MSG_NAO_ENCONTRADA }
+  if (l.expurgadaEm || l.expurgoDocumentos) return { ok: false, erro: 'Os dados desta locação já foram apagados pelo prazo de guarda.' }
+  if (l.guardaSuspensa) return { ok: false, erro: 'A guarda desta locação já está suspensa.' }
+  const m = motivo.trim().replace(/\s+/g, ' ')
+  if (m.length < MOTIVO_GUARDA_MIN) return { ok: false, erro: 'Diga por que a prova precisa ficar (o processo ou a notificação).' }
+  if (m.length > MOTIVO_GUARDA_MAX) return { ok: false, erro: `Use no máximo ${MOTIVO_GUARDA_MAX} caracteres.` }
+  const desde = hojeDe(quando)
+  if (!desde) return { ok: false, erro: 'Data inválida.' }
+  const acao = `Suspendeu o apagamento pelo prazo de guarda: ${m}`
+  return {
+    ok: true,
+    estado: gravar(estado, id, { ...l, guardaSuspensa: { desde, motivo: m, por: ator.nome }, updated: quando, hist: [{ acao, quem: ator.nome, quando }, ...l.hist] }),
+  }
+}
+
+/** Fim da disputa: o prazo volta a correr do encerramento, como se nunca tivesse parado (a lei não o reinicia). */
+export function retomarGuarda(estado: Estado, id: string, ator: Ator, quando = agora()): Resultado {
+  const l = estado.locacoes.find((x) => x.id === id)
+  if (!l) return { ok: false, erro: MSG_NAO_ENCONTRADA }
+  if (!l.guardaSuspensa) return { ok: false, erro: 'A guarda desta locação não está suspensa.' }
+  const { guardaSuspensa: g, ...resto } = l
+  const [a, mm, d] = g.desde.split('-')
+  const acao = `Retomou o prazo de guarda (suspenso em ${d}/${mm}/${a})`
+  return { ok: true, estado: gravar(estado, id, { ...resto, updated: quando, hist: [{ acao, quem: ator.nome, quando }, ...l.hist] }) }
+}
+
 /**
  * `acoes.enviarDocumento` exige um processo de venda; a locação tem a sua porta.
  * Conferir e substituir arquivo não dependem do processo e são reaproveitados.

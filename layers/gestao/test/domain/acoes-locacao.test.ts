@@ -238,3 +238,37 @@ describe('documentos da locação', () => {
     expect(erro(a.enviarDocumentoLocacao(novo(), { ...dados, processoId: ENCERRADA }, ator))).toBe('Esta locação está encerrada e só aceita consulta.')
   })
 })
+
+describe('suspensão da guarda (L11)', () => {
+  // A disputa costuma chegar depois do fim do contrato, quando o prazo de 5 anos já corre: a suspensão tem de
+  // valer na locação encerrada (que `alterar` trava), e o motivo precisa existir — é ele que justifica guardar
+  // dado pessoal além do que a política promete.
+  const MOTIVO = 'Ação de cobrança de reparos, processo em curso'
+
+  it('suspende na encerrada, com motivo, data e responsável, e registra no histórico', () => {
+    const e = ok(a.suspenderGuarda(novo(), ENCERRADA, `  ${MOTIVO}  `, ator, Q))
+    const l = loc(e, ENCERRADA)
+    expect(l.guardaSuspensa).toEqual({ desde: '2026-11-16', motivo: MOTIVO, por: 'Teste' })
+    expect(l.hist[0]).toEqual({ acao: `Suspendeu o apagamento pelo prazo de guarda: ${MOTIVO}`, quem: 'Teste', quando: Q })
+    expect(l.status).toBe('Encerrada')
+  })
+
+  it('também na locação em curso, que pode virar disputa antes do fim', () => {
+    expect(loc(ok(a.suspenderGuarda(novo(), ATIVA, MOTIVO, ator, Q)), ATIVA).guardaSuspensa).toBeTruthy()
+  })
+
+  it('recusa motivo curto, repetir a suspensão e locação já expurgada', () => {
+    expect(erro(a.suspenderGuarda(novo(), ENCERRADA, 'processo', ator, Q))).toMatch(/Diga por que/)
+    const e = ok(a.suspenderGuarda(novo(), ENCERRADA, MOTIVO, ator, Q))
+    expect(erro(a.suspenderGuarda(e, ENCERRADA, MOTIVO, ator, Q))).toBe('A guarda desta locação já está suspensa.')
+    const expurgada: Estado = { ...novo(), locacoes: novo().locacoes.map((l) => (l.id === ENCERRADA ? { ...l, expurgadaEm: '2026-11-01' } : l)) }
+    expect(erro(a.suspenderGuarda(expurgada, ENCERRADA, MOTIVO, ator, Q))).toMatch(/já foram apagados/)
+  })
+
+  it('retomar tira a suspensão e diz no histórico desde quando estava suspensa; sem suspensão, recusa', () => {
+    expect(erro(a.retomarGuarda(novo(), ENCERRADA, ator, Q))).toBe('A guarda desta locação não está suspensa.')
+    const e = ok(a.retomarGuarda(ok(a.suspenderGuarda(novo(), ENCERRADA, MOTIVO, ator, Q)), ENCERRADA, ator, Q))
+    expect(loc(e, ENCERRADA)).not.toHaveProperty('guardaSuspensa')
+    expect(loc(e, ENCERRADA).hist[0]!.acao).toBe('Retomou o prazo de guarda (suspenso em 16/11/2026)')
+  })
+})
