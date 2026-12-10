@@ -39,6 +39,16 @@ const abertura = usePortalAbertura()
 
 const vistorias = usePortalVistorias()
 
+// O dock fica `position: fixed` e sai do fluxo; sem reservar a altura dele o fim da página ficaria
+// escondido atrás. A altura muda (barra de ação aparece, safe-area, fonte maior), então é medida e não
+// fixada em px. Alternativa descartada: `padding-bottom` constante, que sobra ou falta conforme a página.
+const raiz = ref<HTMLElement | null>(null)
+const dock = ref<HTMLElement | null>(null)
+useResizeObserver(dock, ([entrada]) => {
+  const h = entrada?.target instanceof HTMLElement ? entrada.target.offsetHeight : 0
+  raiz.value?.style.setProperty('--portal-dock-h', `${h}px`)
+})
+
 // Ícones de linha (24x24, traço), no mesmo estilo do menu do painel.
 const ITENS_BASE: readonly ItemMenuPortal[] = [
   { rota: '/area-cliente', rotulo: 'Visão geral', icone: ICONE_VISAO_GERAL },
@@ -117,7 +127,7 @@ watch(
 </script>
 
 <template>
-  <div class="gestao-tema portal">
+  <div ref="raiz" class="gestao-tema portal">
     <a href="#portal-conteudo" class="portal-pular">Ir para o conteúdo</a>
 
     <!-- Depois do «Ir para o conteúdo» no DOM, para ele continuar o primeiro Tab; por cima de tudo na tela. -->
@@ -214,6 +224,13 @@ watch(
           <b v-else>{{ builtByName }}</b>
         </p>
       </footer>
+    </div>
+
+    <!-- No celular, fixo no pé: a ação da página (`PortalBarraAcao`, teleportada) em cima e as abas
+         embaixo. Fora do celular é `display: contents`, sem caixa nenhuma. -->
+    <div ref="dock" class="dock">
+      <div id="portal-acao" />
+      <!-- Lugar das abas (`PortalAbas`, tarefa 3): vão aqui, abaixo de `#portal-acao`. -->
     </div>
   </div>
 </template>
@@ -452,6 +469,10 @@ watch(
   text-underline-offset: 3px;
 }
 
+.dock {
+  display: contents;
+}
+
 /* Os pontos de corte são `max-width`, e a base é a tela larga: `test/shared/portal-mobile.test.ts` proíbe
    `min-width` com px neste arquivo (a regra existe para o elemento que trava a tela, e não distingue
    media query). O de 768 px é o mesmo de `PortalMenu`, que vira gaveta abaixo dele. */
@@ -463,7 +484,16 @@ watch(
     display: block;
   }
   .portal-main {
-    padding: 20px 16px 40px;
+    padding: 20px 16px calc(40px + var(--portal-dock-h, 0px));
+  }
+  /* A única aparição do amarelo da marca no celular é a barra de ação, aqui dentro. */
+  .dock {
+    display: block;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 30;
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--paper);
   }
 }
 @media (max-width: 639px) {
