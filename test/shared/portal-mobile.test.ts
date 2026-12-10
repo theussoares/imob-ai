@@ -203,4 +203,51 @@ describe('layout do portal em 360px', () => {
     expect(readFileSync('app/components/portal/PortalExtratoRepasses.vue', 'utf8')).toMatch(/class="ext-prox-valor">\{\{ dinheiroQuebraNoCifrao\(/)
     expect(readFileSync('app/components/portal/PortalCobrancaInquilino.vue', 'utf8')).toMatch(/class="cob-saldo">\{\{ dinheiroQuebraNoCifrao\(/)
   })
+  test('«Meu imóvel» usa o selo e o endereço do modelo, sem «Situação» em linha e sem foto muda', () => {
+    // Três regressões que o desenho já corrigiu: o endereço repetido sob o título (o título do imóvel já é o
+    // endereço), a «Situação» como linha de texto no lugar do selo, e o imóvel sem foto sem nada que o
+    // leitor de tela anuncie. Selo amarelo e `nowrap` no CSS da página (fora do `.sr`) voltariam a prender o texto numa linha só a 188 px.
+    const fonte = readFileSync('app/pages/area-cliente/imovel.vue', 'utf8')
+    const css = estilos(fonte)
+    expect(fonte).toMatch(/enderecoAbaixoDoTitulo\(/)
+    expect(fonte).toMatch(/SELO_CONTRATO/)
+    expect(fonte).not.toMatch(/<dt>Situação<\/dt>/)
+    expect(fonte).toMatch(/role="img" aria-label="Imóvel sem foto"/)
+    // `minmax(280px, 1fr)` puro força coluna de 280 px: a 188 px (fonte a 200%) a página rolava para o lado.
+    // O mínimo tem de ser `min(Npx, 100%)`, que deixa a coluna encolher junto com o cartão.
+    expect(css).not.toMatch(/minmax\(\s*\d+px/)
+    expect(css).not.toMatch(/--brand/)
+    expect(css).not.toMatch(/white-space:\s*nowrap/)
+  })
+  test('«Documentos» não trava o foco, anuncia o que acontece e não estoura a 188 px', () => {
+    // Três ameaças: `:disabled` tira o foco do botão no meio do download e o leitor de tela fica sem
+    // chão (por isso `aria-disabled` + `aria-describedby`); «Abrindo…» e o erro têm de ser anunciados, não só
+    // pintados; e nome longo de arquivo, `nowrap` ou fundo de marca no hover estouram ou somem a 188 px.
+    const fonte = readFileSync('app/pages/area-cliente/documentos.vue', 'utf8')
+    const css = estilos(fonte)
+    expect(fonte).not.toMatch(/:disabled=/)
+    expect(fonte).toMatch(/:aria-disabled=/)
+    // A ligação, e não só a palavra: o botão aponta para `doc-motivo` (outro arquivo abrindo) e `doc-erro-<id>`.
+    expect(fonte).toContain('doc-motivo')
+    expect(fonte).toContain('`doc-erro-${')
+    expect(fonte).toMatch(/aria-describedby/)
+    // A «Atualizar a lista» devolve o foco ao título, que a página do portal expõe com este id.
+    expect(fonte).toContain("getElementById('portal-titulo')")
+    expect(fonte).toContain('O arquivo baixa para o aparelho e abre fora do app. Cada link vale 1 minuto.')
+    expect(fonte).toContain('Espere o outro arquivo terminar de abrir.')
+    expect(fonte).toMatch(/falhaDoDocumento\(/)
+    expect(fonte).toContain('Atualizar a lista')
+    expect(fonte).toMatch(/role="status"/)
+    // O alerta fica só no texto do erro: com o botão dentro, o leitor anunciaria «Atualizar a lista» junto.
+    expect(fonte).toMatch(/<span :id="`doc-erro-\$\{d\.id\}`"[^>]*role="alert"/)
+    expect(fonte).toContain('prefers-reduced-motion')
+    expect(fonte).toContain(':id="`doc-${g.categoria}`"')
+    // `nowrap` só vale no `.sr` (caixa de 1px, recortada); em qualquer outro bloco prende o nome a 188 px.
+    expect(css.replace(/\.sr \{[^}]*\}/, '')).not.toMatch(/white-space:\s*nowrap/)
+    expect(css).not.toMatch(/minmax\(\s*\d+px/)
+    expect(css).toMatch(/\.doc-nome b \{[^}]*overflow-wrap: anywhere/)
+    // A cor da marca só vale no contorno do foco; fundo de marca no hover some em tenant de cor clara.
+    expect(css.replace(/outline[^;]*;/g, '')).not.toMatch(/--brand/)
+    expect(css).not.toMatch(/background(-color)?:[^;]*--brand/)
+  })
 })

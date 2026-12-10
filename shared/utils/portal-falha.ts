@@ -82,6 +82,18 @@ export function falhaDaAcao(e: unknown, acao: AcaoPortal): FalhaAcao {
   return falha('Não foi possível concluir agora. Tente de novo.')
 }
 
+export const TEXTO_DOC_SUMIU = 'Este arquivo não está mais disponível. Atualize a lista.'
+
+/**
+ * Download na lista de Documentos. O 404 aqui quer dizer que o arquivo saiu da lista depois que ela foi
+ * carregada, e a saída é recarregar a lista; no boleto do Financeiro a frase de `falhaDaAcao` manda atualizar
+ * a página, e continua assim. Por isso o texto do documento mora aqui e não na tabela geral.
+ */
+export function falhaDoDocumento(e: unknown): { mensagem: string; atualizar: boolean } {
+  if (statusDe(e) === 404) return { mensagem: TEXTO_DOC_SUMIU, atualizar: true }
+  return { mensagem: falhaDaAcao(e, 'baixar').mensagem, atualizar: false }
+}
+
 export type EtapaEnvio = 'arquivo' | 'enviar' | 'subir' | 'confirmar'
 export type SaidaFalha = 'escolher' | 'reenviar' | 'voltar'
 

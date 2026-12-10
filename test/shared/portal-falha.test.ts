@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { estadoDaPagina, falhaDaAcao, saidaDaFalha } from '~~/shared/utils/portal-falha'
+import { estadoDaPagina, falhaDaAcao, falhaDoDocumento, saidaDaFalha } from '~~/shared/utils/portal-falha'
 
 /**
  * O que a pessoa lê quando uma ação do portal falha, e o que a tela mostra quando não há o que mostrar.
@@ -154,5 +154,15 @@ describe('saidaDaFalha — início sem texto do servidor', () => {
   })
   test('429 sem texto: frase genérica de falhaDaAcao e reenviar', () => {
     expect(saidaDaFalha({ statusCode: 429 }, 'enviar')).toEqual({ mensagem: 'Muitas tentativas em pouco tempo. Tente de novo daqui a pouco.', saida: 'reenviar' })
+  })
+})
+
+describe('falhaDoDocumento', () => {
+  test('documento que sumiu pede para atualizar a lista; os outros erros não', () => {
+    expect(falhaDoDocumento(erro(404))).toEqual({ mensagem: 'Este arquivo não está mais disponível. Atualize a lista.', atualizar: true })
+    expect(falhaDoDocumento(erro(429))).toEqual({ mensagem: 'Muitos downloads em pouco tempo. Tente de novo daqui a pouco.', atualizar: false })
+    expect(falhaDoDocumento(new TypeError('Failed to fetch')).atualizar).toBe(false)
+    // O boleto do Financeiro continua com a frase de antes.
+    expect(falhaDaAcao(erro(404), 'baixar').mensagem).toBe('Este arquivo não está mais disponível. Atualize a página.')
   })
 })

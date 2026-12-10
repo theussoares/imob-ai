@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { CobrancaInquilino, DocumentoPortal, LocacaoFiador, LocacaoInquilino, LocacaoProprietario } from '~~/shared/models/portal-gestao'
 import type { ResumoVistoriaPortal } from '~~/shared/models/portal-vistoria'
-import { acessosRapidos, documentosDoPortal, primeiroNome, tamanhoArquivo } from '~~/shared/utils/portal-visao'
+import { acessosRapidos, documentosDoPortal, enderecoAbaixoDoTitulo, linhaDoArquivo, nomeSemExtensao, primeiroNome, SELO_CONTRATO, tamanhoArquivo, tipoDoArquivo } from '~~/shared/utils/portal-visao'
 
 /**
  * Visão geral e Documentos da Área do Cliente.
@@ -173,5 +173,48 @@ describe('acessosRapidos', () => {
     const r = de(acessosRapidos(inquilino({ encerrada: true })), 'solicitacoes')
     expect(r).toMatchObject({ titulo: 'Falar com a imobiliária', linha: 'WhatsApp e e-mail', icone: 'mail' })
     expect(de(acessosRapidos(inquilino()), 'solicitacoes')).toMatchObject({ titulo: 'Solicitar serviço' })
+  })
+})
+
+describe('Imóvel e Documentos', () => {
+  test('o endereço igual ao título não aparece de novo', () => {
+    expect(enderecoAbaixoDoTitulo({ titulo: 'Apto 12 · Ed. Aurora', endereco: 'Apto 12 · Ed. Aurora' })).toBeNull()
+    expect(enderecoAbaixoDoTitulo({ titulo: 'Apto 12 · Ed. Aurora', endereco: '  apto 12 ·  Ed. Aurora ' })).toBeNull()
+    expect(enderecoAbaixoDoTitulo({ titulo: 'Casa', endereco: '' })).toBeNull()
+    expect(enderecoAbaixoDoTitulo({ titulo: 'Casa', endereco: ' Rua dos Ipês, 45 ' })).toBe('Rua dos Ipês, 45')
+  })
+
+  test('o tipo do arquivo sai da extensão', () => {
+    expect(tipoDoArquivo('Contrato de locação assinado.pdf')).toBe('PDF')
+    expect(tipoDoArquivo('FOTO.JPEG')).toBe('JPG')
+    expect(tipoDoArquivo('Laudo v2.final')).toBe('FINAL')
+    expect(tipoDoArquivo('Ficha cadastral')).toBe('ARQUIVO')
+    expect(tipoDoArquivo('.pdf')).toBe('ARQUIVO')
+    expect(tipoDoArquivo('Contrato.')).toBe('ARQUIVO')
+    expect(tipoDoArquivo('Contrato.backup-antigo')).toBe('ARQUIVO')
+    // Espaço sobrando: «" .pdf"» não tem nome de verdade, e o espaço no fim não pode esconder a extensão.
+    expect(tipoDoArquivo(' .pdf')).toBe('ARQUIVO')
+    expect(tipoDoArquivo('Contrato.pdf ')).toBe('PDF')
+    expect(tipoDoArquivo('Contrato.v2.pdf')).toBe('PDF')
+  })
+
+  test('o nome perde a extensão e nunca fica vazio', () => {
+    expect(nomeSemExtensao('Contrato de locação assinado.pdf')).toBe('Contrato de locação assinado')
+    expect(nomeSemExtensao('Ficha cadastral')).toBe('Ficha cadastral')
+    expect(nomeSemExtensao('.pdf')).toBe('.pdf')
+    expect(nomeSemExtensao('Contrato.backup-antigo')).toBe('Contrato.backup-antigo')
+    expect(nomeSemExtensao(' .pdf')).toBe('.pdf')
+    expect(nomeSemExtensao('Contrato.pdf ')).toBe('Contrato')
+    expect(nomeSemExtensao('Contrato.v2.pdf')).toBe('Contrato.v2')
+  })
+
+  test('a linha do arquivo junta tipo e tamanho', () => {
+    expect(linhaDoArquivo({ nome: 'Contrato.pdf', tamanho: 812_032 })).toBe('PDF · 793 KB')
+    expect(linhaDoArquivo({ nome: 'Contrato.pdf', tamanho: 0 })).toBe('PDF')
+  })
+
+  test('o selo do contrato tem símbolo e texto', () => {
+    expect(SELO_CONTRATO.ativo).toEqual({ simbolo: '✓', texto: 'Ativo' })
+    expect(SELO_CONTRATO.encerrado).toEqual({ simbolo: 'i', texto: 'Encerrado' })
   })
 })
