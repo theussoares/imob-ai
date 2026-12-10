@@ -33,7 +33,7 @@ const estado = computed(() =>
   <div class="pg">
     <header class="pg-topo">
       <p class="pg-olho"><span aria-hidden="true" />Sua área do cliente</p>
-      <h1>{{ titulo }}</h1>
+      <h1 id="portal-titulo" tabindex="-1">{{ titulo }}</h1>
       <p v-if="subtitulo" class="pg-sub">{{ subtitulo }}</p>
     </header>
 

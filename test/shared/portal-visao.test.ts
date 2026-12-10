@@ -1,14 +1,13 @@
 import { describe, expect, test } from 'vitest'
 import type { CobrancaInquilino, DocumentoPortal, LocacaoFiador, LocacaoInquilino, LocacaoProprietario } from '~~/shared/models/portal-gestao'
 import type { ResumoVistoriaPortal } from '~~/shared/models/portal-vistoria'
-import { acessosRapidos, documentosDoPortal, primeiroNome, proximoAluguel, tamanhoArquivo } from '~~/shared/utils/portal-visao'
+import { acessosRapidos, documentosDoPortal, primeiroNome, tamanhoArquivo } from '~~/shared/utils/portal-visao'
 
 /**
  * Visão geral e Documentos da Área do Cliente.
  *
- * O cartão «Próximo aluguel» é o primeiro número que o inquilino lê: se ele mostra o mês pago em vez do
- * atrasado, a pessoa acha que está em dia e leva multa. E a lista de Documentos é a segunda barreira (a
- * primeira é o repositório) contra boleto e comprovante aparecerem fora da cobrança, sem o recorte dela.
+ * A lista de Documentos é a segunda barreira (a primeira é o repositório) contra boleto e comprovante
+ * aparecerem fora da cobrança, sem o recorte dela.
  */
 
 const cob = (over: Partial<CobrancaInquilino>): CobrancaInquilino => ({
@@ -23,22 +22,6 @@ const cob = (over: Partial<CobrancaInquilino>): CobrancaInquilino => ({
   segundaViaPedidaEm: null,
   comprovantes: [],
   ...over,
-})
-
-describe('proximoAluguel', () => {
-  test('o em aberto de vencimento mais antigo, mesmo com um mais novo antes na lista', () => {
-    const r = proximoAluguel([
-      cob({ id: 'nov', vencimento: '2026-11-10' }),
-      cob({ id: 'out', vencimento: '2026-10-10', situacao: 'atrasada' }),
-      cob({ id: 'set', vencimento: '2026-09-10', situacao: 'paga' }),
-    ])
-    expect(r?.id).toBe('out')
-  })
-
-  test('tudo pago: nenhum', () => {
-    expect(proximoAluguel([cob({ situacao: 'paga' })])).toBeNull()
-    expect(proximoAluguel([])).toBeNull()
-  })
 })
 
 describe('primeiroNome', () => {
@@ -184,5 +167,11 @@ describe('acessosRapidos', () => {
   test('imóvel mostra o fim do contrato; encerrada diz que encerrou', () => {
     expect(de(acessosRapidos(inquilino()), 'imovel')?.linha).toBe('Contrato até 01/2028')
     expect(de(acessosRapidos(inquilino({ encerrada: true })), 'imovel')?.linha).toBe('Contrato encerrado')
+  })
+
+  test('inquilino de locação encerrada: o atalho fala com a imobiliária, porque imóvel devolvido não tem reparo', () => {
+    const r = de(acessosRapidos(inquilino({ encerrada: true })), 'solicitacoes')
+    expect(r).toMatchObject({ titulo: 'Falar com a imobiliária', linha: 'WhatsApp e e-mail', icone: 'mail' })
+    expect(de(acessosRapidos(inquilino()), 'solicitacoes')).toMatchObject({ titulo: 'Solicitar serviço' })
   })
 })

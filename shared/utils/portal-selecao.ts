@@ -39,25 +39,3 @@ export function detalheDaChave<T extends { id: string; papel: PapelPortal }>(det
 
 /** Resposta de uma chamada antiga, que chega depois de uma troca, é descartada. */
 export const respostaVale = (pedida: string, atual: string): boolean => pedida !== '' && pedida === atual
-
-/**
- * Papéis do cliente sem repetição, na ordem fixa inquilino → proprietário → fiador. A ordem da lista vem do
- * banco e mudaria a posição dos botões de perfil de uma visita para outra.
- */
-export function papeisDaLista(lista: readonly ResumoLocacaoPortal[]): PapelPortal[] {
-  return PAPEIS.filter((p) => lista.some((l) => l.papel === p))
-}
-
-/**
- * Para onde ir ao trocar de papel: a mesma locação, se ela existe no papel novo (inquilino que também é
- * fiador do mesmo contrato); senão a primeira não encerrada; senão a primeira. Compartilhada pelo seletor
- * do cabeçalho e pelos botões de perfil da Visão geral, para o mesmo clique levar ao mesmo lugar.
- */
-export function alvoAoTrocarPapel(lista: readonly ResumoLocacaoPortal[], papel: PapelPortal, idAtual: string | undefined): ResumoLocacaoPortal | null {
-  return (
-    lista.find((l) => l.papel === papel && l.id === idAtual) ??
-    lista.find((l) => l.papel === papel && !l.encerrada) ??
-    lista.find((l) => l.papel === papel) ??
-    null
-  )
-}

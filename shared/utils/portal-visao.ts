@@ -1,18 +1,13 @@
 import { documentoServeAoPapel, ROTULO_CATEGORIA } from '~~/layers/gestao/domain/documentos'
 import type { CategoriaDocumento } from '~~/layers/gestao/domain/types'
-import type { CobrancaInquilino, DocumentoPortal, LocacaoPortal } from '../models/portal-gestao'
+import type { DocumentoPortal, LocacaoPortal } from '../models/portal-gestao'
 import type { ResumoVistoriaPortal } from '../models/portal-vistoria'
 import { proximoRepasse, resumoFiador, separarCobrancas } from './portal-financeiro'
 
 /**
  * Visão geral e Documentos da Área do Cliente. Puras pelo mesmo motivo de `portal-financeiro.ts`: os testes
- * não montam Vue, e o cartão «Próximo aluguel» é o número que o inquilino usa para decidir se está em dia.
+ * não montam Vue, e os atalhos e a lista de Documentos dependem de recortes que pedem teste.
  */
-
-/** A mesma ordem do Financeiro (vencimento mais antigo primeiro): o cartão e a lista não podem discordar. */
-export function proximoAluguel(cobrancas: readonly CobrancaInquilino[]): CobrancaInquilino | null {
-  return separarCobrancas(cobrancas).emAberto[0] ?? null
-}
 
 /** «Olá, Maria», e não o nome completo do cadastro: a saudação é para a pessoa, não para o contrato. */
 export function primeiroNome(nome: string | null | undefined): string {
@@ -113,12 +108,15 @@ export function acessosRapidos(d: LocacaoPortal, vistoriasDoModulo: readonly Res
     : vistorias
       ? [{ chave: 'vistoria', titulo: 'Vistoria', linha: plural(vistorias, 'laudo', 'laudos'), rota: '/area-cliente/documentos', hash: '#doc-vistoria', icone: 'eye', alerta: false }]
       : []
+  // Inquilino de locação encerrada devolveu o imóvel: «Solicitar serviço» (reparo) não tem objeto, e o que
+  // sobra para ele é falar com a imobiliária, como o proprietário e o fiador.
+  const pedeServico = d.papel === 'inquilino' && !d.encerrada
   const solicitacoes: AcessoRapido = {
     chave: 'solicitacoes',
-    titulo: d.papel === 'inquilino' ? 'Solicitar serviço' : 'Falar com a imobiliária',
-    linha: d.papel === 'inquilino' ? 'Reparos e outros pedidos' : 'WhatsApp e e-mail',
+    titulo: pedeServico ? 'Solicitar serviço' : 'Falar com a imobiliária',
+    linha: pedeServico ? 'Reparos e outros pedidos' : 'WhatsApp e e-mail',
     rota: '/area-cliente/solicitacoes',
-    icone: d.papel === 'inquilino' ? 'tool' : 'mail',
+    icone: pedeServico ? 'tool' : 'mail',
     alerta: false,
   }
 
