@@ -2,6 +2,8 @@
 import type { Tenant } from '~~/shared/models/tenant'
 import { homeOgUrl } from '~~/shared/utils/og-image'
 import { safeBrandColor, temaCss } from '~~/shared/utils/brand-color'
+import { COR_APP_GESTAO } from '~~/shared/pwa-gestao-icone'
+import { noGestao } from '~~/shared/pwa-workbox'
 
 type TenantResponse = Tenant | { platformRoot: true }
 
@@ -28,6 +30,7 @@ applyTenant(data.value ?? null)
 watch(data, (v) => applyTenant(v ?? null))
 
 const config = useRuntimeConfig()
+const route = useRoute()
 
 // Injeta as cores da marca do tenant como CSS vars (tema por tenant).
 useHead(() => ({
@@ -53,7 +56,10 @@ useHead(() => ({
         },
       ]
     : [],
-  meta: [{ name: 'theme-color', content: safeBrandColor(tenantState.value?.brandPrimary) }],
+  // O /gestao tem tema fixo preto e amarelo (`gestao-tema.css`), e no app instalado este meta vence o
+  // `theme_color` do manifest: com a cor do tenant, a barra de status do app de vistoria sairia verde,
+  // azul ou laranja por cima de um cabeçalho preto.
+  meta: [{ name: 'theme-color', content: noGestao(route.path) ? COR_APP_GESTAO : safeBrandColor(tenantState.value?.brandPrimary) }],
 }))
 
 useHead({
@@ -66,7 +72,6 @@ useHead({
 // Canonical/URL por HOST (multitenant): cada tenant se auto-canonicaliza no
 // próprio domínio, em vez de um domínio único global.
 const requestUrl = useRequestURL()
-const route = useRoute()
 const canonicalUrl = computed(() => `${requestUrl.origin}${route.path}`)
 
 useSeoMeta({
