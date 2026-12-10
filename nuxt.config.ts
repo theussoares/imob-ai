@@ -7,8 +7,10 @@ import { hashCurtoDoBuild, rotuloVersao } from './shared/versao-build'
 // Lido do arquivo, e não por `import pkg from './package.json'`: o import de JSON pede atributo de
 // import que o carregador do nuxt.config não garante em todas as versões, e um erro aqui derruba o build.
 const versaoPacote = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }).version ?? ''
+// `--short=7`: sem o número o git alonga o hash quando há prefixo ambíguo, e o local deixaria de bater
+// com o da Vercel, que é cortado em 7.
 const hashBuild = hashCurtoDoBuild(process.env, () =>
-  execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(),
+  execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(),
 )
 
 // https://nuxt.com/docs/api/configuration/nuxt-config

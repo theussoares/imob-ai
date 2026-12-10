@@ -371,7 +371,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', teclas))
           <GestaoMenuConta v-if="menuAberto === 'rodape'" class="bottom-full left-0 mb-2" @fechar="menuAberto = ''" @restaurar="restaurarDados" @sair="trocarPerfil" />
         </div>
       </nav>
-      <div v-if="menuAberto" class="fixed inset-0 z-30" aria-hidden="true" @click="menuAberto = ''" />
+      <!-- z-[35]: acima do aviso de versão nova (`sticky z-30` no <main>), que senão ficava clicável com o menu
+           aberto; abaixo do menu (z-40). Aberto do cabeçalho, some no desktop junto com o avatar, para não
+           sobrar uma camada invisível engolindo o próximo clique quando a tela alarga com ele aberto. -->
+      <div v-if="menuAberto" class="fixed inset-0 z-[35]" :class="menuAberto === 'topo' && 'md:hidden'" aria-hidden="true" @click="menuAberto = ''" />
       <div
         v-if="dica"
         role="tooltip"
