@@ -87,9 +87,8 @@ const secao = computed(() => {
   return achada?.rotulo ?? (route.path.startsWith('/area-cliente/ajuda') ? 'Ajuda' : '')
 })
 
-const gaveta = ref(false)
 const menuAvatar = ref(false)
-watch(() => route.fullPath, () => { gaveta.value = false; menuAvatar.value = false })
+watch(() => route.fullPath, () => { menuAvatar.value = false })
 
 const inicial = computed(() => (user.value?.email || '?').slice(0, 1).toUpperCase())
 
@@ -104,7 +103,6 @@ async function sair() {
 
 function teclas(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
-  gaveta.value = false
   menuAvatar.value = false
 }
 
@@ -141,22 +139,10 @@ watch(
     <!-- Depois do «Ir para o conteúdo» no DOM, para ele continuar o primeiro Tab; por cima de tudo na tela. -->
     <PortalAbertura :nome="tenant?.name || 'Área do Cliente'" :logo="tenant?.logoUrl ?? null" />
 
-    <PortalMenu :itens="ITENS" :aberto="gaveta" @fechar="gaveta = false" />
-    <div v-if="gaveta" class="portal-veu" aria-hidden="true" @click="gaveta = false" />
+    <PortalMenu :itens="ITENS" />
 
     <div class="portal-corpo">
       <header class="portal-top">
-        <button
-          type="button"
-          class="portal-burger"
-          aria-label="Abrir menu"
-          :aria-expanded="gaveta"
-          aria-controls="portal-menu"
-          @click="gaveta = true"
-        >
-          <AppIcon name="menu" />
-        </button>
-
         <!-- Abaixo de 640 px o caminho inteiro não cabe ao lado do sino e do avatar (no mockup ele
              encavalava os três): some o «Área do cliente ›» e fica só o nome da seção. -->
         <nav class="portal-trilha" aria-label="Você está em">
@@ -238,7 +224,7 @@ watch(
          embaixo. Fora do celular é `display: contents`, sem caixa nenhuma. -->
     <div ref="dock" class="dock">
       <div id="portal-acao" />
-      <!-- Lugar das abas (`PortalAbas`, tarefa 3): vão aqui, abaixo de `#portal-acao`. -->
+      <PortalAbas :papel="selecionada?.papel ?? null" :tem-vistorias="vistorias.itens.value.length > 0" />
     </div>
   </div>
 </template>
@@ -263,13 +249,6 @@ watch(
 .portal-pular:focus {
   left: 8px;
 }
-.portal-veu {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  background: rgba(0, 0, 0, 0.4);
-}
 .portal-corpo {
   display: flex;
   flex: 1;
@@ -289,20 +268,6 @@ watch(
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
-.portal-burger {
-  display: none;
-  place-items: center;
-  flex: none;
-  width: 44px;
-  height: 44px;
-  border: 1px solid var(--line-2);
-  border-radius: 10px;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 22px;
-  cursor: pointer;
-}
-.portal-burger:focus-visible,
 .portal-avatar:focus-visible,
 .portal-temas button:focus-visible,
 .portal-sair:focus-visible {
@@ -493,14 +458,8 @@ watch(
 
 /* Os pontos de corte são `max-width`, e a base é a tela larga: `test/shared/portal-mobile.test.ts` proíbe
    `min-width` com px neste arquivo (a regra existe para o elemento que trava a tela, e não distingue
-   media query). O de 768 px é o mesmo de `PortalMenu`, que vira gaveta abaixo dele. */
+   media query). O de 768 px é o mesmo de `PortalMenu`, que some abaixo dele (no celular quem navega são as abas). */
 @media (max-width: 767px) {
-  .portal-burger {
-    display: grid;
-  }
-  .portal-veu {
-    display: block;
-  }
   .portal-main {
     padding: 20px 16px calc(40px + var(--portal-dock-h, 0px));
     padding-left: max(16px, env(safe-area-inset-left));

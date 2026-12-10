@@ -1,5 +1,5 @@
 /**
- * Verdadeiro no celular (até 767 px, o mesmo corte de `PortalMenu`, que vira gaveta abaixo dele).
+ * Verdadeiro no celular (até 767 px, o mesmo corte de `PortalMenu`, que some abaixo dele).
  *
  * No servidor é falso: não há viewport para medir, então o primeiro HTML sai na versão larga e o cliente
  * corrige na hidratação. Alternativa descartada: adivinhar pelo User-Agent no SSR. Acerta o primeiro
