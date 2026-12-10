@@ -19,9 +19,11 @@ import type { CategoriaDocumento, CorrecaoItem, Documento, EventoVistoria, Laudo
 import { locacaoFinal } from '../../domain/locacao-status'
 import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vistoria-estados'
 import { erroNaContestacaoExterna, erroNaDataDaContestacao, erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
+import { progressoEmItens } from '../../domain/vistoria-tela'
+import { numeracao } from '../../domain/vistoria-modelo'
 import { vistoriasDoDemo } from '../../domain/vistoria-demo'
 import { laudoDaNovaVistoria, MSG_ORIGEM_NAO_CONTESTADA, MSG_VINCULADA_EM_ANDAMENTO, regraDaNovaVistoria, VISTORIA_EM_CAMPO as EDITAVEIS } from '../../domain/vistoria-criacao'
-import { acaoLiberada, MSG_FIM_DO_ACESSO, permissoesNaVistoria, travaDaLocacao, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
+import { acaoLiberada, MSG_FIM_DO_ACESSO, permissoesNaVistoria, travaDaLocacao, type AcaoNaTela, type FiltroOcorrencias, type MidiaDaVistoria, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
   ArmazemGestao,
   ArquivoGestao,
@@ -143,6 +145,30 @@ const TEXTO_OCORRENCIA_DEMO = 'Apareceu uma goteira no teto do banheiro depois d
 const MSG_VERSAO_VISTORIA = 'Esta vistoria foi alterada em outro lugar. Recarregue.'
 const novoId = () => globalThis.crypto.randomUUID()
 const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida', registrarContestacao: 'contestada' }
+
+/** FNV-1a: estável entre execuções e sem dependência, o que basta para espalhar ids em 0..N. */
+function hashDoId(id: string): number {
+  let h = 0x811c9dc5
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 0x01000193)
+  return h >>> 0
+}
+
+const escapaXml = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+
+/** Desenho neutro (fundo cinza, formas simples e o número do item): serve de «foto» no demo sem nenhuma imagem real. */
+function desenhoDaDemo(rotulo: string, nome: string, semente: number): string {
+  const x = 60 + (semente % 120)
+  const r = 28 + ((semente >> 3) % 30)
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480" viewBox="0 0 640 480">' +
+    '<rect width="640" height="480" fill="#52525b"/>' +
+    '<rect y="330" width="640" height="150" fill="#3f3f46"/>' +
+    `<rect x="${x}" y="150" width="190" height="180" rx="10" fill="#71717a"/>` +
+    `<circle cx="${420 + (semente % 90)}" cy="${120 + r}" r="${r}" fill="#a1a1aa"/>` +
+    `<text x="320" y="420" text-anchor="middle" font-family="sans-serif" font-size="30" fill="#f4f4f5">${escapaXml(`${rotulo} ${nome}`)}</text>` +
+    '</svg>'
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
 
 /**
  * O que o store fazia sozinho antes do backend: o domínio puro sobre dados guardados no
@@ -403,7 +429,7 @@ export class MockGestaoRepository implements GestaoRepository {
       .ler()
       .map((r) => this.paraTela(r))
       .filter((v) => (!filtro.estado || v.estado === filtro.estado) && (!filtro.locacaoId || v.locacaoId === filtro.locacaoId))
-      .map(({ id, tipo, estado, locacaoId, imovel, versao, podeEditar, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm }) => ({ id, tipo, estado, locacaoId, imovel, versao, podeEditar, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm }))
+      .map(({ id, tipo, estado, locacaoId, imovel, versao, podeEditar, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm, laudo }) => ({ id, tipo, estado, locacaoId, imovel, versao, podeEditar, vistoriadorId, vistoriadorNome, publicadaEm, prazoAte, criadaEm, progresso: progressoEmItens(laudo) }))
     return { ok: true, vistorias }
   }
 
@@ -503,7 +529,7 @@ export class MockGestaoRepository implements GestaoRepository {
       if (acao === 'publicarAdendo') {
         if (this.vinculadaEmCurso(v)) return { ok: false, erro: MSG_VINCULADA_EM_ANDAMENTO }
         // As mesmas recusas do servidor (o zod de lá cobre a justificativa vazia; `erroNasCorrecoes`, o resto).
-        if (correcoes.some((c) => !String(c?.justificativa ?? '').trim())) return { ok: false, erro: 'Diga por que cada item foi corrigido.' }
+        if (correcoes.some((c) => !String(c?.justificativa ?? '').trim())) return { ok: false, erro: 'Diga o porquê de cada mudança.' }
         const erro = erroNasCorrecoes(v.laudo, correcoes)
         if (erro) return { ok: false, erro }
       }
@@ -568,13 +594,57 @@ export class MockGestaoRepository implements GestaoRepository {
     return this.gravarVistoria({ vistoria: nova, versao: versao + 1, eventos })
   }
 
-  async midiasDaVistoria(id: string): Promise<Resultado<{ midias: [] }>> {
-    // O demo não sobe arquivo: a lista existe para a tela mostrar o vazio, não para fingir foto.
-    return this.vistorias.ler().some((x) => x.vistoria.id === id) ? { ok: true, midias: [] } : { ok: false, erro: MSG_VISTORIA_NAO_ENCONTRADA }
+  /**
+   * Mídias fictícias, só para itens já avaliados: a revisão sem miniatura não mostra a proposta na apresentação
+   * da demo. Determinísticas pelo id do item (0 a 3 por item, cerca de 1 item em 10 começa por um vídeo), para a
+   * mesma vistoria mostrar as mesmas miniaturas a cada abertura. O demo não guarda arquivo: a URL é um desenho
+   * gerado (`urlMidiaVistoria`), nunca foto real.
+   */
+  async midiasDaVistoria(id: string): Promise<Resultado<{ midias: MidiaDaVistoria[] }>> {
+    const linha = this.vistorias.ler().find((x) => x.vistoria.id === id)
+    if (!linha) return { ok: false, erro: MSG_VISTORIA_NAO_ENCONTRADA }
+    const v = linha.vistoria
+    const quando = v.publicadaEm ?? v.criadaEm
+    const midias: MidiaDaVistoria[] = []
+    for (const item of v.laudo.ambientes.flatMap((a) => a.itens)) {
+      if (!item.estado) continue
+      const h = hashDoId(item.id)
+      const qtd = h % 4
+      const comVideo = qtd > 0 && Math.floor(h / 4) % 10 === 0
+      for (let n = 0; n < qtd; n++) {
+        const video = comVideo && n === 0
+        midias.push({
+          id: `${item.id}:${n}`,
+          vistoriaId: id,
+          alvoTipo: 'item',
+          alvoId: item.id,
+          tipo: video ? 'video' : 'foto',
+          mime: video ? 'video/mp4' : 'image/jpeg',
+          tamanho: 0,
+          sha256: null,
+          capturadaEm: quando,
+          recebidaEm: quando,
+          confirmada: true,
+        })
+      }
+    }
+    return { ok: true, midias }
   }
 
-  async urlMidiaVistoria(): Promise<Resultado<{ url: string | null }>> {
-    return { ok: true, url: null }
+  /**
+   * Vídeo do demo também recebe o desenho (SVG), e não `null`: `null` faria o visualizador dizer «não foi
+   * possível abrir», que é falha, e a demo precisa mostrar o caminho normal. O `<video>` não toca um SVG, então o
+   * visualizador cai na própria mensagem de erro, que é honesta sobre o que a demo é.
+   */
+  private contadorUrls = 0
+  async urlMidiaVistoria(id: string, midiaId: string): Promise<Resultado<{ url: string | null }>> {
+    const linha = this.vistorias.ler().find((x) => x.vistoria.id === id)
+    if (!linha) return { ok: false, erro: MSG_VISTORIA_NAO_ENCONTRADA }
+    const itemId = midiaId.slice(0, midiaId.lastIndexOf(':'))
+    const rotulo = numeracao(linha.vistoria.laudo).get(itemId) ?? '?'
+    const nome = linha.vistoria.laudo.ambientes.flatMap((a) => a.itens).find((i) => i.id === itemId)?.nome ?? 'Item'
+    // Fragmento distinto por chamada: sem ele uma renovação devolveria a mesma string e o visualizador não veria diferença.
+    return { ok: true, url: `${desenhoDaDemo(rotulo, nome, hashDoId(midiaId))}#r${++this.contadorUrls}` }
   }
 
   // ---- Problema relatado (demo) ----------------------------------------------

@@ -109,6 +109,8 @@ export interface ResumoVistoria {
   publicadaEm?: string | null
   prazoAte?: string | null
   criadaEm?: string
+  /** Itens avaliados do laudo, para o verbo do cartão («Iniciar» ou «Continuar»); preenchido pelo servidor. */
+  progresso?: { avaliados: number; total: number }
 }
 
 /** Opção do seletor de vistoriador. Só id, nome e perfil: a lista de membros carrega e-mail. */

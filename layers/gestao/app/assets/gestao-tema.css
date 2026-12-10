@@ -15,11 +15,14 @@
   --surface: #f4f4f5;
   --paper: #ffffff;
   --ink: #17171a;
-  --ink-soft: #52525b;
+  --ink-soft: #3f3f46;
   --line: #e4e4e7;
   --line-2: #d4d4d8;
+  /* Borda de controle (campo, botão de contorno) a ≥3:1 sobre o branco (WCAG 1.4.11); --line-2 é
+     decorativa e fica como está. --ink-soft e --danger escurecidos para ler texto secundário sob sol. */
+  --line-controle: #71717a;
   --on-brand: #ffffff;
-  --danger: #b91c1c;
+  --danger: #991b1b;
   --danger-line: #fca5a5;
   --danger-ghost: #fef2f2;
 }
@@ -43,11 +46,14 @@ html.gestao-escuro .gestao-tema {
   --surface: #111113;
   --paper: #1c1c1f;
   --ink: #f4f4f5;
-  --ink-soft: #a1a1aa;
+  --ink-soft: #d4d4d8;
   --line: #2e2e33;
   --line-2: #44444b;
+  /* Mesmo motivo do tema claro: controle a ≥3:1 sobre --paper; --line-clicavel serve a cartão clicável. */
+  --line-controle: #a1a1aa;
+  --line-clicavel: #71717a;
   --on-brand: #17171a;
-  --danger: #fca5a5;
+  --danger: #fecaca;
   --danger-line: #7f1d1d;
   --danger-ghost: #2a1212;
   --danger-solid: #dc2626;

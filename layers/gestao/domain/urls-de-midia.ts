@@ -1,0 +1,103 @@
+/**
+ * Cache de URLs assinadas de mídia, sem Vue para ser testável em Node puro (o composable só põe o mapa num
+ * `ref`). A URL assinada dura poucos segundos e a revisão de um laudo tem dezenas de miniaturas: pedir todas
+ * de uma vez abriria dezenas de conexões no celular e atrasaria as primeiras, então há um teto global de 4
+ * buscas simultâneas. Alternativa descartada: buscar só ao abrir o visualizador — a miniatura ficaria vazia.
+ */
+
+export const MAX_BUSCAS_SIMULTANEAS = 4
+
+/**
+ * A URL assinada vale ~60 s. Uma sala de revisão aberta por minutos expira a mesma mídia várias vezes: «uma
+ * renovação por id para sempre» mostrava «não foi possível abrir» na segunda expiração legítima. Passados 50 s
+ * da última renovação a expiração é normal e renova; antes disso a URL recém-trocada falhou de verdade.
+ */
+export const IDADE_RENOVACAO_MS = 50_000
+
+export interface UrlsDeMidia {
+  /** `undefined` = ainda não pedida; `null` = pedida e sem URL utilizável. */
+  url: (id: string) => string | null | undefined
+  pedir: (ids: readonly string[]) => Promise<void>
+  /**
+   * A URL expirou. Renova de novo só se a última renovação tem mais de `IDADE_RENOVACAO_MS`; dentro disso a
+   * nova URL também falhou, é falha real: grava `null` e para (sem laço de buscas).
+   */
+  renovar: (id: string) => Promise<void>
+}
+
+export function criarUrlsDeMidia(
+  buscar: (midiaId: string) => Promise<string | null>,
+  aoMudar: (urls: Readonly<Record<string, string | null>>) => void = () => {},
+  agora: () => number = Date.now,
+): UrlsDeMidia {
+  let urls: Record<string, string | null> = {}
+  const pedidas = new Map<string, Promise<void>>()
+  const renovadaEm = new Map<string, number>()
+  let ativas = 0
+  const fila: Array<() => void> = []
+
+  const gravar = (id: string, url: string | null) => {
+    urls = { ...urls, [id]: url }
+    aoMudar(urls)
+  }
+
+  async function comVaga<T>(tarefa: () => Promise<T>): Promise<T> {
+    if (ativas >= MAX_BUSCAS_SIMULTANEAS) await new Promise<void>((r) => fila.push(r))
+    ativas++
+    try {
+      return await tarefa()
+    } finally {
+      ativas--
+      fila.shift()?.()
+    }
+  }
+
+  const buscarSeguro = (id: string) =>
+    comVaga(async () => {
+      try {
+        return (await buscar(id)) ?? null
+      } catch {
+        return null
+      }
+    })
+
+  return {
+    url: (id) => urls[id],
+    pedir(ids) {
+      const todas = ids.map((id) => {
+        let p = pedidas.get(id)
+        if (!p) {
+          p = buscarSeguro(id).then((u) => {
+            // Falha não é definitiva (rede de celular oscila): sai de `pedidas` para o próximo pedido tentar de novo.
+            if (u === null) pedidas.delete(id)
+            gravar(id, u)
+          })
+          pedidas.set(id, p)
+        }
+        return p
+      })
+      return Promise.all(todas).then(() => {})
+    },
+    async renovar(id) {
+      const ultima = renovadaEm.get(id)
+      if (ultima !== undefined && agora() - ultima < IDADE_RENOVACAO_MS) {
+        gravar(id, null)
+        return
+      }
+      renovadaEm.set(id, agora())
+      gravar(id, await buscarSeguro(id))
+    },
+  }
+}
+
+/** Espera pela URL nova depois de `renovar`. Passou disso sem mudança, a renovação não resolveu. */
+export const ESPERA_RENOVACAO_MS = 4000
+
+/**
+ * A renovação só ajuda se trouxer uma URL diferente: a mesma string faria o navegador não recarregar nada e a
+ * tela ficaria em «carregando de novo» para sempre (backend idempotente, mock). `null` é a segunda falha de
+ * `renovar`. Alternativa descartada: reagir só ao evento de erro do elemento, que não dispara quando a `src` não muda.
+ */
+export function renovacaoFalhou(antes: string | null | undefined, depois: string | null | undefined): boolean {
+  return depois == null || depois === antes
+}
