@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import type { CobrancaInquilino, LocacaoInquilino } from '~~/shared/models/portal-gestao'
 import { falhaDaAcao } from '~~/shared/utils/portal-falha'
-import { acoesDaCobranca, comprovanteAtual, diaMesDoPedido, ROTULO_SITUACAO_CLIENTE } from '~~/shared/utils/portal-financeiro'
+import {
+  acoesDaCobranca,
+  avisoDoBoleto,
+  comprovanteAtual,
+  diaMesDoPedido,
+  ROTULO_SITUACAO_CLIENTE,
+  SIMBOLO_SITUACAO_CLIENTE,
+} from '~~/shared/utils/portal-financeiro'
 import { linkSegundaVia } from '~~/shared/utils/segunda-via'
 
 /**
@@ -10,7 +17,7 @@ import { linkSegundaVia } from '~~/shared/utils/segunda-via'
  * O que ela oferece vem de `acoesDaCobranca` (testada): nada em locação encerrada nem em cobrança paga. O
  * envio do comprovante sobe para a página (`comprovante`), que tem um modal só para todas as cobranças.
  */
-const props = defineProps<{ cobranca: CobrancaInquilino; locacao: LocacaoInquilino; hoje: string; compacta?: boolean }>()
+const props = defineProps<{ cobranca: CobrancaInquilino; locacao: LocacaoInquilino; hoje: string; compacta?: boolean; naBarra?: boolean }>()
 const emit = defineEmits<{ comprovante: [cobranca: CobrancaInquilino] }>()
 
 const tenant = useTenant()
@@ -32,6 +39,15 @@ const PAPEL = { papel: 'inquilino' } as const
 
 const baixando = ref<'boleto' | 'comprovante' | null>(null)
 const erroAcao = ref('')
+/**
+ * O erro do boleto mora ao lado do botão. Na barra do celular o botão foi teleportado para o pé da tela, e um
+ * `role="alert"` no cartão ficaria fora da vista de quem acabou de tocar: o leitor de tela anuncia, mas quem
+ * enxerga só vê o «Abrindo…» voltar a «Baixar boleto» sem explicação. Os outros erros (copiar, ver comprovante)
+ * nascem no cartão e ficam nele.
+ */
+const erroDoBoleto = ref(false)
+// Computado e não gravado no clique: se a cobrança deixa a barra (outra passou a ser a do pé), o erro volta ao cartão.
+const erroNaBarra = computed(() => erroDoBoleto.value && !!props.naBarra)
 
 /**
  * `location.assign` e não `window.open`: depois do `await` o iOS recusa a janela nova sem avisar (ver
@@ -53,6 +69,7 @@ async function baixar(tipo: 'boleto' | 'comprovante') {
     window.location.assign(url)
   } catch (e) {
     erroAcao.value = falhaDaAcao(e, 'baixar').mensagem
+    erroDoBoleto.value = tipo === 'boleto'
   } finally {
     baixando.value = null
   }
@@ -73,6 +90,7 @@ async function copiarLinha() {
   } catch {
     // Sem permissão de área de transferência (navegador antigo, http): a linha continua na tela, selecionável.
     erroAcao.value = 'Não foi possível copiar. Selecione o número e copie manualmente.'
+    erroDoBoleto.value = false
   }
 }
 onBeforeUnmount(() => clearTimeout(timerCopia))
@@ -119,6 +137,11 @@ function pedirSemWhats() {
   registrarSegundaVia()
 }
 
+const mes = computed(() => nomeDoMes(c.value.competencia))
+const aviso = computed(() => avisoDoBoleto(c.value, { encerrada: props.locacao.encerrada }))
+const { selecionada } = usePortalLocacao()
+const query = computed(() => (selecionada.value ? { l: selecionada.value.id, p: selecionada.value.papel } : undefined))
+
 const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
 </script>
 
@@ -126,76 +149,132 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
   <article :class="['cob', { 'cob-compacta': compacta }]">
     <header class="cob-topo">
       <div class="cob-mes">
-        <b>{{ mesPorExtenso(c.competencia) }}</b>
+        <b>{{ tituloDoMes(c.competencia) }}</b>
         <small>Vencimento {{ dataBR(c.vencimento) }}</small>
       </div>
-      <span :class="classeSituacao">{{ ROTULO_SITUACAO_CLIENTE[c.situacao] }}</span>
+      <span :class="classeSituacao"><span aria-hidden="true">{{ SIMBOLO_SITUACAO_CLIENTE[c.situacao] }}</span> {{ ROTULO_SITUACAO_CLIENTE[c.situacao] }}</span>
     </header>
 
-    <dl class="cob-valores">
-      <div>
-        <dt>Aluguel</dt>
-        <dd>{{ dinheiroBR(c.valor) }}</dd>
-      </div>
-      <div v-if="c.situacao !== 'paga'">
-        <dt>A pagar hoje</dt>
-        <dd class="cob-saldo">{{ dinheiroBR(c.saldo) }}</dd>
-      </div>
-    </dl>
-    <p v-if="c.situacao !== 'paga' && c.saldo !== c.valor" class="cob-nota">
-      {{ c.saldo > c.valor ? 'Com multa e juros calculados até hoje.' : 'Já descontado o que foi pago.' }}
-    </p>
-
-    <!-- Estado do comprovante enviado: o recusado diz por quê, para a pessoa não mandar o mesmo arquivo de novo. -->
-    <div v-if="comprovante && !locacao.encerrada" :class="['cob-comp', `cob-comp-${comprovante.estado}`]">
-      <p v-if="comprovante.estado === 'pendente'"><AppIcon name="clock" /> Comprovante enviado, em conferência pela imobiliária.</p>
-      <p v-else-if="comprovante.estado === 'recusado'">
-        <AppIcon name="alert" /> Comprovante recusado<template v-if="comprovante.motivo">: {{ comprovante.motivo }}</template>
-      </p>
-      <p v-else><AppIcon name="check" /> Comprovante aceito.</p>
-      <button type="button" class="cob-link" :disabled="baixando !== null" @click="baixar('comprovante')">
-        {{ baixando === 'comprovante' ? 'Abrindo…' : 'Ver arquivo enviado' }}
-      </button>
-    </div>
-
-    <template v-if="!compacta && acoes.boleto && c.boleto?.linhaDigitavel">
-      <div class="cob-linha">
-        <span class="cob-linha-rot">Linha digitável</span>
-        <code>{{ c.boleto.linhaDigitavel }}</code>
-        <button type="button" class="cob-sec" @click="copiarLinha">
-          <AppIcon :name="copiada ? 'check' : 'copy'" /> {{ copiada ? 'Copiada' : 'Copiar' }}
+    <!-- Histórico: só consulta. O valor fica na linha para o inquilino achar o que pagou sem abrir nada. O comprovante
+         enviado continua alcançável: é a prova do pagamento que a pessoa guarda, e a tela anterior o oferecia. -->
+    <template v-if="compacta">
+      <div class="cob-pago-linha">
+        <p class="cob-pago">{{ dinheiroBR(c.valor) }}</p>
+        <button
+          v-if="comprovante"
+          type="button"
+          class="cob-link"
+          :disabled="baixando !== null"
+          :aria-label="`Ver comprovante enviado de ${mes}`"
+          @click="baixar('comprovante')"
+        >
+          {{ baixando === 'comprovante' ? 'Abrindo…' : 'Ver comprovante enviado' }}
         </button>
       </div>
+      <p v-if="erroAcao" class="cob-aviso" role="alert">{{ erroAcao }}</p>
     </template>
 
-    <div v-if="acoes.boleto || acoes.enviarComprovante || acoes.segundaVia" class="cob-acoes">
-      <button v-if="acoes.boleto" type="button" class="cob-pri" :disabled="baixando !== null" @click="baixar('boleto')">
-        <AppIcon name="download" /> {{ baixando === 'boleto' ? 'Abrindo…' : 'Baixar boleto' }}
-      </button>
-      <button v-if="acoes.enviarComprovante" type="button" class="cob-sec" @click="emit('comprovante', c)">
-        <AppIcon name="notes" /> {{ comprovante?.estado === 'recusado' ? 'Enviar outro comprovante' : 'Enviar comprovante' }}
-      </button>
-      <template v-if="acoes.segundaVia">
-        <a v-if="linkWhats" :href="linkWhats" target="_blank" rel="noopener noreferrer" class="cob-sec" @click="registrarSegundaVia">
-          <AppIcon name="wa" /> Pedir segunda via
-        </a>
-        <button v-else type="button" class="cob-sec" @click="pedirSemWhats"><AppIcon name="mail" /> Pedir segunda via</button>
-      </template>
-    </div>
+    <template v-else>
+      <dl class="cob-valores">
+        <div>
+          <dt>Aluguel</dt>
+          <dd>{{ dinheiroBR(c.valor) }}</dd>
+        </div>
+        <div v-if="c.situacao !== 'paga'">
+          <dt>A pagar hoje</dt>
+          <dd class="cob-saldo">{{ dinheiroQuebraNoCifrao(c.saldo) }}</dd>
+        </div>
+      </dl>
+      <p v-if="c.situacao !== 'paga' && c.saldo !== c.valor" class="cob-nota">
+        {{ c.saldo > c.valor ? 'Com multa e juros calculados até hoje.' : 'Já descontado o que foi pago.' }}
+      </p>
 
-    <p v-if="acoes.segundaVia && pedidoEm" class="cob-nota">Segunda via pedida em {{ diaMesDoPedido(pedidoEm) }}.</p>
-    <p v-if="acoes.segundaVia && !linkWhats && pedidoSemWhats" class="cob-nota">
-      <template v-if="emailImobiliaria">
-        Para receber o boleto novo, escreva para
-        <a :href="`mailto:${emailImobiliaria}`">{{ emailImobiliaria }}</a>.
-      </template>
-      <template v-else>A imobiliária não cadastrou WhatsApp nem e-mail. Procure o atendimento que ela já usa com você.</template>
-    </p>
-    <p v-if="falhaSegundaVia" class="cob-aviso" role="alert">
-      O pedido não ficou registrado: {{ falhaSegundaVia }}
-      <button type="button" class="cob-link" @click="registrarSegundaVia">Tentar de novo</button>
-    </p>
-    <p v-if="erroAcao" class="cob-aviso" role="alert">{{ erroAcao }}</p>
+      <!-- Estado do comprovante enviado: o recusado diz por quê, para a pessoa não mandar o mesmo arquivo de novo. -->
+      <div v-if="comprovante && !locacao.encerrada" :class="['cob-comp', `cob-comp-${comprovante.estado}`]">
+        <p v-if="comprovante.estado === 'pendente'"><AppIcon name="clock" /> Comprovante enviado, em conferência pela imobiliária.</p>
+        <p v-else-if="comprovante.estado === 'recusado'">
+          <span aria-hidden="true">×</span> Comprovante recusado<template v-if="comprovante.motivo">: {{ comprovante.motivo }}</template>
+        </p>
+        <p v-else><AppIcon name="check" /> Comprovante aceito.</p>
+        <button type="button" class="cob-link" :disabled="baixando !== null" @click="baixar('comprovante')">
+          {{ baixando === 'comprovante' ? 'Abrindo…' : 'Ver arquivo enviado' }}
+        </button>
+        <NuxtLink v-if="c.situacao === 'em-conferencia'" :to="{ path: '/area-cliente/ajuda', query }" class="cob-link">
+          Mandou o arquivo errado? Fale com a imobiliária
+        </NuxtLink>
+      </div>
+
+      <p v-if="aviso" class="cob-nota">{{ aviso }}</p>
+
+      <div v-if="acoes.boleto && c.boleto?.linhaDigitavel" class="cob-linha">
+        <span class="cob-linha-rot">Linha digitável</span>
+        <code>{{ c.boleto.linhaDigitavel }}</code>
+        <button type="button" class="cob-sec" :aria-label="`Copiar a linha digitável de ${mes}`" @click="copiarLinha">
+          <AppIcon :name="copiada ? 'check' : 'copy'" /> {{ copiada ? 'Copiada' : 'Copiar' }}
+        </button>
+        <span class="sr" role="status">{{ copiada ? `Linha digitável de ${mes} copiada` : '' }}</span>
+      </div>
+
+      <div v-if="acoes.boleto || acoes.enviarComprovante || acoes.segundaVia" class="cob-acoes">
+        <template v-if="acoes.boleto">
+          <!-- Em conferência o boleto já foi pago (ou o inquilino diz que foi): vira link, não chamada para pagar. -->
+          <button v-if="c.situacao === 'em-conferencia'" type="button" class="cob-link" :disabled="baixando !== null" @click="baixar('boleto')">
+            {{ baixando === 'boleto' ? 'Abrindo…' : `Baixar boleto de ${mes}` }}
+          </button>
+          <PortalBarraAcao v-else-if="naBarra" :rotulo="`Pagar ${mesPorExtenso(c.competencia)}`">
+            <!-- Um filho só: a barra dá `flex: 1` a cada filho, e o erro como irmão do botão dividiria a linha com ele. -->
+            <div class="cob-barra">
+              <button type="button" class="cob-pri" :disabled="baixando !== null" @click="baixar('boleto')">
+                <AppIcon name="download" /> {{ baixando === 'boleto' ? 'Abrindo…' : `Baixar boleto de ${mes}` }}
+              </button>
+              <p v-if="erroAcao && erroNaBarra" class="cob-aviso" role="alert">{{ erroAcao }}</p>
+            </div>
+          </PortalBarraAcao>
+          <button v-else type="button" class="cob-sec" :disabled="baixando !== null" @click="baixar('boleto')">
+            <AppIcon name="download" /> {{ baixando === 'boleto' ? 'Abrindo…' : `Baixar boleto de ${mes}` }}
+          </button>
+        </template>
+        <button
+          v-if="acoes.enviarComprovante"
+          type="button"
+          class="cob-sec"
+          :aria-label="comprovante?.estado === 'recusado' ? `Enviar outro comprovante de ${mes}` : `Já paguei: enviar comprovante de ${mes}`"
+          @click="emit('comprovante', c)"
+        >
+          <AppIcon name="notes" /> {{ comprovante?.estado === 'recusado' ? 'Enviar outro comprovante' : 'Já paguei: enviar comprovante' }}
+        </button>
+        <template v-if="acoes.segundaVia">
+          <a
+            v-if="linkWhats"
+            :href="linkWhats"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="cob-link"
+            :aria-label="`Boleto vencido? Pedir segunda via de ${mes}`"
+            @click="registrarSegundaVia"
+          >
+            Boleto vencido? Pedir segunda via
+          </a>
+          <button v-else type="button" class="cob-link" :aria-label="`Boleto vencido? Pedir segunda via de ${mes}`" @click="pedirSemWhats">
+            Boleto vencido? Pedir segunda via
+          </button>
+        </template>
+      </div>
+
+      <p v-if="acoes.segundaVia && pedidoEm" class="cob-nota">Segunda via pedida em {{ diaMesDoPedido(pedidoEm) }}.</p>
+      <p v-if="acoes.segundaVia && !linkWhats && pedidoSemWhats" class="cob-nota">
+        <template v-if="emailImobiliaria">
+          Para receber o boleto novo, escreva para
+          <a :href="`mailto:${emailImobiliaria}`">{{ emailImobiliaria }}</a>.
+        </template>
+        <template v-else>A imobiliária não cadastrou WhatsApp nem e-mail. Procure o atendimento que ela já usa com você.</template>
+      </p>
+      <p v-if="falhaSegundaVia" class="cob-aviso" role="alert">
+        O pedido não ficou registrado: {{ falhaSegundaVia }}
+        <button type="button" class="cob-link" @click="registrarSegundaVia">Tentar de novo</button>
+      </p>
+      <p v-if="erroAcao && !erroNaBarra" class="cob-aviso" role="alert">{{ erroAcao }}</p>
+    </template>
   </article>
 </template>
 
@@ -210,7 +289,33 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
 }
 .cob-compacta {
   gap: 8px;
+  min-height: 56px;
   padding: 14px 16px;
+}
+.cob-pago-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+.cob-pago {
+  margin: 0;
+  font-weight: 700;
+}
+.cob-pago-linha .cob-link {
+  font-size: var(--fs-label);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 .cob-topo {
   display: flex;
@@ -226,7 +331,6 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
 }
 .cob-mes b {
   font-size: var(--fs-body);
-  text-transform: capitalize;
 }
 .cob-mes small {
   font-size: var(--fs-label);
@@ -234,12 +338,13 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
 }
 .sit {
   padding: 3px 10px;
+  /* Borda transparente na base: os selos com borda e os sem ela ficam da mesma altura, como no proprietário. */
+  border: 1px solid transparent;
   border-radius: 999px;
   background: var(--surface);
   color: var(--ink-soft);
   font-size: var(--fs-caption);
   font-weight: 700;
-  white-space: nowrap;
 }
 .sit-atrasada {
   background: var(--danger-ghost);
@@ -248,7 +353,8 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
 .sit-aberta,
 .sit-parcial,
 .sit-em-conferencia {
-  background: var(--brand-ghost);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
   color: var(--ink);
 }
 .cob-valores {
@@ -260,6 +366,7 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
 .cob-valores div {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 .cob-valores dt {
   font-size: var(--fs-caption);
@@ -271,6 +378,8 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
   font-weight: 700;
 }
 .cob-saldo {
+  /* A 188 px (fonte a 200% num celular de 375) o valor quebra depois do «R$» (`dinheiroQuebraNoCifrao`), nunca no
+     meio do número: «2.552,50» em título mede uns 100 px e cabe nos 120 do cartão. */
   font-size: var(--fs-title) !important;
 }
 .cob-nota {
@@ -305,7 +414,8 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
   color: var(--danger);
 }
 .cob-comp-pendente {
-  background: var(--brand-ghost);
+  border: 1px solid var(--line-2);
+  background: var(--surface);
 }
 .cob-linha {
   display: flex;
@@ -350,13 +460,24 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
   background: var(--gestao-amarelo);
   color: #17171a;
 }
+.cob-barra {
+  display: grid;
+  gap: 8px;
+}
 .cob-sec {
+  /* Com fonte grande, «Já paguei: enviar comprovante» numa linha só passava da largura do cartão. Quebrar entre
+     palavras não basta: a 188 px (fonte a 200% num celular de 375) o cartão tem 120 px de conteúdo, e
+     «comprovante» com ícone e respiro mede 141. `anywhere` só parte a palavra nesse extremo; a 375 nada muda. */
+  min-width: 0;
   border: 1px solid var(--line-2);
   background: var(--paper);
   color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 .cob-sec:hover {
-  background: var(--brand-ghost);
+  background: var(--surface);
 }
 .cob-pri:disabled,
 .cob-sec:disabled,
@@ -365,6 +486,8 @@ const classeSituacao = computed(() => `sit sit-${c.value.situacao}`)
   opacity: 0.6;
 }
 .cob-link {
+  /* «Mandou o arquivo errado? Fale com a imobiliária» e «Ver comprovante enviado» no mesmo extremo de 188 px. */
+  overflow-wrap: anywhere;
   padding: 4px 0;
   border: 0;
   background: none;

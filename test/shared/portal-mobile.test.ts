@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
@@ -129,5 +129,78 @@ describe('layout do portal em 360px', () => {
         }
       }
     }
+  })
+
+  test('a folha do comprovante reduz a foto antes de subir (a localização da câmera não pode chegar ao servidor)', () => {
+    // Quem tira a localização que a câmera grava é o canvas de `resizeForUpload`, que regrava a imagem sem os
+    // metadados; a política já promete isso para as fotos da vistoria e do problema, e «Tirar foto» aqui é a
+    // mesma câmera. Uma folha que subisse o `File` cru mandaria a localização de casa ao servidor sem nenhum
+    // outro teste cair. O modal antigo, que subia cru, não pode voltar por engano ao lado da folha.
+    const src = readFileSync('app/components/portal/PortalComprovanteFolha.vue', 'utf8')
+    expect(src).toMatch(/prepararArquivoComprovante\(/)
+    expect(src).toMatch(/resizeForUpload\(/)
+    expect(src).toMatch(/capture="environment"/)
+    expect(existsSync('app/components/portal/PortalComprovanteModal.vue')).toBe(false)
+    // «Enviando…» fica `aria-disabled`, não `disabled`: o botão segue no foco e lido como indisponível. A defesa
+    // contra o segundo toque é o `if (enviando)` do `enviar`; um `:disabled` aqui tiraria o foco do botão no
+    // meio do envio e jogaria o leitor de tela no topo da folha.
+    expect(src).toMatch(/ref="botaoEnviar"[^>]*:aria-disabled="enviando/)
+    expect(src).not.toMatch(/:disabled=/)
+  })
+  test('o selo «A repassar» do proprietário e a folha do fiador não usam o amarelo da marca', () => {
+    // O amarelo é só da barra de ação e do «Enviar» do comprovante; selo amarelo fazia o proprietário ler «A
+    // repassar» como ação a tomar. O fiador não tem boleto nem valor por mês: a folha de contato é o único gesto dele.
+    const repasses = readFileSync('app/components/portal/PortalExtratoRepasses.vue', 'utf8')
+    const fiador = readFileSync('app/components/portal/PortalSituacaoFiador.vue', 'utf8')
+    expect(estilos(repasses)).not.toMatch(/--brand/)
+    expect(estilos(fiador)).not.toMatch(/--brand/)
+    expect(fiador).toMatch(/<GestaoFolha[^>]*titulo="Falar com a imobiliária"/)
+    expect(fiador).toMatch(/aria-haspopup="dialog"/)
+    expect(repasses).not.toMatch(/capitalize/)
+    // Símbolo e texto do selo são separados: o símbolo em `aria-hidden`, o leitor de tela lê só «A repassar».
+    expect(repasses).not.toMatch(/'↑ A repassar'|'✓ Repassado|`✓ Repassado/)
+    expect(repasses).toMatch(/<span aria-hidden="true">\{\{[^}]*'↑'/)
+  })
+  test('o Financeiro não pinta fundo com a cor da marca', () => {
+    // `--brand-ghost` é amarelo-claro no tema do painel: o aviso «Comprovante enviado», o comprovante em
+    // conferência e o hover dos botões secundários liam como ação a tomar, disputando com a barra do pé. O
+    // amarelo fica só nela (`.cob-pri`) e no «Enviar» da folha; o contorno de foco com `--brand` pode ficar.
+    const arquivos = [
+      'app/components/portal/PortalCobrancaInquilino.vue',
+      'app/components/portal/PortalComprovanteFolha.vue',
+      'app/components/portal/PortalExtratoRepasses.vue',
+      'app/components/portal/PortalSituacaoFiador.vue',
+      'app/pages/area-cliente/financeiro.vue',
+    ]
+    for (const caminho of arquivos) {
+      const css = semComentarios(estilos(readFileSync(caminho, 'utf8')))
+      expect(css, `${caminho}: fundo com a cor da marca`).not.toMatch(/background(-color)?:[^;]*--brand/)
+    }
+  })
+  test('o erro do boleto aparece junto do botão na barra do pé', () => {
+    // No celular o botão do boleto é teleportado para o pé da tela; o erro no cartão ficava fora da vista de
+    // quem acabou de tocar, e o botão só voltava a «Baixar boleto» sem dizer por quê.
+    const src = readFileSync('app/components/portal/PortalCobrancaInquilino.vue', 'utf8')
+    const barra = /<PortalBarraAcao[\s\S]*?<\/PortalBarraAcao>/.exec(src)?.[0] ?? ''
+    expect(barra).toMatch(/role="alert"/)
+  })
+  test('a 188 px (fonte a 200% num celular de 375) selo e botão do Financeiro podem quebrar a linha', () => {
+    // O `nowrap` no selo «Repassado em 12/09» e no botão «Falar com a imobiliária» empurrava a página para o lado.
+    const repasses = estilos(readFileSync('app/components/portal/PortalExtratoRepasses.vue', 'utf8'))
+    const fiador = estilos(readFileSync('app/components/portal/PortalSituacaoFiador.vue', 'utf8'))
+    const inquilino = estilos(readFileSync('app/components/portal/PortalCobrancaInquilino.vue', 'utf8'))
+    expect(repasses).not.toMatch(/white-space:\s*nowrap/)
+    expect(fiador).toMatch(/\.fia-falar \{[^}]*white-space: normal/)
+    expect(inquilino).toMatch(/\.cob-sec \{[^}]*white-space: normal/)
+    // Quebrar só entre palavras não basta: a 188 px o cartão do inquilino tem 120 px de conteúdo e a palavra
+    // «comprovante» do botão, com ícone e respiro, mede 141. O botão e o link têm de poder partir a palavra.
+    expect(inquilino).toMatch(/\.cob-sec \{[^}]*overflow-wrap: anywhere/)
+    expect(inquilino).toMatch(/\.cob-link \{[^}]*overflow-wrap: anywhere/)
+    // Dinheiro nunca quebra entre dígitos: com `anywhere`, «A pagar hoje» saiu «R$ 2.552,5» numa linha e «0» na
+    // seguinte, e o inquilino leria outro valor. O valor quebra só depois do «R$» (`dinheiroQuebraNoCifrao`).
+    expect(inquilino).not.toMatch(/\.cob-saldo \{[^}]*overflow-wrap/)
+    expect(repasses).not.toMatch(/\.ext-prox-valor \{[^}]*overflow-wrap/)
+    expect(readFileSync('app/components/portal/PortalExtratoRepasses.vue', 'utf8')).toMatch(/class="ext-prox-valor">\{\{ dinheiroQuebraNoCifrao\(/)
+    expect(readFileSync('app/components/portal/PortalCobrancaInquilino.vue', 'utf8')).toMatch(/class="cob-saldo">\{\{ dinheiroQuebraNoCifrao\(/)
   })
 })

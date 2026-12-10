@@ -3,6 +3,8 @@ import type { CobrancaInquilino, LocacaoProprietario } from '~~/shared/models/po
 import { LIMITE_BYTES_GESTAO_DOC } from '~~/server/utils/gestao-documento-regras'
 import {
   acoesDaCobranca,
+  avisoDoBoleto,
+  cobrancaDaBarra,
   comprovanteAtual,
   conferirArquivoComprovante,
   diaMesDoPedido,
@@ -15,6 +17,10 @@ import {
   proximoRepasse,
   resumoFiador,
   separarCobrancas,
+  SIMBOLO_SITUACAO_CLIENTE,
+  SIMBOLO_SITUACAO_PROPRIETARIO,
+  TEXTO_SEM_BOLETO,
+  TEXTO_SO_PDF,
   valorDoRepasse,
 } from '~~/shared/utils/portal-financeiro'
 
@@ -235,4 +241,52 @@ describe('resumoFiador', () => {
     expect(resumoFiador({ emDia: false, mesesEmAtraso: 1, valorEmAtraso: 2531.5 }).detalhe).toBe('1 mês em atraso, R$ 2.531,50 no total.')
     expect(resumoFiador({ emDia: false, mesesEmAtraso: 2, valorEmAtraso: 5000 })).toEqual({ titulo: 'Em atraso', detalhe: '2 meses em atraso, R$ 5.000,00 no total.' })
   })
+})
+
+describe('cobrancaDaBarra', () => {
+  test('serve só a mais antiga em aberto, se ela tiver boleto', () => {
+    const nov = cobranca({ competencia: '2026-11-01', vencimento: '2026-11-07', situacao: 'atrasada' })
+    const dez = cobranca({ competencia: '2026-12-01', vencimento: '2026-12-07', situacao: 'atrasada' })
+    expect(cobrancaDaBarra([nov, dez], { encerrada: false, hoje: '2026-12-10' })?.competencia).toBe('2026-11-01')
+  })
+  test('a mais antiga em conferência: não há barra, mesmo com outra em atraso', () => {
+    const nov = cobranca({ situacao: 'em-conferencia', vencimento: '2026-11-07' })
+    const dez = cobranca({ situacao: 'atrasada', vencimento: '2026-12-07' })
+    expect(cobrancaDaBarra([nov, dez], { encerrada: false, hoje: '2026-12-10' })).toBeNull()
+  })
+  test('sem boleto, lista vazia ou locação encerrada: null', () => {
+    expect(cobrancaDaBarra([cobranca({ boleto: null })], { encerrada: false, hoje: '2026-12-10' })).toBeNull()
+    expect(cobrancaDaBarra([], { encerrada: false, hoje: '2026-12-10' })).toBeNull()
+    expect(cobrancaDaBarra([cobranca({})], { encerrada: true, hoje: '2026-12-10' })).toBeNull()
+  })
+  test('a mais antiga sem boleto: não há barra, mesmo com a seguinte tendo boleto', () => {
+    // Procurar a seguinte poria «Pagar dezembro» no pé da tela com novembro ainda vencido no topo: o inquilino
+    // pagaria o mês errado e a multa de novembro continuaria correndo.
+    const semBoleto = cobranca({ id: 'cb-2026-11', competencia: '2026-11-01', vencimento: '2026-11-07', situacao: 'atrasada', boleto: null })
+    const comBoleto = cobranca({ id: 'cb-2026-12', competencia: '2026-12-01', vencimento: '2026-12-07', situacao: 'atrasada' })
+    expect(cobrancaDaBarra([semBoleto, comBoleto], { encerrada: false, hoje: '2026-12-10' })).toBeNull()
+  })
+  test('recusado continua na barra (o comprovante novo é outra ação, no cartão)', () => {
+    const c = cobranca({ situacao: 'atrasada', comprovantes: [{ id: 'k1', nome: 'a.pdf', valor: 1800, data: '2026-12-08', estado: 'recusado', motivo: 'o valor não confere com o boleto' }] })
+    expect(cobrancaDaBarra([c], { encerrada: false, hoje: '2026-12-10' })).toBe(c)
+  })
+})
+
+describe('avisoDoBoleto', () => {
+  test('sem boleto, em aberto: avisa que a imobiliária ainda não anexou', () => {
+    expect(avisoDoBoleto(cobranca({ boleto: null, situacao: 'aberta' }), { encerrada: false })).toBe(TEXTO_SEM_BOLETO)
+  })
+  test('boleto sem linha digitável: só PDF', () => {
+    expect(avisoDoBoleto(cobranca({ boleto: { nome: 'b.pdf', linhaDigitavel: null } }), { encerrada: false })).toBe(TEXTO_SO_PDF)
+  })
+  test('paga, encerrada ou boleto com linha: nada', () => {
+    expect(avisoDoBoleto(cobranca({ boleto: null, situacao: 'paga' }), { encerrada: false })).toBeNull()
+    expect(avisoDoBoleto(cobranca({ boleto: null }), { encerrada: true })).toBeNull()
+    expect(avisoDoBoleto(cobranca({ boleto: { nome: 'b.pdf', linhaDigitavel: '34191.79001 01043.510047 91020.150008 1 96610000180000' } }), { encerrada: false })).toBeNull()
+  })
+})
+
+test('símbolo de toda situação, nunca vazio', () => {
+  for (const s of ['paga', 'parcial', 'atrasada', 'aberta', 'em-conferencia'] as const) expect(SIMBOLO_SITUACAO_CLIENTE[s]).toMatch(/\S/)
+  expect(SIMBOLO_SITUACAO_PROPRIETARIO).toEqual({ paga: '✓', aberta: '○', atrasada: '!' })
 })

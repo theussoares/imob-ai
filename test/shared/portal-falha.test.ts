@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { estadoDaPagina, falhaDaAcao } from '~~/shared/utils/portal-falha'
+import { estadoDaPagina, falhaDaAcao, saidaDaFalha } from '~~/shared/utils/portal-falha'
 
 /**
  * O que a pessoa lê quando uma ação do portal falha, e o que a tela mostra quando não há o que mostrar.
@@ -125,5 +125,34 @@ describe('estadoDaPagina', () => {
   test('detalhe que falhou por rede ou servidor é falha; ainda no ar, carregando', () => {
     expect(estadoDaPagina({ ...base, erro: 'Não conseguimos falar com o servidor.' })).toBe('falha')
     expect(estadoDaPagina(base)).toBe('carregando')
+  })
+})
+
+describe('saidaDaFalha', () => {
+  test('erro de arquivo checado no aparelho: escolher outro', () => {
+    expect(saidaDaFalha(new Error('Use um arquivo PDF, JPG, PNG ou WEBP.'), 'arquivo')).toEqual({ mensagem: 'Use um arquivo PDF, JPG, PNG ou WEBP.', saida: 'escolher' })
+  })
+  test('subida que caiu: frase do canvas e reenviar', () => {
+    expect(saidaDaFalha(new TypeError('Failed to fetch'), 'subir')).toEqual({ mensagem: 'A conexão caiu e o envio não foi concluído. Envie o arquivo de novo.', saida: 'reenviar' })
+  })
+  test('429 do início: a frase do servidor e reenviar', () => {
+    const e = { statusCode: 429, data: { message: 'Muitos envios iniciados em pouco tempo. Aguarde alguns minutos e tente de novo.' } }
+    expect(saidaDaFalha(e, 'enviar')).toEqual({ mensagem: 'Muitos envios iniciados em pouco tempo. Aguarde alguns minutos e tente de novo.', saida: 'reenviar' })
+  })
+  test('422 do início (já há comprovante em conferência, cobrança paga): voltar, sem reenviar', () => {
+    const e = { statusCode: 422, data: { statusMessage: 'Já há um comprovante em conferência para este mês.' } }
+    expect(saidaDaFalha(e, 'enviar')).toEqual({ mensagem: 'Já há um comprovante em conferência para este mês.', saida: 'voltar' })
+  })
+  test('409 do confirmar: a frase de falhaDaAcao e reenviar', () => {
+    expect(saidaDaFalha({ statusCode: 409 }, 'confirmar')).toEqual({ mensagem: 'O comprovante não foi registrado porque a cobrança mudou nesse meio-tempo. Envie o arquivo de novo.', saida: 'reenviar' })
+  })
+})
+
+describe('saidaDaFalha — início sem texto do servidor', () => {
+  test('422 sem texto: frase genérica de falhaDaAcao e voltar', () => {
+    expect(saidaDaFalha({ statusCode: 422 }, 'enviar')).toEqual({ mensagem: 'Não foi possível concluir. Confira os dados e tente de novo.', saida: 'voltar' })
+  })
+  test('429 sem texto: frase genérica de falhaDaAcao e reenviar', () => {
+    expect(saidaDaFalha({ statusCode: 429 }, 'enviar')).toEqual({ mensagem: 'Muitas tentativas em pouco tempo. Tente de novo daqui a pouco.', saida: 'reenviar' })
   })
 })

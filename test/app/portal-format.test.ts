@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { competenciaCurta, dataBR, dinheiroBR, mesPorExtenso, urlHttps } from '../../app/utils/portal-format'
+import { competenciaCurta, dataBR, dinheiroBR, dinheiroQuebraNoCifrao, mesPorExtenso, nomeDoMes, tituloDoMes, urlHttps } from '../../app/utils/portal-format'
 
 /**
  * Formatação da Área do Cliente — o que o inquilino lê antes de pagar.
@@ -25,6 +25,14 @@ describe('dataBR', () => {
     expect(dataBR(null)).toBe('—')
     expect(dataBR(undefined)).toBe('—')
     expect(dataBR('')).toBe('—')
+  })
+})
+
+describe('dinheiroQuebraNoCifrao', () => {
+  test('o único ponto de quebra é depois do «R$»: nenhum espaço inquebrável sobra', () => {
+    // Com o espaço inquebrável, o valor de destaque não cabia a 188 px; partido no CSS, virava «R$ 2.552,5» / «0».
+    expect(dinheiroQuebraNoCifrao(2552.5)).toBe('R$ 2.552,50')
+    expect(dinheiroQuebraNoCifrao(null)).toBe('—')
   })
 })
 
@@ -75,4 +83,10 @@ describe('urlHttps — href com dado do banco', () => {
     expect(urlHttps(null)).toBeNull()
     expect(urlHttps('')).toBeNull()
   })
+})
+
+test('nomeDoMes e tituloDoMes: minúsculo no meio da frase, só a primeira maiúscula no título', () => {
+  expect(nomeDoMes('2026-11-01')).toBe('novembro')
+  expect(tituloDoMes('2026-12-01')).toBe('Dezembro de 2026')
+  expect(tituloDoMes('2026-03-01')).toBe('Março de 2026')
 })
