@@ -196,9 +196,10 @@ useHead(() => ({
         contestar por outro meio, como carta ou e-mail à imobiliária, {{ nome }}
         registra a contestação aqui, com o texto de cada item, a data em que a
         recebeu, por onde chegou e, se houver, a cópia do documento, e o nome de
-        quem registrou. Guardamos também se o e-mail de aviso da vistoria chegou
-        à sua caixa ou voltou; se nenhum chegar, o prazo para responder fica
-        suspenso até {{ nome }} corrigir o endereço e reenviar.
+        quem registrou. Guardamos também se o servidor do seu e-mail aceitou o
+        aviso da vistoria ou o devolveu; se todos os avisos daquele envio
+        voltarem, o prazo para responder fica suspenso até {{ nome }} corrigir
+        o endereço e reenviar.
       </li>
       <li>
         <b>Problema no imóvel:</b> se você aluga, pode relatar um problema que
@@ -353,8 +354,9 @@ useHead(() => ({
         Área do Cliente, o primeiro nome do cliente, o mês e o vencimento da
         cobrança, o endereço do imóvel e o prazo da vistoria e, quando um
         comprovante é recusado, o motivo escrito por {{ nome }}. No aviso de
-        vistoria, o Resend nos informa se a mensagem foi entregue ou voltou, e
-        guardamos essa resposta com a identificação da mensagem.
+        vistoria, o Resend nos informa se o servidor do seu e-mail aceitou a
+        mensagem ou a devolveu, e guardamos essa resposta com a identificação
+        da mensagem.
       </li>
       <li>
         <b>Cloudflare (Turnstile):</b> verificação “não sou um robô” na tela de

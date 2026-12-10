@@ -5,7 +5,7 @@ import { marcarVistoriaPublicada } from '~~/layers/gestao/domain/acoes-locacao'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
 import type { AdendoVistoria, CorrecaoItem, LaudoVistoria, Locacao, OcorrenciaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { estadoEfetivo, podeGravarLaudo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
-import { erroNasCorrecoes, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
+import { erroNaContestacaoExterna, erroNaDataDaContestacao, erroNasCorrecoes, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import {
   laudoDaNovaVistoria,
   MSG_ORIGEM_NAO_CONTESTADA,
@@ -16,7 +16,9 @@ import {
   VISTORIA_EM_CAMPO as EDITAVEIS,
 } from '~~/layers/gestao/domain/vistoria-criacao'
 import {
+  ACOES_APOS_ENCERRAMENTO,
   permissoesNaVistoria,
+  type TravaDaLocacao,
   type OcorrenciaDaGestao,
   type ResumoVistoria,
   type VistoriaDaGestao,
@@ -91,6 +93,7 @@ const erro = (statusCode: number, statusMessage: string) => createError({ status
 const definitiva = (statusCode: number, statusMessage: string, motivo: 'publicada' | 'locacao_encerrada' | 'sem_direito') =>
   createError({ statusCode, statusMessage, data: { motivo } })
 const locacaoFechada = (l: Locacao) => locacaoFinal(l.status) || l.arquivado
+const travaDa = (l: Locacao): TravaDaLocacao => (l.arquivado ? 'arquivada' : locacaoFinal(l.status) ? 'encerrada' : false)
 
 /** `vistoriador` fica de fora mesmo com a chave: `valorFixo` já trava em `nao`, isto é a segunda tranca. */
 export const gereVistorias = (ctx: CtxVistorias) => ctx.membro.perfil !== 'vistoriador' && ctx.matriz.vistorias?.[ctx.membro.perfil] === 'sim'
@@ -161,7 +164,7 @@ async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: 
   const v = c.vistoria
   const agora = new Date()
   // O ciclo com o estado EFETIVO: publicada de prazo vencido já não oferece nada, como na ação.
-  const permissoes = permissoesNaVistoria({ ...v, estado: estadoEfetivo(v, agora) }, ator(ctx), agora, locacaoFechada(c.locacao))
+  const permissoes = permissoesNaVistoria({ ...v, estado: estadoEfetivo(v, agora) }, ator(ctx), agora, travaDa(c.locacao))
   const base: VistoriaDoVistoriador = {
     id: v.id,
     tipo: v.tipo,
@@ -428,20 +431,15 @@ const TIPO_EVENTO: Record<string, string> = {
   registrarContestacao: 'contestada',
 }
 
-/** Até 5 minutos à frente do relógio do servidor: o do navegador pode estar adiantado. */
-const FOLGA_RELOGIO_MS = 5 * 60 * 1000
-
 /**
- * Itens, data e documento da contestação lançada pela gestão. O documento precisa ser DESTA locação e estar
- * enviado: o id de um documento de outra locação viraria prova de uma contestação que não é dela.
+ * Itens, data e documento da contestação lançada pela gestão (`erroNaContestacaoExterna`, a mesma do demo). O
+ * documento precisa ser DESTA locação e estar enviado: o id de um documento de outra locação viraria prova de
+ * uma contestação que não é dela.
  */
 async function conferirContestacaoExterna(ctx: CtxVistorias, v: VistoriaModulo, dados: Record<string, unknown>): Promise<Date> {
   const recebidaEm = new Date(dados.recebidaEm as string)
-  if (v.publicadaEm && recebidaEm.getTime() < new Date(v.publicadaEm).getTime()) throw erro(422, 'A contestação não pode ser anterior à publicação do laudo.')
-  const itens = dados.itens as { itemId: string }[]
-  if (new Set(itens.map((i) => i.itemId)).size !== itens.length) throw erro(422, 'Cada item aparece uma vez só na contestação.')
-  const doLaudo = new Set(laudoVigente(v.laudo, v.adendos).ambientes.flatMap((a) => a.itens.map((i) => i.id)))
-  if (itens.some((i) => !doLaudo.has(i.itemId))) throw erro(422, 'Um dos itens não está no laudo.')
+  const problema = erroNaContestacaoExterna(v, { recebidaEm, meio: dados.meio, itens: dados.itens as { itemId: string; texto: string }[] })
+  if (problema) throw erro(422, problema)
   if (dados.documentoId) {
     const d = await obterDocumento(ctx.db, ctx.membro.tenantId, dados.documentoId as string)
     if (!d || d.doc.alvoTipo !== 'locacao' || d.doc.processoId !== v.locacaoId || d.doc.estado === 'pendente' || d.doc.apagado) {
@@ -514,7 +512,8 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
   const v = atual.vistoria
   // Depois do 404: só quem enxerga a vistoria fica sabendo do estado da locação. Publicar sobre contrato
   // encerrado abriria prazo de ciência para um inquilino que já saiu.
-  if (locacaoFechada(atual.locacao)) throw erro(409, MSG_LOCACAO_FECHADA)
+  const trava = travaDa(atual.locacao)
+  if (trava && !(trava === 'encerrada' && (ACOES_APOS_ENCERRAMENTO as readonly string[]).includes(nome))) throw erro(409, MSG_LOCACAO_FECHADA)
   const agora = new Date()
   if (nome === 'reenviarEmail') return reenviarEmail(ctx, atual, c.data.versao, agora)
   let nova: VistoriaModulo
@@ -530,9 +529,8 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     // Permissão e estado antes da versão e do inquilino: quem não pode agir não descobre mais nada. A contestação
     // lançada pela gestão é julgada no instante em que foi RECEBIDA (`registrarContestacao`, na máquina de estados).
     const quando = nome === 'registrarContestacao' ? new Date(dados.recebidaEm as string) : agora
-    // A data no futuro antes da máquina: julgada por ela, viraria «fora do prazo», que é falso e confunde.
-    // Não revela nada a quem não pode agir: só compara com o relógio.
-    if (quando.getTime() > agora.getTime() + FOLGA_RELOGIO_MS) throw erro(422, 'A data de recebimento não pode estar no futuro.')
+    const dataRuim = nome === 'registrarContestacao' ? erroNaDataDaContestacao(quando, agora) : null
+    if (dataRuim) throw erro(422, dataRuim)
     const r = transicionar(v, nome as AcaoVistoria, ator(ctx), quando)
     if (!r.ok) throw erro(r.status, r.erro)
     if (atual.versao !== c.data.versao) throw erro(409, MSG_VERSAO)

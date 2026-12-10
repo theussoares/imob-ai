@@ -182,12 +182,17 @@ export async function gravarLocacao(
   tenantId: string,
   locacao: Locacao,
   versaoAnterior: number,
+  opcoes: { semMovimento?: boolean } = {},
 ): Promise<'ok' | 'conflito'> {
   // `tenant_id` e `id` ficam fora do SET: a chave não muda e o tenant não é regravado.
   const { tenant_id: _t, id: _i, ...campos } = toLocacaoRow(locacao, tenantId)
+  // `updated_at` é o «último movimento» que conta o encerramento presumido (`paradasAntesDoContrato`). Uma
+  // gravação `semMovimento` (suspender e retomar a guarda) não mexe nele: senão retomar a guarda de uma proposta
+  // parada há anos recomeçaria os 5 anos, e a política diz que o tempo suspenso não é descontado nem somado.
+  const movimento = opcoes.semMovimento ? {} : { updated_at: new Date().toISOString() }
   const { data, error } = await db
     .from('gestao_locacoes')
-    .update({ ...campos, versao: versaoAnterior + 1, updated_at: new Date().toISOString() })
+    .update({ ...campos, versao: versaoAnterior + 1, ...movimento })
     .eq('tenant_id', tenantId)
     .eq('id', locacao.id)
     .eq('versao', versaoAnterior)

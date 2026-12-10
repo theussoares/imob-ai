@@ -124,10 +124,27 @@ const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
  * servidor manda isto pronto em cada resposta, em vez de a tela adivinhar pelo perfil. Não é controle de
  * acesso: o servidor refaz cada checagem na ação.
  *
- * `travada` é a locação encerrada ou arquivada, que o servidor recusa antes de qualquer ação.
+ * `trava` é a locação encerrada ou arquivada, que o servidor recusa antes da ação (`ACOES_APOS_ENCERRAMENTO`).
  */
-export function permissoesNaVistoria(c: CicloVistoria, ator: AtorVistoria, agora: Date, travada: boolean): PermissoesNaVistoria {
-  if (travada) return { podeEditar: false, acoes: [] }
+/** `false` = locação aberta. Arquivada vence encerrada: arquivar é tirar do fluxo de propósito. */
+export type TravaDaLocacao = false | 'encerrada' | 'arquivada'
+
+/**
+ * O que a gestão ainda faz numa vistoria cuja locação já foi encerrada. O fluxo normal publica a saída e
+ * encerra a locação no mesmo dia, com os 5 dias de ciência ainda correndo, e o inquilino continua podendo
+ * contestar pela Área do Cliente. Travar tudo deixava a imobiliária sem lançar a carta entregue no balcão
+ * (L10) e sem reenviar o aviso cujo e-mail voltou (L2): a vistoria de saída, a que decide a caução, ficaria
+ * com a contestação perdida ou sem prazo para sempre. Publicar e adendo seguem travados: abririam ciência
+ * nova para quem já saiu.
+ */
+export const ACOES_APOS_ENCERRAMENTO: readonly AcaoNaTela[] = ['registrarContestacao', 'reenviarEmail']
+
+export function permissoesNaVistoria(c: CicloVistoria, ator: AtorVistoria, agora: Date, trava: TravaDaLocacao): PermissoesNaVistoria {
+  if (trava === 'arquivada') return { podeEditar: false, acoes: [] }
+  if (trava === 'encerrada') {
+    const p = permissoesNaVistoria(c, ator, agora, false)
+    return { podeEditar: false, acoes: p.acoes.filter((a) => ACOES_APOS_ENCERRAMENTO.includes(a)) }
+  }
   const pode = (a: Parameters<typeof transicionar>[1]) => transicionar(c, a, ator, agora).ok
   const acoes: AcaoNaTela[] = []
   if (pode('enviarRevisao')) acoes.push('enviarRevisao')
@@ -209,11 +226,12 @@ export function rotuloEvento(e: EventoVistoria): string {
         ? `Contestação do inquilino recebida ${ROTULO_MEIO_CONTESTACAO[texto(e.dados.meio)] ?? 'por outro meio'} em ${rotuloQuando(momentoDaContestacao(e))}, registrada por ${e.ator.nome}`
         : 'O inquilino contestou o laudo'
     case 'email_entregue':
-      return 'O e-mail chegou à caixa do inquilino'
+      // «Entregue» do provedor é o servidor de destino ter aceitado, não a mensagem lida nem na caixa de entrada.
+      return 'O servidor de e-mail do inquilino aceitou o aviso'
     case 'email_devolvido':
       return 'O e-mail ao inquilino voltou (endereço não recebe)'
     case 'prazo_suspenso':
-      return 'Prazo suspenso: nenhum e-mail chegou ao inquilino. Corrija o e-mail na Área do Cliente e reenvie'
+      return 'Prazo suspenso: todos os e-mails do aviso voltaram. Corrija o e-mail na Área do Cliente e reenvie'
     case 'aprovada_por_decurso':
       return 'Aprovada por decurso do prazo'
     case 'substituida':

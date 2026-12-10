@@ -37,3 +37,24 @@ export function rotuloQuando(iso: string, fuso: string = FUSO_GESTAO): string {
   const g = (t: string) => partes.find((p) => p.type === t)?.value ?? ''
   return `${g('day')}/${g('month')}/${g('year')} ${g('hour')}:${g('minute')}`
 }
+
+/**
+ * «aaaa-mm-ddThh:mm» de um `<input type="datetime-local">`, lido como relógio de PAREDE do fuso, → instante.
+ * O `new Date(valor)` do navegador lê no fuso da máquina: num computador em Brasília, «23:30» digitado viraria
+ * 22:30 no histórico, que mostra em `FUSO_GESTAO`, e na contestação recebida no último dia isso decide se ela
+ * está dentro ou fora do prazo. Duas passadas acertam o deslocamento mesmo perto de uma troca de horário.
+ */
+export function instanteDoRelogio(local: string, fuso: string = FUSO_GESTAO): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local)
+  if (!m) return null
+  const [, a, me, d, h, mi] = m.map(Number) as [number, number, number, number, number, number]
+  const alvo = Date.UTC(a, me - 1, d, h, mi)
+  const paredeEmUtc = (t: number) => {
+    const p = new Intl.DateTimeFormat('en-US', { timeZone: fuso, year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(new Date(t))
+    const g = (k: string) => Number(p.find((x) => x.type === k)?.value)
+    return Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'))
+  }
+  let t = alvo
+  for (let i = 0; i < 2; i++) t = alvo - (paredeEmUtc(t) - t)
+  return Number.isNaN(t) ? null : new Date(t)
+}

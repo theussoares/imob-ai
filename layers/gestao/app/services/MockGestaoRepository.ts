@@ -18,10 +18,10 @@ import { locacoesSeed } from '../../domain/locacao-seed'
 import type { CategoriaDocumento, CorrecaoItem, Documento, EventoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, VistoriaModulo } from '../../domain/types'
 import { locacaoFinal } from '../../domain/locacao-status'
 import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vistoria-estados'
-import { erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
+import { erroNaContestacaoExterna, erroNaDataDaContestacao, erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
 import { vistoriasDoDemo } from '../../domain/vistoria-demo'
 import { laudoDaNovaVistoria, MSG_ORIGEM_NAO_CONTESTADA, MSG_VINCULADA_EM_ANDAMENTO, regraDaNovaVistoria, VISTORIA_EM_CAMPO as EDITAVEIS } from '../../domain/vistoria-criacao'
-import { permissoesNaVistoria, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
+import { ACOES_APOS_ENCERRAMENTO, permissoesNaVistoria, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
   ArmazemGestao,
   ArquivoGestao,
@@ -367,7 +367,7 @@ export class MockGestaoRepository implements GestaoRepository {
       laudo: v.laudo,
       versao: r.versao,
       ...(entrada && { entradaVigente: laudoVigente(entrada.laudo, entrada.adendos) }),
-      ...permissoesNaVistoria({ ...v, estado }, this.atorVistoria(), agora, !l || locacaoFinal(l.status) || !!l.arquivado),
+      ...permissoesNaVistoria({ ...v, estado }, this.atorVistoria(), agora, !l || l.arquivado ? 'arquivada' : locacaoFinal(l.status) ? 'encerrada' : false),
       vistoriadorId: v.vistoriadorId,
       vistoriadorNome: this.vistoriadoresDemo().find((x) => x.id === v.vistoriadorId)?.nome ?? null,
       publicadaEm: v.publicadaEm,
@@ -450,12 +450,16 @@ export class MockGestaoRepository implements GestaoRepository {
     return this.gravarVistoria({ vistoria: v, versao: 1, eventos: [this.evento(v, 'criada', dadosEvento)] })
   }
 
-  /** Mesma ordem do servidor: existe, locação aberta; a versão é conferida depois da regra. */
-  private aberta(id: string): { r: VistoriaDemo } | { erro: string } {
+  /**
+   * Mesma ordem do servidor: existe, locação aberta; a versão é conferida depois da regra. Com a locação
+   * encerrada (não arquivada) ainda valem as `ACOES_APOS_ENCERRAMENTO`, como lá.
+   */
+  private aberta(id: string, acao?: AcaoNaTela): { r: VistoriaDemo } | { erro: string } {
     const r = this.vistorias.ler().find((x) => x.vistoria.id === id)
     if (!r) return { erro: MSG_VISTORIA_NAO_ENCONTRADA }
     const l = this.locacaoDe(r.vistoria.locacaoId)
-    if (!l || locacaoFinal(l.status) || l.arquivado) return { erro: 'A locação desta vistoria está encerrada ou arquivada.' }
+    const liberada = !!l && !l.arquivado && !!acao && ACOES_APOS_ENCERRAMENTO.includes(acao)
+    if (!l || l.arquivado || (locacaoFinal(l.status) && !liberada)) return { erro: 'A locação desta vistoria está encerrada ou arquivada.' }
     return { r }
   }
 
@@ -470,7 +474,7 @@ export class MockGestaoRepository implements GestaoRepository {
   }
 
   async acaoVistoria(id: string, acao: AcaoNaTela, versao: number, dados: Record<string, unknown> = {}): Promise<Resultado<{ vistoria: VistoriaDaGestao }>> {
-    const a = this.aberta(id)
+    const a = this.aberta(id, acao)
     if ('erro' in a) return { ok: false, erro: a.erro }
     const v = a.r.vistoria
     const agora = new Date()
@@ -488,7 +492,8 @@ export class MockGestaoRepository implements GestaoRepository {
       if (acao === 'devolver' && !motivo) return { ok: false, erro: 'Diga o que precisa ser refeito.' }
       // A contestação lançada pela gestão vale na data em que foi recebida, como no servidor.
       const recebidaEm = acao === 'registrarContestacao' ? new Date(String(dados.recebidaEm ?? '')) : null
-      if (recebidaEm && (Number.isNaN(recebidaEm.getTime()) || recebidaEm.getTime() > agora.getTime())) return { ok: false, erro: 'Informe quando a contestação foi recebida.' }
+      const dataRuim = recebidaEm && erroNaDataDaContestacao(recebidaEm, agora)
+      if (dataRuim) return { ok: false, erro: dataRuim }
       const t = transicionar(v, acao === 'reenviarEmail' ? 'registrarEmail' : acao, this.atorVistoria(), recebidaEm ?? agora)
       if (!t.ok) return { ok: false, erro: t.erro }
       if (a.r.versao !== versao) return { ok: false, erro: MSG_VERSAO_VISTORIA, conflito: true }
@@ -516,7 +521,8 @@ export class MockGestaoRepository implements GestaoRepository {
       let dadosEvento: Record<string, unknown> = acao === 'devolver' ? { motivo } : {}
       if (acao === 'registrarContestacao') {
         const itens = (Array.isArray(dados.itens) ? dados.itens : []) as { itemId: string; texto: string }[]
-        if (!itens.length || itens.some((i) => !String(i?.texto ?? '').trim())) return { ok: false, erro: 'Descreva o que foi contestado em cada item.' }
+        const problema = erroNaContestacaoExterna(v, { recebidaEm: recebidaEm!, meio: dados.meio, itens })
+        if (problema) return { ok: false, erro: problema }
         dadosEvento = {
           itens: itens.map((i) => ({ itemId: i.itemId, texto: i.texto.trim(), midiaIds: [] })),
           meio: dados.meio,

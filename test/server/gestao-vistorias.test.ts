@@ -1053,6 +1053,31 @@ describe('contestação recebida fora da Área do Cliente (L10)', () => {
     expect((await falha(registrar(v, corpo(v))))?.statusCode).toBe(409)
   })
 
+  test('locação encerrada com o prazo correndo: a carta ainda é lançada; arquivada, não', async () => {
+    // A saída é publicada e a locação encerrada no mesmo dia. A contestação entregue no balcão no 3º dia é a que
+    // decide a caução: recusá-la por «locação encerrada» perdia justo a prova da L10.
+    const v = publicada()
+    semear({ gestao_vistorias: [linhaVistoria(v)], gestao_locacoes: [linhaLocacao({ ...locacao(COM_CONTRATO, true), status: 'Encerrada' })] })
+    expect(await obterParaSessao(gestor(), v.id)).toMatchObject({ acoes: ['registrarContestacao'] })
+    expect(await registrar(v, corpo(v))).toMatchObject({ estado: 'contestada' })
+    const w = publicada()
+    semear({ gestao_vistorias: [linhaVistoria(w)], gestao_locacoes: [linhaLocacao({ ...locacao(COM_CONTRATO, true), arquivado: true })] })
+    expect((await falha(registrar(w, corpo(w))))?.statusCode).toBe(409)
+  })
+
+  test('depois de um adendo, a carta recebida antes dele não vale para o ciclo novo', async () => {
+    // A `publicadaEm` é a do laudo original. Uma carta anterior ao adendo contestava o laudo antes da correção; aceita,
+    // entraria como resposta ao adendo e o inquilino perderia a vez de responder a ele.
+    const adendo = { id: gerarId(), numero: 1, publicadoEm: '2026-12-05T10:00:00.000Z', correcoes: [] }
+    const v = publicada({ adendos: [adendo], emailEnviadoEm: '2026-12-05T10:00:00.000Z', prazoAte: '2026-12-10T10:00:00.000Z' })
+    semear({ gestao_vistorias: [linhaVistoria(v)] })
+    expect(await falha(registrar(v, corpo(v, { recebidaEm: '2026-12-04T10:00:00.000Z' })))).toMatchObject({
+      statusCode: 422,
+      statusMessage: 'A contestação é anterior ao último adendo: ela respondia ao laudo antes da correção.',
+    })
+    expect(await registrar(v, corpo(v, { recebidaEm: '2026-12-06T10:00:00.000Z' }))).toMatchObject({ estado: 'contestada' })
+  })
+
   test('o vistoriador não lança contestação', async () => {
     const v = publicada()
     semear({ gestao_vistorias: [linhaVistoria(v)] })

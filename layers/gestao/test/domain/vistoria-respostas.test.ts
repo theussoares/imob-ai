@@ -56,8 +56,17 @@ describe('permissoesNaVistoria', () => {
     expect(permissoesNaVistoria(contestada, vistoriador, agora, false)).toEqual({ podeEditar: false, acoes: [] })
   })
 
-  it('locação encerrada ou arquivada trava tudo, como o servidor (409 antes da ação)', () => {
-    expect(permissoesNaVistoria(ciclo('em_revisao'), gestor, agora, true)).toEqual({ podeEditar: false, acoes: [] })
+  it('locação arquivada trava tudo, como o servidor (409 antes da ação)', () => {
+    expect(permissoesNaVistoria(ciclo('em_revisao'), gestor, agora, 'arquivada')).toEqual({ podeEditar: false, acoes: [] })
+    expect(permissoesNaVistoria(ciclo('publicada', { publicadaEm: '2026-12-01T10:00:00Z' }), gestor, agora, 'arquivada').acoes).toEqual([])
+  })
+
+  it('locação encerrada: ainda lança a contestação por outro meio e reenvia o aviso, e nada mais', () => {
+    // A saída é publicada e a locação encerrada no mesmo dia, com o prazo correndo. Travar tudo perdia a carta
+    // entregue no balcão e deixava sem prazo, para sempre, a vistoria cujo aviso voltou.
+    expect(permissoesNaVistoria(ciclo('publicada', { publicadaEm: '2026-12-01T10:00:00Z' }), gestor, agora, 'encerrada').acoes).toEqual(['reenviarEmail', 'registrarContestacao'])
+    expect(permissoesNaVistoria(ciclo('em_revisao'), gestor, agora, 'encerrada')).toEqual({ podeEditar: false, acoes: [] })
+    expect(permissoesNaVistoria(ciclo('contestada'), gestor, agora, 'encerrada').acoes).toEqual([])
   })
 })
 

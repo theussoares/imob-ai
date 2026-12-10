@@ -156,7 +156,8 @@ describe('registro', () => {
 
   test('mensagem que não está num email_enviado desta vistoria: nada gravado', async () => {
     banco(enviado([{ portalUserId: INQ, mensagemId: 'm1' }]))
-    expect(await registrarAvisoDeEntrega(m.db, aviso('devolvido', 'de-outra-vistoria'))).toBe('desconhecido')
+    const umaHoraDepois = new Date(AGORA.getTime() + 61 * 60 * 1000)
+    expect(await registrarAvisoDeEntrega(m.db, aviso('devolvido', 'de-outra-vistoria'), umaHoraDepois)).toBe('desconhecido')
     expect(await registrarAvisoDeEntrega(m.db, aviso('devolvido', 'm1', { tenantId: OUTRO_T }))).toBe('desconhecido')
     expect(eventos('email_devolvido')).toEqual([])
     expect(linhaDe().prazo_ate).toBe(PRAZO)
@@ -168,6 +169,39 @@ describe('registro', () => {
     expect(linhaDe()).toMatchObject({ estado: 'publicada', email_enviado_em: null, prazo_ate: null, versao: 4 })
     expect(eventos('email_devolvido')).toHaveLength(1)
     expect(eventos('prazo_suspenso')).toEqual([expect.objectContaining({ dados: expect.objectContaining({ motivo: 'email_devolvido', prazoAte: PRAZO, mensagemIds: ['m1'] }) })])
+  })
+
+  test('aviso que chega antes do email_enviado ser gravado: «adiantado» (503), nada gravado, e o reenvio acha o envio', async () => {
+    // A recusa do servidor de destino volta em segundos, às vezes antes de `avisarPublicacao` gravar os ids.
+    // Com 200 o provedor desistia, e a devolução que suspende o prazo se perdia.
+    banco()
+    expect(await registrarAvisoDeEntrega(m.db, aviso('devolvido', 'm1'), AGORA)).toBe('adiantado')
+    expect(eventos('email_devolvido')).toHaveLength(0)
+    m.tabelas.gestao_vistoria_eventos!.push(enviado([{ portalUserId: INQ, mensagemId: 'm1' }]))
+    expect(await registrarAvisoDeEntrega(m.db, aviso('devolvido', 'm1'), AGORA)).toBe('suspenso')
+  })
+
+  test('devoluções simultâneas dos dois inquilinos: a regra «todas voltaram» relê depois de gravar', async () => {
+    // As duas requisições leem o histórico antes de qualquer uma gravar. Com a leitura de antes, cada uma via só
+    // a própria devolução, e nenhuma suspendia o prazo.
+    banco(enviado([{ portalUserId: INQ, mensagemId: 'm1' }, { portalUserId: COINQ, mensagemId: 'm2' }]))
+    const from = m.db.from.bind(m.db)
+    let primeira = true
+    m.db.from = ((t: string) => {
+      const c = from(t) as Record<string, unknown>
+      if (t === 'gestao_vistoria_eventos' && primeira) {
+        const insert = c.insert as (r: Record<string, unknown>) => unknown
+        c.insert = (r: Record<string, unknown>) => {
+          primeira = false
+          // A outra requisição grava a devolução de m2 no mesmo instante.
+          m.tabelas.gestao_vistoria_eventos!.push({ ...r, id: gerarId(), dados: { mensagemId: 'm2', portalUserId: COINQ }, criado_em: AGORA.toISOString() })
+          return insert(r)
+        }
+      }
+      return c
+    }) as typeof m.db.from
+    expect(await registrarAvisoDeEntrega(m.db, aviso('devolvido', 'm1'))).toBe('suspenso')
+    expect(eventos('prazo_suspenso')).toHaveLength(1)
   })
 
   test('um coinquilino recebeu: a devolução do outro é registrada, e o prazo segue', async () => {

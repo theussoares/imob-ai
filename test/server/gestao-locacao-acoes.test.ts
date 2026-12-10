@@ -38,6 +38,10 @@ describe('mapa de ações da locação', () => {
     expect(ACOES_LOCACAO.suspenderGuarda!.permissao({})).toEqual(['juridico'])
     expect(ACOES_LOCACAO.retomarGuarda!.permissao({})).toEqual(['juridico'])
     expect(ACOES_LOCACAO.suspenderGuarda!.schema.parse({ motivo: 'x', desde: '2000-01-01', por: 'Outro' })).toEqual({ motivo: 'x' })
+    // E não contam como movimento: o tempo suspenso não reinicia o encerramento presumido.
+    expect(ACOES_LOCACAO.suspenderGuarda!.semMovimento).toBe(true)
+    expect(ACOES_LOCACAO.retomarGuarda!.semMovimento).toBe(true)
+    expect(Object.entries(ACOES_LOCACAO).filter(([, d]) => d.semMovimento).map(([n]) => n)).toEqual(['suspenderGuarda', 'retomarGuarda'])
   })
 
   test('boleto e comprovante do cliente: `valores` ou `cobrancasAluguel`; só o boleto carrega documento', () => {

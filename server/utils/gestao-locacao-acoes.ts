@@ -41,6 +41,8 @@ export interface DefAcao<D = unknown> {
    * troca `nome` pelo do banco. Sem isso o corpo escolheria o nome que o cliente verá no download.
    */
   documento?: true
+  /** A gravação não conta como movimento da locação (`gravarLocacao`, opção `semMovimento`). */
+  semMovimento?: true
 }
 
 const def = <D>(d: DefAcao<D>): DefAcao<unknown> => d as unknown as DefAcao<unknown>
@@ -205,11 +207,13 @@ export const ACOES_LOCACAO: Record<string, DefAcao<unknown>> = {
     permissao: () => ['juridico'],
     schema: z.object({ motivo: z.string().max(acoes.MOTIVO_GUARDA_MAX * 2) }),
     fn: (e, id, d, a, q) => acoes.suspenderGuarda(e, id, d.motivo, a, q),
+    semMovimento: true,
   }),
   retomarGuarda: def({
     permissao: () => ['juridico'],
     schema: vazio,
     fn: (e, id, _d, a, q) => acoes.retomarGuarda(e, id, a, q),
+    semMovimento: true,
   }),
 }
 

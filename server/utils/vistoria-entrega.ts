@@ -95,7 +95,17 @@ type Envio = { portalUserId: string; mensagemId: string | null }
 const enviosDe = (e: EventoVistoria): Envio[] => (Array.isArray(e.dados.envios) ? (e.dados.envios as Envio[]) : [])
 const TIPO_EVENTO = { entregue: 'email_entregue', devolvido: 'email_devolvido' } as const
 
-export type ResultadoEntrega = 'registrado' | 'repetido' | 'desconhecido' | 'suspenso'
+export type ResultadoEntrega = 'registrado' | 'repetido' | 'desconhecido' | 'suspenso' | 'adiantado'
+
+/**
+ * Quanto tempo um aviso de mensagem ainda não registrada é tratado como adiantado, e não como estranho. A recusa
+ * imediata do servidor de destino volta em segundos, enquanto `avisarPublicacao` ainda manda para o outro
+ * inquilino ou grava o `email_enviado` (com nova tentativa no conflito). Responder 200 nesse intervalo fazia o
+ * provedor desistir, e a devolução que a L2 existe para pegar se perdia. Com erro ele tenta de novo (segundos,
+ * depois minutos) e acha o envio gravado. Depois de 1 h, a mensagem que nunca apareceu é de fato desconhecida
+ * (outro envio, outra conta) e recebe 200, para o provedor não insistir por dias.
+ */
+const JANELA_ADIANTADO_MS = 60 * 60 * 1000
 
 /**
  * O tenant e a vistoria vêm das etiquetas, que só o servidor escreve e que chegam dentro do corpo assinado. Mesmo
@@ -105,13 +115,13 @@ export type ResultadoEntrega = 'registrado' | 'repetido' | 'desconhecido' | 'sus
  * Idempotente: o provedor reenvia o mesmo aviso até receber 200, e o evento repetido não é gravado de novo. A
  * suspensão é reavaliada mesmo no repetido: se ela falhou na primeira vez (conflito de versão), o reenvio a faz.
  */
-export async function registrarAvisoDeEntrega(db: SupabaseClient, aviso: AvisoDeEntrega): Promise<ResultadoEntrega> {
+export async function registrarAvisoDeEntrega(db: SupabaseClient, aviso: AvisoDeEntrega, agora: Date = new Date()): Promise<ResultadoEntrega> {
   const achada = await buscarVistoria(db, aviso.tenantId, aviso.vistoriaId)
   if (!achada) return 'desconhecido'
   const v = achada.vistoria
   const eventos = await listarEventos(db, aviso.tenantId, v.id)
   const envio = eventos.filter((e) => e.tipo === 'email_enviado').findLast((e) => enviosDe(e).some((x) => x.mensagemId === aviso.mensagemId))
-  if (!envio) return 'desconhecido'
+  if (!envio) return agora.getTime() - new Date(aviso.quando).getTime() < JANELA_ADIANTADO_MS ? 'adiantado' : 'desconhecido'
 
   const tipo = TIPO_EVENTO[aviso.tipo]
   let repetido = eventos.some((e) => e.tipo === tipo && e.dados.mensagemId === aviso.mensagemId)
@@ -131,10 +141,11 @@ export async function registrarAvisoDeEntrega(db: SupabaseClient, aviso: AvisoDe
   // Só o envio que abriu o prazo de agora conta: a devolução de um e-mail antigo não suspende o prazo do reenvio.
   const ultimoEnvio = eventos.filter((e) => e.tipo === 'email_enviado').at(-1)
   if (ultimoEnvio?.id !== envio.id || v.estado !== 'publicada' || v.prazoAte === null) return repetido ? 'repetido' : 'registrado'
-  const devolvidas = new Set([
-    aviso.mensagemId,
-    ...eventos.filter((e) => e.tipo === 'email_devolvido').map((e) => e.dados.mensagemId),
-  ])
+  // Relê DEPOIS de gravar: as devoluções dos dois inquilinos chegam juntas, e cada requisição, com a leitura de
+  // antes, só veria a própria; nenhuma concluiria «todas voltaram» e o prazo seguiria. Relendo, ao menos a que
+  // gravou por último vê as duas. Se as duas virem, a segunda perde na versão da RPC e o reenvio do aviso sai cedo.
+  const depois = await listarEventos(db, aviso.tenantId, v.id)
+  const devolvidas = new Set(depois.filter((e) => e.tipo === 'email_devolvido').map((e) => e.dados.mensagemId))
   if (!enviosDe(envio).every((x) => x.mensagemId !== null && devolvidas.has(x.mensagemId))) return repetido ? 'repetido' : 'registrado'
 
   const gravou = await transicionarComEvento(db, aviso.tenantId, {

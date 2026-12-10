@@ -40,8 +40,11 @@ export default defineEventHandler(async (event) => {
 
   try {
     const resultado = await registrarAvisoDeEntrega(serviceSupabase(), aviso)
+    // Antes do envio estar gravado: 503 faz o provedor tentar de novo em segundos (`JANELA_ADIANTADO_MS`).
+    if (resultado === 'adiantado') throw createError({ statusCode: 503, statusMessage: 'Envio ainda não registrado' })
     return { ok: true, resultado }
   } catch (e) {
+    if ((e as { statusCode?: number })?.statusCode === 503) throw e
     // O log leva a vistoria e o tipo, nunca o endereço: o corpo do provedor traz o destinatário.
     logError('email.webhook_falhou', { tenantId: aviso.tenantId, vistoriaId: aviso.vistoriaId, tipo: aviso.tipo, reason: errMessage(e) })
     throw createError({ statusCode: 500, statusMessage: 'Falha ao processar' })

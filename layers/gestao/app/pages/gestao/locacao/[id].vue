@@ -272,6 +272,9 @@ const encerrar = () => confirmar('Encerrar a locação?', 'Ela passa a aceitar s
 const suspendendo = ref(false)
 const motivoGuarda = ref('')
 const podeGuarda = computed(() => !!caps.value?.juridico && !!locacao.value && !locacao.value.expurgadaEm && !locacao.value.expurgoDocumentos)
+const mostraGuarda = computed(() => !!locacao.value?.guardaSuspensa || podeGuarda.value)
+const formGuardaAberto = computed(() => suspendendo.value && !locacao.value?.guardaSuspensa)
+const guardaDesde = computed(() => locacao.value?.guardaSuspensa?.desde.split('-').reverse().join('/') ?? '')
 async function suspenderGuarda() {
   if (await executar('suspenderGuarda', { motivo: motivoGuarda.value }, 'Apagamento suspenso. A prova desta locação fica guardada até você retomar o prazo.')) {
     suspendendo.value = false
@@ -329,13 +332,13 @@ const btn =
     </header>
 
     <section
-      v-if="locacao.guardaSuspensa || podeGuarda"
+      v-if="mostraGuarda"
       class="flex flex-col gap-2 rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3 py-2"
       aria-label="Prazo de guarda dos dados"
       data-testid="guarda"
     >
       <p v-if="locacao.guardaSuspensa" class="m-0" role="status" data-testid="guarda-suspensa">
-        <strong>Apagamento suspenso</strong> desde {{ locacao.guardaSuspensa.desde.split('-').reverse().join('/') }}, por {{ locacao.guardaSuspensa.por }}:
+        <strong>Apagamento suspenso</strong> desde {{ guardaDesde }}, por {{ locacao.guardaSuspensa.por }}:
         {{ locacao.guardaSuspensa.motivo }}
       </p>
       <p v-else class="m-0 text-[length:var(--fs-label)] text-[var(--ink-soft)]">
@@ -345,7 +348,7 @@ const btn =
         <button v-if="locacao.guardaSuspensa" type="button" :class="btn" data-testid="guarda-retomar" @click="retomarGuarda">Retomar prazo de guarda</button>
         <button v-else-if="!suspendendo" type="button" :class="btn" data-testid="guarda-suspender" @click="suspendendo = true">Suspender apagamento</button>
       </div>
-      <form v-if="suspendendo && !locacao.guardaSuspensa" class="flex flex-col gap-2" data-testid="guarda-form" @submit.prevent="suspenderGuarda">
+      <form v-if="formGuardaAberto" class="flex flex-col gap-2" data-testid="guarda-form" @submit.prevent="suspenderGuarda">
         <label class="flex flex-col gap-1 text-[length:var(--fs-label)] font-semibold">
           Motivo
           <textarea
