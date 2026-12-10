@@ -68,7 +68,7 @@ watch(celular, (e) => { if (!e) folha.value = false })
   <GestaoFolha :aberta="folha" titulo="Mais" @fechar="folha = false">
     <ul class="mais-lista">
       <li v-for="i in itens" :key="i.rotulo">
-        <NuxtLink :to="{ path: i.rota, query, hash: i.hash }" class="mais-item" @click="folha = false">
+        <NuxtLink :to="{ path: i.rota, query, hash: i.hash }" class="mais-item" :aria-current="!i.hash && route.path.startsWith(i.rota) ? 'page' : undefined" @click="folha = false">
           <svg class="mais-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="i.icone" /></svg>
           {{ i.rotulo }}
         </NuxtLink>
@@ -78,8 +78,8 @@ watch(celular, (e) => { if (!e) folha.value = false })
 </template>
 
 <style scoped>
-/* Base escondida e liga no celular: `test/shared/portal-mobile.test.ts` proíbe `min-width` em px nestes
-   arquivos, então a base é a tela larga. */
+/* Base escondida e liga no celular, com `max-width`: o mesmo corte do layout, que o `portal-mobile.test.ts`
+   guarda (o teste não varre este arquivo; a convenção é mantida à mão). */
 .abas {
   display: none;
 }

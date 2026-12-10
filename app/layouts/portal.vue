@@ -30,7 +30,7 @@ import type { ItemMenuPortal } from '~/components/portal/PortalMenu.vue'
 // sob a barra do indicador inicial. Alternativa descartada: pôr no `nuxt.config.ts`, que vale para o site
 // todo; o site público não trata os recuos e passaria a desenhar sob o notch. O Nuxt deduplica `meta` por
 // `name`, então este sobrepõe o global só nas páginas do portal. Com ele em paisagem a página também
-// desenha sob as laterais: os quatro recuos (topo, pé, esquerda, direita) são tratados abaixo.
+// desenha sob as laterais: os quatro recuos (topo, pé, esquerda, direita) são tratados abaixo e, na esquerda do menu lateral, em `PortalMenu`.
 useHead({
   meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' }],
   script: [{ innerHTML: SCRIPT_TEMA_GESTAO, tagPosition: 'head' }],
@@ -52,10 +52,12 @@ const vistorias = usePortalVistorias()
 // fixada em px. Alternativa descartada: `padding-bottom` constante, que sobra ou falta conforme a página.
 const raiz = ref<HTMLElement | null>(null)
 const dock = ref<HTMLElement | null>(null)
+// `border-box` porque o padrão (content-box) ignora o padding: uma mudança só no safe-area inferior (que é
+// padding do dock) não disparava a medição e o recuo ficava defasado.
 useResizeObserver(dock, ([entrada]) => {
   const h = entrada?.target instanceof HTMLElement ? entrada.target.offsetHeight : 0
   raiz.value?.style.setProperty('--portal-dock-h', `${h}px`)
-})
+}, { box: 'border-box' })
 
 // Ícones de linha (24x24, traço), no mesmo estilo do menu do painel.
 const ITENS_BASE: readonly ItemMenuPortal[] = [
@@ -461,8 +463,13 @@ watch(
    `min-width` com px neste arquivo (a regra existe para o elemento que trava a tela, e não distingue
    media query). O de 768 px é o mesmo de `PortalMenu`, que some abaixo dele (no celular quem navega são as abas). */
 @media (max-width: 767px) {
+  /* O recuo do dock fica no contêiner que envolve o conteúdo e o rodapé: no `.portal-main` o rodapé, que vem
+     depois, ficava sempre escondido atrás das abas. */
+  .portal-corpo {
+    padding-bottom: var(--portal-dock-h, 0px);
+  }
   .portal-main {
-    padding: 20px 16px calc(40px + var(--portal-dock-h, 0px));
+    padding: 20px 16px 40px;
     padding-left: max(16px, env(safe-area-inset-left));
     padding-right: max(16px, env(safe-area-inset-right));
   }
@@ -490,6 +497,15 @@ watch(
     clip: rect(0 0 0 0);
     white-space: nowrap;
     border: 0;
+  }
+}
+/* A4 (~718 px) cai no corte de 767 px e imprimiria a barra de abas fixa por cima do conteúdo. */
+@media print {
+  .dock {
+    display: none;
+  }
+  .portal-corpo {
+    padding-bottom: 0;
   }
 }
 @media (max-width: 639px) {

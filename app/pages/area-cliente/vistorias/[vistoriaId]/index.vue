@@ -664,7 +664,10 @@ textarea {
 }
 .vi-barra {
   position: sticky;
-  bottom: 12px;
+  /* No celular o dock fixo (z-index 30, no layout) cobre o pé da tela e o toque em «Enviar contestação» caía
+     numa aba, perdendo os itens marcados. A variável vem da raiz do layout e vale 0 fora do celular. Sem
+     z-index de propósito: a barra só sobe em posição, não deve ficar por cima do dock. */
+  bottom: calc(12px + var(--portal-dock-h, 0px));
   display: flex;
   flex-wrap: wrap;
   align-items: center;

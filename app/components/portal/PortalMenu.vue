@@ -30,7 +30,7 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
 </script>
 
 <template>
-  <nav id="portal-menu" class="menu" aria-label="Seções">
+  <nav class="menu" aria-label="Seções">
     <div class="menu-topo">
       <NuxtLink :to="{ path: '/area-cliente', query }" class="marca">
         <span v-if="tenant?.logoUrl" class="marca-selo">
@@ -76,7 +76,10 @@ const ajudaAtiva = computed(() => route.path.startsWith('/area-cliente/ajuda'))
   flex-direction: column;
   gap: 4px;
   width: 272px;
+  /* Paisagem em iPhone com notch (812–932 px já é layout de menu lateral): com `viewport-fit=cover` o menu
+     desenharia sob o notch. */
   padding: 16px 12px;
+  padding-left: max(12px, env(safe-area-inset-left));
   overflow-y: auto;
   border-right: 1px solid var(--line);
   background: var(--paper);

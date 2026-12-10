@@ -38,7 +38,7 @@ watch([aberta, atual], () => { marcada.value = atual.value })
 // Voltar do navegador com a folha aberta não pode deixá-la por cima da página anterior.
 watch(() => route.fullPath, () => { aberta.value = false })
 
-/** Seta apertada e ainda não solta: o `click` sintético que o rádio nativo dispara nela é marca, não escolha. */
+/** Vale por uma tarefa (zerada por `setTimeout 0`): cobre só o `click` sintético que o rádio nativo dispara dentro do mesmo keydown da seta. Esse clique é marca, não escolha. */
 let setaRecente = false
 function aoApertar(e: KeyboardEvent) {
   if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return
