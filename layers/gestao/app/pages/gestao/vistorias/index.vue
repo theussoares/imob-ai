@@ -52,7 +52,7 @@ async function aoVoltarRede() {
 // ficava a do momento em que a tela abriu (a vistoria atribuída depois não aparecia até fechar o app). Volta ao
 // primeiro plano recarrega; o botão «Atualizar» cobre quem ficou com a tela aberta.
 function aoVoltarAoApp() {
-  if (document.visibilityState === 'visible' && !carregando.value) void carregar()
+  if (document.visibilityState === 'visible' && navigator.onLine && !carregando.value) void carregar()
 }
 onMounted(() => {
   window.addEventListener('online', aoVoltarRede)

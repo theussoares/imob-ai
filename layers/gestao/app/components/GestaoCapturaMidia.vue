@@ -48,7 +48,7 @@ function duracao(f: File): Promise<number> {
       URL.revokeObjectURL(url)
       ok(d)
     }
-    const t = setTimeout(() => fim(Number.NaN), 5_000)
+    const t = setTimeout(() => fim(Number.NaN), 10_000)
     el.muted = true
     el.playsInline = true
     el.preload = 'metadata'

@@ -86,8 +86,8 @@ export interface ResumoVistoria {
   versao: number
   /**
    * Quem pediu a lista pode preencher esta vistoria no campo agora: a mesma regra do detalhe (`podeGravarLaudo`,
-   * locação aberta). Vem do servidor, e não da tela comparando o id da sessão com o do vistoriador, porque quem
-   * gere também pode atribuir a vistoria a si mesmo, e a comparação de ids errava no demo.
+   * locação aberta). Vem do servidor, e não do perfil na tela: a tela mostrava o campo só ao perfil vistoriador, e
+   * quem gere e atribuía a vistoria a si mesmo ficava com ela e sem caminho para preenchê-la.
    */
   podeEditar: boolean
   /** Só para a gestão. */
