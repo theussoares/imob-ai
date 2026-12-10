@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { mostraAtalhoDeProblema, temCanalDeContato } from '~~/shared/utils/portal-contato'
+
 definePageMeta({ layout: 'portal', middleware: 'portal' })
 useHead({ title: 'Solicitações · Área do Cliente', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
@@ -9,28 +11,60 @@ useHead({ title: 'Solicitações · Área do Cliente', meta: [{ name: 'robots', 
  *
  * A mensagem pronta cita a locação selecionada, para a imobiliária saber de qual contrato se trata sem
  * perguntar; não leva nome, documento nem telefone, que ficariam no histórico do WhatsApp das duas pontas.
+ * Ela é mostrada na tela porque o mesmo texto vai no WhatsApp e no corpo do e-mail: a pessoa vê o que sai.
  */
+const route = useRoute()
+const tenant = useTenant()
 const { selecionada } = usePortalLocacao()
+const { itens } = usePortalVistorias()
+
 const mensagem = computed(() =>
   selecionada.value ? `Olá! Tenho uma solicitação sobre a locação ${selecionada.value.id} (${selecionada.value.imovel}).` : 'Olá! Tenho uma solicitação.',
+)
+
+// Sem canal, a caixa «Mensagem pronta» prometeria um envio que não existe, e o `PortalContato` já explica a falta.
+const temCanal = computed(() => temCanalDeContato(tenant.value))
+
+// `temVistorias` segue a regra que põe «Vistorias» no «Mais»: o atalho não pode levar a uma página que o menu esconde.
+const mostraAtalho = computed(() =>
+  mostraAtalhoDeProblema({
+    papel: selecionada.value?.papel ?? null,
+    encerrada: selecionada.value?.encerrada ?? false,
+    temVistorias: itens.value.length > 0,
+  }),
 )
 </script>
 
 <template>
-  <PortalPagina titulo="Solicitações" subtitulo="Precisa de reparo, de uma declaração ou de outra coisa? Fale direto com a imobiliária." sem-locacao>
-    <section class="sol">
-      <h2>Como pedir</h2>
-      <ol>
-        <li>Escolha o canal abaixo.</li>
-        <li>Conte o que precisa; pelo WhatsApp a mensagem já sai com o código da sua locação.</li>
-        <li>A imobiliária responde por ali mesmo.</li>
-      </ol>
+  <PortalPagina titulo="Solicitações" subtitulo="Pedidos são feitos direto com a imobiliária, pelo WhatsApp ou e-mail." sem-locacao>
+    <p class="sol-aviso">Não é um chamado com número de protocolo: a imobiliária responde pelo mesmo canal.</p>
+
+    <section v-if="temCanal" class="sol">
+      <h2>Mensagem pronta</h2>
+      <p class="sol-msg">{{ mensagem }}</p>
+      <p class="sol-dica">Vai junto no canal que você escolher. Dá para completar antes de enviar.</p>
     </section>
-    <PortalContato :mensagem="mensagem" />
+
+    <NuxtLink
+      v-if="mostraAtalho"
+      class="sol-atalho"
+      :to="{ path: '/area-cliente/vistorias/problemas', query: route.query }"
+      aria-label="Problema no imóvel? Registre com fotos. Vistorias, Problemas no imóvel"
+    >
+      <b>Problema no imóvel? Registre com fotos</b>
+      <small>Vistorias <span aria-hidden="true">›</span> Problemas no imóvel</small>
+    </NuxtLink>
+
+    <PortalContato na-barra :mensagem="mensagem" />
   </PortalPagina>
 </template>
 
 <style scoped>
+.sol-aviso {
+  margin: 0;
+  font-size: var(--fs-ui);
+  color: var(--ink-soft);
+}
 .sol {
   padding: 18px;
   border: 1px solid var(--line);
@@ -42,12 +76,39 @@ const mensagem = computed(() =>
   font-size: var(--fs-body);
   font-weight: 800;
 }
-.sol ol {
-  display: grid;
-  gap: 6px;
+.sol-msg {
+  margin: 0 0 8px;
+  font-size: var(--fs-body);
+  overflow-wrap: anywhere;
+}
+.sol-dica {
   margin: 0;
-  padding-left: 20px;
   font-size: var(--fs-ui);
   color: var(--ink-soft);
+}
+.sol-atalho {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-height: 48px;
+  padding: 12px 16px;
+  border: 1.5px solid var(--line-controle);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  text-decoration: none;
+}
+.sol-atalho b {
+  font-size: var(--fs-body);
+  font-weight: 800;
+}
+.sol-atalho small {
+  font-size: var(--fs-ui);
+  color: var(--ink-soft);
+}
+.sol-atalho:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 </style>
