@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { normalizeWhatsapp } from '~~/shared/utils/phone'
+import { temCanalDeContato } from '~~/shared/utils/portal-contato'
 
 definePageMeta({ layout: 'portal', middleware: 'portal' })
 useHead({ title: 'Ajuda · Área do Cliente', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
@@ -13,9 +13,8 @@ useHead({ title: 'Ajuda · Área do Cliente', meta: [{ name: 'robots', content: 
  */
 const tenant = useTenant()
 const nome = computed(() => tenant.value?.name?.trim() || 'imobiliária')
-// Mesmo critério de solicitacoes.vue e do PortalContato: sem canal, «Fale com a X.» convidaria a falar e logo
-// abaixo o PortalContato diria que não há canal cadastrado.
-const temCanal = computed(() => Boolean(normalizeWhatsapp(tenant.value?.whatsapp) || tenant.value?.email?.trim()))
+// Sem canal, «Fale com a X.» convidaria a falar e logo abaixo o PortalContato diria que não há canal cadastrado.
+const temCanal = computed(() => temCanalDeContato(tenant.value))
 
 const PERGUNTAS = [
   {

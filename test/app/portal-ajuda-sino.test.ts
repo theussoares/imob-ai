@@ -151,8 +151,7 @@ describe('Solicitações', () => {
   })
 
   test('a caixa «Mensagem pronta» só aparece com canal, pelo mesmo critério do PortalContato', () => {
-    expect(sem).toContain('normalizeWhatsapp(')
-    expect(sem).toMatch(/const temCanal = computed/)
+    expect(sem).toMatch(/const temCanal = computed\(\(\) => temCanalDeContato\(tenant\.value\)\)/)
     expect(template).toMatch(/v-if="temCanal"[^>]*>[\s\S]*?Mensagem pronta/)
     expect(template).toContain('{{ mensagem }}')
   })
@@ -203,8 +202,7 @@ describe('ajuda', () => {
   })
 
   test('a linha «Fale com a …» some quando a imobiliária não tem canal', () => {
-    expect(fonte).toContain("import { normalizeWhatsapp } from '~~/shared/utils/phone'")
-    expect(sem).toMatch(/const temCanal = computed\(\(\) => Boolean\(normalizeWhatsapp\(tenant\.value\?\.whatsapp\) \|\| tenant\.value\?\.email\?\.trim\(\)\)\)/)
+    expect(sem).toMatch(/const temCanal = computed\(\(\) => temCanalDeContato\(tenant\.value\)\)/)
     expect(template).toMatch(/<p v-if="temCanal" class="aj-linha">Fale com a \{\{ nome \}\}\.<\/p>/)
   })
 

@@ -36,9 +36,12 @@ export function quandoDoSino(quando: string, agora: Date): { texto: string; date
   return { texto: Number(a) === ha ? `${d}/${mes}` : `${d}/${mes}/${a}`, datetime }
 }
 
-/** Competência «AAAA-MM» no texto da ação vira «dezembro de 2026»; mês inválido («2026-13») fica como veio. */
+/**
+ * Competência «AAAA-MM» no texto da ação vira «dezembro de 2026»; mês inválido («2026-13») fica como veio.
+ * O `(?!-\d)` deixa a data ISO inteira em paz: sem ele «2026-12-10» virava «dezembro de 2026-10».
+ */
 export function acaoDoSino(acao: string): string {
-  return acao.replace(/\b(\d{4})-(0[1-9]|1[0-2])\b/g, (_, a: string, m: string) =>
+  return acao.replace(/\b(\d{4})-(0[1-9]|1[0-2])\b(?!-\d)/g, (_, a: string, m: string) =>
     `${NOME_MES.format(new Date(Date.UTC(Number(a), Number(m) - 1, 1)))} de ${a}`)
 }
 

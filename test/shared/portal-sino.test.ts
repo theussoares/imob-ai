@@ -32,6 +32,7 @@ describe('sino da Área do Cliente', () => {
     expect(acaoDoSino('Gerou a cobrança de 2026-13')).toBe('Gerou a cobrança de 2026-13')
     expect(acaoDoSino('Gerou a cobrança de 2026')).toBe('Gerou a cobrança de 2026')
     expect(acaoDoSino('Encerrou a locação')).toBe('Encerrou a locação')
+    expect(acaoDoSino('Vencimento alterado para 2026-12-10')).toBe('Vencimento alterado para 2026-12-10')
   })
   test('rótulo do botão e frase das novas, com singular', () => {
     expect(rotuloDoSino(0)).toBe('Atividades recentes')

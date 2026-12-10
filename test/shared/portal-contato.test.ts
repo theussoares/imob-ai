@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { mailtoComMensagem, mostraAtalhoDeProblema } from '~~/shared/utils/portal-contato'
+import { mailtoComMensagem, mostraAtalhoDeProblema, temCanalDeContato } from '~~/shared/utils/portal-contato'
 
 describe('contato da Área do Cliente', () => {
   test('mailto leva a mensagem no corpo, codificada', () => {
@@ -15,5 +15,14 @@ describe('contato da Área do Cliente', () => {
     expect(mostraAtalhoDeProblema({ papel: 'inquilino', encerrada: false, temVistorias: false })).toBe(false)
     expect(mostraAtalhoDeProblema({ papel: 'proprietario', encerrada: false, temVistorias: true })).toBe(false)
     expect(mostraAtalhoDeProblema({ papel: null, encerrada: false, temVistorias: true })).toBe(false)
+  })
+
+  // Ameaça: Ajuda e Solicitações dizerem «há canal» quando o PortalContato não mostra botão nenhum (ou o contrário).
+  test('canal de contato: WhatsApp que normaliza ou e-mail preenchido', () => {
+    expect(temCanalDeContato(null)).toBe(false)
+    expect(temCanalDeContato({ whatsapp: null, email: '   ' })).toBe(false)
+    expect(temCanalDeContato({ whatsapp: '', email: null })).toBe(false)
+    expect(temCanalDeContato({ whatsapp: '67999990000', email: null })).toBe(true)
+    expect(temCanalDeContato({ whatsapp: null, email: 'contato@exemplo.com.br' })).toBe(true)
   })
 })

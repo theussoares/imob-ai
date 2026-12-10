@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { normalizeWhatsapp } from '~~/shared/utils/phone'
-import { mostraAtalhoDeProblema } from '~~/shared/utils/portal-contato'
+import { mostraAtalhoDeProblema, temCanalDeContato } from '~~/shared/utils/portal-contato'
 
 definePageMeta({ layout: 'portal', middleware: 'portal' })
 useHead({ title: 'Solicitações · Área do Cliente', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
@@ -23,10 +22,8 @@ const mensagem = computed(() =>
   selecionada.value ? `Olá! Tenho uma solicitação sobre a locação ${selecionada.value.id} (${selecionada.value.imovel}).` : 'Olá! Tenho uma solicitação.',
 )
 
-// Mesmo critério do `PortalContato` (WhatsApp normalizado ou e-mail preenchido), repetido aqui de propósito:
-// um composable só para isto seria mais código que a duplicação. Sem canal, a caixa «Mensagem pronta»
-// prometeria um envio que não existe, e o `PortalContato` já explica a falta.
-const temCanal = computed(() => Boolean(normalizeWhatsapp(tenant.value?.whatsapp) || tenant.value?.email?.trim()))
+// Sem canal, a caixa «Mensagem pronta» prometeria um envio que não existe, e o `PortalContato` já explica a falta.
+const temCanal = computed(() => temCanalDeContato(tenant.value))
 
 // `temVistorias` segue a regra que põe «Vistorias» no «Mais»: o atalho não pode levar a uma página que o menu esconde.
 const mostraAtalho = computed(() =>

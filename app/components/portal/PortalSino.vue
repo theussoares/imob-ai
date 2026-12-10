@@ -55,7 +55,9 @@ const agora = ref(new Date())
 // Tamanho da fotografia, não de `naoVistas`: ao abrir, tudo vira visto e `naoVistas` cairia a 0 na hora.
 const frase = computed(() => fraseDasNovas(novasAoAbrir.value.size))
 
-// Uma conta por item: a data era calculada duas vezes no template (texto e datetime).
+// Uma conta por item: a data era calculada duas vezes no template (texto e datetime). O `id` não serve de
+// `:key` sozinho: duas ações iguais no mesmo minuto têm o mesmo id (contam como uma para «vista», de propósito),
+// e chave repetida faz o Vue reaproveitar o `<li>` errado; por isso a chave leva também a posição.
 const itens = computed(() =>
   props.atividades.map((a) => ({ id: idDe(a), acao: acaoDoSino(a.acao), quando: quandoDoSino(a.quando, agora.value) })),
 )
@@ -107,7 +109,7 @@ function abrir() {
     <GestaoFolha :aberta="aberto" titulo="Atividades recentes" @fechar="aberto = false">
       <p v-if="frase" class="sino-frase">{{ frase }}</p>
       <ul v-if="atividades.length" class="sino-lista" tabindex="0" aria-label="Atividades">
-        <li v-for="a in itens" :key="a.id">
+        <li v-for="(a, i) in itens" :key="`${i}|${a.id}`">
           <span class="sino-acao">
             {{ a.acao }}
             <span v-if="novasAoAbrir.has(a.id)" class="sino-nova">Nova</span>
