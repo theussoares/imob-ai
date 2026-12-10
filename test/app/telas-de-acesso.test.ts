@@ -142,6 +142,16 @@ describe('Área do Cliente: entrar', () => {
   const login = ler('app', 'pages', 'area-cliente', 'login.vue')
   const tpl = template(login)
 
+  test('toda entrada cumpre a volta que o aviso promete, inclusive a da demonstração', () => {
+    // O aviso diz «você volta para Financeiro»; uma entrada que fosse direto à Início desmentiria a frase.
+    const codigo = stripComments(login)
+    expect(codigo.match(/navigateTo\('\/area-cliente'\)/g)).toBeNull()
+    expect(codigo.match(/navigateTo\(destinoDepoisDoLogin\(route\.query\.volta\)\)/g)?.length).toBeGreaterThanOrEqual(3)
+    // Aviso e rótulo leem a rota a cada mudança: calculados uma vez, uma troca de query na mesma tela os deixaria velhos.
+    expect(codigo).toMatch(/const aviso = computed\(/)
+    expect(codigo).toMatch(/const rotuloVolta = computed\(/)
+  })
+
   test('a barra do pé, o aviso de sessão e o rótulo da volta existem', () => {
     expect(tpl).toContain('<PortalAuthBarra rotulo="Entrar"')
     expect(tpl).toContain('type="submit"')
@@ -239,10 +249,25 @@ describe('Área do Cliente: recuperar senha, validação e falha de rede', () =>
     const enviar = codigo.slice(codigo.indexOf('async function enviar()'), codigo.indexOf('async function pedirOutro'))
     expect(enviar).toMatch(/FORMATO_EMAIL\.test\(/)
     expect(enviar.indexOf('FORMATO_EMAIL')).toBeLessThan(enviar.indexOf('pedirLink()'))
-    expect(tpl).toContain(":aria-invalid=\"error ? 'true' : undefined\"")
+    expect(tpl).toContain(":aria-invalid=\"erroDoCampo ? 'true' : undefined\"")
     expect(tpl).toContain('role="alert"')
     const falha = codigo.slice(codigo.indexOf('async function falhouEnvio'), codigo.indexOf('async function enviar()'))
     expect(falha).toContain("getElementById('email')?.focus()")
+  })
+
+  test('falha de rede não marca o e-mail como inválido', () => {
+    // O endereço está certo; com aria-invalid o leitor de tela diria «inválido» e a pessoa redigitaria à toa.
+    expect(codigo).toContain('falhouEnvio(MSG_FALHA_REDE, false)')
+    expect(codigo).not.toMatch(/:aria-invalid="error\b/)
+  })
+
+  test('a tela e o endpoint usam a mesma regra de formato do e-mail', () => {
+    // Duas cópias da regex divergiriam: o que só o servidor recusasse ganharia «Confira seu e-mail» sem e-mail nenhum.
+    const endpoint = stripComments(ler('server', 'api', 'portal', 'recuperar-senha.post.ts'))
+    for (const f of [codigo, endpoint]) {
+      expect(f).toMatch(/import \{[^}]*FORMATO_EMAIL[^}]*\} from '~~\/shared\/utils\/portal-entrada'/)
+      expect(f).not.toContain('[^@\\s]')
+    }
   })
 
   test('falha de rede mostra erro e não inicia o relógio', () => {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ESPERA_NOVO_LINK_MS, relogioDaEspera } from '~~/shared/utils/portal-entrada'
+import { ESPERA_NOVO_LINK_MS, FORMATO_EMAIL, relogioDaEspera } from '~~/shared/utils/portal-entrada'
 /**
  * Recuperação de senha do cliente.
  *
@@ -16,6 +16,9 @@ const email = ref('')
 const loading = ref(false)
 const enviado = ref(false)
 const error = ref('')
+// Falha de rede não é culpa do que foi digitado: o campo só fica `aria-invalid` quando o erro é do e-mail,
+// senão o leitor de tela diria «inválido» sobre um endereço certo e a pessoa o redigitaria à toa.
+const erroDoCampo = ref(false)
 const reenviando = ref(false)
 const avisoReenvio = ref('')
 const titulo = ref<HTMLElement | null>(null)
@@ -45,8 +48,6 @@ function iniciarRelogio() {
 onBeforeUnmount(pararRelogio)
 
 const MSG_FALHA_REDE = 'Não foi possível enviar agora. Tente de novo.'
-// Mesmo formato que o servidor aceita: um e-mail que ele ignoraria em silêncio mostraria «Confira seu e-mail» sem e-mail nenhum.
-const FORMATO_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 /** `false` só quando o pedido nem chegou ao servidor: aí não há link a caminho e o relógio não pode começar. */
 async function pedirLink(): Promise<boolean> {
@@ -69,8 +70,9 @@ async function pedirLink(): Promise<boolean> {
   return true
 }
 
-async function falhouEnvio(msg: string) {
+async function falhouEnvio(msg: string, doCampo = true) {
   error.value = msg
+  erroDoCampo.value = doCampo
   await nextTick()
   document.getElementById('email')?.focus()
 }
@@ -79,6 +81,7 @@ async function enviar() {
   if (loading.value) return
   avisoReenvio.value = ''
   error.value = ''
+  erroDoCampo.value = false
   const digitado = email.value.trim()
   if (!digitado) return falhouEnvio('Informe o e-mail cadastrado.')
   if (!FORMATO_EMAIL.test(digitado)) return falhouEnvio('Confira o e-mail: parece que falta algo, como o @ ou o domínio.')
@@ -89,7 +92,7 @@ async function enviar() {
   } finally {
     loading.value = false
   }
-  if (!chegou) return falhouEnvio(MSG_FALHA_REDE)
+  if (!chegou) return falhouEnvio(MSG_FALHA_REDE, false)
   enviado.value = true
   await nextTick()
   titulo.value?.focus()
@@ -180,7 +183,7 @@ useHead({
           inputmode="email"
           autocapitalize="off"
           placeholder="Digite seu e-mail"
-          :aria-invalid="error ? 'true' : undefined"
+          :aria-invalid="erroDoCampo ? 'true' : undefined"
           :aria-describedby="error ? 'email-erro' : undefined"
           required
         >

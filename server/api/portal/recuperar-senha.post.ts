@@ -3,7 +3,7 @@ import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { enviarEmail } from '~~/server/utils/mailer'
 import { portalOrigin, urlDefinirSenha } from '~~/server/utils/portal-origin'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
-import { ESPERA_NOVO_LINK_MS } from '~~/shared/utils/portal-entrada'
+import { ESPERA_NOVO_LINK_MS, FORMATO_EMAIL } from '~~/shared/utils/portal-entrada'
 
 /**
  * Pedido de redefinição de senha do cliente.
@@ -32,7 +32,7 @@ export default defineEventHandler(async (event) => {
   // A resposta única. Todo caminho abaixo termina nela.
   const resposta = { ok: true }
 
-  if (!email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return resposta
+  if (!email || !FORMATO_EMAIL.test(email)) return resposta
 
   const service = serviceSupabase()
 

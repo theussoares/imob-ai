@@ -70,7 +70,7 @@ describe('portal-entrada', () => {
   test('o endpoint de recuperação usa a mesma espera da tela, sem número próprio', () => {
     // Dentro do intervalo o servidor responde ok em silêncio (nunca 429): número diferente = «Pedimos outro link» falso.
     const fonte = readFileSync(join(process.cwd(), 'server', 'api', 'portal', 'recuperar-senha.post.ts'), 'utf8')
-    expect(fonte).toContain("import { ESPERA_NOVO_LINK_MS } from '~~/shared/utils/portal-entrada'")
+    expect(fonte).toMatch(/import \{[^}]*\bESPERA_NOVO_LINK_MS\b[^}]*\} from '~~\/shared\/utils\/portal-entrada'/)
     expect(fonte).not.toMatch(/\b\d+\s*\*\s*60\s*\*\s*1000/)
     expect(fonte).not.toContain('INTERVALO_MS')
   })

@@ -40,10 +40,10 @@ const MENSAGENS: Record<MotivoLogin, string> = {
 const motivoInicial = String(route.query.erro || '') as MotivoLogin
 // Sessão expirada não é falha de quem digita: vira aviso neutro (`role="status"`),
 // sem o vermelho e sem tirar o foco do campo. Só nao-e-cliente e desativado são erro.
-const aviso = motivoInicial === 'sessao' ? MENSAGENS.sessao : ''
+const aviso = computed(() => (route.query.erro === 'sessao' ? MENSAGENS.sessao : ''))
 const error = ref(motivoInicial !== 'sessao' ? MENSAGENS[motivoInicial] || '' : '')
 const desativado = ref(motivoInicial === 'desativado')
-const rotuloVolta = rotuloDaVolta(route.query.volta)
+const rotuloVolta = computed(() => rotuloDaVolta(route.query.volta))
 const blocoErro = ref<HTMLElement | null>(null)
 
 /** O foco vai ao erro: sem isso um leitor de tela e quem usa só o teclado não sabem que falhou. */
@@ -58,7 +58,7 @@ async function falhou(msg: string, contaDesativada = false) {
 const emDemo = portalEmDemo()
 async function entrarNaDemo() {
   await signIn('', '')
-  await navigateTo('/area-cliente')
+  await navigateTo(destinoDepoisDoLogin(route.query.volta))
 }
 
 onMounted(async () => {

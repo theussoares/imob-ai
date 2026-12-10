@@ -22,6 +22,13 @@ export const RECURSOS_DO_PORTAL = [
  */
 export const ESPERA_NOVO_LINK_MS = 5 * 60 * 1000
 
+/**
+ * Formato mínimo de e-mail que o endpoint de recuperação aceita. A tela usa a mesma regra para recusar antes de
+ * enviar: com duas cópias, um e-mail que só o servidor recusasse ganharia «Confira seu e-mail» sem e-mail nenhum,
+ * porque ele ignora em silêncio o que não passa (resposta única, para não revelar quem é cliente).
+ */
+export const FORMATO_EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+
 /** Contagem regressiva `m:ss`, arredondada para cima (nunca mostra `0:00` com tempo ainda a correr); `null` ao fim. */
 export function relogioDaEspera(ms: number): string | null {
   if (!(ms > 0)) return null
