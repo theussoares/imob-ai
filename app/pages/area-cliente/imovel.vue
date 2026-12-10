@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { enderecoAbaixoDoTitulo, SELO_CONTRATO } from '~~/shared/utils/portal-visao'
+
 definePageMeta({ layout: 'portal', middleware: 'portal' })
 useHead({ title: 'Meu imóvel · Área do Cliente', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 
@@ -17,15 +19,24 @@ const linhas = computed(() => {
     { rotulo: 'Cidade', valor: i.cidade },
   ].filter((l): l is { rotulo: string; valor: string } => !!l.valor)
 })
+
+/** Só repete o endereço quando ele diz algo além do título (ver `enderecoAbaixoDoTitulo`). */
+const endereco = computed(() => (detalhe.value ? enderecoAbaixoDoTitulo(detalhe.value.imovel) : null))
+const selo = computed(() => SELO_CONTRATO[detalhe.value?.encerrada ? 'encerrado' : 'ativo'])
 </script>
 
 <template>
-  <PortalPagina titulo="Meu imóvel" subtitulo="O imóvel e os termos do seu contrato.">
+  <PortalPagina titulo="Meu imóvel">
     <div v-if="detalhe" class="im">
-      <section class="im-bloco" aria-labelledby="im-imovel">
+      <section class="im-imovel" aria-labelledby="im-imovel">
         <img v-if="detalhe.imovel.foto" :src="detalhe.imovel.foto" :alt="`Foto do imóvel ${detalhe.imovel.titulo}`" class="im-foto" />
-        <h2 id="im-imovel">{{ detalhe.imovel.titulo }}</h2>
-        <p class="im-end">{{ detalhe.imovel.endereco }}</p>
+        <div v-else class="im-semfoto" role="img" aria-label="Imóvel sem foto">
+          <AppIcon name="home" />
+          <strong v-if="detalhe.imovel.tipo" aria-hidden="true">{{ detalhe.imovel.tipo }}</strong>
+          <span aria-hidden="true">Imóvel sem foto</span>
+        </div>
+        <h2 id="im-imovel" class="im-titulo">{{ detalhe.imovel.titulo }}</h2>
+        <p v-if="endereco" class="im-end">{{ endereco }}</p>
         <dl v-if="linhas.length" class="im-dados">
           <div v-for="l in linhas" :key="l.rotulo">
             <dt>{{ l.rotulo }}</dt>
@@ -35,13 +46,14 @@ const linhas = computed(() => {
       </section>
 
       <section class="im-bloco" aria-labelledby="im-contrato">
-        <h2 id="im-contrato">Contrato de locação</h2>
+        <div class="im-cab">
+          <h2 id="im-contrato">Contrato de locação</h2>
+          <span v-if="detalhe.contrato" class="im-selo">
+            <span aria-hidden="true">{{ selo.simbolo }}</span> {{ selo.texto }}
+          </span>
+        </div>
         <p v-if="!detalhe.contrato" class="im-end">Os dados do contrato ainda não foram cadastrados pela imobiliária.</p>
         <dl v-else class="im-dados">
-          <div>
-            <dt>Situação</dt>
-            <dd>{{ detalhe.encerrada ? 'Encerrado' : 'Ativo' }}</dd>
-          </div>
           <div>
             <dt>Início</dt>
             <dd>{{ dataBR(detalhe.contrato.inicio) }}</dd>
@@ -72,7 +84,7 @@ const linhas = computed(() => {
 .im {
   display: grid;
   gap: 20px;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   align-items: start;
 }
 .im-bloco {
@@ -86,13 +98,60 @@ const linhas = computed(() => {
   width: 100%;
   aspect-ratio: 16 / 10;
   margin-bottom: 14px;
-  border-radius: 10px;
+  border-radius: 14px;
   object-fit: cover;
+}
+/* Altura mínima, não proporção: sem foto o bloco não pode esticar a página só para parecer uma foto. */
+.im-semfoto {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 120px;
+  margin-bottom: 14px;
+  padding: 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  text-align: center;
+}
+.im-semfoto span {
+  font-size: var(--fs-ui);
+}
+.im-semfoto strong {
+  color: var(--ink);
+}
+.im-titulo {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 800;
+  overflow-wrap: anywhere;
 }
 .im-bloco h2 {
   margin: 0;
   font-size: var(--fs-body);
   font-weight: 800;
+}
+/* Quebra a linha: a 188 px (fonte a 200%) título e selo não cabem lado a lado. */
+.im-cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+/* Contorno neutro nos dois estados, como `.sit-aberta` da cobrança: `--ok` não tem valor para o tema escuro e
+   dava 3,44:1 no texto de 12 px, abaixo dos 4,5:1. A situação vai no símbolo e no texto, não na cor. */
+.im-selo {
+  padding: 3px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--fs-caption);
+  font-weight: 700;
 }
 .im-end {
   margin: 4px 0 0;
@@ -102,7 +161,7 @@ const linhas = computed(() => {
 .im-dados {
   display: grid;
   gap: 12px 20px;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
   margin: 16px 0 0;
 }
 .im-dados div {

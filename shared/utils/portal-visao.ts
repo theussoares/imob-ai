@@ -1,6 +1,6 @@
 import { documentoServeAoPapel, ROTULO_CATEGORIA } from '~~/layers/gestao/domain/documentos'
 import type { CategoriaDocumento } from '~~/layers/gestao/domain/types'
-import type { DocumentoPortal, LocacaoPortal } from '../models/portal-gestao'
+import type { DocumentoPortal, ImovelPortal, LocacaoPortal } from '../models/portal-gestao'
 import type { ResumoVistoriaPortal } from '../models/portal-vistoria'
 import { proximoRepasse, resumoFiador, separarCobrancas } from './portal-financeiro'
 
@@ -45,6 +45,55 @@ export function tamanhoArquivo(bytes: number): string {
   if (!(bytes > 0)) return ''
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
   return `${(bytes / (1024 * 1024)).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`
+}
+
+/**
+ * Extensão que a pessoa reconhece como tipo de arquivo: 1 a 5 letras ou dígitos depois do último ponto, com nome
+ * antes dele. «Contrato.backup-antigo» não é tipo, é nome com ponto no meio; mostrar «BACKUP-ANTIGO» como selo
+ * confunde mais do que «ARQUIVO». «JPEG» vira «JPG» para a mesma foto não aparecer com dois rótulos.
+ */
+function extensaoDe(nome: string): string | null {
+  // O nome antes do ponto precisa ter algo além de espaço: «" .pdf"» casaria com nome « » e o nome visível
+  // ficaria em branco. O `trim` evita o inverso, «Contrato.pdf » (espaço no fim) cair em ARQUIVO.
+  const m = /^(.*\S.*)\.([A-Za-z0-9]{1,5})$/.exec(nome.trim())
+  if (!m) return null
+  const ext = m[2]!.toUpperCase()
+  return ext === 'JPEG' ? 'JPG' : ext
+}
+
+export function tipoDoArquivo(nome: string): string {
+  return extensaoDe(nome) ?? 'ARQUIVO'
+}
+
+/** Só tira o que `tipoDoArquivo` reconheceu, e nunca devolve vazio: «.pdf» fica «.pdf». */
+export function nomeSemExtensao(nome: string): string {
+  const limpo = nome.trim()
+  return extensaoDe(limpo) ? limpo.slice(0, limpo.lastIndexOf('.')) : limpo
+}
+
+export function linhaDoArquivo(d: Pick<DocumentoPortal, 'nome' | 'tamanho'>): string {
+  return [tipoDoArquivo(d.nome), tamanhoArquivo(d.tamanho)].filter(Boolean).join(' · ')
+}
+
+/**
+ * Símbolo junto do texto: a situação do contrato não pode depender só da cor do selo. «Encerrado» leva «i»
+ * (informativo, o mesmo da legenda de símbolos do Início) e não «✓»: o contrato encerrado não é uma confirmação
+ * de sucesso, e o «✓» o faria parecer o «Ativo» a quem não distingue o texto.
+ */
+export const SELO_CONTRATO: Record<'ativo' | 'encerrado', { simbolo: string; texto: string }> = {
+  ativo: { simbolo: '✓', texto: 'Ativo' },
+  encerrado: { simbolo: 'i', texto: 'Encerrado' },
+}
+
+/**
+ * O título do imóvel muitas vezes já é o endereço; repeti-lo logo abaixo é ruído. Compara sem espaço sobrando e
+ * sem diferença de caixa.
+ */
+export function enderecoAbaixoDoTitulo(imovel: Pick<ImovelPortal, 'titulo' | 'endereco'>): string | null {
+  const normaliza = (t: string) => t.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR')
+  const endereco = imovel.endereco.trim()
+  if (!endereco || normaliza(endereco) === normaliza(imovel.titulo)) return null
+  return endereco
 }
 
 // ---- Acesso rápido ----
