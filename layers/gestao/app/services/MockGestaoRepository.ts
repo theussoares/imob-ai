@@ -21,7 +21,7 @@ import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vis
 import { erroNaContestacaoExterna, erroNaDataDaContestacao, erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
 import { vistoriasDoDemo } from '../../domain/vistoria-demo'
 import { laudoDaNovaVistoria, MSG_ORIGEM_NAO_CONTESTADA, MSG_VINCULADA_EM_ANDAMENTO, regraDaNovaVistoria, VISTORIA_EM_CAMPO as EDITAVEIS } from '../../domain/vistoria-criacao'
-import { ACOES_APOS_ENCERRAMENTO, permissoesNaVistoria, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
+import { acaoLiberada, MSG_FIM_DO_ACESSO, permissoesNaVistoria, travaDaLocacao, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
   ArmazemGestao,
   ArquivoGestao,
@@ -367,7 +367,7 @@ export class MockGestaoRepository implements GestaoRepository {
       laudo: v.laudo,
       versao: r.versao,
       ...(entrada && { entradaVigente: laudoVigente(entrada.laudo, entrada.adendos) }),
-      ...permissoesNaVistoria({ ...v, estado }, this.atorVistoria(), agora, !l || l.arquivado ? 'arquivada' : locacaoFinal(l.status) ? 'encerrada' : false),
+      ...permissoesNaVistoria({ ...v, estado }, this.atorVistoria(), agora, l ? travaDaLocacao(l, agora) : 'arquivada'),
       vistoriadorId: v.vistoriadorId,
       vistoriadorNome: this.vistoriadoresDemo().find((x) => x.id === v.vistoriadorId)?.nome ?? null,
       publicadaEm: v.publicadaEm,
@@ -452,14 +452,16 @@ export class MockGestaoRepository implements GestaoRepository {
 
   /**
    * Mesma ordem do servidor: existe, locação aberta; a versão é conferida depois da regra. Com a locação
-   * encerrada (não arquivada) ainda valem as `ACOES_APOS_ENCERRAMENTO`, como lá.
+   * encerrada (não arquivada) ainda valem as de `acaoLiberada`, como lá.
    */
   private aberta(id: string, acao?: AcaoNaTela): { r: VistoriaDemo } | { erro: string } {
     const r = this.vistorias.ler().find((x) => x.vistoria.id === id)
     if (!r) return { erro: MSG_VISTORIA_NAO_ENCONTRADA }
     const l = this.locacaoDe(r.vistoria.locacaoId)
-    const liberada = !!l && !l.arquivado && !!acao && ACOES_APOS_ENCERRAMENTO.includes(acao)
-    if (!l || l.arquivado || (locacaoFinal(l.status) && !liberada)) return { erro: 'A locação desta vistoria está encerrada ou arquivada.' }
+    const trava = l ? travaDaLocacao(l, new Date()) : 'arquivada'
+    if (trava && !(acao && acaoLiberada(trava, acao))) {
+      return { erro: trava === 'fim_do_acesso' && acao && acaoLiberada('encerrada', acao) ? MSG_FIM_DO_ACESSO : 'A locação desta vistoria está encerrada ou arquivada.' }
+    }
     return { r }
   }
 

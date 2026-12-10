@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AtorVistoria, CicloVistoria } from '../../domain/vistoria-estados'
 import type { EventoVistoria } from '../../domain/types'
-import { contestacaoDoCiclo, ehVistoriaDaGestao, inquilinoAbriu, permissoesNaVistoria, rotuloEvento } from '../../domain/vistoria-respostas'
+import { contestacaoDoCiclo, ehVistoriaDaGestao, inquilinoAbriu, permissoesNaVistoria, rotuloEvento, travaDaLocacao } from '../../domain/vistoria-respostas'
 
 /**
  * O que a tela oferece sai da MESMA máquina de estados que o servidor aplica. Botão calculado à parte
@@ -61,12 +61,29 @@ describe('permissoesNaVistoria', () => {
     expect(permissoesNaVistoria(ciclo('publicada', { publicadaEm: '2026-12-01T10:00:00Z' }), gestor, agora, 'arquivada').acoes).toEqual([])
   })
 
-  it('locação encerrada: ainda lança a contestação por outro meio e reenvia o aviso, e nada mais', () => {
+  it('locação encerrada: ainda lança a contestação, reenvia o aviso e responde com adendo, e nada mais', () => {
     // A saída é publicada e a locação encerrada no mesmo dia, com o prazo correndo. Travar tudo perdia a carta
-    // entregue no balcão e deixava sem prazo, para sempre, a vistoria cujo aviso voltou.
+    // entregue no balcão, deixava sem prazo a vistoria cujo aviso voltou e sem resposta a contestação da saída.
     expect(permissoesNaVistoria(ciclo('publicada', { publicadaEm: '2026-12-01T10:00:00Z' }), gestor, agora, 'encerrada').acoes).toEqual(['reenviarEmail', 'registrarContestacao'])
     expect(permissoesNaVistoria(ciclo('em_revisao'), gestor, agora, 'encerrada')).toEqual({ podeEditar: false, acoes: [] })
-    expect(permissoesNaVistoria(ciclo('contestada'), gestor, agora, 'encerrada').acoes).toEqual([])
+    // A vinculada fica de fora: feita depois da entrega das chaves, não prova o estado em que o imóvel voltou.
+    expect(permissoesNaVistoria(ciclo('contestada'), gestor, agora, 'encerrada').acoes).toEqual(['publicarAdendo'])
+  })
+
+  it('perto do fim do acesso do inquilino: nada que abra prazo novo; a contestação recebida ainda entra', () => {
+    expect(permissoesNaVistoria(ciclo('contestada'), gestor, agora, 'fim_do_acesso').acoes).toEqual([])
+    expect(permissoesNaVistoria(ciclo('publicada', { publicadaEm: '2026-12-01T10:00:00Z' }), gestor, agora, 'fim_do_acesso').acoes).toEqual(['registrarContestacao'])
+  })
+
+  it('travaDaLocacao: o prazo de 5 dias tem de terminar dentro dos 90 dias de acesso', () => {
+    const hoje = new Date('2026-12-09T15:00:00Z')
+    expect(travaDaLocacao({ status: 'Ativa' }, hoje)).toBe(false)
+    expect(travaDaLocacao({ status: 'Encerrada', arquivado: true, encerradaEm: '2026-12-08' }, hoje)).toBe('arquivada')
+    // 85 dias: o prazo acaba no 90º, ainda com acesso (o corte é «encerrada há MAIS de 90»).
+    expect(travaDaLocacao({ status: 'Encerrada', encerradaEm: '2026-09-15' }, hoje)).toBe('encerrada')
+    // 86 dias: o prazo acabaria no 91º, com o inquilino já fora.
+    expect(travaDaLocacao({ status: 'Encerrada', encerradaEm: '2026-09-14' }, hoje)).toBe('fim_do_acesso')
+    expect(travaDaLocacao({ status: 'Encerrada' }, hoje)).toBe('encerrada')
   })
 })
 

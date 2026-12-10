@@ -16,9 +16,11 @@ import {
   VISTORIA_EM_CAMPO as EDITAVEIS,
 } from '~~/layers/gestao/domain/vistoria-criacao'
 import {
-  ACOES_APOS_ENCERRAMENTO,
+  acaoLiberada,
+  MSG_FIM_DO_ACESSO,
   permissoesNaVistoria,
-  type TravaDaLocacao,
+  travaDaLocacao,
+  type AcaoNaTela,
   type OcorrenciaDaGestao,
   type ResumoVistoria,
   type VistoriaDaGestao,
@@ -93,7 +95,6 @@ const erro = (statusCode: number, statusMessage: string) => createError({ status
 const definitiva = (statusCode: number, statusMessage: string, motivo: 'publicada' | 'locacao_encerrada' | 'sem_direito') =>
   createError({ statusCode, statusMessage, data: { motivo } })
 const locacaoFechada = (l: Locacao) => locacaoFinal(l.status) || l.arquivado
-const travaDa = (l: Locacao): TravaDaLocacao => (l.arquivado ? 'arquivada' : locacaoFinal(l.status) ? 'encerrada' : false)
 
 /** `vistoriador` fica de fora mesmo com a chave: `valorFixo` já trava em `nao`, isto é a segunda tranca. */
 export const gereVistorias = (ctx: CtxVistorias) => ctx.membro.perfil !== 'vistoriador' && ctx.matriz.vistorias?.[ctx.membro.perfil] === 'sim'
@@ -164,7 +165,7 @@ async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: 
   const v = c.vistoria
   const agora = new Date()
   // O ciclo com o estado EFETIVO: publicada de prazo vencido já não oferece nada, como na ação.
-  const permissoes = permissoesNaVistoria({ ...v, estado: estadoEfetivo(v, agora) }, ator(ctx), agora, travaDa(c.locacao))
+  const permissoes = permissoesNaVistoria({ ...v, estado: estadoEfetivo(v, agora) }, ator(ctx), agora, travaDaLocacao(c.locacao, agora))
   const base: VistoriaDoVistoriador = {
     id: v.id,
     tipo: v.tipo,
@@ -512,9 +513,9 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
   const v = atual.vistoria
   // Depois do 404: só quem enxerga a vistoria fica sabendo do estado da locação. Publicar sobre contrato
   // encerrado abriria prazo de ciência para um inquilino que já saiu.
-  const trava = travaDa(atual.locacao)
-  if (trava && !(trava === 'encerrada' && (ACOES_APOS_ENCERRAMENTO as readonly string[]).includes(nome))) throw erro(409, MSG_LOCACAO_FECHADA)
   const agora = new Date()
+  const trava = travaDaLocacao(atual.locacao, agora)
+  if (!acaoLiberada(trava, nome as AcaoNaTela)) throw erro(409, trava === 'fim_do_acesso' && acaoLiberada('encerrada', nome as AcaoNaTela) ? MSG_FIM_DO_ACESSO : MSG_LOCACAO_FECHADA)
   if (nome === 'reenviarEmail') return reenviarEmail(ctx, atual, c.data.versao, agora)
   let nova: VistoriaModulo
   let dadosEvento: Record<string, unknown> = {}

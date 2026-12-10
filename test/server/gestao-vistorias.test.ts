@@ -4,6 +4,7 @@ import { matrizPadrao } from '~~/layers/gestao/domain/permissions'
 import type { LaudoVistoria, Locacao, Perfil, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { laudoPadrao } from '~~/layers/gestao/domain/vistoria-modelo'
 import { MSG_CONTESTACAO_FORA_DO_PRAZO } from '~~/layers/gestao/domain/vistoria-estados'
+import { MSG_FIM_DO_ACESSO } from '~~/layers/gestao/domain/vistoria-respostas'
 import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
 import { toVistoriaRow } from '~~/server/mappers/gestao-vistoria'
 import { idDeRota } from '~~/server/utils/validate'
@@ -719,6 +720,25 @@ describe('adendo', () => {
       expect(e?.statusCode, estado).toBe(409)
       expect(linhaDe(v.id).adendos, estado).toEqual([])
     }
+  })
+
+  test('locação encerrada: o adendo responde à contestação da saída, se o prazo couber no acesso do inquilino', async () => {
+    // A contestação da saída decide a caução. Travar o adendo deixava o laudo contestado para sempre. Mas o adendo
+    // abre 5 dias de ciência: perto do 90º dia depois do encerramento, o inquilino perderia a Área do Cliente com
+    // o prazo correndo, e o decurso valeria sobre uma correção que ele não consegue ler.
+    const diasAtras = (n: number) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+    const encerrada = (dias: number) => linhaLocacao({ ...locacao(COM_CONTRATO, true), status: 'Encerrada', encerradaEm: diasAtras(dias) })
+    const v = contestada()
+    cenario(v)
+    m.tabelas.gestao_locacoes = [encerrada(10)]
+    expect(await adendo(v, [correcao(v)])).toMatchObject({ estado: 'publicada' })
+
+    const w = contestada()
+    cenario(w)
+    m.tabelas.gestao_locacoes = [encerrada(88)]
+    expect(await obterParaSessao(gestor(), w.id)).toMatchObject({ acoes: [] })
+    expect(await falha(adendo(w, [correcao(w)]))).toMatchObject({ statusCode: 409, statusMessage: MSG_FIM_DO_ACESSO })
+    expect(linhaDe(w.id)).toMatchObject({ estado: 'contestada', adendos: [] })
   })
 
   test('vistoriador não publica adendo, nem o da vistoria que fez', async () => {

@@ -1,5 +1,7 @@
 import type { AdendoVistoria, EstadoVistoria, EventoVistoria, LaudoVistoria, MidiaVistoria, TipoVistoria } from './types'
-import { eventosDoCiclo, podeGravarLaudo, transicionar, type AtorVistoria, type CicloVistoria } from './vistoria-estados'
+import { eventosDoCiclo, podeGravarLaudo, PRAZO_CIENCIA_DIAS, transicionar, type AtorVistoria, type CicloVistoria } from './vistoria-estados'
+import { locacaoFinal } from './locacao-status'
+import { acessoPortalEncerrado } from './retencao-portal'
 import type { LaudoVigente } from './vistoria-laudo'
 import { rotuloQuando } from './fuso'
 
@@ -126,24 +128,58 @@ const EDITAVEIS: EstadoVistoria[] = ['rascunho', 'devolvida', 'em_revisao']
  *
  * `trava` é a locação encerrada ou arquivada, que o servidor recusa antes da ação (`ACOES_APOS_ENCERRAMENTO`).
  */
-/** `false` = locação aberta. Arquivada vence encerrada: arquivar é tirar do fluxo de propósito. */
-export type TravaDaLocacao = false | 'encerrada' | 'arquivada'
+/**
+ * `false` = locação aberta. Arquivada vence encerrada: arquivar é tirar do fluxo de propósito. `fim_do_acesso`
+ * é a encerrada em que um prazo novo de ciência terminaria depois de o inquilino perder a Área do Cliente.
+ */
+export type TravaDaLocacao = false | 'encerrada' | 'fim_do_acesso' | 'arquivada'
 
 /**
  * O que a gestão ainda faz numa vistoria cuja locação já foi encerrada. O fluxo normal publica a saída e
  * encerra a locação no mesmo dia, com os 5 dias de ciência ainda correndo, e o inquilino continua podendo
  * contestar pela Área do Cliente. Travar tudo deixava a imobiliária sem lançar a carta entregue no balcão
- * (L10) e sem reenviar o aviso cujo e-mail voltou (L2): a vistoria de saída, a que decide a caução, ficaria
- * com a contestação perdida ou sem prazo para sempre. Publicar e adendo seguem travados: abririam ciência
- * nova para quem já saiu.
+ * (L10), sem reenviar o aviso cujo e-mail voltou (L2) e sem responder à contestação da saída, que é a que
+ * decide a caução e a cobrança de reparos (Lei 8.245, art. 23, III). Sem resposta, o laudo ficaria contestado
+ * para sempre, e a imobiliária sem como reconhecer no próprio registro um erro que o inquilino apontou: a
+ * boa-fé (CC, art. 422) pede o contrário.
+ *
+ * Fica de fora a nova vistoria vinculada. Feita depois da entrega das chaves, ela mostra o imóvel num outro
+ * momento (já limpo, pintado, ou com outro ocupante) e não prova o estado em que foi devolvido; o adendo
+ * corrige o laudo da entrega, que é o que importa. E o publicar, que não existe na encerrada.
  */
-export const ACOES_APOS_ENCERRAMENTO: readonly AcaoNaTela[] = ['registrarContestacao', 'reenviarEmail']
+export const ACOES_APOS_ENCERRAMENTO: readonly AcaoNaTela[] = ['registrarContestacao', 'reenviarEmail', 'publicarAdendo']
+
+/** As que abrem um prazo novo de ciência: só valem se o prazo inteiro couber no acesso do inquilino. */
+export const ACOES_QUE_ABREM_PRAZO: readonly AcaoNaTela[] = ['reenviarEmail', 'publicarAdendo']
+
+export const MSG_FIM_DO_ACESSO =
+  'O inquilino perde a Área do Cliente antes de o prazo de 5 dias terminar (90 dias depois do encerramento). Trate esta vistoria por fora, com notificação por escrito.'
+
+/**
+ * A trava da locação para a vistoria. Na encerrada, o prazo novo (`PRAZO_CIENCIA_DIAS` a partir de agora)
+ * precisa terminar com o inquilino ainda dentro da Área do Cliente: um adendo no 88º dia abriria 5 dias, e o
+ * decurso correria sobre os dias em que ele já não consegue ler a correção. É a mesma razão por que publicar
+ * exige inquilino com acesso ativo.
+ */
+export function travaDaLocacao(l: { arquivado?: boolean; status: Parameters<typeof locacaoFinal>[0]; encerradaEm?: string }, agora: Date): TravaDaLocacao {
+  if (l.arquivado) return 'arquivada'
+  if (!locacaoFinal(l.status)) return false
+  const fimDoPrazo = new Date(agora.getTime() + PRAZO_CIENCIA_DIAS * 24 * 60 * 60 * 1000)
+  return acessoPortalEncerrado(l.encerradaEm, fimDoPrazo) ? 'fim_do_acesso' : 'encerrada'
+}
+
+/** A ação vale com esta trava? Mesma regra no servidor (409), no demo e nos botões. */
+export function acaoLiberada(trava: TravaDaLocacao, acao: AcaoNaTela): boolean {
+  if (!trava) return true
+  if (trava === 'arquivada') return false
+  if (!ACOES_APOS_ENCERRAMENTO.includes(acao)) return false
+  return trava === 'encerrada' || !ACOES_QUE_ABREM_PRAZO.includes(acao)
+}
 
 export function permissoesNaVistoria(c: CicloVistoria, ator: AtorVistoria, agora: Date, trava: TravaDaLocacao): PermissoesNaVistoria {
-  if (trava === 'arquivada') return { podeEditar: false, acoes: [] }
-  if (trava === 'encerrada') {
+  if (trava) {
     const p = permissoesNaVistoria(c, ator, agora, false)
-    return { podeEditar: false, acoes: p.acoes.filter((a) => ACOES_APOS_ENCERRAMENTO.includes(a)) }
+    return { podeEditar: false, acoes: p.acoes.filter((a) => acaoLiberada(trava, a)) }
   }
   const pode = (a: Parameters<typeof transicionar>[1]) => transicionar(c, a, ator, agora).ok
   const acoes: AcaoNaTela[] = []
