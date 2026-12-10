@@ -23,6 +23,11 @@ export interface UrlsDeMidia {
    * nova URL também falhou, é falha real: grava `null` e para (sem laço de buscas).
    */
   renovar: (id: string) => Promise<void>
+  /**
+   * O toque no ↻ e o erro da miniatura. Sem URL, pede de novo; com URL, ela expirou antes de a imagem lazy
+   * carregar e `pedir` devolveria a mesma do cache, então renova (com o mesmo freio de idade, sem laço).
+   */
+  repetir: (id: string) => Promise<void>
 }
 
 export function criarUrlsDeMidia(
@@ -42,13 +47,16 @@ export function criarUrlsDeMidia(
   }
 
   async function comVaga<T>(tarefa: () => Promise<T>): Promise<T> {
+    // A vaga passa direto para quem esperava: decrementar e deixar o acordado incrementar depois abria uma brecha
+    // de um microtask em que um pedido novo também entrava, e o teto virava 5.
     if (ativas >= MAX_BUSCAS_SIMULTANEAS) await new Promise<void>((r) => fila.push(r))
-    ativas++
+    else ativas++
     try {
       return await tarefa()
     } finally {
-      ativas--
-      fila.shift()?.()
+      const proximo = fila.shift()
+      if (proximo) proximo()
+      else ativas--
     }
   }
 
@@ -61,8 +69,9 @@ export function criarUrlsDeMidia(
       }
     })
 
-  return {
+  const api: UrlsDeMidia = {
     url: (id) => urls[id],
+    repetir: (id) => (urls[id] ? api.renovar(id) : api.pedir([id])),
     pedir(ids) {
       const todas = ids.map((id) => {
         let p = pedidas.get(id)
@@ -92,6 +101,7 @@ export function criarUrlsDeMidia(
       gravar(id, u)
     },
   }
+  return api
 }
 
 /** Espera pela URL nova depois de `renovar`. Passou disso sem mudança, a renovação não resolveu. */

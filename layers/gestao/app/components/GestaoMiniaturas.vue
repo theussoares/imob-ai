@@ -10,7 +10,11 @@ import type { MidiaNaTela } from '../../domain/vistoria-tela'
 const props = withDefaults(defineProps<{ midias: MidiaNaTela[]; url: (id: string) => string | null | undefined; max?: number }>(), { max: 6 })
 const emit = defineEmits<{ abrir: [indice: number]; repetir: [id: string] }>()
 
-/** Pedido que falhou (`null`): o toque pede de novo em vez de abrir um visualizador sem imagem. */
+/**
+ * Pedido que falhou (`null`): o toque pede de novo em vez de abrir um visualizador sem imagem. A `<img>` lazy também
+ * avisa no erro: a URL assinada pode vencer antes de a miniatura entrar na tela, e sem isso ficava a imagem quebrada.
+ * Mídia do aparelho fica de fora: a object URL é local, e pedir ao servidor uma mídia que ainda não subiu não ajuda.
+ */
 const semUrl = (m: MidiaNaTela) => m.tipo === 'foto' && !m.noAparelho && props.url(m.id) === null
 
 const excedente = computed(() => Math.max(0, props.midias.length - props.max))
@@ -39,6 +43,7 @@ const resto = computed(() => props.midias.length - visiveis.value.length)
         loading="lazy"
         decoding="async"
         width="44"
+        @error="!m.noAparelho && emit('repetir', m.id)"
         height="44"
       />
     </button>

@@ -11,5 +11,6 @@ export function useUrlsDeMidia(buscar: (midiaId: string) => Promise<string | nul
     url: (id) => mapa.value[id],
     pedir: nucleo.pedir,
     renovar: nucleo.renovar,
+    repetir: nucleo.repetir,
   }
 }

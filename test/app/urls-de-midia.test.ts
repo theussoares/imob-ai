@@ -111,6 +111,20 @@ describe('urls de mídia', () => {
     await u.pedir(['a'])
     expect(u.url('a')).toBe('u:a:4')
   })
+  it('repetir com URL renova (a lazy venceu); sem URL pede de novo; o freio de idade evita laço', async () => {
+    let n = 0
+    let t = 0
+    const u = criarUrlsDeMidia(async (id) => `u:${id}:${++n}`, () => {}, () => t)
+    await u.repetir('a')
+    expect(u.url('a')).toBe('u:a:1')
+    await u.repetir('a')
+    expect(u.url('a')).toBe('u:a:2')
+    t += 1
+    await u.repetir('a')
+    expect(u.url('a')).toBeNull()
+    await u.repetir('a')
+    expect(u.url('a')).toBe('u:a:3')
+  })
   it('avisa quem observa a cada mudança', async () => {
     let avisos = 0
     const u = criarUrlsDeMidia(async () => 'x', () => avisos++)

@@ -94,11 +94,14 @@ onMounted(carregar)
  * contestada sem recarregar a página, e «Substituir» abria com «Nenhum vistoriador cadastrado».
  */
 const precisaVistoriadores = computed(() => !!vistoria.value?.acoes.some((a) => a === 'reatribuir' || a === 'publicarAdendo'))
-watch(precisaVistoriadores, async (precisa) => {
-  if (!precisa || vistoriadores.value.length) return
+async function pedirVistoriadores() {
+  if (!precisaVistoriadores.value || vistoriadores.value.length) return
   const vs = await store.vistorias.vistoriadores()
   if (vs.ok) vistoriadores.value = vs.vistoriadores
-})
+}
+watch(precisaVistoriadores, pedirVistoriadores)
+/** Pedido que falhou (sinal caiu ao abrir a página) tenta de novo ao abrir «Substituir», em vez de a folha dizer que não há vistoriador. */
+watch(folha, (f) => void (f === 'substituir' && pedirVistoriadores()))
 
 /**
  * 409 de versão: outra pessoa (ou o aparelho do vistoriador) gravou. Recarrega para a próxima tentativa valer.
@@ -614,12 +617,12 @@ const opcao =
               <div class="[display:grid] content-start gap-2">
                 <p class="m-0 text-[13px] font-bold text-[var(--ink-soft)]">No laudo</p>
                 <p class="m-0">{{ ci.noLaudo || '—' }}</p>
-                <GestaoMiniaturas :midias="ci.telaDoItem" :url="urls.url" @abrir="(i) => abrirVisor(ci.telaDoItem, i)" @repetir="(id) => void urls.pedir([id])" />
+                <GestaoMiniaturas :midias="ci.telaDoItem" :url="urls.url" @abrir="(i) => abrirVisor(ci.telaDoItem, i)" @repetir="(id) => void urls.repetir(id)" />
               </div>
               <div class="[display:grid] content-start gap-2">
                 <p class="m-0 text-[13px] font-bold text-[var(--ink-soft)]">O inquilino diz</p>
                 <p class="m-0 whitespace-pre-line">«{{ ci.texto }}»</p>
-                <GestaoMiniaturas :midias="ci.telaDoInquilino" :url="urls.url" @abrir="(i) => abrirVisor(ci.telaDoInquilino, i)" @repetir="(id) => void urls.pedir([id])" />
+                <GestaoMiniaturas :midias="ci.telaDoInquilino" :url="urls.url" @abrir="(i) => abrirVisor(ci.telaDoInquilino, i)" @repetir="(id) => void urls.repetir(id)" />
               </div>
             </article>
           </section>
@@ -691,7 +694,7 @@ const opcao =
               :mudaram="mudaram"
               @update:model-value="atualizarLaudo"
               @abrir-midia="abrirVisor"
-              @repetir-midia="(id: string) => void urls.pedir([id])"
+              @repetir-midia="(id: string) => void urls.repetir(id)"
             />
           </div>
           </component>

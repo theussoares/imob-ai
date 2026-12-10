@@ -687,7 +687,7 @@ const aviso = 'm-0 [display:grid] gap-1 rounded-[14px] border px-4 py-3'
                 :midias="midiasPorItem[item.id]!"
                 :url="urlDaMidia"
                 @abrir="(i: number) => abrirVisor(midiasPorItem[item.id]!, i)"
-                @repetir="(id: string) => void urls.pedir([id])"
+                @repetir="(id: string) => void urls.repetir(id)"
               />
             </div>
           </template>
