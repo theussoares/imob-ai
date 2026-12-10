@@ -192,7 +192,14 @@ useHead(() => ({
         escreveu em cada item e as fotos que anexar, que mostram o interior do
         imóvel e o que estiver nele, com a data do arquivo e quem enviou. A Área
         do Cliente reduz a foto no seu aparelho antes de enviar, e com isso a
-        localização que a câmera grava na foto não chega até nós.
+        localização que a câmera grava na foto não chega até nós. Se você
+        contestar por outro meio, como carta ou e-mail à imobiliária, {{ nome }}
+        registra a contestação aqui, com o texto de cada item, a data em que a
+        recebeu, por onde chegou e, se houver, a cópia do documento, e o nome de
+        quem registrou. Guardamos também se o servidor do seu e-mail aceitou o
+        aviso da vistoria ou o devolveu; se todos os avisos daquele envio
+        voltarem, o prazo para responder fica suspenso até {{ nome }} corrigir
+        o endereço e reenviar.
       </li>
       <li>
         <b>Problema no imóvel:</b> se você aluga, pode relatar um problema que
@@ -346,7 +353,10 @@ useHead(() => ({
         de contato, o nome, o telefone e a mensagem de quem pediu contato; na
         Área do Cliente, o primeiro nome do cliente, o mês e o vencimento da
         cobrança, o endereço do imóvel e o prazo da vistoria e, quando um
-        comprovante é recusado, o motivo escrito por {{ nome }}.
+        comprovante é recusado, o motivo escrito por {{ nome }}. No aviso de
+        vistoria, o Resend nos informa se o servidor do seu e-mail aceitou a
+        mensagem ou a devolveu, e guardamos essa resposta com a identificação
+        da mensagem.
       </li>
       <li>
         <b>Cloudflare (Turnstile):</b> verificação “não sou um robô” na tela de
@@ -439,6 +449,26 @@ useHead(() => ({
         relatar e o histórico da vistoria são apagados
         {{ PORTAL_RETENCAO_ANOS }} anos depois do encerramento da locação, pela
         mesma rotina.
+      </li>
+      <!--
+        Lacuna L11 (docs/juridico/2026-12-09-vistorias-clausulas.md). A presunção é `paradasAntesDoContrato` +
+        `presumirEncerramento`; a suspensão é `suspenderGuarda` (permissão jurídica) e o filtro
+        `guarda_suspensa_em` no cron e no trigger dos eventos (migration 0070). Se uma das duas sair, a frase
+        correspondente deixa de ser verdade.
+      -->
+      <li>
+        <b>Locação que não chegou ao contrato:</b> se a proposta parar antes
+        do contrato e ficar {{ PORTAL_RETENCAO_ANOS }} anos sem nenhuma
+        movimentação, consideramos a locação encerrada no dia da última
+        movimentação, e os prazos acima contam dali.
+      </li>
+      <li>
+        <b>Quando há disputa:</b> se houver processo ou notificação em que a
+        vistoria ou os documentos de uma locação sejam prova, {{ nome }} pode
+        suspender o apagamento daquela locação até o fim da disputa, para
+        exercer ou defender um direito. A suspensão registra o motivo, a data e
+        quem a fez. Quando ela é retirada, o prazo volta a contar do
+        encerramento, sem descontar o tempo suspenso.
       </li>
       <li>
         <b>O que continua depois disso:</b> {{ nome }} guarda o que é o registro

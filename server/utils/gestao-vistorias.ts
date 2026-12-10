@@ -5,7 +5,7 @@ import { marcarVistoriaPublicada } from '~~/layers/gestao/domain/acoes-locacao'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
 import type { AdendoVistoria, CorrecaoItem, LaudoVistoria, Locacao, OcorrenciaVistoria, VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { estadoEfetivo, podeGravarLaudo, transicionar, type AcaoVistoria, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
-import { erroNasCorrecoes, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
+import { erroNaContestacaoExterna, erroNaDataDaContestacao, erroNasCorrecoes, laudoVigente, type LaudoVigente } from '~~/layers/gestao/domain/vistoria-laudo'
 import {
   laudoDaNovaVistoria,
   MSG_ORIGEM_NAO_CONTESTADA,
@@ -16,7 +16,11 @@ import {
   VISTORIA_EM_CAMPO as EDITAVEIS,
 } from '~~/layers/gestao/domain/vistoria-criacao'
 import {
+  acaoLiberada,
+  MSG_FIM_DO_ACESSO,
   permissoesNaVistoria,
+  travaDaLocacao,
+  type AcaoNaTela,
   type OcorrenciaDaGestao,
   type ResumoVistoria,
   type VistoriaDaGestao,
@@ -32,7 +36,7 @@ import { listarClientesPorIds, listarVinculosDaLocacao } from '~~/server/reposit
 import {
   buscarOcorrencia,
   buscarVistoria,
-  gravarVistoria,
+  gravarLaudoDaVistoria,
   inserirVistoria,
   listarEventos,
   listarMidiasDasOcorrencias,
@@ -40,7 +44,9 @@ import {
   listarVistorias,
   marcarOcorrenciaVista,
   registrarEvento,
+  transicionarComEvento,
 } from '~~/server/repositories/gestao-vistoria.repository'
+import { obterDocumento } from '~~/server/repositories/gestao-documento.repository'
 import type { ContextoGestao } from '~~/server/utils/gestao-auth'
 import { escopo } from '~~/server/utils/gestao-locacao-servico'
 import { vistoriasAtiva } from '~~/server/utils/entitlement'
@@ -159,7 +165,7 @@ async function paraSessao(ctx: CtxVistorias, c: VistoriaVersionada & { locacao: 
   const v = c.vistoria
   const agora = new Date()
   // O ciclo com o estado EFETIVO: publicada de prazo vencido já não oferece nada, como na ação.
-  const permissoes = permissoesNaVistoria({ ...v, estado: estadoEfetivo(v, agora) }, ator(ctx), agora, locacaoFechada(c.locacao))
+  const permissoes = permissoesNaVistoria({ ...v, estado: estadoEfetivo(v, agora) }, ator(ctx), agora, travaDaLocacao(c.locacao, agora))
   const base: VistoriaDoVistoriador = {
     id: v.id,
     tipo: v.tipo,
@@ -295,7 +301,10 @@ async function auditar(ctx: CtxVistorias, acao: string, locacaoId: string): Prom
   }
 }
 
-/** Evento da vistoria (prova do ciclo). Mesma regra: depois de gravado o estado, falha vai ao log. */
+/**
+ * Evento da vistoria que não acompanha mudança de estado (a criação). Mesma regra da auditoria: depois de gravada
+ * a vistoria, falha vai ao log. Evento que acompanha estado vai junto, em `transicionarComEvento`.
+ */
 async function evento(ctx: CtxVistorias, v: VistoriaModulo, tipo: string, dados: Record<string, unknown> = {}): Promise<void> {
   try {
     await registrarEvento(ctx.db, ctx.membro.tenantId, { vistoriaId: v.id, locacaoId: v.locacaoId, tipo, ator: atorEvento(ctx), dados })
@@ -378,7 +387,7 @@ export async function gravarLaudo(ctx: CtxVistorias, id: string, laudo: unknown,
   if (!podeGravarLaudo(v, ator(ctx))) throw definitiva(403, 'Você não pode editar o laudo nesta etapa da vistoria.', 'sem_direito')
   if (c.versao !== versao) throw erro(409, MSG_VERSAO)
   const nova = { ...v, laudo: l.data as LaudoVistoria }
-  if ((await gravarVistoria(ctx.db, ctx.membro.tenantId, nova, versao)) === 'conflito') throw erro(409, MSG_VERSAO)
+  if ((await gravarLaudoDaVistoria(ctx.db, ctx.membro.tenantId, v.id, nova.laudo, versao)) === 'conflito') throw erro(409, MSG_VERSAO)
   return paraSessao(ctx, { vistoria: nova, versao: versao + 1, locacao: c.locacao })
 }
 
@@ -396,6 +405,22 @@ const DADOS: Record<string, z.ZodTypeAny> = {
   publicar: z.object({}).passthrough(),
   reatribuir: z.object({ vistoriadorId: z.string() }),
   publicarAdendo: z.object({ correcoes: z.array(correcaoSchema).max(200) }),
+  registrarContestacao: z.object({
+    recebidaEm: z.string().datetime({ offset: true, message: 'Informe quando a contestação foi recebida.' }),
+    meio: z.enum(['presencial', 'escrito', 'email', 'outro'], { message: 'Informe como a contestação chegou.' }),
+    itens: z
+      .array(
+        z.object({
+          itemId: z.string().min(1).max(64),
+          texto: z.string().trim().min(1, 'Descreva o que foi contestado em cada item.').max(2000, 'Texto acima de 2000 caracteres.'),
+        }),
+      )
+      .min(1, 'Escolha ao menos um item contestado.')
+      .max(200),
+    // O papel ou o e-mail do inquilino, digitalizado nos documentos da locação. Opcional: a entrega no balcão pode
+    // não deixar papel, e exigir um faria a imobiliária desistir de lançar.
+    documentoId: z.string().uuid('Documento inválido.').optional(),
+  }),
 }
 
 const TIPO_EVENTO: Record<string, string> = {
@@ -404,6 +429,27 @@ const TIPO_EVENTO: Record<string, string> = {
   publicar: 'publicada',
   reatribuir: 'reatribuida',
   publicarAdendo: 'adendo_publicado',
+  // O mesmo evento da contestação pela Área do Cliente: a tela de revisão, o adendo e a vinculada leem `contestada`
+  // e não precisam saber por onde ela chegou. O ator (membro) e `recebidaEm` dizem isso a quem lê o histórico.
+  registrarContestacao: 'contestada',
+}
+
+/**
+ * Itens, data e documento da contestação lançada pela gestão (`erroNaContestacaoExterna`, a mesma do demo). O
+ * documento precisa ser DESTA locação e estar enviado: o id de um documento de outra locação viraria prova de
+ * uma contestação que não é dela.
+ */
+async function conferirContestacaoExterna(ctx: CtxVistorias, v: VistoriaModulo, dados: Record<string, unknown>): Promise<Date> {
+  const recebidaEm = new Date(dados.recebidaEm as string)
+  const problema = erroNaContestacaoExterna(v, { recebidaEm, meio: dados.meio, itens: dados.itens as { itemId: string; texto: string }[] })
+  if (problema) throw erro(422, problema)
+  if (dados.documentoId) {
+    const d = await obterDocumento(ctx.db, ctx.membro.tenantId, dados.documentoId as string)
+    if (!d || d.doc.alvoTipo !== 'locacao' || d.doc.processoId !== v.locacaoId || d.doc.estado === 'pendente' || d.doc.apagado) {
+      throw erro(422, 'O documento escolhido não está nos documentos desta locação.')
+    }
+  }
+  return recebidaEm
 }
 
 /**
@@ -469,8 +515,9 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
   const v = atual.vistoria
   // Depois do 404: só quem enxerga a vistoria fica sabendo do estado da locação. Publicar sobre contrato
   // encerrado abriria prazo de ciência para um inquilino que já saiu.
-  if (locacaoFechada(atual.locacao)) throw erro(409, MSG_LOCACAO_FECHADA)
   const agora = new Date()
+  const trava = travaDaLocacao(atual.locacao, agora)
+  if (!acaoLiberada(trava, nome as AcaoNaTela)) throw erro(409, trava === 'fim_do_acesso' && acaoLiberada('encerrada', nome as AcaoNaTela) ? MSG_FIM_DO_ACESSO : MSG_LOCACAO_FECHADA)
   if (nome === 'reenviarEmail') return reenviarEmail(ctx, atual, c.data.versao, agora)
   let nova: VistoriaModulo
   let dadosEvento: Record<string, unknown> = {}
@@ -482,8 +529,12 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     nova = { ...v, vistoriadorId: dados.vistoriadorId as string }
     dadosEvento = { de: v.vistoriadorId, para: nova.vistoriadorId }
   } else {
-    // Permissão e estado antes da versão e do inquilino: quem não pode agir não descobre mais nada.
-    const r = transicionar(v, nome as AcaoVistoria, ator(ctx), agora)
+    // Permissão e estado antes da versão e do inquilino: quem não pode agir não descobre mais nada. A contestação
+    // lançada pela gestão é julgada no instante em que foi RECEBIDA (`registrarContestacao`, na máquina de estados).
+    const quando = nome === 'registrarContestacao' ? new Date(dados.recebidaEm as string) : agora
+    const dataRuim = nome === 'registrarContestacao' ? erroNaDataDaContestacao(quando, agora) : null
+    if (dataRuim) throw erro(422, dataRuim)
+    const r = transicionar(v, nome as AcaoVistoria, ator(ctx), quando)
     if (!r.ok) throw erro(r.status, r.erro)
     if (atual.versao !== c.data.versao) throw erro(409, MSG_VERSAO)
     if (nome === 'publicarAdendo') {
@@ -502,6 +553,11 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
     if (nome === 'publicar' || nome === 'publicarAdendo') await exigirInquilinoAtivo(ctx, v.locacaoId)
     nova = { ...v, ...r.ciclo }
     if (nome === 'devolver') dadosEvento = { motivo: dados.motivo }
+    if (nome === 'registrarContestacao') {
+      const recebidaEm = await conferirContestacaoExterna(ctx, v, dados)
+      const itens = (dados.itens as { itemId: string; texto: string }[]).map((i) => ({ itemId: i.itemId, texto: i.texto, midiaIds: [] }))
+      dadosEvento = { itens, meio: dados.meio, recebidaEm: recebidaEm.toISOString(), ...(dados.documentoId ? { documentoId: dados.documentoId } : {}) }
+    }
     if (nome === 'publicarAdendo') {
       // À parte do laudo, que fica como foi publicado: o vigente é original + adendos (`laudoVigente`). O número
       // segue o maior gravado, e não o tamanho da lista, para um adendo malformado descartado não repetir número.
@@ -516,15 +572,21 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
       dadosEvento = { numero: adendo.numero }
     }
   }
-  if ((await gravarVistoria(ctx.db, ctx.membro.tenantId, nova, atual.versao)) === 'conflito') throw erro(409, MSG_VERSAO)
-
-  await evento(ctx, nova, TIPO_EVENTO[nome]!, dadosEvento)
+  const gravou = await transicionarComEvento(ctx.db, ctx.membro.tenantId, {
+    id: v.id,
+    versaoEsperada: atual.versao,
+    ciclo: cicloDe(nova),
+    ...(nome === 'publicarAdendo' ? { adendos: nova.adendos } : {}),
+    evento: { tipo: TIPO_EVENTO[nome]!, ator: atorEvento(ctx), dados: dadosEvento },
+  })
+  if (gravou === 'conflito') throw erro(409, MSG_VERSAO)
   const rotulo: Record<string, string> = {
     enviarRevisao: `Enviou a vistoria ${rotuloTipo(v.tipo)} para revisão`,
     devolver: `Devolveu a vistoria ${rotuloTipo(v.tipo)} ao vistoriador`,
     publicar: `Publicou a vistoria ${rotuloTipo(v.tipo)}`,
     reatribuir: `Reatribuiu a vistoria ${rotuloTipo(v.tipo)}`,
     publicarAdendo: `Publicou o adendo ${String(dadosEvento.numero)} da vistoria ${rotuloTipo(v.tipo)}`,
+    registrarContestacao: `Registrou a contestação da vistoria ${rotuloTipo(v.tipo)} recebida fora da Área do Cliente`,
   }
   await auditar(ctx, rotulo[nome]!, v.locacaoId)
   if (nome === 'publicarAdendo') {
@@ -544,6 +606,15 @@ export async function agirNaVistoria(ctx: CtxVistorias, id: string, corpo: unkno
   // a gestão sempre enxerga): a resposta é montada com a linha já gravada, sem reler pelo escopo.
   return paraSessao(ctx, { vistoria: nova, versao: atual.versao + 1, locacao: atual.locacao })
 }
+
+/** As colunas do ciclo que a transição grava. O laudo fica de fora: só o vistoriador o escreve, no campo. */
+const cicloDe = (v: VistoriaModulo) => ({
+  estado: v.estado,
+  vistoriadorId: v.vistoriadorId,
+  publicadaEm: v.publicadaEm,
+  emailEnviadoEm: v.emailEnviadoEm,
+  prazoAte: v.prazoAte,
+})
 
 type VersionadaComTransicao = { vistoria: VistoriaModulo; versao: number; substituida: VistoriaModulo }
 
@@ -566,12 +637,19 @@ async function origemAindaContestada(ctx: CtxVistorias, v: VistoriaModulo): Prom
 /**
  * Depois da nova publicada. Falha aqui não desfaz a publicação (o e-mail ao inquilino vem logo depois): fica no
  * log, e a original segue `contestada` ao lado de uma `vinculadaId` já publicada, que a tela mostra. Gravar as
- * duas numa transação pediria uma RPC só para isto; o conflito de versão é a gestão agindo na original no mesmo
- * segundo, e a recusa do adendo com vinculada em campo já fecha o caminho comum.
+ * duas vistorias numa transação pediria uma RPC só para isto; o conflito de versão é a gestão agindo na original
+ * no mesmo segundo, e a recusa do adendo com vinculada em campo já fecha o caminho comum. Estado e evento da
+ * original, esses sim, vão juntos.
  */
 async function substituirOrigem(ctx: CtxVistorias, origem: VersionadaComTransicao, nova: VistoriaModulo): Promise<void> {
   try {
-    if ((await gravarVistoria(ctx.db, ctx.membro.tenantId, origem.substituida, origem.versao)) === 'conflito') {
+    const gravou = await transicionarComEvento(ctx.db, ctx.membro.tenantId, {
+      id: origem.vistoria.id,
+      versaoEsperada: origem.versao,
+      ciclo: { estado: origem.substituida.estado },
+      evento: { tipo: 'substituida', ator: atorEvento(ctx), dados: { por: nova.id } },
+    })
+    if (gravou === 'conflito') {
       logError('gestao.vistoria.origem_nao_substituida', { vistoria: origem.vistoria.id, por: nova.id, erro: 'conflito de versão' })
       return
     }
@@ -579,7 +657,6 @@ async function substituirOrigem(ctx: CtxVistorias, origem: VersionadaComTransica
     logError('gestao.vistoria.origem_nao_substituida', { vistoria: origem.vistoria.id, por: nova.id, erro: errMessage(e) })
     return
   }
-  await evento(ctx, origem.substituida, 'substituida', { por: nova.id })
   await auditar(ctx, `Substituiu a vistoria ${rotuloTipo(nova.tipo)} contestada pela nova vinculada`, nova.locacaoId)
 }
 

@@ -6,6 +6,7 @@
  * para preservar.
  */
 import type { AdendoVistoria, AmbienteVistoria, CampoCorrigivel, CorrecaoItem, ItemVistoria, LaudoVistoria } from './types'
+import { ROTULO_MEIO_CONTESTACAO } from './vistoria-respostas'
 
 export type { AdendoVistoria, CampoCorrigivel, CorrecaoItem }
 
@@ -61,6 +62,48 @@ export function erroNasCorrecoes(laudo: LaudoVistoria, correcoes: readonly Corre
     if (!campos.length) return `Diga o que muda em «${item.nome}».`
     if (campos.some((k) => k !== 'observacao' && !item.campos.includes(k))) return `«${item.nome}» não tem um dos campos corrigidos.`
   }
+  return null
+}
+
+/** Até 5 minutos à frente do relógio do servidor: o do navegador pode estar adiantado. */
+export const FOLGA_RELOGIO_MS = 5 * 60 * 1000
+
+/**
+ * A data de recebimento da contestação lançada pela gestão, antes da máquina de estados: julgada por ela, uma
+ * data no futuro viraria «fora do prazo», que é falso e confunde. Não revela nada a quem não pode agir: só
+ * compara com o relógio.
+ */
+export function erroNaDataDaContestacao(recebidaEm: Date, agora: Date): string | null {
+  if (Number.isNaN(recebidaEm.getTime())) return 'Informe quando a contestação foi recebida.'
+  if (recebidaEm.getTime() > agora.getTime() + FOLGA_RELOGIO_MS) return 'A data de recebimento não pode estar no futuro.'
+  return null
+}
+
+/**
+ * O resto da contestação lançada pela gestão, depois da máquina de estados. Num lugar só para o servidor e o
+ * demo recusarem a mesma coisa com a mesma frase: o demo é onde a imobiliária aprende a tela.
+ *
+ * O piso da data é o início do ciclo ATUAL, e não a publicação: depois de um adendo a `publicadaEm` continua a
+ * do laudo original. Uma carta recebida antes do adendo contestava o laudo antigo; aceita agora, entraria no
+ * ciclo novo como resposta à correção, e o inquilino perderia a vez de responder a ela.
+ */
+export function erroNaContestacaoExterna(
+  v: { laudo: LaudoVistoria; adendos: AdendoVistoria[]; publicadaEm: string | null },
+  d: { recebidaEm: Date; meio: unknown; itens: readonly { itemId: string; texto: string }[] },
+): string | null {
+  const ultimo = v.adendos.at(-1)
+  const inicio = ultimo?.publicadoEm ?? v.publicadaEm
+  if (inicio && d.recebidaEm.getTime() < new Date(inicio).getTime()) {
+    return ultimo
+      ? 'A contestação é anterior ao último adendo: ela respondia ao laudo antes da correção.'
+      : 'A contestação não pode ser anterior à publicação do laudo.'
+  }
+  if (typeof d.meio !== 'string' || !Object.hasOwn(ROTULO_MEIO_CONTESTACAO, d.meio)) return 'Informe como a contestação chegou.'
+  if (!d.itens.length) return 'Escolha ao menos um item contestado.'
+  if (d.itens.some((i) => !String(i?.texto ?? '').trim())) return 'Descreva o que foi contestado em cada item.'
+  if (new Set(d.itens.map((i) => i.itemId)).size !== d.itens.length) return 'Cada item aparece uma vez só na contestação.'
+  const doLaudo = new Set(laudoVigente(v.laudo, v.adendos).ambientes.flatMap((a) => a.itens.map((i) => i.id)))
+  if (d.itens.some((i) => !doLaudo.has(i.itemId))) return 'Um dos itens não está no laudo.'
   return null
 }
 

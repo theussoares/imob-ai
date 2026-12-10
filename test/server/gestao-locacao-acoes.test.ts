@@ -6,13 +6,14 @@ import { ACOES_LOCACAO, corpoAcaoSchema, permitidoNaLocacao } from '~~/server/ut
 import { agoraBrasil } from '~~/server/utils/gestao-tempo'
 
 describe('mapa de ações da locação', () => {
-  test('cobre as 19 ações (13 do plano, a análise do financeiro e as 3 da cobrança do aluguel), e só elas', () => {
+  test('cobre as 21 ações (13 do plano, a análise do financeiro, as 3 da cobrança do aluguel e as 2 da guarda), e só elas', () => {
     expect(Object.keys(ACOES_LOCACAO).sort()).toEqual(
       [
         'anexarComprovante', 'arquivarLocacao', 'concluirEtapaLocacao', 'encerrarLocacao', 'gerarCobranca', 'registrarPagamento',
         'registrarRepasse', 'renovarLocacao', 'restaurarLocacao', 'salvarAberturaLocacao', 'salvarContrato',
         'salvarGarantia', 'salvarVistoria', 'enviarAnaliseFinanceira', 'aprovarAnaliseFinanceira', 'devolverAnaliseFinanceira',
         'anexarBoleto', 'aceitarComprovanteCliente', 'recusarComprovanteCliente',
+        'suspenderGuarda', 'retomarGuarda',
       ].sort(),
     )
   })
@@ -28,6 +29,19 @@ describe('mapa de ações da locação', () => {
     }
     expect(ACOES_LOCACAO.arquivarLocacao!.permissao({})).toEqual(['arquivar'])
     expect(ACOES_LOCACAO.restaurarLocacao!.permissao({})).toEqual(['arquivar'])
+  })
+
+  test('suspender e retomar a guarda exigem «juridico», e o corpo só leva o motivo', () => {
+    // Guardar dado pessoal além do prazo da política é decisão de quem responde pelo processo; `arquivar` (quem
+    // organiza a lista) não basta. E nenhuma chave do corpo além do motivo chega ao domínio: `desde` e `por`
+    // saem do relógio e da sessão.
+    expect(ACOES_LOCACAO.suspenderGuarda!.permissao({})).toEqual(['juridico'])
+    expect(ACOES_LOCACAO.retomarGuarda!.permissao({})).toEqual(['juridico'])
+    expect(ACOES_LOCACAO.suspenderGuarda!.schema.parse({ motivo: 'x', desde: '2000-01-01', por: 'Outro' })).toEqual({ motivo: 'x' })
+    // E não contam como movimento: o tempo suspenso não reinicia o encerramento presumido.
+    expect(ACOES_LOCACAO.suspenderGuarda!.semMovimento).toBe(true)
+    expect(ACOES_LOCACAO.retomarGuarda!.semMovimento).toBe(true)
+    expect(Object.entries(ACOES_LOCACAO).filter(([, d]) => d.semMovimento).map(([n]) => n)).toEqual(['suspenderGuarda', 'retomarGuarda'])
   })
 
   test('boleto e comprovante do cliente: `valores` ou `cobrancasAluguel`; só o boleto carrega documento', () => {

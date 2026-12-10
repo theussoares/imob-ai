@@ -315,7 +315,7 @@ export async function agir(ctx: ContextoGestao, id: string, corpo: unknown): Pro
     },
     paraEstado: (a) => ({ processos: [], documentos: a.documentos, locacoes: [a.locacao], ...(encargos && { encargos }) }),
     doEstado: (e, antes) => ({ ...antes, locacao: e.locacoes.find((l) => l.id === antes.id)! }),
-    gravar: (n, versaoAnterior) => gravarLocacao(ctx.db, tenantId, n.locacao, versaoAnterior),
+    gravar: (n, versaoAnterior) => gravarLocacao(ctx.db, tenantId, n.locacao, versaoAnterior, { semMovimento: def.semMovimento }),
     // Ator e data vêm do servidor, amarrados aqui: `executarAcao` chama a ação com ator e data vazios
     // (como na venda). Sem o `amarrar`, o histórico da locação saía sem «quem» e sem «quando» — achado
     // no teste de navegador, que o teste de API não via por não ler o `hist`.

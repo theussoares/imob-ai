@@ -533,7 +533,20 @@ export interface Locacao {
    * sem esta lista, uma limpeza que falhasse no meio não teria como ser retomada.
    */
   expurgoDocumentos?: string[]
+  /**
+   * Guarda suspensa: há processo, notificação ou outra disputa em que a vistoria, os documentos ou o histórico
+   * desta locação são prova. Enquanto presente, o expurgo de 5 anos não toca nesta locação (nem o cron, nem o
+   * trigger dos eventos, que lê a coluna-espelho `guarda_suspensa_em`). `desde` é o dia no fuso do painel.
+   */
+  guardaSuspensa?: GuardaSuspensa
   arquivado: boolean
+}
+
+export interface GuardaSuspensa {
+  desde: string
+  /** Por que a prova precisa ficar: tipo e número do processo, nunca nome de pessoa. */
+  motivo: string
+  por: string
 }
 
 // ---- Acesso e auditoria no servidor (backend F1) ------------------------------

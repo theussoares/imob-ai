@@ -32,6 +32,7 @@ export type AcaoVistoria =
   | 'decurso'
   | 'substituir'
   | 'publicarAdendo'
+  | 'registrarContestacao'
 
 /**
  * Quem age. `sistema` é o cron do decurso: ele não é membro nem inquilino, e fingir que é um dos dois
@@ -82,6 +83,31 @@ export function desfechoDe(
   if (efetivo !== 'aceita') return null
   const ev = eventos.filter((e) => e.tipo === 'aceita').at(-1)
   return ev ? { tipo: 'aceite', em: ev.criadoEm } : null
+}
+
+/** O SHA-256 do laudo publicado e dos adendos, como o banco os calculou ao gravar a transição (0069). */
+export interface IntegridadeLaudo {
+  laudoSha256: string
+  /** Do último adendo publicado; nulo sem adendo. */
+  adendosSha256: string | null
+}
+
+const HEX64 = /^[0-9a-f]{64}$/
+const hashEm = (e: { dados?: Record<string, unknown> } | undefined, chave: string): string | null => {
+  const h = e?.dados?.[chave]
+  return typeof h === 'string' && HEX64.test(h) ? h : null
+}
+
+/**
+ * Lido do evento `publicada` e do último `adendo_publicado`, e não recalculado na tela: o hash vale como prova
+ * por ter sido gravado no instante da publicação, pelo banco, junto do estado. Recalcular do laudo de agora só
+ * provaria que o laudo de agora é igual a si mesmo. Nulo para a vistoria publicada antes da 0069, que não tem o
+ * hash no evento: o papel não inventa um.
+ */
+export function integridadeDoLaudo(eventos: readonly { tipo: string; dados?: Record<string, unknown> }[]): IntegridadeLaudo | null {
+  const laudo = hashEm(eventos.filter((e) => e.tipo === 'publicada').at(-1), 'laudoSha256')
+  if (!laudo) return null
+  return { laudoSha256: laudo, adendosSha256: hashEm(eventos.filter((e) => e.tipo === 'adendo_publicado').at(-1), 'adendosSha256') }
 }
 
 /**
@@ -171,6 +197,23 @@ const respostaDoInquilino = (destino: EstadoVistoria): Regra => ({
   efeito: para(destino),
 })
 
+export const MSG_CONTESTACAO_FORA_DO_PRAZO = 'A contestação foi recebida depois do prazo. Ela não muda o desfecho da vistoria.'
+
+/**
+ * Contestação entregue no balcão, por carta ou por e-mail, que a imobiliária lança no sistema (cláusula do
+ * contrato que admite esse canal). O `agora` desta ação é o instante em que a imobiliária RECEBEU, e não o do
+ * lançamento: a carta entregue no 4º dia e lançada no 7º foi feita no prazo. Por isso vale também sobre a
+ * aprovada por decurso, que o cron gravou sem saber da carta.
+ *
+ * A alternativa descartada foi uma ação «prorrogar prazo»: ela deixaria a contestação de fora do sistema, e o
+ * que a imobiliária precisa provar é justamente o que o inquilino contestou e quando.
+ */
+const registrarContestacao: Regra = {
+  negado: (_c, a) => (gere(a) ? null : MSG_SO_GESTAO),
+  bloqueado: (c, recebidaEm) => (prazoVencido(c, recebidaEm) ? MSG_CONTESTACAO_FORA_DO_PRAZO : null),
+  efeito: para('contestada'),
+}
+
 const TRANSICOES: Record<EstadoVistoria, Partial<Record<AcaoVistoria, Regra>>> = {
   rascunho: { enviarRevisao, publicar: publicarDireto },
   devolvida: { enviarRevisao, publicar: publicarDireto },
@@ -193,6 +236,7 @@ const TRANSICOES: Record<EstadoVistoria, Partial<Record<AcaoVistoria, Regra>>> =
       bloqueado: (c, agora) => (prazoVencido(c, agora) ? null : 'O prazo desta vistoria ainda não terminou.'),
       efeito: para('aprovada_por_decurso'),
     },
+    registrarContestacao,
   },
   contestada: {
     substituir: { negado: (_c, a) => (gere(a) ? null : MSG_SO_GESTAO), efeito: para('substituida') },
@@ -206,7 +250,7 @@ const TRANSICOES: Record<EstadoVistoria, Partial<Record<AcaoVistoria, Regra>>> =
     },
   },
   aceita: {},
-  aprovada_por_decurso: {},
+  aprovada_por_decurso: { registrarContestacao },
   substituida: {},
 }
 

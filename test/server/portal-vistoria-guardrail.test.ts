@@ -67,7 +67,9 @@ const eventos = [
 const montar = (papel: 'inquilino' | 'proprietario') =>
   vistoriaParaPortal(v, papel, { endereco: 'Rua Exemplo, 1', entrada: undefined, midias, eventos, portalUserId: INQ, podeResponder: false, agora: new Date('2026-12-03T00:00:00Z') })
 
-const COMUNS = ['adendos', 'desfecho', 'estado', 'id', 'imovel', 'laudo', 'locacaoId', 'midias', 'original', 'papel', 'prazoAte', 'publicadaEm', 'tipo']
+// `integridade` (L5): o SHA-256 do laudo e dos adendos, gravado pelo banco no evento de publicação. É o selo que o
+// laudo impresso mostra, para quem recebeu conferir que o texto não mudou; não identifica ninguém.
+const COMUNS = ['adendos', 'desfecho', 'estado', 'id', 'imovel', 'integridade', 'laudo', 'locacaoId', 'midias', 'original', 'papel', 'prazoAte', 'publicadaEm', 'tipo']
 const CHAVES = {
   inquilino: [...COMUNS, 'contestacao', 'podeResponder'].sort(),
   proprietario: [...COMUNS].sort(),

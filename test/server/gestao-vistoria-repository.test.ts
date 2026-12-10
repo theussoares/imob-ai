@@ -3,7 +3,7 @@ import {
   buscarMidia,
   buscarVistoria,
   confirmarMidia,
-  gravarVistoria,
+  gravarLaudoDaVistoria,
   inserirOcorrencia,
   inserirVistoria,
   listarEventos,
@@ -12,7 +12,9 @@ import {
   listarVistorias,
   marcarOcorrenciaVista,
   registrarEvento,
+  transicionarComEvento,
   upsertMidiaPendente,
+  type Transicao,
 } from '~~/server/repositories/gestao-vistoria.repository'
 import type { VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { fakeSupabase, hadEq, type RecordedCall } from '../helpers/fake-supabase'
@@ -86,7 +88,7 @@ const CASOS: [string, string, (client: never) => Promise<unknown>][] = [
   ['inserirVistoria', 'gestao_vistorias', (c) => inserirVistoria(c, T, vistoria(), 'Marina')],
   ['buscarVistoria', 'gestao_vistorias', (c) => buscarVistoria(c, T, V)],
   ['listarVistorias', 'gestao_vistorias', (c) => listarVistorias(c, T, {})],
-  ['gravarVistoria', 'gestao_vistorias', (c) => gravarVistoria(c, T, vistoria(), 1)],
+  ['gravarLaudoDaVistoria', 'gestao_vistorias', (c) => gravarLaudoDaVistoria(c, T, V, vistoria().laudo, 1)],
   ['registrarEvento', 'gestao_vistoria_eventos', (c) => registrarEvento(c, T, { vistoriaId: V, locacaoId: 'L-2026-0001', tipo: 'publicada', ator: { tipo: 'membro', id: M, nome: 'Marina' }, dados: {} })],
   ['listarEventos', 'gestao_vistoria_eventos', (c) => listarEventos(c, T, V)],
   ['upsertMidiaPendente', 'gestao_vistoria_midias', (c) => upsertMidiaPendente(c, T, { id: M, vistoriaId: V, locacaoId: 'L-2026-0001', alvoTipo: 'item', alvoId: 'i1', tipo: 'foto', storagePath: `${T}/${V}/${M}.jpg`, mime: 'image/jpeg', tamanho: 10, capturadaEm: null, enviadoPor: { tipo: 'membro', id: M } })],
@@ -124,35 +126,63 @@ describe('gestao-vistoria.repository: escopo por tenant', () => {
   })
 })
 
-describe('gravarVistoria: concorrência otimista', () => {
-  test('filtra pela versão esperada e sobe a versão', async () => {
+describe('gravarLaudoDaVistoria: só o laudo, e só em rascunho ou devolvida', () => {
+  test('filtra pela versão esperada e pelo estado, sobe a versão e não manda outra coluna', async () => {
     const { client, calls } = fakeSupabase({ gestao_vistorias: { data: [{ id: V }], error: null } })
-    expect(await gravarVistoria(client, T, vistoria(), 4)).toBe('ok')
+    expect(await gravarLaudoDaVistoria(client, T, V, { ambientes: [] }, 4)).toBe('ok')
     expect(calls).toContainEqual({ table: 'gestao_vistorias', method: 'eq', args: ['versao', 4] })
+    // O filtro do estado repete a trava da 0069 no servidor: a recusa vira conflito, e não erro 500 do trigger.
+    expect(calls).toContainEqual({ table: 'gestao_vistorias', method: 'in', args: ['estado', ['rascunho', 'devolvida']] })
     const update = calls.find((c) => c.method === 'update')!.args[0] as Record<string, unknown>
+    expect(Object.keys(update).sort()).toEqual(['laudo', 'versao'])
     expect(update.versao).toBe(5)
-    // A chave e o tenant não são regravados.
-    expect(update).not.toHaveProperty('tenant_id')
-    expect(update).not.toHaveProperty('id')
-  })
-
-  test('o que nasce com a vistoria não muda: locação, tipo, origem e entrada ficam fora do SET', async () => {
-    // Um serviço que monte `{ ...atual, ...corpo }` deixaria o vistoriador virar a entrada em saída ou apontar
-    // a saída para outra entrada, mudando a comparação que decide a caução.
-    const { client, calls } = fakeSupabase({ gestao_vistorias: { data: [{ id: V }], error: null } })
-    await gravarVistoria(client, T, vistoria(), 1)
-    const update = calls.find((c) => c.method === 'update')!.args[0] as Record<string, unknown>
-    for (const k of ['locacao_id', 'tipo', 'origem_id', 'entrada_id']) expect(update, k).not.toHaveProperty(k)
   })
 
   test('zero linhas afetadas = conflito', async () => {
     const { client } = fakeSupabase({ gestao_vistorias: { data: [], error: null } })
-    expect(await gravarVistoria(client, T, vistoria(), 4)).toBe('conflito')
+    expect(await gravarLaudoDaVistoria(client, T, V, { ambientes: [] }, 4)).toBe('conflito')
   })
 
   test('erro do banco vira 500, não conflito', async () => {
     const { client } = fakeSupabase({ gestao_vistorias: { data: null, error: { message: 'boom' } } })
-    await expect(gravarVistoria(client, T, vistoria(), 4)).rejects.toMatchObject({ statusCode: 500 })
+    await expect(gravarLaudoDaVistoria(client, T, V, { ambientes: [] }, 4)).rejects.toMatchObject({ statusCode: 500 })
+  })
+})
+
+describe('transicionarComEvento: estado e evento numa transação (0069)', () => {
+  const transicao = (o: Partial<Transicao> = {}): Transicao => ({
+    id: V,
+    versaoEsperada: 4,
+    ciclo: { estado: 'aceita' },
+    evento: { tipo: 'aceita', ator: { tipo: 'portal_user', id: 'pu', nome: 'Inquilino' }, dados: { a: 1 } },
+    ...o,
+  })
+  const args = (calls: RecordedCall[]) => calls.find((c) => c.table === 'rpc:gestao_vistoria_transicao')!.args[0] as Record<string, unknown>
+
+  test('o tenant vai como parâmetro: a função filtra por ele, e a service role não tem RLS', async () => {
+    const { client, calls } = fakeSupabase({}, { gestao_vistoria_transicao: { data: true, error: null } })
+    expect(await transicionarComEvento(client, T, transicao())).toBe('ok')
+    expect(args(calls)).toMatchObject({ p_tenant_id: T, p_id: V, p_versao: 4, p_estado_exigido: null })
+  })
+
+  test('só as colunas do ciclo pedidas vão em p_campos, nunca o laudo nem o que nasce com a vistoria', async () => {
+    // Uma chave ausente é «não mexe»: mandar o ciclo inteiro reescreveria o que outra gravação acabou de mudar.
+    const { client, calls } = fakeSupabase({}, { gestao_vistoria_transicao: { data: true, error: null } })
+    await transicionarComEvento(client, T, transicao({ ciclo: { estado: 'publicada', prazoAte: null } }))
+    expect(args(calls).p_campos).toEqual({ estado: 'publicada', prazo_ate: null })
+  })
+
+  test('o evento leva o ator na coluna certa e os dados como vieram', async () => {
+    const { client, calls } = fakeSupabase({}, { gestao_vistoria_transicao: { data: true, error: null } })
+    await transicionarComEvento(client, T, transicao())
+    expect(args(calls).p_evento).toEqual({ tipo: 'aceita', ator_member_id: null, ator_portal_user_id: 'pu', ator_nome: 'Inquilino', dados: { a: 1 } })
+  })
+
+  test('false = conflito; erro do banco vira 500', async () => {
+    const conflito = fakeSupabase({}, { gestao_vistoria_transicao: { data: false, error: null } })
+    expect(await transicionarComEvento(conflito.client, T, transicao())).toBe('conflito')
+    const erro = fakeSupabase({}, { gestao_vistoria_transicao: { data: null, error: { message: 'boom' } } })
+    await expect(transicionarComEvento(erro.client, T, transicao())).rejects.toMatchObject({ statusCode: 500 })
   })
 })
 

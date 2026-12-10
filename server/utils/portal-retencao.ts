@@ -1,11 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { hojeISO } from '~~/layers/gestao/domain/avisos-locacao'
 import { agoraNoFuso, rotuloQuando } from '~~/layers/gestao/domain/fuso'
-import { concluirExpurgo, corteAcessoPortal, corteRetencaoPortal, tirarDadosDoCliente } from '~~/layers/gestao/domain/retencao-portal'
+import { concluirExpurgo, corteAcessoPortal, corteRetencaoPortal, presumirEncerramento, tirarDadosDoCliente } from '~~/layers/gestao/domain/retencao-portal'
 import type { Locacao } from '~~/layers/gestao/domain/types'
 import { ehIdDeLocacao, ehUuid, type LocacaoVersionada } from '~~/server/mappers/gestao-locacao'
 import { apagarDocumentosDoExpurgo, idsDosDocumentosDaLocacao } from '~~/server/repositories/gestao-documento.repository'
-import { encerradasAntesDe, gravarLocacao, locacoesParaExpurgo } from '~~/server/repositories/gestao-locacao.repository'
+import { encerradasAntesDe, gravarLocacao, locacoesParaExpurgo, paradasAntesDoContrato } from '~~/server/repositories/gestao-locacao.repository'
 import { removerVinculosDasLocacoes, vinculosEmLote } from '~~/server/repositories/gestao-portal-vinculo.repository'
 import { apagarVistoriasDaLocacao, idsParaExpurgo } from '~~/server/repositories/gestao-vistoria.repository'
 import { BUCKET_GESTAO_DOCS } from '~~/server/utils/gestao-documento-regras'
@@ -173,8 +173,9 @@ async function expurgarVencidas(db: Db, agora: Date): Promise<number> {
   const quando = rotuloQuando(agora.toISOString())
   let expurgadas = 0
   for (const { tenantId, item } of await locacoesParaExpurgo(db, corteRetencaoPortal(agora), LOTE_RETENCAO)) {
-    // A busca já filtra pelo jsonb; esta conferência é a segunda trava contra mexer numa já concluída.
-    if (item.locacao.expurgadaEm) continue
+    // A busca já filtra pelo jsonb e pela coluna; esta conferência é a segunda trava contra mexer numa já
+    // concluída, ou numa em disputa cuja coluna-espelho tenha divergido do jsonb.
+    if (item.locacao.expurgadaEm || item.locacao.guardaSuspensa) continue
     try {
       if (await expurgarUma(db, tenantId, item, hoje, quando)) expurgadas++
     } catch (e) {
@@ -184,8 +185,31 @@ async function expurgarVencidas(db: Db, agora: Date): Promise<number> {
   return expurgadas
 }
 
-export async function aplicarRetencaoPortal(db: Db, agora: Date): Promise<{ vinculosRevogados: number; locacoesExpurgadas: number }> {
+/**
+ * Dá data de encerramento à locação que parou antes do contrato há mais de 5 anos (`presumirEncerramento`). Roda
+ * antes do expurgo, que a pega na mesma execução: a data presumida já é anterior ao corte. Conflito de versão =
+ * alguém mexeu agora, e a locação deixou de estar parada; pula.
+ */
+async function presumirEncerramentos(db: Db, agora: Date): Promise<number> {
+  const quando = rotuloQuando(agora.toISOString())
+  let presumidas = 0
+  for (const { tenantId, item, ultimaGravacao } of await paradasAntesDoContrato(db, corteRetencaoPortal(agora), LOTE_RETENCAO)) {
+    if (item.locacao.encerradaEm || item.locacao.guardaSuspensa) continue
+    try {
+      if ((await gravarLocacao(db, tenantId, presumirEncerramento(item.locacao, ultimaGravacao, quando), item.versao)) === 'ok') presumidas++
+    } catch (e) {
+      logError('portal.retencao_presuncao_falhou', { tenant: tenantId, locacaoId: item.locacao.id, reason: errMessage(e) })
+    }
+  }
+  return presumidas
+}
+
+export async function aplicarRetencaoPortal(
+  db: Db,
+  agora: Date,
+): Promise<{ encerramentosPresumidos: number; vinculosRevogados: number; locacoesExpurgadas: number }> {
+  const encerramentosPresumidos = await presumirEncerramentos(db, agora)
   const vinculosRevogados = await revogarAcessos(db, corteAcessoPortal(agora))
   const locacoesExpurgadas = await expurgarVencidas(db, agora)
-  return { vinculosRevogados, locacoesExpurgadas }
+  return { encerramentosPresumidos, vinculosRevogados, locacoesExpurgadas }
 }

@@ -239,7 +239,7 @@ describe('contestar', () => {
     const r = await contestarVistoria(ctx(), LOC, publicada.id, { itens })
     expect(r).toMatchObject({ estado: 'contestada', contestacao: { itens } })
     expect(linhaDe(publicada.id)).toMatchObject({ estado: 'contestada' })
-    expect(eventos('contestada')).toEqual([expect.objectContaining({ ator_portal_user_id: INQ, dados: { itens } })])
+    expect(eventos('contestada')).toEqual([expect.objectContaining({ ator_portal_user_id: INQ, dados: { itens, laudoSha256: expect.stringMatching(/^[0-9a-f]{64}$/) } })])
     expect(avisos.chamadas).toEqual([{ tenant: T, aviso: { tipo: 'contestacao', locacaoId: LOC, imovel: 'Rua Exemplo, 100 - Apto 12' } }])
   })
 
@@ -275,7 +275,7 @@ describe('contestar', () => {
     expect(linhaDe(publicada.id).estado).toBe('publicada')
   })
 
-  /** O evento falha DEPOIS de o estado subir: os itens só existem no `dados` dele. */
+  /** O insert do evento falha dentro da transação (0069): o estado subiria sem os itens, que só existem no `dados` dele. */
   const eventoContestadaFalha = () => {
     const from = m.db.from.bind(m.db)
     let falhar = true
@@ -292,13 +292,15 @@ describe('contestar', () => {
     return () => void (falhar = false)
   }
 
-  test('o evento com os itens falha: erro ao inquilino, sem aviso, e o reenvio grava só o evento', async () => {
-    // A contestação não pode virar 200 sem itens: o reenvio daria 409 (contestada não contesta de novo) e o
-    // inquilino perderia, dentro do prazo, a única prova que a spec lhe dá.
+  test('o evento com os itens falha: nada gravado, erro ao inquilino, sem aviso, e o reenvio grava os dois', async () => {
+    // Uma contestada sem itens não pode existir: o reenvio daria 409 (contestada não contesta de novo) e o
+    // inquilino perderia, dentro do prazo, a única prova que a spec lhe dá. Com estado e evento numa transação,
+    // a falha deixa a vistoria publicada, e o reenvio é uma contestação comum.
     const voltar = eventoContestadaFalha()
     const itens = [{ itemId: primeiroItem(publicada), texto: 'A porta já estava riscada.', midiaIds: [] }]
     expect(await falha(contestarVistoria(ctx(), LOC, publicada.id, { itens }))).toMatchObject({ statusCode: 503 })
-    expect(linhaDe(publicada.id)).toMatchObject({ estado: 'contestada' })
+    expect(linhaDe(publicada.id)).toMatchObject({ estado: 'publicada', versao: 3 })
+    expect(eventos('contestada')).toEqual([])
     expect(avisos.chamadas).toEqual([])
 
     voltar()
@@ -492,7 +494,7 @@ describe('depois do adendo: o ciclo de ciência recomeça', () => {
     expect(r.midias.map((x) => x.id)).toContain(midiaId(5))
   })
 
-  test('nova contestação cujo evento falha: o reenvio grava o evento, sem confundir com a contestação antiga', async () => {
+  test('nova contestação cujo evento falha: nada gravado, e o reenvio não se confunde com a contestação antiga', async () => {
     const from = m.db.from.bind(m.db)
     let falhar = true
     m.db.from = (tabela: string) => {
@@ -505,6 +507,7 @@ describe('depois do adendo: o ciclo de ciência recomeça', () => {
     }
     const itens = [{ itemId: segundoItem(publicada), texto: 'O piso também.', midiaIds: [] }]
     expect(await falha(contestarVistoria(ctx(), LOC, publicada.id, { itens }))).toMatchObject({ statusCode: 503 })
+    expect(linhaDe(publicada.id).estado).toBe('publicada')
     falhar = false
     const r = await contestarVistoria(ctx(), LOC, publicada.id, { itens })
     expect(r).toMatchObject({ estado: 'contestada', contestacao: { itens } })

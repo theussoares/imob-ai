@@ -69,10 +69,10 @@ export const adendoSchema = z.object({
 
 /** A coluna inteira é regravada a cada gravação; 50 adendos num laudo já é sinal de laudo a refazer. */
 export const MAX_ADENDOS = 50
-const adendosSchema = z.array(adendoSchema).max(MAX_ADENDOS)
+export const adendosSchema = z.array(adendoSchema).max(MAX_ADENDOS)
 
 const tipoVistoria = z.enum(['entrada', 'saida'])
-const estadoVistoria = z.enum(['rascunho', 'em_revisao', 'devolvida', 'publicada', 'aceita', 'contestada', 'aprovada_por_decurso', 'substituida'])
+export const estadoVistoria = z.enum(['rascunho', 'em_revisao', 'devolvida', 'publicada', 'aceita', 'contestada', 'aprovada_por_decurso', 'substituida'])
 
 /** Colunas listadas no repository: a mesma lista aqui e lá, para coluna nova não sair sem alguém escrevê-la. */
 export interface GestaoVistoriaRow {

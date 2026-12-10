@@ -38,6 +38,8 @@ const SEGREDOS = [
   'useRuntimeConfig().paymentsEncryptionKey',
   'config.gestaoOtpPepper',
   'useRuntimeConfig().gestaoOtpPepper',
+  'config.resendWebhookSecret',
+  'useRuntimeConfig(event).resendWebhookSecret',
 ]
 
 /**

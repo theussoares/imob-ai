@@ -3,7 +3,7 @@ import type { VistoriaModulo } from '~~/layers/gestao/domain/types'
 import { prazoDe, transicionar, type AtorVistoria } from '~~/layers/gestao/domain/vistoria-estados'
 import type { Tenant } from '~~/shared/models/tenant'
 import { buscarLocacao } from '~~/server/repositories/gestao-locacao.repository'
-import { buscarVistoria, gravarVistoria, registrarEvento } from '~~/server/repositories/gestao-vistoria.repository'
+import { buscarVistoria, registrarEvento, transicionarComEvento } from '~~/server/repositories/gestao-vistoria.repository'
 import { emailAvisoVistoriaImobiliaria, emailVistoriaPublicada, type CorpoEmail } from '~~/server/utils/email-templates'
 import type { ContextoGestao } from '~~/server/utils/gestao-auth'
 import { enviarEmail, type Remetente } from '~~/server/utils/mailer'
@@ -48,12 +48,23 @@ async function evento(ctx: ContextoGestao, v: VistoriaModulo, tipo: string, dado
 }
 
 /**
+ * Quem recebeu o aviso e por qual mensagem: ids da Área do Cliente e do provedor, nunca o endereço. O id da
+ * mensagem é o que liga a entrega ou a devolução que o provedor avisa depois (`server/api/webhooks/email.post.ts`)
+ * a este envio; sem ele, «e-mail enviado» só provaria que o provedor aceitou a mensagem.
+ */
+export interface EnvioDoAviso {
+  envios: { portalUserId: string; mensagemId: string | null }[]
+  falhas: string[]
+}
+
+/**
  * Grava `email_enviado_em` e `prazo_ate` pela máquina de estados, com o MESMO instante usado no texto do
- * e-mail: o prazo que o inquilino leu é o prazo do banco. Uma segunda tentativa em conflito de versão (a gestão
+ * e-mail: o prazo que o inquilino leu é o prazo do banco. Estado e evento vão juntos: o evento `email_enviado` é
+ * o que o laudo impresso cita como início do prazo. Uma segunda tentativa em conflito de versão (a gestão
  * editando ao mesmo tempo). Se ainda falhar, o e-mail saiu sem prazo: fica no log e a gestão pode reenviar,
  * o que é melhor do que um prazo gravado que ninguém recebeu.
  */
-async function registrarEnvio(ctx: ContextoGestao, id: string, agora: Date): Promise<boolean> {
+async function registrarEnvio(ctx: ContextoGestao, id: string, agora: Date, envio: EnvioDoAviso): Promise<boolean> {
   const t = ctx.membro.tenantId
   for (let tentativa = 0; tentativa < 2; tentativa++) {
     const atual = await buscarVistoria(ctx.db, t, id)
@@ -67,10 +78,17 @@ async function registrarEnvio(ctx: ContextoGestao, id: string, agora: Date): Pro
       return false
     }
     const nova = { ...atual.vistoria, ...r.ciclo }
-    if ((await gravarVistoria(ctx.db, t, nova, atual.versao)) === 'ok') {
-      await evento(ctx, nova, 'email_enviado', { prazoAte: nova.prazoAte })
-      return true
-    }
+    const gravou = await transicionarComEvento(ctx.db, t, {
+      id,
+      versaoEsperada: atual.versao,
+      ciclo: { emailEnviadoEm: nova.emailEnviadoEm, prazoAte: nova.prazoAte },
+      evento: {
+        tipo: 'email_enviado',
+        ator: { tipo: 'membro', id: ctx.membro.id, nome: ctx.membro.nome },
+        dados: { prazoAte: nova.prazoAte, envios: envio.envios, falhas: envio.falhas },
+      },
+    })
+    if (gravou === 'ok') return true
   }
   logError('gestao.vistoria.email_sem_prazo', { vistoria: id, erro: 'conflito de versão' })
   return false
@@ -105,20 +123,21 @@ export async function avisarPublicacao(ctx: ContextoGestao, vistoria: VistoriaMo
           // Com adendo, o prazo que este e-mail abre é sobre a correção mais recente (reenvio incluído).
           ...(v.adendos.length ? { adendo: Math.max(...v.adendos.map((a) => a.numero)) } : {}),
         })
-        let algum = false
+        const envio: EnvioDoAviso = { envios: [], falhas: [] }
         for (const p of para) {
           // O log leva a vistoria, nunca o endereço do inquilino.
           try {
             // O mailer sem chave (dev) não lança: devolve `enviado: false` e só escreve no log. Contar isso como
             // envio abriria prazo real sem e-mail (develop e produção dividem o banco).
-            const r = await deps.enviar(p.email, corpo, remetente)
-            if ((r as { enviado?: unknown } | undefined)?.enviado === false) throw new Error('e-mail não enviado pelo provedor')
-            algum = true
+            const r = (await deps.enviar(p.email, corpo, remetente, { tenant: t, vistoria: v.id })) as { enviado?: unknown; id?: unknown } | undefined
+            if (r?.enviado === false) throw new Error('e-mail não enviado pelo provedor')
+            envio.envios.push({ portalUserId: p.portalUserId, mensagemId: typeof r?.id === 'string' ? r.id : null })
           } catch (e) {
+            envio.falhas.push(p.portalUserId)
             logError('gestao.vistoria.email', { vistoria: v.id, etapa: 'envio', reason: errMessage(e) })
           }
         }
-        if (algum) return { enviado: await registrarEnvio(ctx, v.id, agora) }
+        if (envio.envios.length) return { enviado: await registrarEnvio(ctx, v.id, agora, envio) }
         motivo = 'provedor'
       }
     }

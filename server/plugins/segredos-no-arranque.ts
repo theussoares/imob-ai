@@ -57,6 +57,9 @@ export default defineNitroPlugin(() => {
     PAYMENTS_ENCRYPTION_KEY: segredoDeRuntime(config.paymentsEncryptionKey, 'PAYMENTS_ENCRYPTION_KEY'),
     // Sem ele o login do /gestao recusa todo mundo (gestao-otp.ts, falha fechado).
     GESTAO_OTP_PEPPER: segredoDeRuntime(config.gestaoOtpPepper, 'GESTAO_OTP_PEPPER'),
+    // Sem ele a devolução do e-mail de vistoria não suspende o prazo de ciência: o decurso corre sobre um aviso
+    // que não chegou (server/utils/vistoria-entrega.ts).
+    RESEND_WEBHOOK_SECRET: segredoDeRuntime(config.resendWebhookSecret, 'RESEND_WEBHOOK_SECRET'),
   })
 
   if (!faltando.length) return

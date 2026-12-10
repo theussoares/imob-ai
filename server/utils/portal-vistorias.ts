@@ -17,7 +17,6 @@ import {
   buscarOcorrencia,
   buscarVistoria,
   confirmarMidia as confirmarNoBanco,
-  gravarVistoria,
   inserirOcorrencia,
   listarEventos,
   listarMidias,
@@ -25,6 +24,7 @@ import {
   listarOcorrencias,
   listarVistorias,
   registrarEvento,
+  transicionarComEvento,
   upsertMidiaPendente,
 } from '~~/server/repositories/gestao-vistoria.repository'
 import { vistoriasAtiva } from '~~/server/utils/entitlement'
@@ -132,16 +132,17 @@ async function montar(ctx: CtxPortal, c: Carregada, agora: Date): Promise<Vistor
 }
 
 /**
- * Evento de auditoria depois de a vistoria já ter mudado. Falha aqui vai ao log e não ao inquilino: devolver
- * erro de um aceite que FOI gravado faria a tela pedir de novo, e o segundo pedido daria 409 «não vale no
- * estado atual» para quem fez tudo certo. O custo é o desfecho sem data até alguém olhar o log. Não serve à
- * contestação, em que o evento É o conteúdo (ver `contestarVistoria`).
+ * A abertura do laudo é a prova de ciência que a imobiliária usa se o decurso for questionado. Ela não é engolida
+ * como antes: mostrar o laudo sem gravar a abertura faria o inquilino ver um laudo que o histórico diz que ele
+ * nunca abriu, e ninguém saberia (estava só no log). Falhou, ele recebe 503 e recarrega; o laudo não some, só
+ * espera o banco voltar.
  */
-async function eventoDoInquilino(ctx: CtxPortal, v: VistoriaModulo, tipo: string, dados: Record<string, unknown> = {}): Promise<void> {
+async function registrarAbertura(ctx: CtxPortal, v: VistoriaModulo): Promise<void> {
   try {
-    await registrarEvento(ctx.db, ctx.tenant.id, { vistoriaId: v.id, locacaoId: v.locacaoId, tipo, ator: atorEvento(ctx), dados })
+    await registrarEvento(ctx.db, ctx.tenant.id, { vistoriaId: v.id, locacaoId: v.locacaoId, tipo: 'aberta_pelo_inquilino', ator: atorEvento(ctx), dados: {} })
   } catch (e) {
-    logError('portal.vistoria.evento', { tenantId: ctx.tenant.id, vistoriaId: v.id, tipo, motivo: errMessage(e) })
+    logError('portal.vistoria.abertura_sem_evento', { tenantId: ctx.tenant.id, vistoriaId: v.id, motivo: errMessage(e) })
+    throw recusa('Não foi possível abrir o laudo agora. Tente de novo em instantes.', 503)
   }
 }
 
@@ -174,21 +175,37 @@ export async function detalheVistoriaPortal(ctx: CtxPortal, locacaoId: string, p
     const eventos = await listarEventos(ctx.db, ctx.tenant.id, c.v.id)
     // Por ciclo: depois de um adendo, abrir o laudo corrigido é ciência nova, e a abertura antiga não a prova.
     const jaAbriu = eventosDoCiclo(eventos).some((e) => e.tipo === 'aberta_pelo_inquilino' && e.ator.tipo === 'portal_user' && e.ator.id === ctx.portalUserId)
-    if (!jaAbriu) await eventoDoInquilino(ctx, c.v, 'aberta_pelo_inquilino')
+    if (!jaAbriu) await registrarAbertura(ctx, c.v)
   }
   return montar(ctx, c, agora)
 }
 
 // ---- Resposta do inquilino ---------------------------------------------------
 
-/** O ciclo decide (inquilino, publicada, dentro do prazo); a gravação só passa se ninguém gravou no meio. */
-async function aplicar(ctx: CtxPortal, c: Carregada, acao: 'aceitar' | 'contestar', agora: Date): Promise<VistoriaModulo> {
+/**
+ * O ciclo decide (inquilino, publicada, dentro do prazo); a gravação só passa se ninguém gravou no meio. O evento
+ * (`aceita`, ou `contestada` com os itens) vai na MESMA transação do estado: antes ele vinha depois, e um aceite
+ * sem evento saía no laudo impresso sem data, ou uma contestação ficava sem os itens contestados.
+ */
+async function aplicar(ctx: CtxPortal, c: Carregada, acao: 'aceitar' | 'contestar', agora: Date, dados: Record<string, unknown> = {}): Promise<VistoriaModulo> {
   const r = transicionar(c.v, acao, atorInquilino(ctx), agora)
   if (!r.ok) throw recusa(r.erro, r.status)
   const nova: VistoriaModulo = { ...c.v, ...r.ciclo }
-  if ((await gravarVistoria(ctx.db, ctx.tenant.id, nova, c.versao)) === 'conflito') {
-    throw recusa('A vistoria mudou enquanto você respondia. Recarregue a página.', 409)
+  let gravou: 'ok' | 'conflito'
+  try {
+    gravou = await transicionarComEvento(ctx.db, ctx.tenant.id, {
+      id: c.v.id,
+      versaoEsperada: c.versao,
+      ciclo: { estado: nova.estado },
+      evento: { tipo: acao === 'aceitar' ? 'aceita' : 'contestada', ator: atorEvento(ctx), dados },
+    })
+  } catch (e) {
+    // Nada foi gravado (a transação desfaz o estado junto): o inquilino pode simplesmente enviar de novo. 503 e
+    // não 500 para a tela dizer isso, em vez de «erro inesperado» dentro de um prazo que corre.
+    logError('portal.vistoria.resposta_nao_gravada', { tenantId: ctx.tenant.id, vistoriaId: c.v.id, acao, motivo: errMessage(e) })
+    throw recusa('Não foi possível registrar sua resposta agora. Nada foi gravado: envie de novo.', 503)
   }
+  if (gravou === 'conflito') throw recusa('A vistoria mudou enquanto você respondia. Recarregue a página.', 409)
   return nova
 }
 
@@ -198,7 +215,6 @@ export async function aceitarVistoria(ctx: CtxPortal, locacaoId: string, vistori
   const c = await vistoriaDoVinculo(ctx, achado, vistoriaId)
   const agora = new Date()
   const nova = await aplicar(ctx, c, 'aceitar', agora)
-  await eventoDoInquilino(ctx, nova, 'aceita')
   return montar(ctx, { ...c, v: nova }, agora)
 }
 
@@ -228,13 +244,9 @@ const contestacaoSchema = z.object({
  * isso, o id de uma foto do laudo ou de outro cliente viraria «prova» do inquilino. Tudo é conferido ANTES de
  * gravar o estado, para uma recusa não deixar a vistoria contestada sem itens.
  *
- * Os itens moram só no `dados` do evento `contestada`, gravado depois do estado (são duas tabelas, sem
- * transação pelo PostgREST). Por isso, ao contrário do aceite, a falha desse evento NÃO é engolida: o inquilino
- * recebe 503 e reenvia, e o reenvio de uma contestada sem evento grava só o evento. Engolir daria 200 com
- * `contestacao: null` e o reenvio seria 409 (contestada não contesta de novo): o inquilino perderia a prova
- * dentro do prazo e a imobiliária receberia um aviso sem nada para revisar. A RPC que gravasse os dois numa
- * transação fecharia a janela de vez, ao custo de uma migration (e de o laudo passar a ser gravado por SQL);
- * fica para quando o caso aparecer no log `portal.vistoria.contestacao_sem_itens`.
+ * Os itens moram só no `dados` do evento `contestada`, gravado na mesma transação do estado
+ * (`transicionarComEvento`, 0069): não existe contestada sem os itens. Antes eram duas gravações, e o reenvio
+ * de uma contestada sem evento precisava de um caminho próprio; com a transação ele deixou de existir.
  *
  * O aviso à imobiliária leva locação e imóvel lidos do banco pelo vínculo, nunca do corpo: o texto vai no
  * assunto do e-mail. E só sai com os itens gravados.
@@ -247,15 +259,9 @@ export async function contestarVistoria(ctx: CtxPortal, locacaoId: string, visto
   if (!lido.success) throw recusa(lido.error.issues[0]?.message ?? 'Dados inválidos.')
   const itens = lido.data.itens
   const agora = new Date()
-  // Reenvio da contestação cujo evento falhou. Vale para qualquer inquilino da locação (o estado não guarda quem
-  // contestou), e o horário do evento mostra à imobiliária que ele chegou depois do estado.
-  // Só o ciclo atual conta: a contestação que um adendo já respondeu não é o evento desta.
-  const reenvio = c.v.estado === 'contestada' && !eventosDoCiclo(await listarEventos(ctx.db, ctx.tenant.id, c.v.id)).some((e) => e.tipo === 'contestada')
-  if (!reenvio) {
-    // O prazo antes da validação dos itens: depois do prazo, a resposta certa é «terminou», não «item inválido».
-    const r = transicionar(c.v, 'contestar', atorInquilino(ctx), agora)
-    if (!r.ok) throw recusa(r.erro, r.status)
-  }
+  // O prazo antes da validação dos itens: depois do prazo, a resposta certa é «terminou», não «item inválido».
+  const r = transicionar(c.v, 'contestar', atorInquilino(ctx), agora)
+  if (!r.ok) throw recusa(r.erro, r.status)
 
   if (new Set(itens.map((i) => i.itemId)).size !== itens.length) throw recusa('Cada item aparece uma vez só na contestação.')
   const doLaudo = new Set(laudoVigente(c.v.laudo, c.v.adendos).ambientes.flatMap((a) => a.itens.map((i) => i.id)))
@@ -267,13 +273,7 @@ export async function contestarVistoria(ctx: CtxPortal, locacaoId: string, visto
     }
   }
 
-  const nova = reenvio ? c.v : await aplicar(ctx, c, 'contestar', agora)
-  try {
-    await registrarEvento(ctx.db, ctx.tenant.id, { vistoriaId: nova.id, locacaoId: nova.locacaoId, tipo: 'contestada', ator: atorEvento(ctx), dados: { itens } })
-  } catch (e) {
-    logError('portal.vistoria.contestacao_sem_itens', { tenantId: ctx.tenant.id, vistoriaId: nova.id, motivo: errMessage(e) })
-    throw recusa('A contestação não foi registrada por completo. Envie de novo.', 503)
-  }
+  const nova = await aplicar(ctx, c, 'contestar', agora, { itens })
   await avisarImobiliaria(ctx.tenant, { tipo: 'contestacao', locacaoId: c.item.locacao.id, imovel: c.item.locacao.imovel })
   return montar(ctx, { ...c, v: nova }, agora)
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { rotuloQuando } from '../../../../../domain/fuso'
+import { instanteDoRelogio, rotuloQuando } from '../../../../../domain/fuso'
 import type { CorrecaoItem, LaudoVistoria } from '../../../../../domain/types'
 import { laudoVigente } from '../../../../../domain/vistoria-laudo'
 import { linhaDoItem, linhasDosAdendos, numeracao } from '../../../../../domain/vistoria-modelo'
@@ -90,6 +90,7 @@ const SUCESSO: Record<AcaoNaTela, string> = {
   publicarAdendo: 'Adendo publicado. O inquilino recebe o laudo corrigido para nova ciência.',
   reenviarEmail: 'E-mail reenviado. O prazo começou a correr.',
   reatribuir: 'Vistoria reatribuída.',
+  registrarContestacao: 'Contestação registrada. Responda com um adendo ou com uma nova vistoria vinculada.',
 }
 
 async function agir(acao: AcaoNaTela, dados?: Record<string, unknown>) {
@@ -105,6 +106,7 @@ async function agir(acao: AcaoNaTela, dados?: Record<string, unknown>) {
     aplicar(r.vistoria)
     devolvendo.value = false
     motivo.value = ''
+    if (acao === 'registrarContestacao') limparExterna()
     toast.success(SUCESSO[acao])
     // Publicar pode ter falhado só no e-mail: a vistoria vale, mas o prazo não abriu. A gestão precisa saber.
     if ((acao === 'publicar' || acao === 'publicarAdendo') && ehVistoriaDaGestao(r.vistoria) && !r.vistoria.prazoAte) toast.error('O e-mail ao inquilino não saiu. Veja o histórico e reenvie.')
@@ -116,6 +118,53 @@ async function agir(acao: AcaoNaTela, dados?: Record<string, unknown>) {
 function devolver() {
   if (!motivo.value.trim()) return void toast.error('Diga o que precisa ser refeito.')
   void agir('devolver', { motivo: motivo.value.trim() })
+}
+
+/**
+ * Contestação que chegou fora da Área do Cliente (carta no balcão, e-mail à imobiliária). Sem este lançamento ela
+ * não existia para o sistema: o decurso aprovava o laudo por cima de uma contestação feita no prazo. A data é a
+ * de RECEBIMENTO, e é por ela que o servidor decide se ainda estava no prazo; o anexo é escolhido entre os
+ * documentos já enviados da locação (a carta digitalizada sobe pela tela de documentos, como qualquer outro).
+ */
+const MEIOS = [
+  { valor: 'presencial', rotulo: 'Entregue em mãos' },
+  { valor: 'escrito', rotulo: 'Carta ou documento escrito' },
+  { valor: 'email', rotulo: 'E-mail à imobiliária' },
+  { valor: 'outro', rotulo: 'Outro meio' },
+]
+const lancando = ref(false)
+const externa = ref({ recebidaEm: '', meio: '', documentoId: '', itens: [{ itemId: '', texto: '' }] })
+function limparExterna() {
+  lancando.value = false
+  externa.value = { recebidaEm: '', meio: '', documentoId: '', itens: [{ itemId: '', texto: '' }] }
+}
+const itensDoLaudo = computed(() => vigente.value.ambientes.flatMap((a) => a.itens.map((i) => ({ id: i.id, rotulo: `${numeros.value.get(i.id)} ${i.nome}` }))))
+const docsDaLocacao = computed(() =>
+  gestao.value ? store.documentos.value.filter((d) => d.processoId === gestao.value!.locacaoId && !d.apagado && d.estado !== 'pendente') : [],
+)
+// O botão some quando a ação deixa de valer (o inquilino contestou pelo portal enquanto o formulário estava
+// aberto, e o 409 recarregou a tela): o formulário preenchido some junto, em vez de enviar para ouvir «não vale».
+const formExternaAberto = computed(() => lancando.value && !!vistoria.value?.acoes.includes('registrarContestacao'))
+async function abrirLancamento() {
+  lancando.value = !lancando.value
+  if (lancando.value && gestao.value) await store.carregarDocumentos('locacao', gestao.value.locacaoId)
+}
+function registrarContestacaoExterna() {
+  const e = externa.value
+  const recebidaEm = instanteDoRelogio(e.recebidaEm)
+  if (!recebidaEm) return void toast.error('Informe quando a contestação foi recebida.')
+  if (!e.meio) return void toast.error('Informe como a contestação chegou.')
+  const itens = e.itens.filter((i) => i.itemId || i.texto.trim())
+  if (!itens.length || itens.some((i) => !i.itemId || !i.texto.trim())) return void toast.error('Escolha o item e descreva o que foi contestado em cada linha.')
+  if (new Set(itens.map((i) => i.itemId)).size !== itens.length) return void toast.error('Cada item aparece uma vez só na contestação.')
+  // O horário que vai para o histórico, já no fuso do painel: quem digita de outro fuso confere antes de gravar.
+  if (!confirm(`Recebida em ${rotuloQuando(recebidaEm.toISOString())} (horário de Campo Grande). A vistoria passa a contestada e a contestação fica no histórico com o seu nome. Registrar?`)) return
+  void agir('registrarContestacao', {
+    recebidaEm: recebidaEm.toISOString(),
+    meio: e.meio,
+    itens: itens.map((i) => ({ itemId: i.itemId, texto: i.texto.trim() })),
+    ...(e.documentoId ? { documentoId: e.documentoId } : {}),
+  })
 }
 
 const podeReatribuir = computed(() => !!vistoria.value?.acoes.includes('reatribuir') && vistoriadores.value.length > 0)
@@ -135,6 +184,8 @@ const vigente = computed(() => laudoVigente(laudo.value, gestao.value?.adendos ?
 const laudoNaTela = computed<LaudoVistoria>(() => (gestao.value?.adendos.length ? vigente.value : laudo.value))
 const adendos = computed(() => (gestao.value ? linhasDosAdendos(laudo.value, gestao.value.adendos) : []))
 
+const comDocumento = computed(() => (contestacao.value?.porOutroMeio?.documentoId ? ', com o documento nos arquivos da locação' : ''))
+
 /** Contestação do ciclo atual, item a item, com o que o laudo diz ao lado: a gestão decide o adendo olhando os dois. */
 const contestacao = computed(() => {
   const c = gestao.value && vistoria.value?.estado === 'contestada' ? contestacaoDoCiclo(gestao.value.eventos) : null
@@ -143,6 +194,7 @@ const contestacao = computed(() => {
   const porId = new Map(midias.value.map((m) => [m.id, m]))
   return {
     enviadaEm: c.enviadaEm,
+    porOutroMeio: c.porOutroMeio,
     itens: c.itens.map((ci) => {
       const item = itens.get(ci.itemId)
       return {
@@ -293,6 +345,51 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
         <button v-if="vistoria.acoes.includes('devolver')" type="button" :class="btn" :disabled="ocupado" data-testid="vistoria-devolver" @click="devolvendo = !devolvendo">Devolver ao vistoriador</button>
         <button v-if="vistoria.acoes.includes('publicar')" type="button" :class="btnPrimario" :disabled="ocupado" data-testid="vistoria-publicar" @click="agir('publicar')">Publicar</button>
         <button v-if="vistoria.acoes.includes('reenviarEmail')" type="button" :class="btn" :disabled="ocupado" data-testid="vistoria-reenviar" @click="agir('reenviarEmail')">Reenviar e-mail ao inquilino</button>
+        <button v-if="vistoria.acoes.includes('registrarContestacao')" type="button" :class="btn" :disabled="ocupado" :aria-expanded="lancando" data-testid="vistoria-contestacao-externa" @click="abrirLancamento">
+          Registrar contestação recebida por outro meio
+        </button>
+        <form v-if="formExternaAberto" class="[display:grid] w-full gap-3 border-t border-[var(--line)] pt-3" data-testid="vistoria-contestacao-externa-form" @submit.prevent="registrarContestacaoExterna">
+          <p class="m-0 text-[length:var(--fs-label)] text-[var(--ink-soft)]">
+            Para a contestação que o inquilino entregou na imobiliária ou mandou por e-mail. Vale a data de recebimento: se ela estiver dentro do prazo, a contestação vale mesmo lançada depois.
+          </p>
+          <div class="[display:grid] gap-3 sm:grid-cols-2">
+            <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
+              Recebida em (horário de Campo Grande)
+              <input v-model="externa.recebidaEm" type="datetime-local" required :class="campo" data-testid="vistoria-externa-recebida" />
+            </label>
+            <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
+              Como chegou
+              <select v-model="externa.meio" required :class="campo" data-testid="vistoria-externa-meio">
+                <option value="">Escolha…</option>
+                <option v-for="m in MEIOS" :key="m.valor" :value="m.valor">{{ m.rotulo }}</option>
+              </select>
+            </label>
+          </div>
+          <fieldset class="m-0 [display:grid] gap-2 border-0 p-0">
+            <legend class="mb-1 p-0 text-[length:var(--fs-label)] font-semibold">Itens contestados</legend>
+            <div v-for="(it, n) in externa.itens" :key="n" class="[display:grid] gap-2 rounded-[10px] border border-[var(--line)] p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]" data-testid="vistoria-externa-item">
+              <select v-model="it.itemId" :class="campo" :aria-label="`Item ${n + 1}`">
+                <option value="">Item do laudo…</option>
+                <option v-for="i in itensDoLaudo" :key="i.id" :value="i.id">{{ i.rotulo }}</option>
+              </select>
+              <textarea v-model="it.texto" rows="2" maxlength="2000" :class="campo" class="py-2" :aria-label="`O que o inquilino contestou no item ${n + 1}`" placeholder="O que o inquilino contestou" />
+              <button v-if="externa.itens.length > 1" type="button" :class="btn" class="min-h-9 px-3" @click="externa.itens.splice(n, 1)">Tirar</button>
+            </div>
+            <button type="button" :class="btn" class="w-fit" @click="externa.itens.push({ itemId: '', texto: '' })">Adicionar item</button>
+          </fieldset>
+          <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
+            Documento da contestação (opcional)
+            <select v-model="externa.documentoId" :class="campo" data-testid="vistoria-externa-documento">
+              <option value="">Sem documento</option>
+              <option v-for="d in docsDaLocacao" :key="d.id" :value="d.id">{{ d.nome }}</option>
+            </select>
+            <span class="text-[length:var(--fs-caption)] font-normal text-[var(--ink-soft)]">Envie a carta ou o e-mail digitalizado nos documentos da locação e escolha aqui.</span>
+          </label>
+          <div class="flex justify-end gap-2">
+            <button type="button" :class="btn" @click="limparExterna">Cancelar</button>
+            <button type="submit" :class="btnPrimario" :disabled="ocupado" data-testid="vistoria-externa-confirmar">Registrar contestação</button>
+          </div>
+        </form>
         <form v-if="devolvendo" class="[display:grid] w-full gap-2" @submit.prevent="devolver">
           <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">
             O que precisa ser refeito
@@ -320,7 +417,11 @@ const dt = 'text-[length:var(--fs-caption)] font-bold text-[var(--ink-soft)]'
  <section v-if="contestacao" class="[display:grid] gap-3 rounded-[14px] border border-[var(--danger-line)] bg-[var(--paper)] p-4" aria-labelledby="vistoria-contestacao-titulo" data-testid="vistoria-contestacao">
         <div>
           <h2 id="vistoria-contestacao-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Contestação do inquilino</h2>
-          <p class="m-0 text-[var(--ink-soft)]">Enviada em {{ rotuloQuando(contestacao.enviadaEm) }}. Responda com um adendo ou, se o laudo precisa ser refeito, com uma nova vistoria vinculada.</p>
+          <p class="m-0 text-[var(--ink-soft)]">
+            <template v-if="contestacao.porOutroMeio">Recebida {{ contestacao.porOutroMeio.meio }} em {{ rotuloQuando(contestacao.enviadaEm) }} e registrada por {{ contestacao.porOutroMeio.registradaPor }}{{ comDocumento }}.</template>
+            <template v-else>Enviada em {{ rotuloQuando(contestacao.enviadaEm) }}.</template>
+            Responda com um adendo ou, se o laudo precisa ser refeito, com uma nova vistoria vinculada.
+          </p>
         </div>
         <p v-if="!contestacao.itens.length" class="m-0 text-[var(--ink-soft)]">A contestação chegou sem os itens. Veja o histórico.</p>
         <article v-for="ci in contestacao.itens" :key="ci.itemId" class="[display:grid] gap-3 rounded-[10px] border border-[var(--line)] p-3 md:grid-cols-2" data-testid="vistoria-contestacao-item">

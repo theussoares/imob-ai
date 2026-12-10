@@ -28,14 +28,14 @@ import { portalOrigin } from '~~/server/utils/portal-origin'
 export interface DepsAviso {
   /** Mesma checagem do código de acesso (`areaClienteAtiva`): portal desligado = ninguém tem acesso, então ninguém é avisado. */
   portalAtivo: (tenantId: string) => Promise<boolean>
-  enviar: (para: string, corpo: CorpoEmail, remetente: Remetente) => Promise<unknown>
+  enviar: (para: string, corpo: CorpoEmail, remetente: Remetente, etiquetas?: Record<string, string>) => Promise<unknown>
   origem: (ctx: ContextoGestao) => Promise<string>
   remetente: (ctx: ContextoGestao) => Promise<Remetente>
 }
 
 export const DEPS_AVISO_REAIS: DepsAviso = {
   portalAtivo: areaClienteAtiva,
-  enviar: (para, c, remetente) => enviarEmail({ para, assunto: c.assunto, html: c.html, texto: c.texto, remetente }),
+  enviar: (para, c, remetente, etiquetas) => enviarEmail({ para, assunto: c.assunto, html: c.html, texto: c.texto, remetente, etiquetas }),
   origem: (ctx) => portalOrigin(ctx.db, ctx.tenant),
   remetente: async (ctx) => ({ nome: ctx.tenant.name, endereco: await remetenteDoTenant(ctx.tenant), replyTo: ctx.tenant.email }),
 }
@@ -87,19 +87,19 @@ function montar(acao: string, antes: Locacao, depois: Locacao, dados: Dados) {
  * digitado na locação) porque só o vínculo prova que a pessoa tem acesso ao portal; o mesmo
  * cliente em duas posições entra uma vez só, para não receber o aviso em dobro.
  */
-export async function inquilinosParaAviso(ctx: ContextoGestao, locacaoId: string): Promise<{ nome: string; email: string }[]> {
+export async function inquilinosParaAviso(ctx: ContextoGestao, locacaoId: string): Promise<{ portalUserId: string; nome: string; email: string }[]> {
   const tenantId = ctx.membro.tenantId
   const vinculos = await listarVinculosDaLocacao(ctx.db, tenantId, locacaoId)
   const ids = [...new Set(vinculos.filter((v) => v.papel === 'inquilino').map((v) => v.portalUserId))]
   if (!ids.length) return []
   const clientes = await listarClientesPorIds(ctx.db, tenantId, ids)
   const vistos = new Set<string>()
-  const saida: { nome: string; email: string }[] = []
+  const saida: { portalUserId: string; nome: string; email: string }[] = []
   for (const c of clientes) {
     const email = (c.email ?? '').trim()
     if (!c.active || !email || vistos.has(c.id)) continue
     vistos.add(c.id)
-    saida.push({ nome: c.name, email })
+    saida.push({ portalUserId: c.id, nome: c.name, email })
   }
   return saida
 }

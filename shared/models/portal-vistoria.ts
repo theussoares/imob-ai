@@ -97,6 +97,8 @@ export interface VistoriaPortalComum {
   entrada?: LaudoVigente
   midias: MidiaVistoriaPortal[]
   desfecho: DesfechoVistoriaPortal | null
+  /** SHA-256 do laudo publicado e dos adendos, gravados pelo banco na publicação. O laudo impresso os traz. */
+  integridade: { laudoSha256: string; adendosSha256: string | null } | null
 }
 
 export interface ItemContestadoPortal {

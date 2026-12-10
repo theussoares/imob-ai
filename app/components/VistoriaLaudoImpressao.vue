@@ -47,6 +47,11 @@ const props = defineProps<{
    * diria o motivo, e é o motivo que separa a correção legítima da troca silenciosa do laudo.
    */
   adendos?: LinhasDeAdendo[]
+  /**
+   * SHA-256 do laudo e dos adendos que o banco gravou na publicação (0069). No papel, quem desconfiar de troca
+   * compara com o histórico do sistema, ou recalcula do laudo exportado: sem ele, o PDF só provaria a si mesmo.
+   */
+  integridade?: { laudoSha256: string; adendosSha256: string | null } | null
 }>()
 
 const numeros = computed(() => numeracao(props.laudo))
@@ -147,6 +152,14 @@ const temAdendo = computed(() => props.laudo.ambientes.some((a) => a.itens.some(
       <p v-if="desfecho" class="m-0">
         <strong>{{ desfecho.tipo === 'aceite' ? 'Aceite do inquilino em:' : 'Aprovado por decurso do prazo em:' }}</strong> {{ rotuloQuando(desfecho.em) }}
       </p>
+      <template v-if="integridade">
+        <p class="m-0 mt-3 font-bold">Integridade do laudo (SHA-256)</p>
+        <p class="m-0 text-neutral-700">Calculado pelo sistema no momento da publicação; o laudo alterado depois teria outro.</p>
+        <ul class="m-0 mt-1 list-none p-0 font-mono text-[10px] break-all" data-testid="laudo-impressao-integridade">
+          <li>Laudo publicado · {{ integridade.laudoSha256 }}</li>
+          <li v-if="integridade.adendosSha256">Adendos · {{ integridade.adendosSha256 }}</li>
+        </ul>
+      </template>
       <template v-if="comHash.length">
         <p class="m-0 mt-3 font-bold">Integridade dos arquivos (SHA-256)</p>
         <p class="m-0 text-neutral-700">Cada arquivo guardado tem a impressão abaixo; um arquivo alterado depois teria outra.</p>

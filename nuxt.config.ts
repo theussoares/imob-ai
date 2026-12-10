@@ -182,6 +182,10 @@ export default defineNuxtConfig({
     // quebra de um dump em segundos). Trocar invalida convites e códigos em
     // aberto — só isso: nada permanente depende dele.
     gestaoOtpPepper: '',
+    // Segredo de assinatura do webhook de entrega e devolução de e-mail (NUXT_RESEND_WEBHOOK_SECRET, o
+    // `whsec_...` do painel do provedor), lido em `server/api/webhooks/email.post.ts`. Sem default, como os de
+    // cima. Vazio = a rota recusa todo aviso, e a devolução de um e-mail de vistoria deixa de suspender o prazo.
+    resendWebhookSecret: '',
     // Secret key do Cloudflare Turnstile (NUXT_TURNSTILE_SECRET), usada em `server/utils/gestao-captcha.ts`.
     // Vazia = o servidor não verifica captcha (demo). Entra junto com `public.turnstileSiteKey`.
     turnstileSecret: '',

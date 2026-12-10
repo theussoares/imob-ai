@@ -64,6 +64,17 @@ describe('repository de locações do gestão', () => {
     expect(eqs).toEqual(expect.arrayContaining([['tenant_id', T], ['versao', 5]]))
   })
 
+  test('gravação sem movimento (guarda) não mexe em updated_at; a comum mexe', async () => {
+    // `updated_at` conta os 5 anos do encerramento presumido. Retomar a guarda de uma proposta parada desde
+    // 2020 não pode empurrar o apagamento para 5 anos depois da retomada.
+    const comum = fakeSupabase({ gestao_locacoes: { data: [{ id: 'x' }], error: null } })
+    await gravarLocacao(comum.client, T, nova(), 5)
+    expect(comum.calls.find((c) => c.method === 'update')!.args[0]).toHaveProperty('updated_at')
+    const guarda = fakeSupabase({ gestao_locacoes: { data: [{ id: 'x' }], error: null } })
+    await gravarLocacao(guarda.client, T, nova(), 5, { semMovimento: true })
+    expect(guarda.calls.find((c) => c.method === 'update')!.args[0]).not.toHaveProperty('updated_at')
+  })
+
   test('fiadores salvos por salvarGarantia chegam ao update e voltam na leitura', async () => {
     // Antes o Zod da garantia descartava `fiadores` em silêncio: a tela salvava e a lista voltava vazia.
     const l = nova()

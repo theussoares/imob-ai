@@ -153,6 +153,7 @@ export const locacaoSchema = z.object({
   // Teto: 600 cobranças × (1 boleto + 100 substituídos + MAX_COMPROVANTES_CLIENTE). A lista é do cron, nunca
   // de quem edita.
   expurgoDocumentos: z.array(z.string().uuid()).max(600 * 121).optional(),
+  guardaSuspensa: z.object({ desde: iso, motivo: texto(300), por: texto(200) }).optional(),
   arquivado: z.boolean(),
 })
 
@@ -166,6 +167,11 @@ export interface GestaoLocacaoRow {
   etapa: number
   /** Espelho de `dados.encerradaEm`: coluna própria para o cron de retenção filtrar sem abrir o jsonb (0065). */
   encerrada_em: string | null
+  /**
+   * Espelho de `dados.guardaSuspensa.desde` (0070). É o que o trigger dos eventos lê para recusar o DELETE da
+   * prova de uma locação em disputa, e o que a busca do cron filtra sem abrir o jsonb.
+   */
+  guarda_suspensa_em: string | null
   versao: number
   dados: unknown
   updated_at: string
@@ -221,6 +227,7 @@ export function toLocacaoRow(locacao: Locacao, tenantId: string): Omit<GestaoLoc
     arquivado: locacao.arquivado,
     etapa: locacao.etapa,
     encerrada_em: dados.encerradaEm ?? null,
+    guarda_suspensa_em: dados.guardaSuspensa?.desde ?? null,
     dados,
   }
 }

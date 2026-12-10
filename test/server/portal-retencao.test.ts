@@ -116,10 +116,11 @@ describe('fim do acesso, 90 dias depois do encerramento', () => {
     const deletes = m.consultas.filter((c) => c.table === 'gestao_portal_vinculos' && c.op === 'delete')
     expect(deletes.length).toBeGreaterThan(0)
     for (const c of deletes) expect(c.eq).toHaveProperty('tenant_id')
-    // A única leitura de `gestao_locacoes` sem tenant é a busca do expurgo (o cron não tem tenant); a do corte
-    // de acesso parte dos vínculos e confere a locação no tenant de cada um.
+    // As únicas leituras de `gestao_locacoes` sem tenant são as duas buscas do cron (paradas antes do contrato e
+    // vencidas para o expurgo), que não tem tenant; a do corte de acesso parte dos vínculos e confere a locação
+    // no tenant de cada um.
     const semTenant = m.consultas.filter((c) => c.table === 'gestao_locacoes' && !('tenant_id' in c.eq))
-    expect(semTenant).toHaveLength(1)
+    expect(semTenant.map((c) => c.op)).toEqual(['select', 'select'])
   })
 
   test('rodar de novo não revoga mais nada', async () => {
@@ -534,5 +535,86 @@ describe('vistorias no expurgo, pelo mesmo prazo', () => {
     const fusos = [...sql.matchAll(/at time zone '([^']+)'/g)].map((x) => x[1])
     expect(fusos.length).toBeGreaterThan(0)
     expect(new Set(fusos)).toEqual(new Set([FUSO_GESTAO]))
+  })
+})
+
+describe('guarda suspensa e encerramento presumido (L11)', () => {
+  // Duas pontas do mesmo prazo:
+  //   - a locação em disputa não pode perder a prova no aniversário de 5 anos: com a guarda suspensa, nem o cron
+  //     a escolhe, nem o trigger dos eventos (0070) deixa apagar;
+  //   - a proposta que parou antes do contrato não pode ficar para sempre: ninguém a encerra pelo painel, então
+  //     o cron presume o fim na última gravação e o prazo conta dali.
+  // E as ameaças de cada ponta: a suspensa ocupar o lote e travar a fila; presumir o fim de uma Ativa (o
+  // contrato vencido segue por prazo indeterminado) ou de uma proposta mexida há pouco.
+  const SUSPENSA = { desde: '2026-10-01', motivo: 'Ação de cobrança de reparos, processo em curso', por: 'Gestora Teste' }
+  const parada = (id: string, o: Partial<Locacao> = {}) =>
+    locacao(id, { status: 'Aguardando documentação', etapa: 2, concluidas: [true, false, false, false, false, false, false, false], ...o })
+  const linha = (m: ReturnType<typeof memoriaSupabase>, id: string) => m.tabelas.gestao_locacoes!.find((r) => r.id === id && r.tenant_id === T)!
+
+  test('vencida com a guarda suspensa: nada sai, nem a locação é regravada; a vizinha vencida segue', async () => {
+    const em = locacao('L-2021-0001', { encerradaEm: ANOS_5_E_1_DIA, guardaSuspensa: SUSPENSA })
+    const doc = documento(em.id, { categoria: 'financeiro' })
+    const vizinha = locacao('L-2021-0002', { encerradaEm: ANOS_5_E_1_DIA })
+    const m = memoriaSupabase({ gestao_locacoes: [linhaLoc(em), linhaLoc(vizinha)], gestao_documentos: [doc], gestao_portal_vinculos: [] })
+    m.objetos.set(caminho(em.id, doc.id), pdf())
+    expect(linha(m, em.id).guarda_suspensa_em).toBe('2026-10-01')
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    expect(linha(m, em.id).versao).toBe(3)
+    expect(m.tabelas.gestao_documentos!.some((d) => d.id === doc.id)).toBe(true)
+    expect(m.objetos.has(caminho(em.id, doc.id))).toBe(true)
+    expect((linha(m, vizinha.id).dados as Locacao).expurgadaEm).toBe('2026-11-30')
+  })
+
+  test(`${LOTE_RETENCAO} suspensas não ocupam o lote: a vencida de depois é expurgada na mesma execução`, async () => {
+    const suspensas = Array.from({ length: LOTE_RETENCAO }, (_, i) =>
+      linhaLoc(locacao(`L-2019-${String(i + 1).padStart(4, '0')}`, { encerradaEm: '2019-01-01', guardaSuspensa: SUSPENSA })),
+    )
+    const livre = locacao('L-2021-0009', { encerradaEm: ANOS_5_E_1_DIA })
+    const m = memoriaSupabase({ gestao_locacoes: [...suspensas, linhaLoc(livre)], gestao_documentos: [], gestao_portal_vinculos: [] })
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(1)
+    expect((linha(m, livre.id).dados as Locacao).expurgadaEm).toBe('2026-11-30')
+  })
+
+  test('coluna e jsonb divergentes (coluna limpa à mão, jsonb ainda suspenso): o cron confere o modelo e não apaga', async () => {
+    const em = locacao('L-2021-0001', { encerradaEm: ANOS_5_E_1_DIA, guardaSuspensa: SUSPENSA })
+    const m = memoriaSupabase({ gestao_locacoes: [{ ...linhaLoc(em), guarda_suspensa_em: null }], gestao_documentos: [], gestao_portal_vinculos: [] })
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).locacoesExpurgadas).toBe(0)
+    expect(linha(m, em.id).versao).toBe(3)
+  })
+
+  test('parada antes do contrato há mais de 5 anos: fim presumido na última gravação, e o expurgo vem na mesma execução', async () => {
+    const p = parada('L-2020-0001')
+    const m = memoriaSupabase({ gestao_locacoes: [{ ...linhaLoc(p), updated_at: '2021-06-15T02:00:00Z' }], gestao_documentos: [], gestao_portal_vinculos: [] })
+    const r = await aplicarRetencaoPortal(m.db, AGORA)
+    expect(r).toMatchObject({ encerramentosPresumidos: 1, locacoesExpurgadas: 1 })
+    const l = linha(m, p.id)
+    // 02:00 UTC de 15/06 ainda é 14/06 no painel: a data presumida é a do dia em que a imobiliária viu a última mudança.
+    expect(l).toMatchObject({ status: 'Encerrada', encerrada_em: '2021-06-14' })
+    const dados = l.dados as Locacao
+    expect(dados.expurgadaEm).toBe('2026-11-30')
+    expect(dados.hist.map((h) => h.acao)).toContain('Encerramento presumido: sem movimento desde 14/06/2021, antes do contrato')
+  })
+
+  test.each([
+    ['mexida há menos de 5 anos', parada('L-2022-0001'), '2022-01-01T10:00:00Z'],
+    ['Ativa sem movimento (contrato vencido segue por prazo indeterminado)', locacao('L-2018-0001'), '2018-01-01T10:00:00Z'],
+    ['parada, mas com a guarda suspensa', parada('L-2018-0002', { guardaSuspensa: SUSPENSA }), '2018-01-01T10:00:00Z'],
+  ])('%s: nada é presumido', async (_n, l, updated) => {
+    const m = memoriaSupabase({ gestao_locacoes: [{ ...linhaLoc(l), updated_at: updated }], gestao_documentos: [], gestao_portal_vinculos: [] })
+    expect((await aplicarRetencaoPortal(m.db, AGORA)).encerramentosPresumidos).toBe(0)
+    expect(linha(m, l.id)).toMatchObject({ versao: 3, encerrada_em: null })
+  })
+
+  test('a 0070 recria o trigger dos eventos com a guarda suspensa e o mesmo prazo e fuso da política', () => {
+    // A 0070 redefine a função da 0068: é ela que vale no banco depois de aplicada. Se perder o prazo, o fuso ou
+    // a condição da guarda, a prova de uma locação em disputa pode ser apagada pelo banco.
+    const dir = join(process.cwd(), 'supabase/migrations')
+    const arquivo = readdirSync(dir).find((f) => /^0070_.*\.sql$/.test(f))
+    expect(arquivo, 'migration 0070 não encontrada').toBeTruthy()
+    const sql = readFileSync(join(dir, arquivo!), 'utf8').replace(/--.*$/gm, '')
+    expect(sql).toMatch(/create or replace function public\.gestao_vistoria_eventos_append_only\(\)/)
+    expect(sql).toMatch(/and l\.guarda_suspensa_em is null/)
+    expect(new Set([...sql.matchAll(/interval '(\d+) years'/g)].map((x) => Number(x[1])))).toEqual(new Set([PORTAL_RETENCAO_ANOS]))
+    expect(new Set([...sql.matchAll(/at time zone '([^']+)'/g)].map((x) => x[1]))).toEqual(new Set([FUSO_GESTAO]))
   })
 })

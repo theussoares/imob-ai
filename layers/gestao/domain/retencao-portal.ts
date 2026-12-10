@@ -45,6 +45,27 @@ export const MSG_EXPURGO = 'Dados da Área do Cliente apagados pelo prazo de gua
 const AUTOR_EXPURGO = 'Rotina de retenção'
 
 /**
+ * Encerramento presumido da locação que parou antes do contrato (`paradasAntesDoContrato`): o fim é o dia da
+ * última gravação, no fuso do painel, e o prazo de guarda conta dali — o mesmo que contaria se alguém tivesse
+ * encerrado a proposta no dia em que ela parou. Status vira `Encerrada` para o painel não mostrar como em
+ * andamento uma proposta que o sistema já trata como finda; o histórico diz que foi presumido, e por quê.
+ *
+ * Descartado: contar do dia em que o cron achou a locação (`hoje`). Somaria 5 anos de guarda a 5 anos de
+ * silêncio, e o dado de quem só fez uma proposta ficaria 10 anos, o dobro do que a política promete.
+ */
+export function presumirEncerramento(l: Locacao, ultimaGravacao: string, quando: string): Locacao {
+  const dia = hojeISO(agoraNoFuso(new Date(ultimaGravacao)))
+  const [a, m, d] = dia.split('-')
+  return {
+    ...l,
+    status: 'Encerrada',
+    encerradaEm: dia,
+    updated: quando,
+    hist: [{ acao: `Encerramento presumido: sem movimento desde ${d}/${m}/${a}, antes do contrato`, quem: AUTOR_EXPURGO, quando }, ...l.hist],
+  }
+}
+
+/**
  * Recorte por allowlist ao contrário: sai exatamente o que o portal trouxe. Valor, vencimento, recebimentos e
  * repasse ficam — são o livro da imobiliária, não dado do cliente, e o painel continua precisando deles.
  */

@@ -74,7 +74,7 @@ export default defineEventHandler(async (event) => {
   // locação depois de 5 anos (PORTAL_ACESSO_DIAS_APOS_FIM / PORTAL_RETENCAO_ANOS, que a política lê). Mesma
   // regra dos blocos acima: a política promete o prazo, então a falha grita no log — sem esconder o lembrete.
   // `null` no retorno = o bloco caiu inteiro; falha de uma locação só fica no log dela.
-  let retencaoPortal: { vinculosRevogados: number; locacoesExpurgadas: number } | null = null
+  let retencaoPortal: Awaited<ReturnType<typeof aplicarRetencaoPortal>> | null = null
   try {
     retencaoPortal = await aplicarRetencaoPortal(serviceSupabase(), new Date())
   } catch (e) {

@@ -18,10 +18,10 @@ import { locacoesSeed } from '../../domain/locacao-seed'
 import type { CategoriaDocumento, CorrecaoItem, Documento, EventoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, VistoriaModulo } from '../../domain/types'
 import { locacaoFinal } from '../../domain/locacao-status'
 import { estadoEfetivo, transicionar, type AtorVistoria } from '../../domain/vistoria-estados'
-import { erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
+import { erroNaContestacaoExterna, erroNaDataDaContestacao, erroNasCorrecoes, laudoVigente } from '../../domain/vistoria-laudo'
 import { vistoriasDoDemo } from '../../domain/vistoria-demo'
 import { laudoDaNovaVistoria, MSG_ORIGEM_NAO_CONTESTADA, MSG_VINCULADA_EM_ANDAMENTO, regraDaNovaVistoria, VISTORIA_EM_CAMPO as EDITAVEIS } from '../../domain/vistoria-criacao'
-import { permissoesNaVistoria, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
+import { acaoLiberada, MSG_FIM_DO_ACESSO, permissoesNaVistoria, travaDaLocacao, type AcaoNaTela, type FiltroOcorrencias, type OcorrenciaDaGestao, type ResumoVistoria, type VistoriaDaGestao, type Vistoriador } from '../../domain/vistoria-respostas'
 import type {
   ArmazemGestao,
   ArquivoGestao,
@@ -87,6 +87,8 @@ const LOCACAO: Record<string, Fn> = {
   encerrarLocacao: (e, id, _d, a) => loc.encerrarLocacao(e, id, a),
   arquivarLocacao: (e, id, _d, a) => loc.arquivarLocacao(e, id, a),
   restaurarLocacao: (e, id, _d, a) => loc.restaurarLocacao(e, id, a),
+  suspenderGuarda: (e, id, d, a) => loc.suspenderGuarda(e, id, String(d.motivo ?? ''), a),
+  retomarGuarda: (e, id, _d, a) => loc.retomarGuarda(e, id, a),
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -140,7 +142,7 @@ const MSG_OCORRENCIA_NAO_ENCONTRADA = 'Problema relatado não encontrado.'
 const TEXTO_OCORRENCIA_DEMO = 'Apareceu uma goteira no teto do banheiro depois da chuva de ontem. A mancha está crescendo perto da luminária.'
 const MSG_VERSAO_VISTORIA = 'Esta vistoria foi alterada em outro lugar. Recarregue.'
 const novoId = () => globalThis.crypto.randomUUID()
-const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida' }
+const TIPO_EVENTO: Record<string, string> = { enviarRevisao: 'enviada_revisao', devolver: 'devolvida', publicar: 'publicada', publicarAdendo: 'adendo_publicado', reatribuir: 'reatribuida', registrarContestacao: 'contestada' }
 
 /**
  * O que o store fazia sozinho antes do backend: o domínio puro sobre dados guardados no
@@ -365,7 +367,7 @@ export class MockGestaoRepository implements GestaoRepository {
       laudo: v.laudo,
       versao: r.versao,
       ...(entrada && { entradaVigente: laudoVigente(entrada.laudo, entrada.adendos) }),
-      ...permissoesNaVistoria({ ...v, estado }, this.atorVistoria(), agora, !l || locacaoFinal(l.status) || !!l.arquivado),
+      ...permissoesNaVistoria({ ...v, estado }, this.atorVistoria(), agora, l ? travaDaLocacao(l, agora) : 'arquivada'),
       vistoriadorId: v.vistoriadorId,
       vistoriadorNome: this.vistoriadoresDemo().find((x) => x.id === v.vistoriadorId)?.nome ?? null,
       publicadaEm: v.publicadaEm,
@@ -448,12 +450,18 @@ export class MockGestaoRepository implements GestaoRepository {
     return this.gravarVistoria({ vistoria: v, versao: 1, eventos: [this.evento(v, 'criada', dadosEvento)] })
   }
 
-  /** Mesma ordem do servidor: existe, locação aberta; a versão é conferida depois da regra. */
-  private aberta(id: string): { r: VistoriaDemo } | { erro: string } {
+  /**
+   * Mesma ordem do servidor: existe, locação aberta; a versão é conferida depois da regra. Com a locação
+   * encerrada (não arquivada) ainda valem as de `acaoLiberada`, como lá.
+   */
+  private aberta(id: string, acao?: AcaoNaTela): { r: VistoriaDemo } | { erro: string } {
     const r = this.vistorias.ler().find((x) => x.vistoria.id === id)
     if (!r) return { erro: MSG_VISTORIA_NAO_ENCONTRADA }
     const l = this.locacaoDe(r.vistoria.locacaoId)
-    if (!l || locacaoFinal(l.status) || l.arquivado) return { erro: 'A locação desta vistoria está encerrada ou arquivada.' }
+    const trava = l ? travaDaLocacao(l, new Date()) : 'arquivada'
+    if (trava && !(acao && acaoLiberada(trava, acao))) {
+      return { erro: trava === 'fim_do_acesso' && acao && acaoLiberada('encerrada', acao) ? MSG_FIM_DO_ACESSO : 'A locação desta vistoria está encerrada ou arquivada.' }
+    }
     return { r }
   }
 
@@ -468,7 +476,7 @@ export class MockGestaoRepository implements GestaoRepository {
   }
 
   async acaoVistoria(id: string, acao: AcaoNaTela, versao: number, dados: Record<string, unknown> = {}): Promise<Resultado<{ vistoria: VistoriaDaGestao }>> {
-    const a = this.aberta(id)
+    const a = this.aberta(id, acao)
     if ('erro' in a) return { ok: false, erro: a.erro }
     const v = a.r.vistoria
     const agora = new Date()
@@ -484,7 +492,11 @@ export class MockGestaoRepository implements GestaoRepository {
     } else {
       const motivo = typeof dados.motivo === 'string' ? dados.motivo.trim() : ''
       if (acao === 'devolver' && !motivo) return { ok: false, erro: 'Diga o que precisa ser refeito.' }
-      const t = transicionar(v, acao === 'reenviarEmail' ? 'registrarEmail' : acao, this.atorVistoria(), agora)
+      // A contestação lançada pela gestão vale na data em que foi recebida, como no servidor.
+      const recebidaEm = acao === 'registrarContestacao' ? new Date(String(dados.recebidaEm ?? '')) : null
+      const dataRuim = recebidaEm && erroNaDataDaContestacao(recebidaEm, agora)
+      if (dataRuim) return { ok: false, erro: dataRuim }
+      const t = transicionar(v, acao === 'reenviarEmail' ? 'registrarEmail' : acao, this.atorVistoria(), recebidaEm ?? agora)
       if (!t.ok) return { ok: false, erro: t.erro }
       if (a.r.versao !== versao) return { ok: false, erro: MSG_VERSAO_VISTORIA, conflito: true }
       const correcoes = (Array.isArray(dados.correcoes) ? dados.correcoes : []) as CorrecaoItem[]
@@ -509,6 +521,17 @@ export class MockGestaoRepository implements GestaoRepository {
       }
       nova = { ...v, ...t.ciclo }
       let dadosEvento: Record<string, unknown> = acao === 'devolver' ? { motivo } : {}
+      if (acao === 'registrarContestacao') {
+        const itens = (Array.isArray(dados.itens) ? dados.itens : []) as { itemId: string; texto: string }[]
+        const problema = erroNaContestacaoExterna(v, { recebidaEm: recebidaEm!, meio: dados.meio, itens })
+        if (problema) return { ok: false, erro: problema }
+        dadosEvento = {
+          itens: itens.map((i) => ({ itemId: i.itemId, texto: i.texto.trim(), midiaIds: [] })),
+          meio: dados.meio,
+          recebidaEm: recebidaEm!.toISOString(),
+          ...(dados.documentoId ? { documentoId: dados.documentoId } : {}),
+        }
+      }
       if (acao === 'publicarAdendo') {
         const numero = Math.max(0, ...v.adendos.map((x) => x.numero)) + 1
         nova = { ...nova, adendos: [...v.adendos, { id: novoId(), numero, publicadoEm: agora.toISOString(), correcoes: correcoes.map((c) => ({ ...c, justificativa: c.justificativa.trim() })) }] }

@@ -41,6 +41,8 @@ export interface DefAcao<D = unknown> {
    * troca `nome` pelo do banco. Sem isso o corpo escolheria o nome que o cliente verá no download.
    */
   documento?: true
+  /** A gravação não conta como movimento da locação (`gravarLocacao`, opção `semMovimento`). */
+  semMovimento?: true
 }
 
 const def = <D>(d: DefAcao<D>): DefAcao<unknown> => d as unknown as DefAcao<unknown>
@@ -198,6 +200,20 @@ export const ACOES_LOCACAO: Record<string, DefAcao<unknown>> = {
     permissao: () => ['arquivar'],
     schema: vazio,
     fn: (e, id, _d, a, q) => acoes.restaurarLocacao(e, id, a, q),
+  }),
+  // A permissão jurídica, e não `arquivar`: manter dado pessoal além do prazo da política é decisão de quem
+  // responde pelo processo. O motivo entra solto (até um teto folgado) para o domínio devolver a frase certa.
+  suspenderGuarda: def({
+    permissao: () => ['juridico'],
+    schema: z.object({ motivo: z.string().max(acoes.MOTIVO_GUARDA_MAX * 2) }),
+    fn: (e, id, d, a, q) => acoes.suspenderGuarda(e, id, d.motivo, a, q),
+    semMovimento: true,
+  }),
+  retomarGuarda: def({
+    permissao: () => ['juridico'],
+    schema: vazio,
+    fn: (e, id, _d, a, q) => acoes.retomarGuarda(e, id, a, q),
+    semMovimento: true,
   }),
 }
 
