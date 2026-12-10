@@ -17,7 +17,8 @@ describe('abasDoPortal', () => {
   })
   test('fiador: a segunda aba é Situação, na mesma rota', () => {
     const fin = abasDoPortal('fiador')[1]
-    expect(fin.rotulo).toBe('Situação')
+    expect(fin.rotulo).toContain('\u00ad')
+    expect(fin.rotulo.replace(/\u00ad/g, '')).toBe('Situação')
     expect(fin.rota).toBe('/area-cliente/financeiro')
   })
   test('«Mais» não tem rota', () => expect(abasDoPortal(null)[3].rota).toBeNull())

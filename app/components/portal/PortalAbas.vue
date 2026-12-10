@@ -100,7 +100,8 @@ watch(celular, (e) => { if (!e) folha.value = false })
   gap: 2px;
   min-width: 0;
   min-height: 56px;
-  padding: 6px 4px;
+  /* 2px e não 4px: a 200% a sílaba mais longa («mentos») pede ~88px e o miolo da aba tinha 86px. */
+  padding: 6px 2px;
   border: 0;
   background: transparent;
   color: var(--ink-soft);

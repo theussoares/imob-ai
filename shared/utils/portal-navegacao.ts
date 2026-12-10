@@ -36,6 +36,7 @@ export interface AbaPortal {
  * Escrito como escape `\u00ad`, não como o caractere invisível: um editor pode removê-lo sem ninguém notar.
  */
 const ROTULO_FINANCEIRO = 'Fi\u00adnan\u00adcei\u00adro'
+const ROTULO_SITUACAO = 'Si\u00adtu\u00ada\u00adção'
 const ROTULO_DOCUMENTOS = 'Do\u00adcu\u00admen\u00adtos'
 
 /**
@@ -47,7 +48,7 @@ export function abasDoPortal(papel: PapelPortal | null): AbaPortal[] {
     { chave: 'inicio', rotulo: 'Início', rota: '/area-cliente', icone: ICONE_VISAO_GERAL },
     {
       chave: 'financeiro',
-      rotulo: papel === 'fiador' ? 'Situação' : ROTULO_FINANCEIRO,
+      rotulo: papel === 'fiador' ? ROTULO_SITUACAO : ROTULO_FINANCEIRO,
       rota: '/area-cliente/financeiro',
       icone: ICONE_FINANCEIRO,
     },
