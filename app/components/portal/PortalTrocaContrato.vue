@@ -16,23 +16,37 @@ import { opcoesDeContrato, type OpcaoContrato } from '~~/shared/utils/portal-nav
  * Só aparece com mais de um vínculo: com um só não há o que escolher. A seleção mora só na URL
  * (`usePortalLocacao().trocar`); nada vai para `localStorage` nem cookie.
  *
+ * Toque e clique trocam na hora; no teclado as setas só movem a marca e Enter ou Espaço aplicam. O rádio
+ * nativo dispara `change` e `click` a cada seta, e trocar o contrato (e fechar) na primeira seta tiraria o
+ * cliente da folha antes de ele ler as opções: o teclado paga uma tecla a mais.
+ *
  * Sem amarelo da marca: no celular ele é reservado à barra de ação.
  */
 const { lista, selecionada, trocar } = usePortalLocacao()
-const celular = usePortalCelular()
+const route = useRoute()
 
 const opcoes = computed(() => opcoesDeContrato(lista.value))
 const atual = computed(() => (selecionada.value ? `${selecionada.value.id}:${selecionada.value.papel}` : ''))
 const mostrar = computed(() => lista.value.length > 1 && !!selecionada.value)
-const resumo = computed(() => (selecionada.value ? `${selecionada.value.imovel} · ${ROTULO_PAPEL[selecionada.value.papel]}` : ''))
 
 const aberta = ref(false)
-// Alargar a janela com a folha aberta esconde o botão que a abriu (a folha vira diálogo centrado, sem dono).
-watch(celular, (e) => { if (!e) aberta.value = false })
+/** Rádio marcado na folha: só vira contrato ao aplicar. Volta à seleção real ao abrir e ao fechar (Esc). */
+const marcada = ref(atual.value)
+watch([aberta, atual], () => { marcada.value = atual.value })
+// Voltar do navegador com a folha aberta não pode deixá-la por cima da página anterior.
+watch(() => route.fullPath, () => { aberta.value = false })
 
-function escolher(o: OpcaoContrato) {
+/** Ponteiro (toque, mouse, caneta) apertou a linha: o `click` que vem em seguida é escolha, não seta. */
+let viaPonteiro = false
+function aoClicar(o: OpcaoContrato) {
+  if (!viaPonteiro) return
+  viaPonteiro = false
+  aplicar(o.chave)
+}
+function aplicar(chave: string) {
+  const o = opcoes.value.find((x) => x.chave === chave)
   aberta.value = false
-  if (o.chave !== atual.value) void trocar(o.id, o.papel)
+  if (o && o.chave !== atual.value) void trocar(o.id, o.papel)
 }
 </script>
 
@@ -41,27 +55,32 @@ function escolher(o: OpcaoContrato) {
     <button
       type="button"
       class="troca"
-      :aria-label="`Trocar contrato. Atual: ${resumo}`"
       aria-haspopup="dialog"
       :aria-expanded="aberta"
       data-testid="trocar-contrato"
       @click="aberta = true"
     >
       <svg class="troca-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7" /></svg>
-      <span class="troca-txt">{{ resumo }}</span>
+      <span class="troca-imovel">{{ selecionada?.imovel }}</span>
+      <span class="troca-papel">· {{ ROTULO_PAPEL[selecionada!.papel] }}</span>
+      <span class="sr">, trocar contrato</span>
     </button>
 
     <GestaoFolha :aberta="aberta" titulo="Trocar contrato" @fechar="aberta = false">
       <fieldset class="opcoes">
         <legend class="sr">Contrato e papel</legend>
-        <label v-for="o in opcoes" :key="o.chave" class="opcao" :class="{ marcada: o.chave === atual }">
+        <label v-for="o in opcoes" :key="o.chave" class="opcao" :class="{ marcada: o.chave === marcada }" @pointerdown="viaPonteiro = true">
           <input
             type="radio"
             name="portal-contrato"
             class="opcao-radio"
             :value="o.chave"
-            :checked="o.chave === atual"
-            @change="escolher(o)"
+            :checked="o.chave === marcada"
+            @change="marcada = o.chave"
+            @click="aoClicar(o)"
+            @keydown="viaPonteiro = false"
+            @keydown.enter.prevent="aplicar(marcada)"
+            @keydown.space.prevent="aplicar(marcada)"
           >
           <span class="opcao-txt">
             <span class="opcao-imovel">{{ o.imovel }}</span>
@@ -105,10 +124,15 @@ function escolher(o: OpcaoContrato) {
   height: 18px;
   flex: none;
 }
-.troca-txt {
+.troca-imovel {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* O papel nunca é cortado: é ele que separa dois vínculos do mesmo imóvel. */
+.troca-papel {
+  flex: none;
   white-space: nowrap;
 }
 .opcoes {
