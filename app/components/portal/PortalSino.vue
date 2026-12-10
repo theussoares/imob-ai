@@ -128,18 +128,21 @@ onBeforeUnmount(() => {
 }
 .sino-ponto {
   position: absolute;
-  top: -6px;
-  right: -6px;
+  top: -.4em;
+  right: -.4em;
+  box-sizing: border-box;
   display: grid;
   place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
+  min-width: 1.6em;
+  height: 1.6em;
+  line-height: 1.6em;
+  padding: 0 .3em;
   border-radius: 999px;
   background: var(--gestao-amarelo);
   color: #17171a;
-  font-size: 11px;
+  font-size: clamp(11px, .75em, 16px);
   font-weight: 800;
+  box-shadow: 0 0 0 2px var(--paper);
 }
 .sino-painel {
   position: absolute;
