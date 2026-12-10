@@ -234,6 +234,7 @@ describe('privacidade: o que a política afirma continua verdade', () => {
   test('o fiador não recebe o laudo de vistoria, como a política diz', () => {
     const politica = semComentarios(ler(POLITICA)).replace(/\s+/g, ' ')
     expect(politica).toContain('e o fiador não vê a vistoria')
+    expect(politica).toContain('A exceção é o laudo de vistoria, que não vai ao fiador.')
     expect(documentoServeAoPapel('vistoria', 'fiador'), `O laudo voltou a chegar ao fiador. Reveja "Na vistoria" em ${POLITICA}.`).toBe(false)
     const lista = semComentarios(ler('server/utils/portal-gestao.ts'))
     const corpoLista = lista.slice(lista.indexOf('export async function recortarLocacao'))
