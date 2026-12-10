@@ -248,7 +248,8 @@ useHead(() => ({
     <p>
       <b>Cada pessoa vê só o que é do papel dela na locação.</b> O documento que
       {{ nome }} marca como visível é entregue a todas as pessoas ligadas àquela
-      locação, seja quem aluga, o proprietário ou o fiador. Já o boleto e os
+      locação, seja quem aluga, o proprietário ou o fiador. A exceção é o laudo
+      de vistoria, que não vai ao fiador. Já o boleto e os
       comprovantes de pagamento são só de quem aluga, e o extrato de repasse é
       só do proprietário: o proprietário não vê os comprovantes do inquilino,
       e o inquilino não vê o repasse do proprietário.
