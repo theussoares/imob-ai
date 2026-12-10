@@ -35,7 +35,10 @@ const MIME_VIDEO: Record<string, string> = { mp4: 'video/mp4', mov: 'video/quick
 const mimeDoVideo = (f: File): string | null =>
   Object.values(MIME_VIDEO).includes(f.type) ? f.type : (MIME_VIDEO[f.name.split('.').pop()?.toLowerCase() ?? ''] ?? null)
 
-/** Duração pelo próprio navegador. Sem metadado em 10 s vira `NaN`, que `duracaoVideoOk` recusa. */
+/**
+ * Duração pelo próprio navegador, ou `NaN` quando ele não a dá. `muted` e `playsInline` porque o Safari do iPhone
+ * não carrega nem o metadado de um vídeo que, para ele, tocaria com som em tela cheia.
+ */
 function duracao(f: File): Promise<number> {
   return new Promise((ok) => {
     const url = URL.createObjectURL(f)
@@ -45,7 +48,9 @@ function duracao(f: File): Promise<number> {
       URL.revokeObjectURL(url)
       ok(d)
     }
-    const t = setTimeout(() => fim(Number.NaN), 10_000)
+    const t = setTimeout(() => fim(Number.NaN), 5_000)
+    el.muted = true
+    el.playsInline = true
     el.preload = 'metadata'
     el.onloadedmetadata = () => fim(el.duration)
     el.onerror = () => fim(Number.NaN)
@@ -55,23 +60,30 @@ function duracao(f: File): Promise<number> {
 
 const horaDaCaptura = (f: File) => (f.lastModified > 0 ? new Date(f.lastModified).toISOString() : null)
 
-async function guardar(tipo: 'foto' | 'video', arquivo: File) {
+/** `false` quando recusou (e já disse por quê): o aviso de sucesso conta só o que entrou na fila. */
+async function guardar(tipo: 'foto' | 'video', arquivo: File): Promise<boolean> {
+  const recusar = (msg: string) => (toast.error(msg), false)
   const capturadaEm = horaDaCaptura(arquivo)
   let bytes: ArrayBuffer
   let mime: string
   if (tipo === 'foto') {
     const r = await reduzirParaVistoria(arquivo)
-    if ('erro' in r) return void toast.error(r.erro)
+    if ('erro' in r) return recusar(r.erro)
     ;({ bytes, mime } = r)
   } else {
     const m = mimeDoVideo(arquivo)
-    if (!m) return void toast.error('Use vídeos em MP4 ou MOV.')
-    if (arquivo.size > MIDIA_MAX_BYTES) return void toast.error('Vídeo acima de 50 MB. Grave um trecho menor.')
-    if (!duracaoVideoOk(await duracao(arquivo))) return void toast.error(`O vídeo pode ter até ${VIDEO_MAX_SEGUNDOS} segundos.`)
+    if (!m) return recusar('Use vídeos em MP4 ou MOV.')
+    if (arquivo.size > MIDIA_MAX_BYTES) return recusar('Vídeo acima de 50 MB. Grave um trecho menor.')
+    // Recusa só a duração medida acima do limite. Duração que o navegador não deu (`NaN`, ou `Infinity` de
+    // alguns Android) passa: recusá-la barrava um vídeo de 8 s gravado no próprio aparelho, e quem segura o
+    // armazenamento é o teto de 50 MB, que vale do mesmo jeito.
+    const d = await duracao(arquivo)
+    if (Number.isFinite(d) && !duracaoVideoOk(d)) return recusar(`O vídeo pode ter até ${VIDEO_MAX_SEGUNDOS} segundos.`)
     mime = m
     bytes = await arquivo.arrayBuffer()
   }
   await fila.adicionarMidia({ midiaId: crypto.randomUUID(), vistoriaId: props.vistoriaId, alvoId: alvo.value, tipo, mime, capturadaEm, bytes })
+  return true
 }
 
 async function escolhido(tipo: 'foto' | 'video', ev: Event) {
@@ -81,8 +93,11 @@ async function escolhido(tipo: 'foto' | 'video', ev: Event) {
   if (!arquivos.length || !alvo.value) return
   ocupado.value = true
   try {
-    for (const a of arquivos) await guardar(tipo, a)
-    toast.success(arquivos.length > 1 ? `${arquivos.length} arquivos guardados no aparelho.` : tipo === 'foto' ? 'Foto guardada no aparelho.' : 'Vídeo guardado no aparelho.')
+    let guardados = 0
+    for (const a of arquivos) if (await guardar(tipo, a)) guardados++
+    // Antes o sucesso saía mesmo com a recusa na tela: o vistoriador via «guardado» de um vídeo que não entrou.
+    if (!guardados) return
+    toast.success(guardados > 1 ? `${guardados} arquivos guardados no aparelho.` : tipo === 'foto' ? 'Foto guardada no aparelho.' : 'Vídeo guardado no aparelho.')
   } catch (e) {
     toast.error((e as Error)?.message || 'Não foi possível guardar no aparelho.')
   } finally {
