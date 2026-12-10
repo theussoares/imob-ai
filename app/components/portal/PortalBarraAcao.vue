@@ -23,11 +23,25 @@ const celular = usePortalCelular()
 const bloqueada = usePortalBloqueada()
 // Mesma condição que liga o Teleport: só a barra que de fato foi para o pé ganha o acabamento de barra.
 const noPe = computed(() => celular.value && !bloqueada.value)
+
+/**
+ * Quando a rede cai ou volta, o Teleport muda o nó de lugar e o navegador manda o foco para o `body`: quem
+ * estava num botão da barra (teclado, leitor de tela) perdia o lugar. `flush: 'pre'` lê o foco antes de o DOM
+ * mudar; depois do render o mesmo elemento recebe o foco de volta. Alternativa descartada: focar o primeiro
+ * botão da barra, que erraria quando a barra tem dois (contestar e aceitar).
+ */
+const raiz = ref<HTMLElement | null>(null)
+watch(noPe, async () => {
+  const ativo = document.activeElement
+  if (!(ativo instanceof HTMLElement) || !raiz.value?.contains(ativo)) return
+  await nextTick()
+  if (ativo.isConnected && document.activeElement !== ativo) ativo.focus()
+}, { flush: 'pre' })
 </script>
 
 <template>
   <Teleport defer to="#portal-acao" :disabled="!celular || bloqueada">
-    <div class="barra-acao" :class="{ 'barra-acao--pe': noPe }" role="region" :aria-label="rotulo">
+    <div ref="raiz" class="barra-acao" :class="{ 'barra-acao--pe': noPe }" role="region" :aria-label="rotulo">
       <slot :bloqueada="bloqueada" />
     </div>
   </Teleport>

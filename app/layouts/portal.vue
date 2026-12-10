@@ -43,6 +43,7 @@ const { user, init, signOut } = usePortalAuth()
 const { expired, reconnect } = usePortalSessionExpired()
 const conexao = usePortalConexao()
 const bloqueada = usePortalBloqueada()
+const troca = usePortalTrocaContrato()
 const { name: builtByName, link: builtByLink } = useBuiltBy()
 const tema = useGestaoTema()
 const { selecionada, detalhe, carregarDetalhe, recarregar, limpar, erro } = usePortalLocacao()
@@ -143,6 +144,9 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', teclas)
   limpar()
   vistorias.limpar()
+  // A bandeira da folha «Trocar contrato» é `useState` e sobrevive ao layout: aberta aqui, a folha abriria
+  // sozinha no próximo login.
+  troca.aberta.value = false
 })
 
 // Trocar locação ou papel (menu, URL colada, botão voltar) muda a chave; o detalhe acompanha. A carga

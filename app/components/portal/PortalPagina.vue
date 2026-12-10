@@ -15,6 +15,8 @@ import { estadoDaPagina } from '~~/shared/utils/portal-falha'
 withDefaults(defineProps<{ titulo: string; subtitulo?: string; semLocacao?: boolean }>(), { subtitulo: '', semLocacao: false })
 
 const tenant = useTenant()
+// A Ajuda abre no contrato que estava na tela: sem `?l=&p=` quem tem dois contratos cairia no primeiro.
+const route = useRoute()
 const { lista, detalhe, carregada, falhaLista, indisponivel, erro, recarregar } = usePortalLocacao()
 const { aberta, podeTrocar, abrir } = usePortalTrocaContrato()
 
@@ -92,7 +94,7 @@ async function tentarDeNovo() {
         </template>
       </PortalBarraAcao>
       <p v-if="bloqueio" id="pg-motivo" class="pg-motivo">{{ bloqueio }}</p>
-      <NuxtLink to="/area-cliente/ajuda" class="pg-btn pg-btn-contorno">Falar com a imobiliária</NuxtLink>
+      <NuxtLink :to="{ path: '/area-cliente/ajuda', query: route.query }" class="pg-btn pg-btn-contorno">Falar com a imobiliária</NuxtLink>
     </PortalVazio>
 
     <PortalVazio
@@ -118,7 +120,7 @@ async function tentarDeNovo() {
           @click="abrir"
         >Abrir outro contrato</button>
       </PortalBarraAcao>
-      <NuxtLink to="/area-cliente/ajuda" class="pg-btn pg-btn-contorno">Falar com a imobiliária</NuxtLink>
+      <NuxtLink :to="{ path: '/area-cliente/ajuda', query: route.query }" class="pg-btn pg-btn-contorno">Falar com a imobiliária</NuxtLink>
     </PortalVazio>
 
     <slot v-else />

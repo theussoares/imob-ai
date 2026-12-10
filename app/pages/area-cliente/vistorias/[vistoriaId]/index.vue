@@ -200,8 +200,9 @@ async function aoPrazo(chave: string) {
   agora.value = new Date()
   await recarregarSemPerderRascunho(chave)
   // A lista (e a faixa de «locação encerrada», que lê as vistorias dela) também envelhece com o prazo: só
-  // recarregar `v` deixava a faixa dizendo que a vistoria ainda podia ser respondida.
-  void recarregarLista()
+  // recarregar `v` deixava a faixa dizendo que a vistoria ainda podia ser respondida. Sem rede, não: a falha
+  // esvazia a lista (é assim que o 404 do módulo desligado esconde o menu) e a aba «Vistorias» sumiria.
+  if (!bloqueioTentar.value) void recarregarLista()
   armarRelogio(chave === chaveDaTela())
 }
 watch(() => [v.value?.id, v.value?.estado, v.value?.prazoAte], () => armarRelogio(), { immediate: true })

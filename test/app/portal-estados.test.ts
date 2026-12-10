@@ -283,7 +283,7 @@ describe('estados de página: carregando, falha, nenhum contrato, indisponível'
     expect(falha).toMatch(/<PortalBarraAcao rotulo="Não foi possível carregar\."/)
     expect(falha).toMatch(/v-bind="attrsTentar"/)
     expect(falha).toMatch(/Tentar de novo/)
-    expect(falha).toMatch(/<NuxtLink to="\/area-cliente\/ajuda"[^>]*>Falar com a imobiliária<\/NuxtLink>/)
+    expect(falha).toMatch(/<NuxtLink :to="\{ path: '\/area-cliente\/ajuda', query: route\.query \}"[^>]*>Falar com a imobiliária<\/NuxtLink>/)
     expect(pagina.script).toMatch(/usePortalBloqueio\('atualizar'\)/)
     expect(pagina.script).toMatch(/'aria-describedby': bloqueio\.value \? 'pg-motivo' : undefined/)
     expect(pagina.script).toMatch(/'aria-disabled': bloqueio\.value \? \('true' as const\) : undefined/)
@@ -315,7 +315,7 @@ describe('estados de página: carregando, falha, nenhum contrato, indisponível'
     const v = bloco(pagina.template, /<PortalVazio\s+v-else-if="estado === 'indisponivel'"[\s\S]*?<\/PortalVazio>/)
     expect(v).toMatch(/<PortalBarraAcao v-if="podeTrocar"/)
     expect(v).toMatch(/<button[^>]*type="button"[^>]*@click="abrir"[^>]*>Abrir outro contrato<\/button>/)
-    expect(v).toMatch(/<NuxtLink to="\/area-cliente\/ajuda"[^>]*pg-btn-contorno[^>]*>Falar com a imobiliária<\/NuxtLink>/)
+    expect(v).toMatch(/<NuxtLink :to="\{ path: '\/area-cliente\/ajuda', query: route\.query \}"[^>]*pg-btn-contorno[^>]*>Falar com a imobiliária<\/NuxtLink>/)
     expect(pagina.script).toMatch(/usePortalTrocaContrato\(\)/)
     expect(pagina.estilo).toMatch(/\.pg-btn-amarelo\s*\{[^}]*var\(--gestao-amarelo\)/)
   })
@@ -472,5 +472,34 @@ describe('correções da revisão final', () => {
     const f = sem('shared', 'utils', 'portal-estados.ts')
     expect(f).toContain('TEXTO_VISTORIA.encerradaPodeResponder')
     expect(f).not.toContain('ainda pode ser aceita ou contestada')
+  })
+})
+
+describe('achados da revisão do PR #186', () => {
+  const sem = (...p: string[]) => stripComments(ler(...p).replace(/<!--[\s\S]*?-->/g, ''))
+
+  test('a barra devolve o foco quando o Teleport muda o nó de lugar', () => {
+    // Sem isto, a rede cair com o foco num botão da barra manda o foco para o `body` e o leitor de tela perde o lugar.
+    const barra = sem('app', 'components', 'portal', 'PortalBarraAcao.vue')
+    expect(barra).toMatch(/<div ref="raiz" class="barra-acao"/)
+    expect(barra).toMatch(/watch\(noPe,[\s\S]*?raiz\.value\?\.contains\(ativo\)[\s\S]*?ativo\.focus\(\)[\s\S]*?\{ flush: 'pre' \}\)/)
+  })
+
+  test('o fim do prazo sem rede não recarrega a lista de vistorias', () => {
+    // A falha de `carregar` grava lista vazia, e a aba «Vistorias» sumiria do menu até a próxima recarga.
+    const detalhe = sem('app', 'pages', 'area-cliente', 'vistorias', '[vistoriaId]', 'index.vue')
+    const aoPrazo = detalhe.match(/async function aoPrazo[\s\S]*?\n\}/)?.[0] ?? ''
+    expect(aoPrazo).toMatch(/if \(!bloqueioTentar\.value\) void recarregarLista\(\)/)
+  })
+
+  test('sair do layout fecha a folha «Trocar contrato»', () => {
+    const desmontar = semComentario.match(/onBeforeUnmount\(\(\) => \{[\s\S]*?\n\}\)/)?.[0] ?? ''
+    expect(desmontar).toMatch(/troca\.aberta\.value = false/)
+  })
+
+  test('«Falar com a imobiliária» da página leva o contrato aberto', () => {
+    const pagina = sem('app', 'components', 'portal', 'PortalPagina.vue')
+    expect(pagina).not.toMatch(/to="\/area-cliente\/ajuda"/)
+    expect(pagina.match(/:to="\{ path: '\/area-cliente\/ajuda', query: route\.query \}"/g)).toHaveLength(2)
   })
 })
