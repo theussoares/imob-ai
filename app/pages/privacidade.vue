@@ -108,8 +108,8 @@ useHead(() => ({
       continuar conectado ao recarregar a página. Ele não é lido por scripts, não
       serve a rastreamento ou publicidade e expira após 24 horas sem uso. Quem
       apenas visita o site não recebe esse cookie. O painel também lembra, só no
-      seu navegador, se você prefere o tema claro ou escuro; essa escolha não é
-      enviada a nenhum servidor.
+      seu navegador, se você prefere o tema claro ou escuro e o menu lateral
+      recolhido; essas escolhas não são enviadas a nenhum servidor.
     </p>
     <!--
       A fila é o IndexedDB de layers/gestao/app/composables/useFilaVistoria.ts; a marca é `gestao-campo`

@@ -1,5 +1,15 @@
+import { execSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
 import { SHELL_GESTAO, workboxPwa } from './shared/pwa-workbox'
+import { hashCurtoDoBuild, rotuloVersao } from './shared/versao-build'
+
+// Lido do arquivo, e não por `import pkg from './package.json'`: o import de JSON pede atributo de
+// import que o carregador do nuxt.config não garante em todas as versões, e um erro aqui derruba o build.
+const versaoPacote = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version?: string }).version ?? ''
+const hashBuild = hashCurtoDoBuild(process.env, () =>
+  execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(),
+)
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -214,6 +224,9 @@ export default defineNuxtConfig({
       builtByWhatsapp: process.env.NUXT_PUBLIC_BUILT_BY_WHATSAPP || '',
       // Link da demonstração (usado na landing da Moradi).
       demoUrl: process.env.NUXT_PUBLIC_DEMO_URL || 'https://demo.usemoradi.com.br',
+      // Versão + hash do commit do BUILD, no rodapé do menu do /gestao (ver shared/versao-build.ts).
+      // Público de propósito: o hash já é visível no próprio deploy da Vercel e não abre nada.
+      versaoApp: rotuloVersao(versaoPacote, hashBuild),
     },
   },
 
