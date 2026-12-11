@@ -1,5 +1,6 @@
 import type { Ref } from 'vue'
 import type { PropertyCard, PropertyType, PropertyPurpose } from '~~/shared/models/property'
+import { quartosEfetivos } from '~~/shared/utils/quartos'
 
 export type SortKey = 'rel' | 'menor' | 'maior' | 'area'
 
@@ -39,7 +40,7 @@ export function useCatalog(properties: Ref<PropertyCard[]>, filters: CatalogFilt
       )
     }
     if (filters.type) list = list.filter((p) => p.type === filters.type)
-    if (filters.bedrooms) list = list.filter((p) => p.bedrooms >= filters.bedrooms)
+    if (filters.bedrooms) list = list.filter((p) => quartosEfetivos(p) >= filters.bedrooms)
     if (filters.maxPrice) list = list.filter((p) => p.price <= filters.maxPrice)
 
     const arr = [...list]

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import type { PropertyCard, PropertyPurpose } from '~~/shared/models/property'
-import { PROPERTY_TYPE_LABELS, temQuartos } from '~~/shared/models/property'
+import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { propertyPath } from '~~/shared/utils/property-url'
 import { formatArea } from '~~/shared/utils/property-specs'
 import { cardQualifier, CARD_QUALIFIER_LABELS } from '~~/shared/utils/property-badges'
+import { quartosEfetivos } from '~~/shared/utils/quartos'
 
 /**
  * Vitrine dos imóveis marcados como destaque, no topo da home.
@@ -41,7 +42,8 @@ const visivel = computed(() => itens.value.length >= MINIMO)
 
 function tituloCard(p: PropertyCard) {
   const tipo = PROPERTY_TYPE_LABELS[p.type]
-  if (temQuartos(p.type) && p.bedrooms > 0) return `${tipo} · ${p.bedrooms} ${p.bedrooms === 1 ? 'quarto' : 'quartos'}`
+  const q = quartosEfetivos(p)
+  if (q > 0) return `${tipo} · ${q} ${q === 1 ? 'quarto' : 'quartos'}`
   return p.area > 0 ? `${tipo} · ${formatArea(p.area)} m²` : tipo
 }
 

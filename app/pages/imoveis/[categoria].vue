@@ -2,6 +2,7 @@
 import type { PropertyCard } from '~~/shared/models/property'
 import { createCatalogFilters } from '~/composables/useCatalog'
 import { propertyPath } from '~~/shared/utils/property-url'
+import { propertyTitle } from '~~/shared/utils/property-title'
 import {
   parseCategorySlug,
   categoryLabel,
@@ -168,13 +169,22 @@ useHead(() => ({
         itemListElement: inCategory.value.map((p, i) => ({
           '@type': 'ListItem',
           position: i + 1,
-          name: p.title,
+          name: propertyTitle(p),
           url: url.origin + propertyPath(p),
         })),
       }),
     },
   ],
 }))
+// Frase montada aqui, e não com `<template v-if>` no meio do texto: a auditoria
+// de 11/12 leu "disponíveisna" no site. O compilador mantém o espaço hoje, mas
+// a frase dependia de um espaço entre nós do template, e minificador ou
+// extrator de texto que o descarte cola as palavras.
+const introPadrao = computed(() => {
+  const n = inCategory.value.length
+  const onde = tenant.value?.name ? ` na ${tenant.value.name}` : ''
+  return `${n} ${n === 1 ? 'imóvel disponível' : 'imóveis disponíveis'}${onde}. Compare fotos, valores e características, e fale direto com o corretor pelo WhatsApp.`
+})
 </script>
 
 <template>
@@ -190,12 +200,7 @@ useHead(() => ({
       <template v-if="seo.intro.length">
         <p v-for="(par, i) in seo.intro" :key="i" class="cat-intro">{{ par }}</p>
       </template>
-      <p v-else class="cat-intro">
-        {{ inCategory.length }}
-        {{ inCategory.length === 1 ? 'imóvel disponível' : 'imóveis disponíveis' }}
-        <template v-if="tenant?.name">na {{ tenant.name }}</template
-        >. Compare fotos, valores e características, e fale direto com o corretor pelo WhatsApp.
-      </p>
+      <p v-else class="cat-intro">{{ introPadrao }}</p>
 
       <div v-if="neighborhoods.length > 1" class="cat-hoods">
         <span class="cat-hoods-label">Bairros:</span>

@@ -145,6 +145,7 @@ export interface Lead {
     title: string
     type: PropertyType
     bedrooms: number
+    suites: number
     neighborhood: string | null
   } | null
 }

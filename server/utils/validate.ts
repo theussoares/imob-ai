@@ -26,7 +26,7 @@ import { ROTULO_CHAVE_PIX, chavePixValida, type TipoChavePix } from '~~/shared/u
 import { isValidWhatsapp } from '~~/shared/utils/phone'
 import { dentroDoBrasil } from '~~/shared/utils/address'
 import { isHexColor } from '~~/shared/utils/brand-color'
-import { PROPERTY_TYPES } from '~~/shared/models/property-type'
+import { PROPERTY_TYPES, temQuartos, type PropertyType } from '~~/shared/models/property-type'
 import { AI_TONES } from '~~/shared/models/ai-tone'
 import type {
   ContractInput,
@@ -207,6 +207,11 @@ export function assertPropertyInput(input: unknown): asserts input is PropertyIn
   if (p.status !== undefined && !STATUSES.includes(p.status as string)) {
     throw createError({ statusCode: 422, statusMessage: 'Status inválido.' })
   }
+  // Mesma regra do `/gestao` (`errosImovel`): publicar exige área e, em tipo
+  // com quarto, quartos (ou suítes) e banheiros. Sem isto o site publicava
+  // "0 quartos · 0 m²" no llms.txt e casa sem quarto no JSON-LD.
+  const erroPublicar = erroParaPublicar(p)
+  if (erroPublicar) throw createError({ statusCode: 422, statusMessage: erroPublicar })
   if (p.ownerPhone !== undefined && p.ownerPhone !== null && String(p.ownerPhone).trim() && !isValidWhatsapp(String(p.ownerPhone))) {
     throw createError({ statusCode: 422, statusMessage: 'WhatsApp do proprietário inválido.' })
   }
@@ -791,4 +796,18 @@ export function assertPaymentAccountInput(input: unknown): asserts input is Paym
       throw createError({ statusCode: 422, statusMessage: 'Esta é uma chave de PRODUÇÃO. Escolha o ambiente "Produção" ou cole a chave do sandbox.' })
     }
   }
+}
+
+/**
+ * Por que este imóvel não pode ir ao ar, ou `null`. Só olha imóvel ativo (ou
+ * sem status, que o banco grava como ativo): rascunho pode estar incompleto.
+ */
+function erroParaPublicar(p: Record<string, unknown>): string | null {
+  if (p.status !== undefined && p.status !== 'active') return null
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  if (!(n(p.area) > 0)) return 'Para publicar, informe a área em m².'
+  if (!TYPES.includes(p.type as string) || !temQuartos(p.type as PropertyType)) return null
+  if (!(n(p.bedrooms) > 0 || n(p.suites) > 0)) return 'Para publicar, informe quantos quartos o imóvel tem (as suítes contam como quartos).'
+  if (!(n(p.bathrooms) > 0)) return 'Para publicar, informe quantos banheiros o imóvel tem.'
+  return null
 }

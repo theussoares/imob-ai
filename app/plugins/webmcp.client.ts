@@ -1,6 +1,7 @@
 import type { Property } from '~~/shared/models/property'
 import { PROPERTY_TYPES } from '~~/shared/models/property'
 import { propertyPath } from '~~/shared/utils/property-url'
+import { quartosEfetivos } from '~~/shared/utils/quartos'
 
 /**
  * WebMCP (progressive enhancement): expõe ferramentas do site a agentes de IA
@@ -41,7 +42,7 @@ export default defineNuxtPlugin(() => {
             let list = all
             if (args.pretensao) list = list.filter((p) => p.purpose === args.pretensao)
             if (args.tipo) list = list.filter((p) => p.type === args.tipo)
-            if (typeof args.quartosMin === 'number') list = list.filter((p) => p.bedrooms >= (args.quartosMin as number))
+            if (typeof args.quartosMin === 'number') list = list.filter((p) => quartosEfetivos(p) >= (args.quartosMin as number))
             if (typeof args.precoMax === 'number') list = list.filter((p) => p.price <= (args.precoMax as number))
             if (args.texto) {
               const t = String(args.texto).toLowerCase()

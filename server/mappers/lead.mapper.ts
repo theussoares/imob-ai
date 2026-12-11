@@ -11,6 +11,7 @@ export type LeadPropertyFields = {
   title: string
   type: PropertyType
   bedrooms: number
+  suites: number
   neighborhood: string | null
 } | null
 
@@ -41,6 +42,8 @@ export function toLeadModel(row: LeadRow, property: LeadPropertyFields = null): 
           title: property.title,
           type: property.type,
           bedrooms: property.bedrooms,
+          // Lead antigo cujo select não trazia a coluna: zero, como antes.
+          suites: property.suites ?? 0,
           neighborhood: property.neighborhood,
         }
       : null,

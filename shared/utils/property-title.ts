@@ -1,6 +1,7 @@
 import type { PropertyType, PropertyPurpose } from '~~/shared/models/property'
 import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { temQuartos } from '~~/shared/models/property'
+import { quartosEfetivos } from './quartos'
 
 /**
  * Título da página de detalhe para a busca.
@@ -17,6 +18,8 @@ export interface PropertyTitleFields {
   type: PropertyType
   purpose: PropertyPurpose
   bedrooms: number
+  /** Contam como quartos quando `bedrooms` ficou zerado (ver `quartosEfetivos`). */
+  suites?: number | null
   area: number
   neighborhood?: string | null
   city?: string | null
@@ -28,13 +31,14 @@ function limpar(v?: string | null): string {
 }
 
 export function propertyTitle(p: PropertyTitleFields): string {
+  const quartos = quartosEfetivos(p)
   const medida =
     !temQuartos(p.type)
       ? p.area
         ? `${Math.round(p.area)}m²`
         : ''
-      : p.bedrooms
-        ? `${p.bedrooms} quarto${p.bedrooms > 1 ? 's' : ''}`
+      : quartos
+        ? `${quartos} quarto${quartos > 1 ? 's' : ''}`
         : ''
 
   const pretensao = p.purpose === 'aluguel' ? 'para alugar' : 'à venda'

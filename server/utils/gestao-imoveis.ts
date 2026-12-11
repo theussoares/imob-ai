@@ -53,6 +53,12 @@ export interface ContextoImoveis {
   invalidarCache: () => Promise<void>
   armazenarFoto: (foto: FotoPronta) => Promise<FotoArmazenada>
   locacoesDoImovel: (imovelId: string) => Promise<Locacao[]>
+  /**
+   * Bairro canônico do que foi digitado (alias, grafia já usada) ou 422 para
+   * título/rua no campo. Injetado pelo mesmo motivo dos outros: o núcleo não lê
+   * tabela de bairro, e o teste troca por uma função.
+   */
+  canonizarBairro: (nome: string) => Promise<string | null>
 }
 
 export const LIMITE_LISTA_IMOVEIS = 200
@@ -167,6 +173,7 @@ export async function criarImovel(ctx: ContextoImoveis, corpo: unknown): Promise
   const v = validarImovel(lido.dados)
   if (!v.ok) throw erro(422, v.erro)
   await assertCorretorDoTenant(ctx, v.dados.brokerId)
+  v.dados.neighborhood = (await ctx.canonizarBairro(v.dados.neighborhood ?? '')) ?? v.dados.neighborhood
 
   const identidades = await listPropertyIdentities(ctx.db, ctx.tenant.id)
   if (jaExiste(identidades, v.dados, null)) throw erro(409, 'Já existe um imóvel com este título e endereço.')
@@ -197,6 +204,7 @@ export async function atualizarImovel(ctx: ContextoImoveis, id: string, corpo: u
   const v = validarImovel(lido.dados)
   if (!v.ok) throw erro(422, v.erro)
   if (v.dados.brokerId !== imovel.brokerId) await assertCorretorDoTenant(ctx, v.dados.brokerId)
+  v.dados.neighborhood = (await ctx.canonizarBairro(v.dados.neighborhood ?? '')) ?? v.dados.neighborhood
 
   const identidades = await listPropertyIdentities(ctx.db, ctx.tenant.id)
   if (jaExiste(identidades, v.dados, id)) throw erro(409, 'Já existe um imóvel com este título e endereço.')

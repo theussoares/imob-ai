@@ -150,7 +150,7 @@ const jsonLd = computed(() => [
         name: crumbMeio.label,
         item: url.origin + crumbMeio.href,
       },
-      { "@type": "ListItem", position: 3, name: p.title, item: canonical },
+      { "@type": "ListItem", position: 3, name: propertyTitle(p), item: canonical },
     ],
   },
 ]);
@@ -185,7 +185,7 @@ useHead(() => ({
 
       <div class="detail-grid">
         <div>
-          <PropertyGallery :images="p.images" :title="p.title" />
+          <PropertyGallery :images="p.images" :title="propertyTitle(p)" />
 
           <div class="block">
             <div class="m-badges">

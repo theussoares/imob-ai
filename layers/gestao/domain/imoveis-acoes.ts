@@ -93,6 +93,14 @@ export function errosImovel(d: NovoImovel): Partial<Record<CampoImovel, string>>
     if (inteiro0a50(valor) === null) e[campo] = `${rotulo} precisa ser um número inteiro, de 0 a 50.`
   }
   if (!e.bedrooms && !e.suites && temQuartos(d.type || 'casa') && (d.suites ?? 0) > (d.bedrooms ?? 0)) e.suites = 'As suítes não podem passar do número de quartos.'
+  // Publicado com quarto ou banheiro zerado vira "0 quartos" no llms.txt e casa
+  // sem quarto no Google (VD-102 da Olmi, 11/12). Só para publicar: rascunho
+  // ainda incompleto é o caminho normal de um cadastro em andamento. Vaga fica
+  // livre: casa sem garagem existe, e zero de vaga não aparece em lugar nenhum.
+  if (d.status === 'active' && d.type && temQuartos(d.type)) {
+    if (!e.bedrooms && !((d.bedrooms ?? 0) > 0)) e.bedrooms = 'Para publicar, informe quantos quartos o imóvel tem (as suítes contam como quartos).'
+    if (!e.bathrooms && !((d.bathrooms ?? 0) > 0)) e.bathrooms = 'Para publicar, informe quantos banheiros o imóvel tem.'
+  }
   if (!texto(d.ownerName)) e.ownerName = 'Informe o proprietário.'
   const phone = soDigitos(d.ownerPhone)
   if (phone && ![10, 11].includes(phone.length)) e.ownerPhone = 'O telefone do proprietário precisa de DDD e 8 ou 9 dígitos.'

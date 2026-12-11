@@ -1,6 +1,6 @@
 import type { PropertyInput } from '~~/shared/models/property'
-import { canonicalNeighborhood } from '~~/shared/utils/neighborhood'
-import { createProperty, listNeighborhoods } from '~~/server/repositories/property.repository'
+import { createProperty } from '~~/server/repositories/property.repository'
+import { erroCodigoNovo } from '~~/shared/utils/property-code'
 
 /**
  * Cria um imóvel.
@@ -18,15 +18,12 @@ export default defineEventHandler(async (event) => {
   const { tenant, user } = await requireTenantMember(event)
   const body = await readBody<PropertyInput>(event)
   assertPropertyInput(body)
+  const erroCodigo = erroCodigoNovo(body.code)
+  if (erroCodigo) throw createError({ statusCode: 422, statusMessage: erroCodigo })
 
-  // Alinha o bairro à grafia que a imobiliária já usa. Sem isto, "Bela vista
-  // da lagoa " entra como bairro novo e fragmenta a página do bairro — em
-  // produção uma imobiliária tinha SEIS grafias do mesmo lugar. A lista sai
-  // escopada pelo tenant, como todo o resto.
-  body.neighborhood = canonicalNeighborhood(
-    body.neighborhood,
-    await listNeighborhoods(serviceSupabase(), tenant.id),
-  )
+  // Alinha o bairro ao canônico da imobiliária (alias, grafia já usada) e
+  // recusa título de anúncio ou rua no campo. Ver `canonizarBairroDoCadastro`.
+  body.neighborhood = await canonizarBairroDoCadastro(serviceSupabase(), tenant.id, body.neighborhood)
 
   const property = await createProperty(serviceSupabase(), tenant.id, body, user.id)
   await invalidateTenantCache(tenant.id)

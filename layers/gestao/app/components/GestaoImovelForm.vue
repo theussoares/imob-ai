@@ -15,6 +15,8 @@ interface Props {
   somenteLeitura?: boolean
   /** Resumo do bloco Fotos fechado (ex.: «3/20»). O bloco só existe quando a tela preenche o slot `fotos`. */
   resumoFotos?: string
+  /** Bairros já cadastrados na imobiliária, para escolher em vez de redigitar (mesmo agrupamento das páginas de bairro do site). */
+  bairros?: string[]
 }
 const props = defineProps<Props>()
 const emit = defineEmits<{ salvar: [] }>()
@@ -132,7 +134,13 @@ const botaoTudo = 'min-h-9 cursor-pointer rounded-[10px] border border-[var(--li
         <input v-model="m.addressNumber" :class="campo" autocomplete="off" />
       </label>
       <label :class="rotulo"><span>Bairro<span class="text-[var(--danger)]" aria-hidden="true"> *</span></span>
-        <input v-model="m.neighborhood" :class="campo" autocomplete="off" v-bind="aria('neighborhood')" data-testid="imovel-bairro" />
+        <!-- `datalist`, e não `select`: bairro novo (loteamento que acabou de abrir) ainda se digita, e o
+             servidor decide se vira bairro (ou recusa título/rua no campo). A lista é o atalho para não
+             redigitar "Bela Vista da Lagoa" de um jeito novo. -->
+        <input v-model="m.neighborhood" :class="campo" autocomplete="off" list="gestao-bairros" v-bind="aria('neighborhood')" data-testid="imovel-bairro" />
+        <datalist id="gestao-bairros">
+          <option v-for="b in props.bairros ?? []" :key="b" :value="b" />
+        </datalist>
         <span v-if="erros.neighborhood" id="e-neighborhood" class="text-[length:var(--fs-caption)] font-semibold text-[var(--danger)]">{{ erros.neighborhood }}</span>
       </label>
       <label :class="rotulo"><span>Cidade<span class="text-[var(--danger)]" aria-hidden="true"> *</span></span>

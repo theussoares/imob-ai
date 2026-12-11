@@ -71,9 +71,13 @@ export function allCategories(): PropertyCategory[] {
 export function qualifyingCategories(
   items: { type: PropertyType; purpose: PropertyPurpose }[],
 ): PropertyCategory[] {
-  return allCategories().filter(
-    (c) =>
-      items.filter((i) => i.purpose === c.purpose && (c.type === null || i.type === c.type))
-        .length >= CATEGORY_MIN_PROPERTIES,
-  )
+  return allCategories().filter((c) => propertiesInCategory(items, c).length >= CATEGORY_MIN_PROPERTIES)
+}
+
+/** Imóveis que a página da categoria lista: mesma pretensão e, se a categoria tem tipo, mesmo tipo. */
+export function propertiesInCategory<T extends { type: PropertyType; purpose: PropertyPurpose }>(
+  items: T[],
+  c: PropertyCategory,
+): T[] {
+  return items.filter((i) => i.purpose === c.purpose && (c.type === null || i.type === c.type))
 }

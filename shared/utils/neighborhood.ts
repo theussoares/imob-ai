@@ -169,3 +169,96 @@ export function propertiesInNeighborhood<T extends { neighborhood?: string | nul
     .filter((p) => p.neighborhood && slugify(p.neighborhood) === slug)
     .sort((a, b) => Number(b.featured) - Number(a.featured))
 }
+
+// --- Bairro canônico (0072) ----------------------------------------------------------------------
+
+/** Um bairro da tabela `neighborhoods`, já no modelo de domínio. */
+export interface BairroCanonico {
+  id: string
+  name: string
+  slug: string
+}
+
+/** Bairros canônicos e aliases de UMA imobiliária. `canonicos` vazio = tenant que não passou pelo runbook. */
+export interface CatalogoBairros {
+  canonicos: BairroCanonico[]
+  aliases: { aliasSlug: string; neighborhoodId: string }[]
+}
+
+export type ResolucaoBairro =
+  | { tipo: 'vazio' }
+  | { tipo: 'existente'; bairro: BairroCanonico }
+  | { tipo: 'novo'; name: string; slug: string }
+
+/**
+ * O que foi digitado no campo bairro, resolvido contra a tabela da imobiliária.
+ *
+ * Ordem: alias registrado ("bela-vista-da-laga" é a Bela Vista da Lagoa), depois
+ * o próprio slug de um canônico ("Bela vista da lagoa " se lê igual), e só então
+ * bairro novo. O alias vem antes porque é a decisão explícita de alguém; o slug
+ * só cobre caixa e espaço.
+ *
+ * Não adivinha por semelhança: "Nova Três Lagoas 2" e "Nova Três Lagoas" são
+ * bairros que existem separados, e juntar por distância de texto erraria
+ * exatamente aí.
+ */
+export function resolverBairro(input: string | null | undefined, catalogo: CatalogoBairros): ResolucaoBairro {
+  const limpo = (input || '').trim().replace(/\s+/g, ' ')
+  const slug = slugify(limpo)
+  if (!slug) return { tipo: 'vazio' }
+
+  const porId = new Map(catalogo.canonicos.map((b) => [b.id, b]))
+  const alias = catalogo.aliases.find((a) => a.aliasSlug === slug)
+  const viaAlias = alias ? porId.get(alias.neighborhoodId) : undefined
+  if (viaAlias) return { tipo: 'existente', bairro: viaAlias }
+
+  const direto = catalogo.canonicos.find((b) => b.slug === slug)
+  if (direto) return { tipo: 'existente', bairro: direto }
+
+  return { tipo: 'novo', name: limpo, slug }
+}
+
+/**
+ * Página de bairro com slug antigo: para qual slug canônico ela deve ir com 301,
+ * ou `null`. Só por alias REGISTRADO, pela mesma razão de `resolverBairro`.
+ */
+export function slugCanonicoDoBairro(slug: string, catalogo: CatalogoBairros): string | null {
+  const alias = catalogo.aliases.find((a) => a.aliasSlug === slug)
+  if (!alias) return null
+  const alvo = catalogo.canonicos.find((b) => b.id === alias.neighborhoodId)
+  return alvo && alvo.slug !== slug ? alvo.slug : null
+}
+
+/**
+ * Palavra de anúncio no começo do campo bairro. Os casos reais (11/12): "CASA
+ * BAIRRO SANTA HELENA", "CASA A VENDA IPÊ I", "TERRENO VILLA DUMONT".
+ *
+ * Só as palavras de tipo que não costumam abrir nome de bairro. "Chácara",
+ * "Rancho" e "Sítio" ficam de fora de propósito: "Chácara Flora" e "Rancho
+ * Alegre" são bairros de verdade em muitas cidades.
+ */
+const PREFIXO_DE_ANUNCIO = /^(casa|casas|terreno|terrenos|apartamento|apto|sobrado|kitnet|im[oó]vel|lote|bairro)\s/i
+const PREFIXO_DE_RUA = /^(rua|r\.|av\.?|avenida|travessa|rodovia|estrada)\s/i
+const FRASE_DE_ANUNCIO = /(\b[àa] venda\b|\bpara alugar\b|\baluguel\b|\bvende-se\b|\|)/i
+
+/**
+ * Por que este texto não serve como bairro NOVO, ou `null` se serve.
+ *
+ * Vale só para bairro que ainda não existe: um canônico registrado pelo runbook
+ * passa direto, mesmo que comece com "Casa" (há "Casa Verde" em São Paulo). É a
+ * válvula para o falso positivo, sem afrouxar a regra para o resto.
+ *
+ * Descartado: lista oficial de bairros por município. Não existe fonte confiável
+ * e atualizada para as cidades dos clientes, e loteamento novo apareceria aqui
+ * antes de aparecer em qualquer lista.
+ */
+export function erroBairroNovo(nome: string): string | null {
+  const limpo = nome.trim()
+  if (PREFIXO_DE_RUA.test(limpo)) {
+    return 'O campo bairro recebeu um endereço. Informe só o nome do bairro; rua e número vão nos campos de endereço.'
+  }
+  if (PREFIXO_DE_ANUNCIO.test(limpo) || FRASE_DE_ANUNCIO.test(limpo)) {
+    return 'O campo bairro parece o título do anúncio. Informe só o nome do bairro (ex.: "Santa Helena").'
+  }
+  return null
+}

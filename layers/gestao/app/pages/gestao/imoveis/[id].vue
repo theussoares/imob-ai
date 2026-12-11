@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allNeighborhoods } from '~~/shared/utils/neighborhood'
 import { FOTOS_IMOVEL_MAX } from '../../../../domain/imoveis-fotos'
 import { ROTULO_SITUACAO_IMOVEL, ROTULO_STATUS_IMOVEL, situacaoImovel } from '../../../../domain/imoveis'
 import { imovelParaForm } from '../../../../domain/imoveis-acoes'
@@ -89,6 +90,8 @@ async function excluir() {
 const campo =
   'min-h-11 rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3 text-[length:var(--fs-ui)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand)]'
 const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shadow-[0_1px_2px_rgba(20,22,26,0.05)] md:p-5'
+// Sugestões do campo bairro: a grafia que o site já mostra, os mais usados primeiro.
+const bairros = computed(() => allNeighborhoods(store.imoveis.value).map((g) => g.label))
 </script>
 
 <template>
@@ -114,6 +117,7 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
     <fieldset :disabled="!permissoes.editar" class="contents" :class="permissoes.editar ? '' : 'opacity-70'">
     <GestaoImovelForm
       v-model="form"
+      :bairros="bairros"
       :corretores="store.corretores.value"
       :pode-trocar-corretor="permissoes.trocarCorretor"
       :telefone-site="store.config.value.imobiliaria.telefone"
