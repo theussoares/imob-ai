@@ -106,11 +106,19 @@ function recortar(l: Locacao, papel: PapelPortal, hoje: string): LocacaoPortal {
   })
 }
 
-export function listaDemo(hoje = hojeISO()): ResumoLocacaoPortal[] {
+/**
+ * Na demo a marca de pendência não some depois de agir (conferir a vistoria, pagar): nada é gravado, então o
+ * estado volta ao do seed. Locação fictícia nova só para o atraso foi descartada: o seed já deixa a ativa com
+ * aluguel vencido há 3 dias, o que acende «atraso» para proprietário e fiador.
+ */
+export function listaDemo(hoje = hojeISO(), agora = new Date()): ResumoLocacaoPortal[] {
   const porId = new Map(locacoes(hoje).map((l) => [l.id, l]))
   return VINCULOS.flatMap((v) => {
     const l = porId.get(v.locacaoId)
-    return l ? [resumoParaPortal(l, v.papel)] : []
+    if (!l) return []
+    // Só o inquilino confere vistoria; para os outros papéis o booleano nem entra na regra.
+    const temVistoriaParaConferir = v.papel === 'inquilino' && (vistoriasDemo(v.locacaoId, 'inquilino', agora)?.some((x) => x.estado === 'publicada') ?? false)
+    return [resumoParaPortal(l, v.papel, { hoje, temVistoriaParaConferir })]
   })
 }
 

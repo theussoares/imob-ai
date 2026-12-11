@@ -4,6 +4,7 @@ import { repassado, resumoLocacoes } from '~~/layers/gestao/domain/financeiro'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
 import { disponivelAtePortal } from '~~/layers/gestao/domain/retencao-portal'
 import { atividadesDoPapel } from '~~/layers/gestao/domain/portal-atividades'
+import { pendenciaDoContrato } from '~~/layers/gestao/domain/portal-pendencia'
 import type {
   CobrancaInquilino,
   ContratoPortal,
@@ -122,6 +123,13 @@ export function paraPapel(l: Locacao, papel: PapelPortal, ctx: ContextoPortal): 
 }
 
 /** Linha da lista «minhas locações»: só o que identifica e rotula. Campo a campo, como o resto do arquivo. */
-export function resumoParaPortal(l: Locacao, papel: PapelPortal): ResumoLocacaoPortal {
-  return { id: l.id, papel, imovel: l.imovel, encerrada: locacaoFinal(l.status), disponivelAte: disponivelAte(l) }
+export function resumoParaPortal(l: Locacao, papel: PapelPortal, ctx: { hoje: string; temVistoriaParaConferir: boolean }): ResumoLocacaoPortal {
+  return {
+    id: l.id,
+    papel,
+    imovel: l.imovel,
+    encerrada: locacaoFinal(l.status),
+    disponivelAte: disponivelAte(l),
+    pendencia: pendenciaDoContrato(l, papel, ctx.hoje, ctx.temVistoriaParaConferir),
+  }
 }

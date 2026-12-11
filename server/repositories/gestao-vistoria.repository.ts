@@ -82,12 +82,21 @@ export interface FiltroVistorias {
    * lista vazia, nunca «todas» por esquecimento do filtro (mesma regra de `listarLocacoes`).
    */
   vistoriadorId?: string | null
+  /**
+   * Várias locações de uma vez (a lista da Área do Cliente marca as suas num só round-trip, em vez de uma
+   * consulta por contrato). Lista vazia = nenhuma vistoria, nunca «todas».
+   */
+  locacaoIds?: string[]
 }
 
 export async function listarVistorias(db: SupabaseClient, tenantId: string, filtro: FiltroVistorias): Promise<VistoriaVersionada[]> {
   // '' também: um vínculo vazio não pode virar «sem filtro» no `if` abaixo.
   if (filtro.vistoriadorId === null || filtro.vistoriadorId === '') return []
+  // Mesmo raciocínio do vistoriador: `.in('locacao_id', [])` não é «sem filtro» para quem lê o código, e uma
+  // lista vazia por esquecimento não pode devolver as vistorias do tenant inteiro.
+  if (filtro.locacaoIds && !filtro.locacaoIds.length) return []
   let q = db.from('gestao_vistorias').select(COLUNAS_VISTORIA).eq('tenant_id', tenantId)
+  if (filtro.locacaoIds) q = q.in('locacao_id', filtro.locacaoIds)
   if (filtro.estado) q = q.eq('estado', filtro.estado)
   if (filtro.locacaoId) q = q.eq('locacao_id', filtro.locacaoId)
   if (filtro.vistoriadorId !== undefined) q = q.eq('vistoriador_member_id', filtro.vistoriadorId)

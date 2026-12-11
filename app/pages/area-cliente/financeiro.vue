@@ -11,7 +11,7 @@ definePageMeta({ layout: 'portal', middleware: 'portal' })
  */
 const tenant = useTenant()
 const { carregar } = usePortalNome()
-const { selecionada, detalhe, substituirDetalhe } = usePortalLocacao()
+const { selecionada, detalhe, substituirDetalhe, recarregarLista } = usePortalLocacao()
 /**
  * O título da aba segue o do `h1`: o fiador não vê financeiro, vê a situação. Título, subtítulo e aba decidem
  * pelo papel da locação escolhida, que existe antes do detalhe chegar; pelo `detalhe`, o fiador via «Financeiro»
@@ -40,6 +40,8 @@ const enviado = ref(false)
 function aoEnviar(l: LocacaoInquilino) {
   substituirDetalhe(l)
   enviado.value = true
+  // O comprovante muda a pendência desta locação; a lista da «Trocar contrato» não pode ficar com a marca de antes.
+  void recarregarLista()
 }
 // O aviso é da locação em que o envio aconteceu; trocar de locação ou de papel no seletor o apaga.
 watch(() => `${selecionada.value?.id}:${selecionada.value?.papel}`, () => (enviado.value = false))

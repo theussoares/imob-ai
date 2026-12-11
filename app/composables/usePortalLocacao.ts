@@ -14,6 +14,13 @@ function unico(v: unknown): string {
  */
 let emVoo: { chave: string; promessa: Promise<void> } | null = null
 let sequencia = 0
+/**
+ * Geração da LISTA, separada da `sequencia` do detalhe. `limpar()` («Sair») a incrementa, e uma resposta
+ * da lista que chega depois disso não pode repovoar o estado com os contratos de quem saiu; as buscas
+ * também a incrementam ao sair, para a resposta mais antiga não sobrescrever a mais nova. Alternativa
+ * descartada: reaproveitar `sequencia`, que também invalida o detalhe e o deixaria sem resposta à toa.
+ */
+let geracaoLista = 0
 
 /**
  * Lista de locações do cliente, a selecionada e o detalhe dela no recorte do papel.
@@ -94,8 +101,10 @@ export function usePortalLocacao() {
   async function recarregar(): Promise<void> {
     pendente.value = true
     erro.value = ''
+    const geracao = ++geracaoLista
     try {
-      lista.value = await portalFetch<ResumoLocacaoPortal[]>('/api/portal/locacoes')
+      const nova = await portalFetch<ResumoLocacaoPortal[]>('/api/portal/locacoes')
+      if (geracao === geracaoLista) lista.value = nova
       falhaLista.value = false
     } catch (e) {
       falhaLista.value = true
@@ -110,6 +119,22 @@ export function usePortalLocacao() {
     // chamada que já estava no ar com o dado de antes.
     emVoo = null
     await carregarDetalhe()
+  }
+
+  /**
+   * Refaz só a lista, em silêncio, para a marca de pendência de cada contrato acompanhar o que a pessoa acabou
+   * de fazer (enviar comprovante, aceitar ou contestar vistoria). Não é `recarregar()`: ele liga `pendente`
+   * (a tela pisca), refaz o detalhe e, se a rede falhar, marca erro e esconderia uma lista boa. Aqui a falha
+   * é engolida e a lista antiga fica: marca velha por um instante custa menos que sumir com os contratos.
+   */
+  async function recarregarLista(): Promise<void> {
+    const geracao = ++geracaoLista
+    try {
+      const nova = await portalFetch<ResumoLocacaoPortal[]>('/api/portal/locacoes')
+      if (geracao === geracaoLista) lista.value = nova
+    } catch {
+      // Mantém a lista que já estava na tela.
+    }
   }
 
   /**
@@ -133,6 +158,7 @@ export function usePortalLocacao() {
    */
   function limpar() {
     sequencia++
+    geracaoLista++
     emVoo = null
     lista.value = []
     detalheBruto.value = null
@@ -143,5 +169,5 @@ export function usePortalLocacao() {
     erro.value = ''
   }
 
-  return { lista, selecionada, detalhe, trocar, recarregar, carregarDetalhe, substituirDetalhe, limpar, pendente, carregada, falhaLista, indisponivel, erro }
+  return { lista, selecionada, detalhe, trocar, recarregar, recarregarLista, carregarDetalhe, substituirDetalhe, limpar, pendente, carregada, falhaLista, indisponivel, erro }
 }

@@ -42,7 +42,7 @@ useHead({ title: 'Vistoria · Área do Cliente', meta: [{ name: 'robots', conten
  */
 const route = useRoute()
 const router = useRouter()
-const { lista, carregada, selecionada } = usePortalLocacao()
+const { lista, carregada, selecionada, recarregarLista: recarregarListaContratos } = usePortalLocacao()
 const { carregar: recarregarLista } = usePortalVistorias()
 const vistoriaId = computed(() => String(route.params.vistoriaId))
 
@@ -507,6 +507,8 @@ async function enviarContestacao() {
     descartarRascunho()
     envioAberto.value = false
     void recarregarLista()
+    // A lista de contratos (a «Trocar contrato» mostra a pendência de cada um) não espera o próximo carregamento.
+    void recarregarListaContratos()
   } catch (e) {
     const f = falhaDaResposta(e)
     if (f.saida === 'prazo') {
@@ -515,6 +517,8 @@ async function enviarContestacao() {
       descartarRascunho()
       erroEnvio.value = f.mensagem
       await recarregarSemPerderRascunho()
+      // No servidor a vistoria virou aprovada por decurso: sem isto a marca «Vistoria para conferir» fica velha.
+      void recarregarListaContratos()
     } else {
       erroFolhaEnvio.value = f.mensagem
       saidaFolhaEnvio.value = f.saida
@@ -569,12 +573,15 @@ async function aceitar() {
     v.value = await portalFetch<VistoriaPortal>(`${urlBase.value}/aceitar`, { method: 'POST' })
     aceiteAberto.value = false
     void recarregarLista()
+    // A lista de contratos (a «Trocar contrato» mostra a pendência de cada um) não espera o próximo carregamento.
+    void recarregarListaContratos()
   } catch (e) {
     const f = falhaDaResposta(e)
     if (f.saida === 'prazo') {
       aceiteAberto.value = false
       erroEnvio.value = f.mensagem
       await recarregarSemPerderRascunho()
+      void recarregarListaContratos()
     } else {
       erroAceite.value = f.mensagem
       saidaAceite.value = f.saida
