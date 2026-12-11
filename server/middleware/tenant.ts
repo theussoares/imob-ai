@@ -11,6 +11,7 @@ export default defineEventHandler(async (event) => {
   // já tem fallback de nome e cor. Passando por aqui, banco fora derrubava a
   // rota com 500 antes de o fallback ter chance de existir.
   if (
+    path.startsWith('/img/') || // proxy de imagem: não depende de tenant
     path.startsWith('/_') ||
     path.startsWith('/__') ||
     path.startsWith('/favicon') ||

@@ -146,6 +146,9 @@ export default defineNuxtConfig({
     // pelo servidor (ver serviceSupabase). Fica FORA de `public` de propósito —
     // em `public` ela seria embutida no bundle do navegador.
     supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    // Proxy de imagens (server/utils/img-proxy.ts): tenants ligados e hosts extras aceitos como origem.
+    imgProxyTenants: process.env.NUXT_IMG_PROXY_TENANTS || '',
+    imgProxyAllowedHosts: process.env.NUXT_IMG_PROXY_ALLOWED_HOSTS || '',
     // Sal opcional para o hash de IP usado no anti-flood do formulário público.
     rateLimitIpSalt: process.env.RATE_LIMIT_IP_SALT || '',
     // Segredo que a Vercel manda no cron (`Authorization: Bearer`). A própria
