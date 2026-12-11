@@ -46,14 +46,15 @@ Em cada tela abaixo, puxe para recarregar 3 vezes e olhe a **barra do pé** e os
 
 1. Entre na Área do Cliente e deixe uma tela aberta (por exemplo, Documentos).
 2. Em **outra aba do mesmo navegador**, abra a Área do Cliente e toque em «Sair».
-3. Volte à primeira aba e toque numa aba da barra de baixo.
-4. [ ] Aparece «Sua sessão expirou. Entre novamente para continuar.» e a barra do pé fica só com
-       «Entrar de novo».
-5. Toque em «Entrar de novo» e entre.
-6. [ ] Você volta à mesma tela onde estava, não para a Início.
+3. Volte à primeira aba e toque em outra aba da barra de baixo (por exemplo, Financeiro).
+4. [ ] Cai na tela de login, sem tela quebrada nem erro solto no caminho.
+5. Entre de novo.
+6. [ ] Você chega à tela que tocou no passo 3, não à Início.
 
-Se o passo 4 não aparecer, anote: este jeito de vencer a sessão é um atalho, e talvez não dispare o
-aviso.
+Sair em outra aba apaga a sessão das duas abas de uma vez, então a navegação já vai direto para o
+login. A faixa «Sua sessão expirou… Entrar de novo» é outro caminho: aparece quando o servidor recusa
+um token vencido no meio do uso, e esse caso não dá para provocar com segurança no celular (o teste
+de unidade cobre só o reconhecimento do 401, em `test/shared/session-error.test.ts`). Se ela aparecer aqui, anote também.
 
 ## 3. Texto a 200%
 
@@ -68,6 +69,9 @@ sino e a troca de contrato.
 - [ ] Nenhum texto fica cortado ou escondido atrás da barra do pé.
 - [ ] Os botões continuam tocáveis, e o texto deles não vaza.
 - [ ] As folhas (sino, troca de contrato, comprovante) rolam até o fim e fecham.
+- [ ] **Só no Android:** no topo, o papel («· Inquilino») fica dentro do botão de trocar contrato e
+      não aparece entre o sino e o avatar. O ajuste de tela estreita depende da largura da tela, e o
+      Dimensionamento de texto do Chrome aumenta a letra sem estreitar a tela; se vazar, anote com print.
 
 Volte o texto para 100% ao terminar.
 
