@@ -4,7 +4,7 @@
  * Mesma chave de `tenant_features.feature`, e isso é de propósito: quem lê o
  * registro precisa achar a linha no banco sem tradução no meio.
  */
-export type FooterPageFeature = 'about'
+export type FooterPageFeature = 'about' | 'mcmv'
 
 /** Quais recursos estão ligados para esta imobiliária. */
 export type FooterPageFeatures = Partial<Record<FooterPageFeature, boolean>>
@@ -53,6 +53,10 @@ export const STATIC_FOOTER_PAGES: FooterPage[] = [
   // rodapé de TODA imobiliária — e três das quatro têm `about_content` vazio,
   // ou seja, receberiam um link para uma página em branco.
   { path: '/quem-somos', label: 'Quem somos', requires: 'about' },
+  // `mcmv` não é linha de `tenant_features`: é a página do pacote premium já
+  // publicável (seção ligada, faixa e data — `mcmvPublicavel`). Link para ela
+  // sem essas condições cairia num 404 no rodapé de todas as páginas.
+  { path: '/minha-casa-minha-vida', label: 'Minha Casa Minha Vida', requires: 'mcmv' },
   { path: '/privacidade', label: 'Privacidade', obrigatoria: true },
 ]
 

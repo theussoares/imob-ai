@@ -118,6 +118,9 @@ const botaoTudo = 'min-h-9 cursor-pointer rounded-[10px] border border-[var(--li
       <label class="flex min-h-11 items-center gap-2 font-semibold">
         <input v-model="m.highStandard" type="checkbox" class="size-5" /> Alto padrão
       </label>
+      <label v-if="m.purpose === 'venda'" class="flex min-h-11 items-center gap-2 font-semibold">
+        <input v-model="m.acceptsMcmv" type="checkbox" class="size-5" /> Aceita Minha Casa Minha Vida
+      </label>
       </div>
     </GestaoAcordeao>
 

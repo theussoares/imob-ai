@@ -220,6 +220,11 @@ formulários (contato e "Quero vender") ganharam o link no aviso de coleta.
   audiência não usa cookie nem identificador persistente (hash de request que
   zera todo dia, sem rastrear entre dias nem entre sites). O próprio guia
   admite legítimo interesse para medição de audiência.
+- Vídeo do Instagram no Quem somos (fase 2 do SEO local, 11/12): fachada que
+  só carrega o player do Instagram no clique em "Assistir vídeo". O clique é a
+  escolha — antes dele nenhum pedido sai ao Meta, depois dele o cookie é do
+  Instagram, dentro do iframe dele. Por isso continua sem banner. Um embed que
+  carregue sozinho ao abrir a página muda esta decisão.
 - Um banner sem escolha real é o que o guia chama de má prática: informa sem
   dar controle. E custa conversão no primeiro contato de quem está procurando
   imóvel.

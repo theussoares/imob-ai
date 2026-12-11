@@ -314,7 +314,10 @@ export default defineNuxtConfig({
             // uma coordenada da Olmi digitada sem o sinal de menos.
             // Os dois hosts porque maps.google.com responde 301 para
             // www.google.com/maps/embed, e o CSP confere cada salto.
-            "frame-src https://maps.google.com https://www.google.com https://challenges.cloudflare.com",
+            // www.instagram.com: o bloco "Vídeos do Instagram" do Quem somos. Só
+            // depois do clique em "Assistir" (fachada em InstagramVideo.vue) —
+            // até lá nenhum pedido sai para o Instagram. Ver /privacidade.
+            "frame-src https://maps.google.com https://www.google.com https://challenges.cloudflare.com https://www.instagram.com",
             "frame-ancestors 'self'", // sucessor do X-Frame-Options
             "base-uri 'self'", // bloqueia injeção de <base> pra sequestrar URLs relativas
             "form-action 'self'",

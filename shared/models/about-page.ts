@@ -144,7 +144,19 @@ export interface AboutTeamBlock {
   title: string
 }
 
+/**
+ * Vídeos do Instagram (reels/posts), por link. Guardamos só o permalink
+ * normalizado; o player do Instagram só é pedido quando a pessoa clica —
+ * ver `InstagramVideo.vue` e a política de privacidade.
+ */
+export interface AboutInstagramBlock {
+  type: 'instagram'
+  title: string
+  urls: string[]
+}
+
 export type AboutBlock =
+  | AboutInstagramBlock
   | AboutHeadingBlock
   | AboutTextBlock
   | AboutImageBlock
@@ -171,6 +183,7 @@ export const ABOUT_BLOCK_TYPE_LABELS: Record<AboutBlockType, string> = {
   stats: 'Números em destaque',
   values: 'Como trabalhamos',
   team: 'Equipe de corretores',
+  instagram: 'Vídeos do Instagram',
   testimonials: 'Depoimentos',
   image: 'Imagem',
   banner: 'Banner (imagem de fundo + chamada)',
@@ -217,6 +230,8 @@ export function emptyAboutBlock(type: AboutBlockType): AboutBlock {
       return { type: 'logos', items: [] }
     case 'team':
       return { type: 'team', title: '' }
+    case 'instagram':
+      return { type: 'instagram', title: '', urls: [''] }
   }
 }
 
@@ -247,6 +262,7 @@ export const ABOUT_BLOCK_TYPE_PURPOSE: Record<AboutBlockType, string> = {
   testimonial: 'Fala de um cliente, com nome e o que ele fez.',
   logos: 'Selos, certificações e portais parceiros.',
   team: 'Os corretores marcados como públicos, sempre atualizados.',
+  instagram: 'Até 6 reels ou posts — tour de imóvel, bastidores, dicas.',
 }
 
 /** Um bloco do modelo recomendado, com a dica do que escrever nele. */

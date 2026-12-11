@@ -1,3 +1,5 @@
+import type { PremiumSite } from '~~/shared/models/premium-site'
+import { sanitizePremiumSite } from '~~/shared/utils/premium-site'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~~/shared/types/database.types'
 import type { Tenant, TenantSettingsInput } from '~~/shared/models/tenant'
@@ -93,6 +95,17 @@ export async function getAiTone(client: Client, tenantId: string): Promise<AiTon
     .maybeSingle()
   if (error) throw error
   return tomValido(data?.ai_tone)
+}
+
+/**
+ * Configuração CRUA do pacote premium, para o editor do painel. O payload
+ * público leva o valor efetivo, que vem zerado quando nenhuma seção está
+ * ligada — o editor lendo dali perderia o texto já escrito ao desligar tudo.
+ */
+export async function getPremiumSite(client: Client, tenantId: string): Promise<PremiumSite> {
+  const { data, error } = await client.from('tenants').select('premium_site').eq('id', tenantId).maybeSingle()
+  if (error) throw error
+  return sanitizePremiumSite(data?.premium_site)
 }
 
 export async function getMembership(

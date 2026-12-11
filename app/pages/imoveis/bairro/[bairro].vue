@@ -6,9 +6,11 @@ import {
 } from "~~/shared/utils/neighborhood";
 import { loteDoCatalogo } from "~~/shared/utils/catalog-lote";
 import { resolveSeoText } from "~~/shared/utils/seo-pages";
+import { frasesDoResumo, resumoDoCatalogo } from "~~/shared/utils/catalogo-resumo";
 
 const route = useRoute();
 const tenant = useTenant();
+const marca = useMarca();
 const url = useRequestURL({ xForwardedHost: true, xForwardedProto: true });
 
 // Mesma chave e formato da home — ver useCatalogCards.
@@ -56,7 +58,7 @@ const seo = computed(() =>
       title: heading.value,
       description:
         `${heading.value}: ${inNeighborhood.value.length} ${inNeighborhood.value.length === 1 ? "opção" : "opções"} disponíveis` +
-        `${tenant.value?.name ? " na " + tenant.value.name : ""}. Veja fotos, valores e fale direto com o corretor.`,
+        `${marca.value ? " na " + marca.value : ""}. Veja fotos, valores e fale direto com o corretor.`,
       h1: heading.value,
     },
     inNeighborhood.value.length,
@@ -69,7 +71,7 @@ useSeoMeta({
   title: () => seo.value.title,
   description: () => seo.value.description,
   ogTitle: () =>
-    `${seo.value.title}${!seo.value.titleProprio && tenant.value?.name ? " · " + tenant.value.name : ""}`,
+    `${seo.value.title}${!seo.value.titleProprio && marca.value ? " · " + marca.value : ""}`,
   ogType: "website",
 });
 
@@ -95,8 +97,20 @@ useHead(() => ({
 // extrator de texto que o descarte cola as palavras.
 const introPadrao = computed(() => {
   const n = inNeighborhood.value.length
-  const onde = tenant.value?.name ? ` na ${tenant.value.name}` : ''
+  const onde = marca.value ? ` na ${marca.value}` : ''
   return `${n} ${n === 1 ? 'imóvel disponível' : 'imóveis disponíveis'}${onde}. Compare fotos, valores e características, e fale direto com o corretor pelo WhatsApp.`
+})
+
+// Guia do bairro (pacote premium, seção `areaGuides`): o retrato da carteira
+// ali e os outros bairros com página. `null` desliga a seção inteira.
+const guia = computed(() => {
+  if (!tenant.value?.premiumSite?.sections.areaGuides || !neighborhood.value) return null
+  const r = resumoDoCatalogo(inNeighborhood.value, properties.value ?? [], { excluirBairroSlug: bairroSlug })
+  return {
+    titulo: `${neighborhood.value.label} em números`,
+    frases: frasesDoResumo(r, `em ${neighborhood.value.label}`),
+    bairros: r.bairros,
+  }
 })
 </script>
 
@@ -139,6 +153,13 @@ const introPadrao = computed(() => {
         </p>
       </div>
       <CatalogoLinksRestantes :itens="lote.ocultos" />
+      <CatalogoGuia
+        v-if="guia"
+        :titulo="guia.titulo"
+        :frases="guia.frases"
+        :bairros="guia.bairros"
+        :titulo-bairros="`Outros bairros${tenant?.city ? ' em ' + tenant.city : ''}`"
+      />
     </div>
   </div>
 </template>

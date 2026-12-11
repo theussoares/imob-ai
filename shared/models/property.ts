@@ -46,6 +46,8 @@ export interface Property {
   features: string[]
   status: PropertyStatus
   featured: boolean
+  /** Aceita financiamento pelo Minha Casa Minha Vida (0073). Público: é o que a página do programa lista. */
+  acceptsMcmv?: boolean
   images: PropertyImage[]
   createdAt: string
   updatedAt: string
@@ -116,6 +118,8 @@ export interface PropertyCard {
   area: number
   highStandard: boolean
   featured: boolean
+  /** Ver `Property.acceptsMcmv`. */
+  acceptsMcmv?: boolean
   /**
    * Captação com contrato de exclusividade. Opcional enquanto a coluna não
    * existe: por ora só o mock (`/mock/destaques`) preenche.
@@ -175,6 +179,8 @@ export interface PropertyInput {
   features?: string[]
   status?: PropertyStatus
   featured?: boolean
+  /** Ausente = não mexe (o PUT parcial não pode desmarcar sem querer). */
+  acceptsMcmv?: boolean
   images?: PropertyImageInput[]
   // Campos privados (admin)
   location?: string | null

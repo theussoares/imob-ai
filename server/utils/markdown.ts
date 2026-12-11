@@ -1,3 +1,5 @@
+import { MCMV_PATH, mcmvPublicavel } from '~~/shared/utils/premium-site'
+import { dataBr, elegiveisMcmv } from '~~/shared/utils/mcmv'
 import type { Tenant } from '~~/shared/models/tenant'
 import type { Property } from '~~/shared/models/property'
 import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
@@ -172,6 +174,14 @@ export function buildLlmsTxt(tenant: Tenant, properties: Property[], origin: str
   lines.push(`\n## Páginas`)
   lines.push(`- [Quero vender ou alugar meu imóvel](${origin}/quero-vender)`)
   if (tenant.aboutEnabled) lines.push(`- [Quem somos](${origin}/quem-somos)`)
+  if (mcmvPublicavel(tenant.premiumSite)) {
+    const n = elegiveisMcmv(properties).length
+    lines.push(
+      `- [Minha Casa Minha Vida${tenant.city ? ` em ${tenant.city}` : ''}](${origin}${MCMV_PATH}): ` +
+        `faixas conferidas em ${dataBr(tenant.premiumSite.mcmv.checkedOn!)}` +
+        (n ? `, ${n} ${n === 1 ? 'imóvel aceita' : 'imóveis aceitam'} o programa` : ''),
+    )
+  }
   for (const c of qualifyingCategories(properties)) {
     lines.push(`- [${categoryLabel(c)}](${origin}/imoveis/${categorySlug(c)})`)
   }

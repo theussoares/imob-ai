@@ -24,6 +24,24 @@ export const LOGOS_MAX = 10
 export const STATS_MAX = 4
 export const VALUES_MAX = 4
 export const TESTIMONIALS_MAX = 6
+export const INSTAGRAM_VIDEOS_MAX = 6
+
+const INSTAGRAM_POST = /^https:\/\/(?:www\.)?instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(p|reel|reels|tv)\/([A-Za-z0-9_-]{5,40})\/?(?:[?#].*)?$/
+
+/**
+ * Link de post/reel do Instagram → permalink canônico
+ * (`https://www.instagram.com/reel/<id>/`). `null` para o resto.
+ *
+ * Lista fechada de formato porque o link vira `src` de iframe (+ `embed`): um
+ * domínio arbitrário aqui seria um iframe de qualquer site no Quem somos. Query
+ * (`?igsh=...`, rastreio do app) cai fora; `reels/` vira `reel/`.
+ */
+export function instagramPermalink(raw: unknown): string | null {
+  const m = typeof raw === 'string' ? raw.trim().match(INSTAGRAM_POST) : null
+  if (!m) return null
+  const tipo = m[1] === 'reels' ? 'reel' : m[1]
+  return `https://www.instagram.com/${tipo}/${m[2]}/`
+}
 
 const HEADING_MAX = 80
 const TEXT_MAX = 4000
@@ -169,6 +187,19 @@ function sanitizeBlock(value: unknown): AboutBlock | null {
     case 'logos': {
       const items = sanitizeImageItems(b.items, LOGOS_MAX)
       return items.length ? { type: 'logos', items: items as AboutLogoItem[] } : null
+    }
+    case 'instagram': {
+      const vistos = new Set<string>()
+      const urls: string[] = []
+      for (const u of Array.isArray(b.urls) ? b.urls : []) {
+        const link = instagramPermalink(u)
+        if (link && !vistos.has(link)) {
+          vistos.add(link)
+          urls.push(link)
+        }
+        if (urls.length === INSTAGRAM_VIDEOS_MAX) break
+      }
+      return urls.length ? { type: 'instagram', title: str(b.title, HEADING_MAX), urls } : null
     }
     case 'team': {
       // Sempre válido: não guarda conteúdo próprio, só aponta pro carrossel

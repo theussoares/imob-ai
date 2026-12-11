@@ -5,6 +5,7 @@ import { sanitizeFooterLinks } from '~~/shared/utils/footer-links'
 import { sanitizeFooterPageOverrides } from '~~/shared/utils/footer-pages'
 import { sanitizeAboutContent } from '~~/shared/utils/about-content'
 import { sanitizeSeoPages } from '~~/shared/utils/seo-pages'
+import { sanitizePremiumSite } from '~~/shared/utils/premium-site'
 import { sanitizeGoogleBusinessUrl, sanitizeOpeningHours } from '~~/shared/utils/opening-hours'
 
 type TenantRow = Database['public']['Tables']['tenants']['Row']
@@ -34,7 +35,7 @@ export const TENANT_PUBLIC_COLUMNS = [
   'latitude', 'longitude',
   'brand_primary', 'brand_accent', 'whatsapp_button_color', 'logo_url', 'favicon_url',
   'alternate_names', 'footer_text', 'footer_links', 'footer_pages', 'about_content',
-  'seo_pages', 'opening_hours', 'google_business_url',
+  'seo_pages', 'opening_hours', 'google_business_url', 'premium_site',
 ] as const satisfies readonly (keyof TenantRow)[]
 
 export type TenantPublicRow = Pick<TenantRow, (typeof TENANT_PUBLIC_COLUMNS)[number]>
@@ -96,6 +97,9 @@ export function toTenantModel(row: TenantPublicRow): Tenant {
     seoPages: sanitizeSeoPages(row.seo_pages),
     openingHours: sanitizeOpeningHours(row.opening_hours),
     googleBusinessUrl: sanitizeGoogleBusinessUrl(row.google_business_url),
+    // A coluna crua. O valor efetivo (sem recurso = tudo desligado) é aplicado
+    // em `comLinksEfetivos`, que é quem sabe ler `tenant_features`.
+    premiumSite: sanitizePremiumSite(row.premium_site),
     active: row.active,
   }
 }
@@ -148,5 +152,6 @@ export function toTenantUpdateRow(input: TenantSettingsInput): TenantUpdate {
   if (input.footerLinks !== undefined) row.footer_links = sanitizeFooterLinks(input.footerLinks) as unknown as Json
   if (input.footerPages !== undefined) row.footer_pages = sanitizeFooterPageOverrides(input.footerPages) as unknown as Json
   if (input.aboutContent !== undefined) row.about_content = sanitizeAboutContent(input.aboutContent) as unknown as Json
+  if (input.premiumSite !== undefined) row.premium_site = sanitizePremiumSite(input.premiumSite) as unknown as Json
   return row
 }

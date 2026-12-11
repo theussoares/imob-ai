@@ -29,6 +29,8 @@ export interface NovoImovel {
   parking: number | null
   area: number | null
   highStandard: boolean
+  /** Aceita Minha Casa Minha Vida. Só vale para venda; na locação é gravado como false. */
+  acceptsMcmv: boolean
   ownerName: string
   ownerPhone: string
   brokerId: string
@@ -49,7 +51,7 @@ export function formImovelVazio(brokerId = ''): NovoImovel {
   return {
     title: '', type: '', purpose: '', price: null, status: 'active', featured: false, description: '', features: [],
     addressZip: '', addressStreet: '', addressNumber: '', neighborhood: '', city: '', state: '', location: '',
-    bedrooms: null, suites: null, bathrooms: null, parking: null, area: null, highStandard: false,
+    bedrooms: null, suites: null, bathrooms: null, parking: null, area: null, highStandard: false, acceptsMcmv: false,
     ownerName: '', ownerPhone: '', brokerId,
   }
 }
@@ -60,7 +62,7 @@ export function imovelParaForm(i: ImovelGestao): NovoImovel {
     description: i.description ?? '', features: [...i.features],
     addressZip: i.addressZip ?? '', addressStreet: i.addressStreet ?? '', addressNumber: i.addressNumber ?? '',
     neighborhood: i.neighborhood ?? '', city: i.city ?? '', state: i.state ?? '', location: i.location ?? '',
-    bedrooms: i.bedrooms, suites: i.suites, bathrooms: i.bathrooms, parking: i.parking, area: i.area, highStandard: i.highStandard,
+    bedrooms: i.bedrooms, suites: i.suites, bathrooms: i.bathrooms, parking: i.parking, area: i.area, highStandard: i.highStandard, acceptsMcmv: i.acceptsMcmv === true,
     ownerName: i.ownerName, ownerPhone: i.ownerPhone ?? '', brokerId: i.brokerId,
   }
 }
@@ -134,7 +136,7 @@ export function validarImovel(d: NovoImovel): ResultadoValidacao {
       addressZip: zip || null, addressStreet: ouNulo(d.addressStreet), addressNumber: ouNulo(d.addressNumber),
       neighborhood, city, state, location: ouNulo(d.location),
       bedrooms: validas.Quartos, suites: validas.Suítes, bathrooms: validas.Banheiros, parking: validas.Vagas,
-      area: d.area as number, highStandard: d.highStandard,
+      area: d.area as number, highStandard: d.highStandard, acceptsMcmv: d.purpose === 'venda' && d.acceptsMcmv,
       ownerName, ownerPhone: phone ? texto(d.ownerPhone) : null, brokerId: texto(d.brokerId),
     },
   }

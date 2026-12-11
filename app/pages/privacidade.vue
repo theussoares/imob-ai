@@ -106,6 +106,14 @@ useHead(() => ({
       Este site <b>não usa cookies de rastreamento nem de publicidade</b>, e não
       tem ferramentas de anúncio de terceiros.
     </p>
+    <!-- Fachada em app/components/InstagramVideo.vue; frame-src em nuxt.config.ts. -->
+    <p>
+      Se a página Quem somos tiver vídeos do Instagram, eles aparecem como um
+      botão “Assistir vídeo”. Só ao clicar o player do Instagram é carregado, e
+      a partir daí o Instagram (Meta) pode gravar os cookies dele e receber o
+      seu endereço de internet (IP), sob a política de privacidade do
+      Instagram. Sem o clique, o site não faz nenhum pedido ao Instagram.
+    </p>
     <p>
       O painel interno de gestão, usado só pela equipe da imobiliária, grava um
       cookie de sessão <b>estritamente necessário</b> depois do login, para você
@@ -341,6 +349,15 @@ useHead(() => ({
       </li>
     </ul>
 
+    <!-- tenant_reviews (0073); nome abreviado em shared/utils/review.ts (nomeAbreviado). -->
+    <h2>Avaliações de clientes</h2>
+    <p>
+      Quando {{ nome }} publica no site a avaliação que um cliente deu (no Google
+      ou diretamente), mostramos só o primeiro nome e a inicial do sobrenome, a
+      nota, o texto e a data. Quem quiser tirar a sua do site pode pedir pelos
+      contatos desta página, e ela sai em seguida.
+    </p>
+
     <h2>Com quem compartilhamos</h2>
     <p>
       {{ nome }} não vende nem cede seus dados para publicidade. Para o site
@@ -373,6 +390,11 @@ useHead(() => ({
         Recebe o seu endereço de internet (IP) e sinais do navegador para
         distinguir pessoas de programas automáticos. Quem apenas visita o site
         não passa por ela. Nos Estados Unidos.
+      </li>
+      <li>
+        <b>Instagram (Meta):</b> só quando você clica em “Assistir vídeo” num
+        vídeo do Instagram da página Quem somos: o player é do Instagram e
+        recebe o seu IP e os cookies dele. Nos Estados Unidos.
       </li>
       <li>
         <b>Sentry:</b> registro de falhas técnicas do sistema, para corrigirmos

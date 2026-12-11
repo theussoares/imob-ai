@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { teaserPublicavel } from "~~/shared/utils/premium-site";
 import type { PropertyCard } from "~~/shared/models/property";
 import { createCatalogFilters } from "~/composables/useCatalog";
 import {
@@ -25,6 +26,8 @@ import {
 } from "~~/shared/utils/catalog-query";
 
 const tenant = useTenant();
+const marca = useMarca();
+const { data: avaliacoes } = useAvaliacoes();
 const requestUrl = useRequestURL();
 
 // Domínio-raiz da plataforma -> landing da Moradi (sem catálogo/tenant). O
@@ -160,7 +163,7 @@ function scrollToResults() {
 // o do hub local, para a home também responder "imobiliária em <cidade>".
 const homeSeoCidade = computed(() =>
   homeSeoPadrao(
-    { name: tenant.value?.name || "Imóveis", city: tenant.value?.city ?? null, state: tenant.value?.state ?? null },
+    { name: marca.value || "Imóveis", city: tenant.value?.city ?? null, state: tenant.value?.state ?? null },
     list.value.length,
   ),
 );
@@ -193,8 +196,8 @@ useSeoMeta({
     homeSeo.value.titleProprio
       ? homeSeo.value.title
       : homeSeoCidade.value
-        ? `${homeSeo.value.title}${tenant.value?.name ? " · " + tenant.value.name : ""}`
-        : `${tenant.value?.name || "Imóveis"} · Imóveis à venda e para alugar`,
+        ? `${homeSeo.value.title}${marca.value ? " · " + marca.value : ""}`
+        : `${marca.value || "Imóveis"} · Imóveis à venda e para alugar`,
   ogDescription: () =>
     homeSeoCidade.value || tenant.value?.seoPages?.home?.description
       ? homeSeo.value.description
@@ -374,6 +377,22 @@ useHead(() => ({
           h.label
         }}</NuxtLink>
       </nav>
+
+      <!-- Pacote premium: quem atende e o que os clientes disseram. Lazy pelo
+           mesmo motivo da landing acima: o CSS delas não entra inline na home
+           de quem não tem o pacote. -->
+      <LazyCorretorChamada
+        v-if="teaserPublicavel(tenant?.premiumSite)"
+        :teaser="tenant!.premiumSite.aboutTeaser"
+        :creci="tenant?.creci ?? null"
+        :link-quem-somos="tenant?.aboutEnabled === true"
+      />
+      <LazyAvaliacoesSecao
+        v-if="avaliacoes.length"
+        :reviews="avaliacoes"
+        :google-review-url="tenant?.premiumSite.googleReviewUrl"
+        :google-business-url="tenant?.googleBusinessUrl"
+      />
 
       <!-- Quem viu a lista inteira e não gostou de nada não passa pelo estado
            vazio, então essa saída não existiria para ela. -->

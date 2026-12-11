@@ -28,9 +28,14 @@ export function useContact() {
     return `https://wa.me/${wa}?text=${encodeURIComponent(msg)}`
   }
 
+  /** Link do WhatsApp da imobiliária com uma mensagem pronta (páginas temáticas, como a do MCMV). */
+  function whatsappLinkComMensagem(msg: string): string {
+    return `https://wa.me/${onlyDigits(tenant.value?.whatsapp)}?text=${encodeURIComponent(msg)}`
+  }
+
   function telLink(): string {
     return `tel:${tenant.value?.phone || ''}`
   }
 
-  return { whatsappLink, telLink }
+  return { whatsappLink, whatsappLinkComMensagem, telLink }
 }

@@ -1,5 +1,6 @@
 import type { Tenant } from '~~/shared/models/tenant'
 import type { DiaDaSemana } from '~~/shared/utils/opening-hours'
+import { marcaCurta } from '~~/shared/utils/marca'
 import { googleMapsLink, hasStructuredAddress, tenantCoordinates } from '~~/shared/utils/address'
 
 type CamposDaImobiliaria = Pick<
@@ -47,6 +48,12 @@ const DIA_SCHEMA: Record<DiaDaSemana, string> = {
  * Sem `@context`: quem chama decide se é documento solto (home) ou nó de um
  * `@graph` (Quem somos).
  */
+function nomesAlternativos(t: Pick<CamposDaImobiliaria, 'name' | 'alternateNames'>): string[] | undefined {
+  const nomes = [...(t.alternateNames ?? [])]
+  if (marcaCurta(t.name) !== t.name.trim() && !nomes.includes(t.name.trim())) nomes.push(t.name.trim())
+  return nomes.length ? nomes : undefined
+}
+
 export function realEstateAgentJsonLd(t: CamposDaImobiliaria, origin: string) {
   const coords = tenantCoordinates(t)
   // Perfil do Google depois do Instagram: é o que liga a entidade do site ao
@@ -55,8 +62,10 @@ export function realEstateAgentJsonLd(t: CamposDaImobiliaria, origin: string) {
   return {
     '@type': 'RealEstateAgent',
     '@id': origin,
-    name: t.name,
-    alternateName: t.alternateNames?.length ? t.alternateNames : undefined,
+    // Marca curta: o nome com slogan ("X | Imobiliária em Y") não é o nome da
+    // empresa. O nome completo vai para `alternateName`, que é onde variante mora.
+    name: marcaCurta(t.name),
+    alternateName: nomesAlternativos(t),
     description: t.heroSubtitle || undefined,
     telephone: t.phone || undefined,
     email: t.email || undefined,

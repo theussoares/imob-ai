@@ -79,6 +79,11 @@ export function assertTenantSettingsInput(input: unknown): asserts input is Tena
     throw createError({ statusCode: 422, statusMessage: 'Valor inválido para a página Quem somos.' })
   }
 
+  // O conteúdo é saneado no mapper (campo a campo, sem recusar); aqui só a forma.
+  if (t.premiumSite !== undefined && (!t.premiumSite || typeof t.premiumSite !== 'object' || Array.isArray(t.premiumSite))) {
+    throw createError({ statusCode: 422, statusMessage: 'Configuração do site premium inválida.' })
+  }
+
   // Não é a barreira — `tenants` aceita UPDATE direto pelo PostgREST, e quem
   // protege o CSS é `temaCss` na leitura. Isto é para o painel recusar com uma
   // mensagem, em vez de salvar um valor que o site ignora sem avisar ninguém.

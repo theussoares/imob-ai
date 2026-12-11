@@ -1,3 +1,4 @@
+import type { PremiumSite } from './premium-site'
 import type { SeoPages } from '~~/shared/utils/seo-pages'
 import type { OpeningHours } from '~~/shared/utils/opening-hours'
 import type { FooterLink } from '~~/shared/utils/footer-links'
@@ -89,6 +90,11 @@ export interface Tenant {
   openingHours: OpeningHours[]
   /** Link do Perfil da Empresa no Google (https), ou null. */
   googleBusinessUrl: string | null
+  /**
+   * Pacote premium do site, já EFETIVO: sem o recurso `premium`, todas as seções
+   * chegam desligadas e sem conteúdo. Ver `comLinksEfetivos`.
+   */
+  premiumSite: PremiumSite
   active: boolean
 }
 
@@ -131,6 +137,8 @@ export interface TenantSettingsInput {
   footerLinks?: FooterLink[]
   footerPages?: FooterPageOverrides
   aboutContent?: AboutPageContent
+  /** Só gravável com o recurso `premium` (ver `tenant.put.ts`). */
+  premiumSite?: PremiumSite
   /**
    * Tom da descrição por IA. Fica em `TenantSettingsInput` (escrita), NUNCA em
    * `Tenant` (leitura): `/api/tenant` devolve o modelo `Tenant` inteiro ao

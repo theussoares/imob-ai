@@ -37,6 +37,18 @@ export function publicAddress(p: Pick<Property, 'city' | 'state'>) {
   }
 }
 
+/** Bairro (dentro da cidade) do imóvel, ou nada quando o cadastro não tem bairro. */
+export function lugarDoImovel(p: Pick<Property, 'neighborhood' | 'city'>) {
+  const bairro = (p.neighborhood || '').trim()
+  if (!bairro) return undefined
+  const cidade = (p.city || '').trim()
+  return {
+    '@type': 'Place',
+    name: bairro,
+    ...(cidade ? { containedInPlace: { '@type': 'City', name: cidade } } : {}),
+  }
+}
+
 export function propertyJsonLd(p: Property, ctx: PropertyJsonLdContext) {
   const schemaType = PROPERTY_TYPE_REGISTRY[p.type].schema
 
@@ -69,6 +81,10 @@ export function propertyJsonLd(p: Property, ctx: PropertyJsonLdContext) {
           : 'http://purl.org/goodrelations/v1#Sell',
     },
     address: publicAddress(p),
+    // O bairro mora aqui, e não no endereço: `PostalAddress` não tem campo de
+    // bairro, e enfiá-lo em `streetAddress` ou `addressLocality` declararia rua
+    // ou cidade erradas. `containedInPlace` é o vocabulário de "fica dentro de".
+    containedInPlace: lugarDoImovel(p),
     /**
      * Quartos e área só quando o tipo os tem de verdade.
      *

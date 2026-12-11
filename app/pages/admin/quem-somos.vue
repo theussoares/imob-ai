@@ -293,6 +293,8 @@ function blockLabel(b: AboutBlock): string {
       return `${b.items.length} logo${b.items.length === 1 ? "" : "s"}`;
     case "team":
       return b.title || "Nossa equipe";
+    case "instagram":
+      return `${b.urls.filter(Boolean).length} vídeo${b.urls.filter(Boolean).length === 1 ? "" : "s"}`;
     case "stats":
       return b.items.map((it) => it.value).filter(Boolean).join(" · ") || "(sem números)";
     case "values":
@@ -775,6 +777,24 @@ useHead({ title: "Quem somos · Painel" });
           >
             + Adicionar logo
           </button>
+        </div>
+
+        <div v-else-if="b.type === 'instagram'" class="ab-fields">
+          <label class="admin-label" :for="fid(i, 'title')">Título da seção (opcional)</label>
+          <input :id="fid(i, 'title')" v-model="b.title" class="admin-input" placeholder="Veja nos vídeos" />
+          <label class="admin-label" :for="fid(i, 'urls')">Links dos vídeos (um por linha, até 6)</label>
+          <textarea
+            :id="fid(i, 'urls')"
+            class="admin-input"
+            rows="4"
+            placeholder="https://www.instagram.com/reel/..."
+            :value="b.urls.join('\n')"
+            @input="b.urls = ($event.target as HTMLTextAreaElement).value.split('\n')"
+          />
+          <p class="hint-text">
+            Copie o link do reel ou do post no Instagram ("Copiar link"). O vídeo só carrega quando o visitante
+            clica em assistir — até lá, o site não fala com o Instagram.
+          </p>
         </div>
 
         <div v-else-if="b.type === 'team'" class="ab-fields">

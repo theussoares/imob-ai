@@ -190,6 +190,13 @@ function abrirFoto(images: AboutGalleryImage[], i: number) {
         />
       </div>
 
+      <section v-else-if="g.kind === 'block' && g.block.type === 'instagram'" class="qs-insta qs-secao">
+        <h2>{{ g.block.title || "Veja nos vídeos" }}</h2>
+        <div class="qs-insta-grid">
+          <InstagramVideo v-for="u in g.block.urls" :key="u" :url="u" />
+        </div>
+      </section>
+
       <section v-else-if="g.kind === 'block' && g.block.type === 'team' && brokers.length" class="qs-team qs-secao">
         <h2>{{ g.block.title || "Nossa equipe" }}</h2>
         <component
@@ -510,6 +517,16 @@ function abrirFoto(images: AboutGalleryImage[], i: number) {
   color: var(--ink);
   font-weight: 600;
   opacity: 0.8;
+}
+
+/* ---- vídeos do Instagram ---- */
+.qs-insta h2 {
+  margin: 0 0 16px;
+}
+.qs-insta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
 }
 
 /* ---- logos/selos ---- */

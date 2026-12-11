@@ -1,7 +1,8 @@
 import type { H3Event } from 'h3'
 import type { Tenant } from '~~/shared/models/tenant'
 import { getTenantByDomain, getTenantBySlug } from '~~/server/repositories/tenant.repository'
-import { areaClienteAtiva, quemSomosAtiva } from '~~/server/utils/entitlement'
+import { areaClienteAtiva, quemSomosAtiva, sitePremiumAtivo } from '~~/server/utils/entitlement'
+import { algumaSecaoLigada, PREMIUM_SITE_OFF } from '~~/shared/utils/premium-site'
 
 declare module 'h3' {
   interface H3EventContext {
@@ -173,12 +174,17 @@ async function comLinksEfetivos(tenant: Tenant | null): Promise<Tenant | null> {
   //
   // As duas consultas vão juntas quando os dois estão ligados. Sequenciar seria
   // somar duas idas ao banco no caminho mais quente do site.
-  const [portalEnabled, aboutEnabled] = await Promise.all([
+  //
+  // O premium segue a mesma regra: só consulta quem ligou alguma seção, e sem o
+  // recurso o payload leva o pacote zerado (não só as seções desligadas): o
+  // texto que ficou guardado não tem por que ir ao HTML de quem não paga.
+  const [portalEnabled, aboutEnabled, premium] = await Promise.all([
     tenant.portalEnabled ? areaClienteAtiva(tenant.id) : Promise.resolve(false),
     tenant.aboutEnabled ? quemSomosAtiva(tenant.id) : Promise.resolve(false),
+    algumaSecaoLigada(tenant.premiumSite) ? sitePremiumAtivo(tenant.id) : Promise.resolve(false),
   ])
 
-  return { ...tenant, portalEnabled, aboutEnabled }
+  return { ...tenant, portalEnabled, aboutEnabled, premiumSite: premium ? tenant.premiumSite : PREMIUM_SITE_OFF }
 }
 
 /**

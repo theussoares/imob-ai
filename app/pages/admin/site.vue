@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { STATIC_FOOTER_PAGES, paginasDisponiveis } from "~~/shared/utils/footer-pages";
+import { mcmvPublicavel } from "~~/shared/utils/premium-site";
 import {
   FOOTER_LINKS_MAX,
   isSafeFooterHref,
@@ -69,7 +70,7 @@ const {
 const { quemSomos, carregar: carregarRecursos } = useAdminFeatures();
 onMounted(carregarRecursos);
 const sitePages = computed(() =>
-  paginasDisponiveis(STATIC_FOOTER_PAGES, { about: quemSomos.value }),
+  paginasDisponiveis(STATIC_FOOTER_PAGES, { about: quemSomos.value, mcmv: mcmvPublicavel(tenant.value?.premiumSite) }),
 );
 function pageOverride(path: string) {
   const atual = form.footerPages ?? {};

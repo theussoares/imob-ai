@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { mcmvPublicavel } from "~~/shared/utils/premium-site";
 import {
   resolveFooterPages,
   STATIC_FOOTER_PAGES,
@@ -79,6 +80,7 @@ const pages = computed(() => {
   // público colapsa os dois, então o rodapé continua lendo um campo só.
   return resolveFooterPages(STATIC_FOOTER_PAGES, tenant.value?.footerPages ?? {}, {
     about: tenant.value?.aboutEnabled === true,
+    mcmv: mcmvPublicavel(tenant.value?.premiumSite),
   });
 });
 

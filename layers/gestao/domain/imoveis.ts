@@ -21,7 +21,7 @@ type CamposDoCatalogo = Pick<
   | 'title' | 'type' | 'purpose' | 'price' | 'neighborhood' | 'city' | 'state'
   | 'addressZip' | 'addressStreet' | 'addressNumber' | 'location'
   | 'bedrooms' | 'suites' | 'bathrooms' | 'parking' | 'area' | 'highStandard'
-  | 'description' | 'features' | 'status' | 'featured' | 'createdAt' | 'updatedAt'
+  | 'description' | 'features' | 'status' | 'featured' | 'acceptsMcmv' | 'createdAt' | 'updatedAt'
 >
 
 export interface ImovelGestao extends CamposDoCatalogo {

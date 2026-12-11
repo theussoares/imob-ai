@@ -1,3 +1,4 @@
+import { MCMV_PATH, mcmvPublicavel } from '~~/shared/utils/premium-site'
 import type { Property } from '~~/shared/models/property'
 import type { Tenant } from '~~/shared/models/tenant'
 import { qualifyingCategories, categorySlug, propertiesInCategory } from '~~/shared/utils/category'
@@ -30,7 +31,7 @@ function ultimaMudanca(itens: { updatedAt?: string | null }[]): string | undefin
  * As URLs do sitemap de um tenant. Separado da rota para ter teste: a rota é
  * `defineEventHandler`, que não roda fora do Nitro.
  */
-export function sitemapUrls(origin: string, tenant: Pick<Tenant, 'aboutEnabled'>, list: Property[]): SitemapUrl[] {
+export function sitemapUrls(origin: string, tenant: Pick<Tenant, 'aboutEnabled' | 'premiumSite'>, list: Property[]): SitemapUrl[] {
   // Categorias entram antes dos imóveis: são páginas de nível intermediário e
   // só existem quando passam do piso de conteúdo — a mesma regra da página, pra
   // não publicar no sitemap URL que responde 404.
@@ -55,6 +56,11 @@ export function sitemapUrls(origin: string, tenant: Pick<Tenant, 'aboutEnabled'>
   const fixas = [
     { loc: `${origin}/quero-vender`, priority: '0.9' },
     ...(tenant.aboutEnabled ? [{ loc: `${origin}/quem-somos`, priority: '0.8' }] : []),
+    // Mesma regra da página (seção ligada, faixa e data), senão um 404 no sitemap.
+    // `lastmod` é a data em que as faixas foram conferidas: é o que muda nela.
+    ...(mcmvPublicavel(tenant.premiumSite)
+      ? [{ loc: `${origin}${MCMV_PATH}`, lastmod: tenant.premiumSite.mcmv.checkedOn ?? undefined, priority: '0.9' }]
+      : []),
     { loc: `${origin}/privacidade`, priority: '0.3' },
   ]
   return [

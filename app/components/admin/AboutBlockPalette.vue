@@ -73,6 +73,12 @@ const tituloId = useId();
           <template v-else-if="t === 'logos'">
             <rect v-for="n in 4" :key="n" :x="4 + (n - 1) * 15" y="15" width="11" height="10" rx="2" class="soft" />
           </template>
+          <template v-else-if="t === 'instagram'">
+            <template v-for="n in 3" :key="n">
+              <rect :x="5 + (n - 1) * 19" y="5" width="16" height="30" rx="3" class="soft" />
+              <path :d="`M${11 + (n - 1) * 19} 16l6 4-6 4z`" />
+            </template>
+          </template>
           <template v-else-if="t === 'team'">
             <template v-for="n in 3" :key="n">
               <circle :cx="14 + (n - 1) * 18" cy="16" r="6" class="soft" />
