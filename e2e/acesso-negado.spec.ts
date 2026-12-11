@@ -142,7 +142,10 @@ test('sem o gestão ligado, a lista vem vazia e a tela diz o que fazer', async (
 
     await page.reload()
     await expect(page.getByRole('heading', { name: 'Nenhum contrato disponível' })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Falar com a imobiliária' }).first()).toBeVisible()
+    // O tenant descartável nasce sem WhatsApp e sem e-mail (`criarAmbiente`). Desde a Ajuda nova, sem
+    // canal a tela diz isso em vez de oferecer um «Falar com a imobiliária» que levaria a uma página sem
+    // contato nenhum; é esse texto, e não um link, que prova que o cliente não ficou sem caminho.
+    await expect(page.getByText('A imobiliária ainda não cadastrou um canal de contato.')).toBeVisible()
   } finally {
     // Mesmo motivo dos outros `finally` deste arquivo.
     await service()

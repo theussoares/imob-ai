@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { apagarAmbiente, criarAmbiente, type Ambiente, type Cliente } from './support/tenant'
-import { apiDoPortal, entrarNoPortal } from './support/portal'
+import { apiDoPortal, botaoBaixar, entrarNoPortal } from './support/portal'
 import { DOCUMENTOS, LOCACAO_A, visiveisNaLocacaoA, type ChaveDoc } from './support/dados'
 
 /**
@@ -31,12 +31,12 @@ async function conferirDocumentos(page: Page, papel: 'inquilino' | 'proprietario
   await page.goto('/area-cliente/documentos')
   const visiveis = visiveisNaLocacaoA(papel)
   for (const k of visiveis) {
-    await expect(page.getByText(DOCUMENTOS[k].nome, { exact: true })).toBeVisible()
+    await expect(botaoBaixar(page, DOCUMENTOS[k].nome)).toBeVisible()
   }
   // O laudo de vistoria que o fiador não recebe entra nos escondidos dele, para a tela provar a ausência.
   const escondidos = [...ESCONDIDOS, ...(['vistoria'] as ChaveDoc[]).filter((k) => !visiveis.includes(k))]
   for (const k of escondidos) {
-    await expect(page.getByText(DOCUMENTOS[k].nome, { exact: true })).toHaveCount(0)
+    await expect(botaoBaixar(page, DOCUMENTOS[k].nome)).toHaveCount(0)
   }
 }
 
