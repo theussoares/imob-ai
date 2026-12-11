@@ -194,10 +194,10 @@ const temAdendo = computed(() => props.laudo.ambientes.some((a) => a.itens.some(
     print-color-adjust: exact;
   }
 }
-/* Na tela estreita (abaixo de 300 px, o celular com texto a 200%) a tabela não encolhe abaixo da palavra mais
+/* Na tela estreita (abaixo de 300 px, em `em` para valer também com a letra aumentada no Android) a tabela não encolhe abaixo da palavra mais
    longa de cada coluna e empurrava a página para o lado. Deixar a célula quebrar a palavra resolve só na tela:
    no papel A4 a tabela sempre cabe, e a impressão fica como estava. */
-@media screen and (max-width: 299px) {
+@media screen and (max-width: 18.6875em) {
   .laudo-tabela th,
   .laudo-tabela td {
     overflow-wrap: anywhere;

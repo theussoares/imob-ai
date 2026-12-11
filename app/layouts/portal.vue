@@ -640,8 +640,9 @@ watch(
     display: none;
   }
 }
-/* Par do corte de 340 px do `PortalTrocaContrato`: deixa o botão de trocar contrato ocupar a linha de cima. */
-@media (max-width: 339px) {
+/* Par do corte de 340 px do `PortalTrocaContrato` (em `em` pelo mesmo motivo de lá): deixa o botão de trocar
+   contrato ocupar a linha de cima. */
+@media (max-width: 21.1875em) {
   .portal-top {
     flex-wrap: wrap;
     row-gap: 8px;
