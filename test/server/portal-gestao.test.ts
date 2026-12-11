@@ -51,15 +51,15 @@ describe('minhasLocacoes', () => {
     expect(calls).toEqual([])
   })
 
-  test('uma linha por vínculo, só com id, papel, imóvel e encerrada', async () => {
+  test('uma linha por vínculo, só com id, papel, imóvel, encerrada e prazo', async () => {
     const { c } = ctx({
       gestao_portal_vinculos: { data: [linhaVinc(), linhaVinc({ id: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', papel: 'fiador', pessoa_ref: 'fiador:0' })], error: null },
       gestao_locacoes: { data: [linhaLoc()], error: null },
     })
     const lista = await minhasLocacoes(c)
     expect(lista).toEqual([
-      { id: ID, papel: 'inquilino', imovel: 'Rua das Flores, 10', encerrada: false },
-      { id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false },
+      { id: ID, papel: 'inquilino', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null },
+      { id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null },
     ])
   })
 
@@ -200,7 +200,7 @@ describe('mesmo cliente em duas posições de fiador (fiador:0 e fiador:1)', () 
 
   test('a lista traz uma entrada só por locação e papel', async () => {
     const { c } = ctx({ gestao_portal_vinculos: { data: dois, error: null }, gestao_locacoes: { data: [linhaLoc()], error: null } })
-    expect(await minhasLocacoes(c)).toEqual([{ id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false }])
+    expect(await minhasLocacoes(c)).toEqual([{ id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null }])
   })
 
   test('a busca do vínculo limita a 1 linha, senão maybeSingle() recebe 2 e vira 500', async () => {

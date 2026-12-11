@@ -2,6 +2,7 @@ import type { Cobranca, Locacao } from '~~/layers/gestao/domain/types'
 import { devidoDaCobranca, situacaoParaCliente, type EncargosConfig } from '~~/layers/gestao/domain/cobranca'
 import { repassado, resumoLocacoes } from '~~/layers/gestao/domain/financeiro'
 import { locacaoFinal } from '~~/layers/gestao/domain/locacao-status'
+import { disponivelAtePortal } from '~~/layers/gestao/domain/retencao-portal'
 import { atividadesDoPapel } from '~~/layers/gestao/domain/portal-atividades'
 import type {
   CobrancaInquilino,
@@ -42,11 +43,16 @@ export interface ContextoPortal {
 const contratoPortal = (l: Locacao): ContratoPortal | null =>
   l.contrato ? { inicio: l.contrato.inicio, fim: l.contrato.fim, diaVencimento: l.contrato.diaVencimento, valor: l.contrato.valor } : null
 
+/** Sem `encerradaEm` (encerrada antes de a data ser gravada) não há prazo a mostrar: `null`, não um chute. */
+const disponivelAte = (l: Locacao): string | null =>
+  locacaoFinal(l.status) && l.encerradaEm ? disponivelAtePortal(l.encerradaEm) : null
+
 const base = <P extends PapelPortal>(l: Locacao, papel: P, ctx: ContextoPortal) => ({
   id: l.id,
   papel,
   imovel: { titulo: ctx.imovel.titulo, endereco: ctx.imovel.endereco, tipo: ctx.imovel.tipo, bairro: ctx.imovel.bairro, cidade: ctx.imovel.cidade, foto: ctx.imovel.foto },
   encerrada: locacaoFinal(l.status),
+  disponivelAte: disponivelAte(l),
   contrato: contratoPortal(l),
   documentos: ctx.documentos.map((d) => ({ id: d.id, nome: d.nome, categoria: d.categoria, tamanho: d.tamanho })),
   atividades: atividadesDoPapel(l.hist, papel),
@@ -117,5 +123,5 @@ export function paraPapel(l: Locacao, papel: PapelPortal, ctx: ContextoPortal): 
 
 /** Linha da lista «minhas locações»: só o que identifica e rotula. Campo a campo, como o resto do arquivo. */
 export function resumoParaPortal(l: Locacao, papel: PapelPortal): ResumoLocacaoPortal {
-  return { id: l.id, papel, imovel: l.imovel, encerrada: locacaoFinal(l.status) }
+  return { id: l.id, papel, imovel: l.imovel, encerrada: locacaoFinal(l.status), disponivelAte: disponivelAte(l) }
 }

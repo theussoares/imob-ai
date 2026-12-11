@@ -246,6 +246,30 @@ export async function encerradasAntesDe(db: SupabaseClient, tenantId: string, id
 }
 
 /**
+ * Das locações `ids` deste tenant, as encerradas de `de` a `ate` (datas `AAAA-MM-DD`, extremos incluídos), com o
+ * dia do encerramento: o aviso de fim de acesso precisa dele para dizer a data em que o acesso acaba. Coluna
+ * `encerrada_em` pelo mesmo motivo de `encerradasAntesDe`: arquivar não muda o prazo do cliente.
+ */
+export async function encerradasNaJanela(
+  db: SupabaseClient,
+  tenantId: string,
+  ids: string[],
+  de: string,
+  ate: string,
+): Promise<{ id: string; encerradaEm: string }[]> {
+  if (!ids.length) return []
+  const { data, error } = await db
+    .from('gestao_locacoes')
+    .select('id, encerrada_em')
+    .eq('tenant_id', tenantId)
+    .in('id', ids)
+    .gte('encerrada_em', de)
+    .lte('encerrada_em', ate)
+  if (error) falha(error, 'consultar')
+  return ((data ?? []) as { id: string; encerrada_em: string }[]).map((r) => ({ id: r.id, encerradaEm: r.encerrada_em }))
+}
+
+/**
  * Locações que passaram do prazo de guarda e ainda não foram expurgadas, de TODOS os tenants, as mais antigas
  * primeiro. Só o cron de retenção chama (não há tenant no cron, como em `purgeStaleLeads`); cada escrita que
  * vem depois usa o `tenantId` devolvido aqui, que é o da linha.

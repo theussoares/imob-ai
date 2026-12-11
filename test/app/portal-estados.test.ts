@@ -334,7 +334,7 @@ describe('estados de página: carregando, falha, nenhum contrato, indisponível'
 describe('faixa de locação encerrada vive só no layout', () => {
   test('o layout mostra uma linha por item de linhasDaEncerrada, entre as faixas e o main', () => {
     expect(layout).toMatch(/import \{[^}]*linhasDaEncerrada[^}]*\} from '~~\/shared\/utils\/portal-estados'/)
-    expect(semComentario).toMatch(/linhasDaEncerrada\(detalhe\.papel, vistorias\.itens\.value\)/)
+    expect(semComentario).toMatch(/linhasDaEncerrada\(detalhe\.papel, vistorias\.itens\.value, detalhe\.disponivelAte\)/)
     const m = semComentario.match(/<div v-if="detalhe\?\.encerrada"[^>]*>[\s\S]*?<\/div>/)
     expect(m).not.toBeNull()
     expect(m![0]).toContain('role="status"')

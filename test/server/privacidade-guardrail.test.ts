@@ -115,7 +115,7 @@ describe('privacidade: o que a política afirma continua verdade', () => {
         'api-sandbox.asaas.com',
         'api.asaas.com',
         // Resend — "Resend" na política (aviso de lead e, na Área do Cliente, acesso liberado, senha e
-        // avisos de boleto e comprovante; EUA).
+        // avisos de boleto, comprovante e vistoria e o de fim de acesso; EUA).
         'api.resend.com',
         // Cloudflare Turnstile — "Cloudflare (Turnstile)" na política (captcha do login do /gestao,
         // `server/utils/gestao-captcha.ts`; só o token e o IP vão no siteverify).

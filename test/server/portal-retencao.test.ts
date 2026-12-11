@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { MSG_EXPURGO } from '~~/layers/gestao/domain/retencao-portal'
+import { MSG_EXPURGO, acessoPortalEncerrado, disponivelAtePortal, janelaAvisoFimAcesso } from '~~/layers/gestao/domain/retencao-portal'
 import { PORTAL_RETENCAO_ANOS } from '~~/shared/models/portal'
 import { FUSO_GESTAO } from '~~/layers/gestao/domain/fuso'
 import type { Locacao } from '~~/layers/gestao/domain/types'
@@ -617,4 +617,28 @@ describe('guarda suspensa e encerramento presumido (L11)', () => {
     expect(new Set([...sql.matchAll(/interval '(\d+) years'/g)].map((x) => Number(x[1])))).toEqual(new Set([PORTAL_RETENCAO_ANOS]))
     expect(new Set([...sql.matchAll(/at time zone '([^']+)'/g)].map((x) => x[1]))).toEqual(new Set([FUSO_GESTAO]))
   })
+})
+
+describe('disponivelAtePortal', () => {
+  test('é o último dia com acesso: no dia ainda entra, no seguinte não', () => {
+    expect(disponivelAtePortal('2026-12-08')).toBe('2027-03-08')
+    // 12h UTC = 8h em Campo Grande: o dia no painel é o mesmo do UTC
+    expect(acessoPortalEncerrado('2026-12-08', new Date('2027-03-08T12:00:00Z'))).toBe(false)
+    expect(acessoPortalEncerrado('2026-12-08', new Date('2027-03-09T12:00:00Z'))).toBe(true)
+  })
+})
+
+describe('janelaAvisoFimAcesso', () => {
+  const dentro = (encerradaEm: string, agora: string) => {
+    const j = janelaAvisoFimAcesso(new Date(agora))
+    return encerradaEm >= j.de && encerradaEm <= j.ate
+  }
+  test('16 dias antes do fim: fora', () => expect(dentro('2026-12-08', '2027-02-20T12:00:00Z')).toBe(false))
+  test('15 dias antes do fim: dentro', () => expect(dentro('2026-12-08', '2027-02-21T12:00:00Z')).toBe(true))
+  test('último dia: dentro', () => expect(dentro('2026-12-08', '2027-03-08T12:00:00Z')).toBe(true))
+  test('dia seguinte ao fim: fora', () => expect(dentro('2026-12-08', '2027-03-09T12:00:00Z')).toBe(false))
+  test('22h em Campo Grande ainda é o dia anterior', () =>
+    // 02h UTC de 21/02 = 22h de 20/02 no painel: 16 dias antes, fora
+    expect(dentro('2026-12-08', '2027-02-21T02:00:00Z')).toBe(false))
+  test('faixa exata', () => expect(janelaAvisoFimAcesso(new Date('2027-02-21T12:00:00Z'))).toEqual({ de: '2026-11-23', ate: '2026-12-08' }))
 })

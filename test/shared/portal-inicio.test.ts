@@ -34,6 +34,7 @@ const base = {
   id: 'L-2026-0001',
   imovel: { titulo: 'Apartamento 12 · Edifício Aurora', endereco: 'Rua das Flores, 200', tipo: null, bairro: null, cidade: null, foto: null },
   encerrada: false,
+  disponivelAte: null,
   contrato: { inicio: '2026-01-10', fim: '2028-01-09', diaVencimento: 10, valor: 1800 },
   documentos: [],
   atividades: [],

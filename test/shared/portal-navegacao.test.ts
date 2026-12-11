@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import type { ResumoLocacaoPortal } from '../../shared/models/portal-gestao'
 import { abaAtiva, abasDoPortal, imovelCurto, itensDoMais, opcoesDeContrato } from '../../shared/utils/portal-navegacao'
 
 describe('abasDoPortal', () => {
@@ -52,12 +53,16 @@ describe('abaAtiva', () => {
   ])('%s → %s', (path, chave) => expect(abaAtiva(path)).toBe(chave))
 })
 
+const resumo = (over: Partial<ResumoLocacaoPortal> = {}): ResumoLocacaoPortal => ({
+  id: 'L1', papel: 'inquilino', imovel: 'Apto 12', encerrada: false, disponivelAte: null, ...over,
+})
+
 describe('opcoesDeContrato', () => {
   test('uma opção por vínculo, chave id:papel, papel em rótulo', () => {
     const lista = [
-      { id: 'L1', papel: 'inquilino', imovel: 'Apto 12', encerrada: false },
-      { id: 'L2', papel: 'proprietario', imovel: 'Casa · Rua dos Ipês, 45', encerrada: false },
-      { id: 'L3', papel: 'inquilino', imovel: 'Casa antiga', encerrada: true },
+      { id: 'L1', papel: 'inquilino', imovel: 'Apto 12', encerrada: false, disponivelAte: null },
+      { id: 'L2', papel: 'proprietario', imovel: 'Casa · Rua dos Ipês, 45', encerrada: false, disponivelAte: null },
+      { id: 'L3', papel: 'inquilino', imovel: 'Casa antiga', encerrada: true, disponivelAte: null },
     ] as const
     expect(opcoesDeContrato(lista)).toEqual([
       expect.objectContaining({ chave: 'L1:inquilino', papelRotulo: 'Inquilino', encerrada: false }),
@@ -67,10 +72,16 @@ describe('opcoesDeContrato', () => {
   })
   test('encerradas vão para o fim, mantendo a ordem do servidor entre as ativas', () => {
     const lista = [
-      { id: 'A', papel: 'inquilino', imovel: 'a', encerrada: true },
-      { id: 'B', papel: 'inquilino', imovel: 'b', encerrada: false },
+      { id: 'A', papel: 'inquilino', imovel: 'a', encerrada: true, disponivelAte: null },
+      { id: 'B', papel: 'inquilino', imovel: 'b', encerrada: false, disponivelAte: null },
     ] as const
     expect(opcoesDeContrato(lista).map((o) => o.id)).toEqual(['B', 'A'])
+  })
+  test('encerrada com data leva o dia e o mês', () =>
+    expect(opcoesDeContrato([resumo({ encerrada: true, disponivelAte: '2027-03-08' })])[0]!.ateCurto).toBe('08/03'))
+  test('encerrada sem data e locação em curso: sem «até»', () => {
+    expect(opcoesDeContrato([resumo({ encerrada: true, disponivelAte: null })])[0]!.ateCurto).toBeNull()
+    expect(opcoesDeContrato([resumo({ encerrada: false, disponivelAte: null })])[0]!.ateCurto).toBeNull()
   })
 })
 

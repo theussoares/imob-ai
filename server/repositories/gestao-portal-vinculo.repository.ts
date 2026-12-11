@@ -153,3 +153,59 @@ export async function removerVinculosDasLocacoes(db: Client, tenantId: string, l
   if (error) falha(error, 'revogar')
   return data?.length ?? 0
 }
+
+/**
+ * Vínculos de TODOS os tenants que ainda não receberam o aviso de fim de acesso (0071), em ordem de id, depois
+ * de `depoisDe`. Só o cron do aviso chama. Paginação por chave, como `vinculosEmLote`: a marca muda enquanto o
+ * cron lê, e `range` pularia linhas quando as anteriores deixam de casar com o `is null`.
+ */
+export async function vinculosSemAvisoFimAcesso(
+  db: Client,
+  depoisDe: string | null,
+  limite: number,
+): Promise<{ id: string; tenantId: string; locacaoId: string; papel: PapelPortal; portalUserId: string }[]> {
+  let q = db
+    .from('gestao_portal_vinculos')
+    .select('id, tenant_id, locacao_id, papel, portal_user_id')
+    .is('aviso_fim_acesso_em', null)
+  if (depoisDe) q = q.gt('id', depoisDe)
+  const { data, error } = await q.order('id', { ascending: true }).limit(limite)
+  if (error) falha(error, 'listar')
+  return (data ?? []).map((r) => ({
+    id: r.id,
+    tenantId: r.tenant_id,
+    locacaoId: r.locacao_id,
+    papel: r.papel as PapelPortal,
+    portalUserId: r.portal_user_id,
+  }))
+}
+
+/**
+ * Marca os vínculos como avisados ANTES de enviar o e-mail, e devolve só os ids que esta chamada de fato marcou.
+ * O `is('aviso_fim_acesso_em', null)` na escrita é a guarda contra duas execuções do cron ao mesmo tempo: o
+ * banco serializa os updates, e quem chega depois não casa a linha e não recebe o id de volta, então não envia.
+ * Alternativa descartada: ler, enviar e marcar depois — deixa a janela aberta para o envio duplo.
+ */
+export async function reservarAvisoFimAcesso(db: Client, tenantId: string, ids: string[]): Promise<string[]> {
+  if (!ids.length) return []
+  const { data, error } = await db
+    .from('gestao_portal_vinculos')
+    .update({ aviso_fim_acesso_em: new Date().toISOString() })
+    .eq('tenant_id', tenantId)
+    .in('id', ids)
+    .is('aviso_fim_acesso_em', null)
+    .select('id')
+  if (error) falha(error, 'reservar o aviso de')
+  return (data ?? []).map((r) => r.id)
+}
+
+/** Devolve a marca a `null` quando o envio falhou, para o cron tentar de novo no dia seguinte. */
+export async function desfazerAvisoFimAcesso(db: Client, tenantId: string, ids: string[]): Promise<void> {
+  if (!ids.length) return
+  const { error } = await db
+    .from('gestao_portal_vinculos')
+    .update({ aviso_fim_acesso_em: null })
+    .eq('tenant_id', tenantId)
+    .in('id', ids)
+  if (error) falha(error, 'desfazer o aviso de')
+}

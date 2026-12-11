@@ -1,4 +1,4 @@
-import { PORTAL_ACESSO_DIAS_APOS_FIM, PORTAL_RETENCAO_ANOS } from '~~/shared/models/portal'
+import { PORTAL_ACESSO_DIAS_APOS_FIM, PORTAL_AVISO_FIM_ACESSO_DIAS, PORTAL_RETENCAO_ANOS } from '~~/shared/models/portal'
 import { hojeISO, somarDias } from './avisos-locacao'
 import { agoraNoFuso } from './fuso'
 import type { Cobranca, Locacao } from './types'
@@ -20,6 +20,21 @@ const hojeNoPainel = (agora: Date): string => hojeISO(agoraNoFuso(agora))
 /** Encerrada ANTES deste dia = acesso ao portal encerrado. */
 export function corteAcessoPortal(agora: Date): string {
   return somarDias(hojeNoPainel(agora), -PORTAL_ACESSO_DIAS_APOS_FIM)
+}
+
+/** Último dia em que o cliente ainda entra (a comparação do corte é estrita, então este dia ainda conta). */
+export const disponivelAtePortal = (encerradaEm: string): string => somarDias(encerradaEm, PORTAL_ACESSO_DIAS_APOS_FIM)
+
+/**
+ * Faixa de `encerradaEm`, inclusiva nas duas pontas, das locações que hoje estão a `PORTAL_AVISO_FIM_ACESSO_DIAS`
+ * dias ou menos do fim do acesso e ainda entram. O início é o próprio `corteAcessoPortal`: derivar dele, em vez de
+ * recalcular, impede que o aviso e o bloqueio divirjam e avisem quem já perdeu o acesso.
+ */
+export function janelaAvisoFimAcesso(agora: Date): { de: string; ate: string } {
+  return {
+    de: corteAcessoPortal(agora),
+    ate: somarDias(hojeNoPainel(agora), -(PORTAL_ACESSO_DIAS_APOS_FIM - PORTAL_AVISO_FIM_ACESSO_DIAS)),
+  }
 }
 
 /**

@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { canalDoTitular } from '~~/shared/utils/canal-titular'
 import { LEAD_RETENCAO_MESES } from '~~/shared/models/lead'
-import { PORTAL_ACESSO_DIAS_APOS_FIM, PORTAL_RETENCAO_ANOS } from '~~/shared/models/portal'
+import {
+  PORTAL_ACESSO_DIAS_APOS_FIM,
+  PORTAL_AVISO_FIM_ACESSO_DIAS,
+  PORTAL_RETENCAO_ANOS,
+} from '~~/shared/models/portal'
 /**
  * Política de privacidade do site da imobiliária: o site público e a Área do
  * Cliente.
@@ -305,7 +309,10 @@ useHead(() => ({
       publicada, com o endereço do imóvel, o prazo para responder e o link para
       o laudo. Quando você contesta uma vistoria, {{ nome }} recebe um aviso com
       o endereço do imóvel, sem o texto nem as fotos, e o mesmo vale quando
-      você relata um problema no imóvel. Os avisos não trazem
+      você relata um problema no imóvel. Quando a locação é encerrada, quem tem
+      acesso a ela (quem aluga, o proprietário e o fiador) recebe um aviso
+      a partir de {{ PORTAL_AVISO_FIM_ACESSO_DIAS }} dias antes de o acesso acabar, com o
+      endereço do imóvel e a data. Os avisos não trazem
       valores, CPF nem dados de outras partes: o detalhe fica na Área do
       Cliente.
     </p>
@@ -349,12 +356,12 @@ useHead(() => ({
       <li>
         <b>Resend:</b> envio de e-mails, nos Estados Unidos: o aviso de contato
         que {{ nome }} recebe e, na Área do Cliente, o acesso liberado, a
-        redefinição de senha, os avisos de boleto e comprovante e os de
-        vistoria. Recebe o
+        redefinição de senha, os avisos de boleto e comprovante, os de
+        vistoria e o de fim de acesso. Recebe o
         endereço de e-mail de quem vai receber e o conteúdo da mensagem: no aviso
         de contato, o nome, o telefone e a mensagem de quem pediu contato; na
         Área do Cliente, o primeiro nome do cliente, o mês e o vencimento da
-        cobrança, o endereço do imóvel e o prazo da vistoria e, quando um
+        cobrança, o endereço do imóvel, o prazo da vistoria, a data em que o acesso acaba e, quando um
         comprovante é recusado, o motivo escrito por {{ nome }}. No aviso de
         vistoria, o Resend nos informa se o servidor do seu e-mail aceitou a
         mensagem ou a devolveu, e guardamos essa resposta com a identificação

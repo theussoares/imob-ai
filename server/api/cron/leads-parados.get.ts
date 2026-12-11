@@ -3,6 +3,7 @@ import { purgeOldWhatsappClicks } from '~~/server/repositories/whatsapp-click.re
 import { purgeAcessoAntigo } from '~~/server/repositories/gestao-acesso.repository'
 import { purgeStaleLeads } from '~~/server/repositories/lead.repository'
 import { corteDeRetencaoDeLeads } from '~~/shared/models/lead'
+import { avisarFimDeAcesso } from '~~/server/utils/portal-aviso-fim-acesso'
 import { aplicarRetencaoPortal } from '~~/server/utils/portal-retencao'
 import { aplicarDecurso } from '~~/server/utils/vistoria-decurso'
 
@@ -92,6 +93,20 @@ export default defineEventHandler(async (event) => {
     logError('gestao.vistoria.decurso_falhou', { reason: errMessage(e) })
   }
 
-  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, vistoriasDecorridas }
+  // Aviso de que o acesso à Área do Cliente de uma locação encerrada termina em até 15 dias (uma vez por pessoa e
+  // locação). Fica por ÚLTIMO de propósito: manda e-mails um atrás do outro e, se a função for morta no meio, o
+  // que ficaria sem rodar seria o decurso acima; aqui o pior caso é um grupo reservado sem e-mail, e o passo tem
+  // orçamento de tempo próprio para isso não acontecer. Vem depois da revogação também: quem acabou de perder o
+  // acesso não é avisado de que vai perder. Num `try` próprio porque não pode derrubar o resto. A função não lança:
+  // `null` = a varredura inteira falhou (ex.: migration 0071 sem aplicar, sem a coluna `aviso_fim_acesso_em`) e
+  // já foi ao log; `0` = nada a enviar; o número é quantos e-mails saíram.
+  let avisosFimDeAcesso: number | null = null
+  try {
+    avisosFimDeAcesso = await avisarFimDeAcesso(serviceSupabase(), new Date())
+  } catch (e) {
+    logError('portal.aviso_fim_acesso_falhou', { reason: errMessage(e) })
+  }
+
+  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, avisosFimDeAcesso, vistoriasDecorridas }
 })
 

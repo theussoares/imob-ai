@@ -2,6 +2,7 @@ import type { PapelPortal } from '../models/portal-gestao'
 import type { ResumoVistoriaPortal } from '../models/portal-vistoria'
 import { MENSAGEM_DE_FALHA } from './session-error'
 import { TEXTO_VISTORIA } from './portal-vistoria'
+import { dataIsoParaBR } from './data-iso-br'
 
 /**
  * Regras puras dos estados da Área do Cliente (sem rede, sessão caída, locação encerrada). Puras porque a
@@ -52,13 +53,19 @@ export function faixaDoPortal(s: { online: boolean; expirada: boolean; erroComDe
  * inquilino ainda pode aceitar ou contestar (mesma regra de `resumoDoInicio`): dizer só «para consulta»
  * esconderia um prazo que corre. Só o inquilino responde, e só a saída: para o proprietário a frase prometeria
  * uma ação que a tela da vistoria diz não ser dele, e a de entrada não tem prazo de resposta aqui.
+ *
+ * `disponivelAte` fecha a primeira linha com o último dia de acesso. Sem a data (encerrada sem fim
+ * registrado) o texto fica como era: inventar um prazo seria pior do que não dizer nenhum.
  */
-export function linhasDaEncerrada(papel: PapelPortal, vistorias: readonly ResumoVistoriaPortal[]): string[] {
-  const linhas = [
-    papel === 'inquilino'
-      ? 'Locação encerrada: boleto e comprovante ficam só para consulta.'
-      : 'Locação encerrada: os dados ficam só para consulta.',
-  ]
+export function linhasDaEncerrada(
+  papel: PapelPortal,
+  vistorias: readonly ResumoVistoriaPortal[],
+  disponivelAte: string | null,
+): string[] {
+  const base = papel === 'inquilino'
+    ? 'Locação encerrada: boleto e comprovante ficam só para consulta.'
+    : 'Locação encerrada: os dados ficam só para consulta.'
+  const linhas = [disponivelAte ? `${base} Disponível até ${dataIsoParaBR(disponivelAte)}.` : base]
   if (papel === 'inquilino' && vistorias.some((v) => v.tipo === 'saida' && v.estado === 'publicada')) {
     linhas.push(TEXTO_VISTORIA.encerradaPodeResponder)
   }
