@@ -1,4 +1,4 @@
-import { ROTULO_PAPEL } from '../models/portal-gestao'
+import { ROTULO_PAPEL, ROTULO_PENDENCIA } from '../models/portal-gestao'
 import type { PapelPortal, ResumoLocacaoPortal } from '../models/portal-gestao'
 import { dataIsoParaBR } from './data-iso-br'
 
@@ -103,12 +103,15 @@ export interface OpcaoContrato {
   encerrada: boolean
   /** `08/03`, sem o ano: a folha é estreita e o ano não muda a leitura. Nulo sem data e em locação em curso. */
   ateCurto: string | null
+  /** Rótulo pronto («Aluguel em atraso»), ou nulo sem pendência. */
+  pendencia: string | null
 }
 
 /**
  * Uma opção por vínculo, com a chave `id:papel` (a mesma de `chaveLocacao`): a mesma pessoa pode ser
- * inquilina e fiadora do mesmo contrato. Encerradas vão para o fim; `sort` é estável, então a ordem do
- * servidor se mantém dentro de cada grupo.
+ * inquilina e fiadora do mesmo contrato. Três grupos: com pendência (em curso ou encerrada, porque é
+ * onde o cliente precisa agir), em curso, encerradas. `sort` é estável, então a ordem do servidor se mantém
+ * dentro de cada grupo.
  */
 export function opcoesDeContrato(lista: readonly ResumoLocacaoPortal[]): OpcaoContrato[] {
   return lista
@@ -120,8 +123,19 @@ export function opcoesDeContrato(lista: readonly ResumoLocacaoPortal[]): OpcaoCo
       papelRotulo: ROTULO_PAPEL[l.papel],
       encerrada: l.encerrada,
       ateCurto: l.encerrada && l.disponivelAte ? dataIsoParaBR(l.disponivelAte).slice(0, 5) : null,
+      pendencia: l.pendencia ? ROTULO_PENDENCIA[l.pendencia] : null,
     }))
-    .sort((a, b) => Number(a.encerrada) - Number(b.encerrada))
+    .sort((a, b) => grupo(a) - grupo(b))
+}
+
+const grupo = (o: { pendencia: string | null, encerrada: boolean }) => (o.pendencia ? 0 : o.encerrada ? 2 : 1)
+
+/**
+ * Se algum contrato que NÃO é o atual tem pendência: é o que acende o ponto no botão fechado. A pendência do
+ * contrato aberto já está na tela; avisar dela no botão seria ruído, e o ponto existe para o que está fora de vista.
+ */
+export function outroTemPendencia(lista: readonly ResumoLocacaoPortal[], chaveAtual: string): boolean {
+  return lista.some((l) => l.pendencia !== null && `${l.id}:${l.papel}` !== chaveAtual)
 }
 
 /**

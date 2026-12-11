@@ -16,7 +16,10 @@ import { buscarLocacao, buscarLocacoesPorIds } from '~~/server/repositories/gest
 import { buscarVinculoDoCliente, listarVinculosDoCliente } from '~~/server/repositories/gestao-portal-vinculo.repository'
 import { lerSettings } from '~~/server/repositories/gestao-settings.repository'
 import { imovelParaPortal } from '~~/server/repositories/property.repository'
-import { gestaoAtiva } from '~~/server/utils/entitlement'
+import { listarVistorias } from '~~/server/repositories/gestao-vistoria.repository'
+import { estadoEfetivo } from '~~/layers/gestao/domain/vistoria-estados'
+import { gestaoAtiva, vistoriasAtiva } from '~~/server/utils/entitlement'
+import { errMessage, logError } from '~~/server/utils/log'
 import { agoraBrasil } from '~~/server/utils/gestao-tempo'
 
 /**
@@ -83,6 +86,27 @@ export async function exigirVinculo(
   return { vinculo, item }
 }
 
+/**
+ * Locações (entre as do inquilino) com vistoria publicada ainda por conferir. Só inquilino conta: é o único
+ * papel que vê a vistoria (a spec tira o laudo do proprietário e do fiador), e proprietário/fiador nem
+ * disparam a consulta nem a checagem da flag.
+ *
+ * Falha aqui NÃO derruba a lista: sem ela o cliente não chega a nenhum contrato, e isso inclui a troca de
+ * contrato, que é por onde ele fugiria de um erro de vistoria. Alternativa descartada: propagar o erro (500
+ * na lista inteira por causa de um selo). O custo é a marca sumir em silêncio, por isso o `logError`.
+ */
+async function locacoesComVistoriaParaConferir(ctx: CtxPortal, idsDeInquilino: string[], agora: Date): Promise<Set<string>> {
+  if (!idsDeInquilino.length) return new Set()
+  try {
+    if (!(await vistoriasAtiva(ctx.tenant.id))) return new Set()
+    const vistorias = await listarVistorias(ctx.db, ctx.tenant.id, { estado: 'publicada', locacaoIds: idsDeInquilino })
+    return new Set(vistorias.map((x) => x.vistoria).filter((v) => v.publicadaEm && estadoEfetivo(v, agora) === 'publicada').map((v) => v.locacaoId))
+  } catch (e) {
+    logError('portal.locacoes.vistoria_falhou', { tenantId: ctx.tenant.id, motivo: errMessage(e) })
+    return new Set()
+  }
+}
+
 /** Uma entrada por vínculo: quem é inquilino e fiador da mesma locação a vê duas vezes, cada uma no seu papel. */
 export async function minhasLocacoes(ctx: CtxPortal): Promise<ResumoLocacaoPortal[]> {
   if (!ctx.temGestao) return []
@@ -95,12 +119,20 @@ export async function minhasLocacoes(ctx: CtxPortal): Promise<ResumoLocacaoPorta
   // Encerrada há mais de 90 dias some da lista pelo mesmo motivo de `exigirVinculo`: não depende do cron.
   const vistos = new Set<string>()
   const agora = new Date()
+  const hoje = hojeISO(agoraBrasil())
+  const comVistoria = await locacoesComVistoriaParaConferir(
+    ctx,
+    [...new Set(vinculos.filter((v) => v.papel === 'inquilino' && porId.has(v.locacaoId)).map((v) => v.locacaoId))],
+    agora,
+  )
   return vinculos.flatMap((v) => {
     const chave = `${v.locacaoId}|${v.papel}`
     const l = porId.get(v.locacaoId)
     if (!l || vistos.has(chave) || acessoPortalEncerrado(l.encerradaEm, agora)) return []
     vistos.add(chave)
-    return [resumoParaPortal(l, v.papel)]
+    // A pendência é calculada no papel do vínculo desta linha: quem é inquilino e fiador da mesma locação vê
+    // «vistoria» numa e «atraso» na outra. `temVistoriaParaConferir` só é verdadeiro no papel de inquilino (o conjunto vem só dos ids dele).
+    return [resumoParaPortal(l, v.papel, { hoje, temVistoriaParaConferir: v.papel === 'inquilino' && comVistoria.has(v.locacaoId) })]
   })
 }
 

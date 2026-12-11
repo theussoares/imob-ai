@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ROTULO_PAPEL } from '~~/shared/models/portal-gestao'
-import { imovelCurto, opcoesDeContrato, type OpcaoContrato } from '~~/shared/utils/portal-navegacao'
+import { imovelCurto, opcoesDeContrato, outroTemPendencia, type OpcaoContrato } from '~~/shared/utils/portal-navegacao'
 
 /**
  * Botão «Trocar contrato» no cabeçalho e a folha com as opções. Cada opção é um vínculo (contrato + papel):
@@ -31,6 +31,9 @@ const route = useRoute()
 
 const opcoes = computed(() => opcoesDeContrato(lista.value))
 const atual = computed(() => (selecionada.value ? `${selecionada.value.id}:${selecionada.value.papel}` : ''))
+
+/** Ponto no botão fechado: só para pendência fora do contrato aberto, que o cliente não veria de outro modo. */
+const outroPendente = computed(() => outroTemPendencia(lista.value, atual.value))
 
 /** Rádio marcado na folha: só vira contrato ao aplicar. Volta à seleção real ao abrir e ao fechar (Esc). */
 const marcada = ref(atual.value)
@@ -79,7 +82,8 @@ function aplicar(chave: string) {
       <svg class="troca-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7" /></svg>
       <span class="troca-imovel">{{ imovelCurto(selecionada!.imovel) }}</span>
       <span class="troca-papel">· {{ ROTULO_PAPEL[selecionada!.papel] }}</span>
-      <span class="sr">, trocar contrato</span>
+      <span v-if="outroPendente" class="troca-ponto" aria-hidden="true" />
+      <span class="sr">, trocar contrato<template v-if="outroPendente">, outro contrato tem pendência</template></span>
     </button>
 
     <GestaoFolha :aberta="aberta" titulo="Trocar contrato" @fechar="aberta = false">
@@ -101,6 +105,7 @@ function aplicar(chave: string) {
           <span class="opcao-txt">
             <span class="opcao-imovel">{{ o.imovel }}</span>
             <span class="opcao-papel">{{ o.papelRotulo }}<template v-if="o.encerrada"> · Encerrada<template v-if="o.ateCurto"> · até {{ o.ateCurto }}</template></template></span>
+            <span v-if="o.pendencia" class="opcao-pendencia">{{ o.pendencia }}</span>
           </span>
         </label>
       </fieldset>
@@ -149,6 +154,15 @@ function aplicar(chave: string) {
 .troca-papel {
   flex: none;
   white-space: nowrap;
+}
+/* `--danger-solid` e não `--danger`: este é cor de texto e no tema escuro vira rosa claro; o ponto é preenchimento
+   e precisa do vermelho cheio nos dois temas. `flex: none` e 8px fixos: o nome do imóvel é quem cede (elipse). */
+.troca-ponto {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger-solid);
 }
 .opcoes {
   display: flex;
@@ -203,6 +217,11 @@ function aplicar(chave: string) {
 .opcao-papel {
   color: var(--ink-soft);
   font-size: var(--fs-label);
+}
+.opcao-pendencia {
+  color: var(--danger);
+  font-size: var(--fs-label);
+  font-weight: 600;
 }
 /* Abaixo de 340 px (21,1875em com a letra padrão de 16 px) o botão, o sino e o avatar não cabem
    numa linha: o papel, que nunca corta, vazava para fora do botão e aparecia entre o sino e o avatar. O botão

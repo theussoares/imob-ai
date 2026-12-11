@@ -329,6 +329,12 @@ describe('estados de página: carregando, falha, nenhum contrato, indisponível'
     expect(troca.script).not.toMatch(/const mostrar = computed/)
     expect(troca.template).toMatch(/<template v-if="podeTrocar">/)
   })
+
+  test('troca de contrato: o ponto é decorativo e o aviso vai no texto para leitor de tela', () => {
+    expect(troca.template).toMatch(/class="troca-ponto" aria-hidden="true"/)
+    expect(troca.template).toMatch(/outro contrato tem pendência/)
+    expect(troca.template).toMatch(/class="opcao-pendencia"/)
+  })
 })
 
 describe('faixa de locação encerrada vive só no layout', () => {

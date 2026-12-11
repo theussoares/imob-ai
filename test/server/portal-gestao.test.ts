@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { abrirLocacao } from '~~/layers/gestao/domain/acoes-locacao'
 import type { Locacao } from '~~/layers/gestao/domain/types'
 import { toLocacaoRow } from '~~/server/mappers/gestao-locacao'
@@ -10,6 +10,20 @@ import { fakeSupabase, hadEq, touched, type RecordedCall } from '../helpers/fake
  * entre um cliente logado e a locação de outro é o vínculo. Cada teste abaixo fecha uma forma de furar isso:
  * vínculo alheio, papel trocado, id forjado, tenant sem o recurso. Em todas o 404 tem a MESMA frase.
  */
+
+/** Fronteiras: a flag `vistorias` (tenant_features) e o log. O banco é o `fakeSupabase`. */
+const fronteira = vi.hoisted(() => ({ flag: true, chamadas: 0, log: [] as unknown[][] }))
+vi.mock('~~/server/utils/entitlement', async (original) => ({
+  ...(await original<typeof import('~~/server/utils/entitlement')>()),
+  vistoriasAtiva: async () => {
+    fronteira.chamadas++
+    return fronteira.flag
+  },
+}))
+vi.mock('~~/server/utils/log', async (original) => ({
+  ...(await original<typeof import('~~/server/utils/log')>()),
+  logError: (...a: unknown[]) => void fronteira.log.push(a),
+}))
 
 const T = 'tenant-1'
 const PU = 'pppppppp-pppp-4ppp-8ppp-pppppppppppp'
@@ -58,9 +72,18 @@ describe('minhasLocacoes', () => {
     })
     const lista = await minhasLocacoes(c)
     expect(lista).toEqual([
-      { id: ID, papel: 'inquilino', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null },
-      { id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null },
+      { id: ID, papel: 'inquilino', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null, pendencia: null },
+      { id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null, pendencia: null },
     ])
+  })
+
+  test('o fiador de uma locação com cobrança vencida recebe a pendência de atraso', async () => {
+    const vencida = { ...locacao(), cobrancas: [{ id: 'cb-2020-01', competencia: '2020-01', valor: 2500, vencimento: '2020-01-10' }] }
+    const { c } = ctx({
+      gestao_portal_vinculos: { data: [linhaVinc({ papel: 'fiador', pessoa_ref: 'fiador:0' })], error: null },
+      gestao_locacoes: { data: [linhaLoc(vencida)], error: null },
+    })
+    expect((await minhasLocacoes(c)).map((l) => l.pendencia)).toEqual(['atraso'])
   })
 
   test('toda query leva o tenant_id e a lista filtra pelo cliente da sessão', async () => {
@@ -200,7 +223,7 @@ describe('mesmo cliente em duas posições de fiador (fiador:0 e fiador:1)', () 
 
   test('a lista traz uma entrada só por locação e papel', async () => {
     const { c } = ctx({ gestao_portal_vinculos: { data: dois, error: null }, gestao_locacoes: { data: [linhaLoc()], error: null } })
-    expect(await minhasLocacoes(c)).toEqual([{ id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null }])
+    expect(await minhasLocacoes(c)).toEqual([{ id: ID, papel: 'fiador', imovel: 'Rua das Flores, 10', encerrada: false, disponivelAte: null, pendencia: null }])
   })
 
   test('a busca do vínculo limita a 1 linha, senão maybeSingle() recebe 2 e vira 500', async () => {
@@ -215,5 +238,62 @@ describe('mesmo cliente em duas posições de fiador (fiador:0 e fiador:1)', () 
     const e = await erro(detalhe(c, ID, 'fiador'))
     expect(e?.statusCode).toBe(500)
     expect(e?.statusMessage).not.toMatch(/relation|gestao_portal_vinculos|does not exist/)
+  })
+})
+
+
+describe('minhasLocacoes: marca de vistoria para conferir', () => {
+  beforeEach(() => {
+    fronteira.flag = true
+    fronteira.chamadas = 0
+    fronteira.log = []
+  })
+  const AGORA = Date.now()
+  const linhaVist = (o: Record<string, unknown> = {}) => ({
+    tenant_id: T, id: '20000000-0000-4000-8000-000000000001', locacao_id: ID, tipo: 'entrada', estado: 'publicada', vistoriador_member_id: null,
+    origem_id: null, entrada_id: null, publicada_em: new Date(AGORA - 24 * 3600_000).toISOString(), email_enviado_em: new Date(AGORA - 24 * 3600_000).toISOString(),
+    prazo_ate: new Date(AGORA + 3 * 24 * 3600_000).toISOString(), laudo: { ambientes: [] }, adendos: [], versao: 1, created_at: '2026-12-02T12:00:00.000Z', ...o,
+  })
+  const base = (papel: string, vist: { data: unknown; error: unknown } = { data: [linhaVist()], error: null }) =>
+    ctx({ gestao_portal_vinculos: { data: [linhaVinc({ papel })], error: null }, gestao_locacoes: { data: [linhaLoc()], error: null }, gestao_vistorias: vist as never })
+  const pendencias = async (c: CtxPortal) => (await minhasLocacoes(c)).map((l) => l.pendencia)
+
+  test.each(['proprietario', 'fiador'])('só vínculo de %s: não consulta gestao_vistorias nem a flag', async (papel) => {
+    const { c, calls } = base(papel)
+    expect(await pendencias(c)).toEqual([null])
+    expect(touched(calls, 'gestao_vistorias')).toBe(false)
+    expect(fronteira.chamadas).toBe(0)
+  })
+
+  test('inquilino com a flag desligada: não consulta gestao_vistorias', async () => {
+    fronteira.flag = false
+    const { c, calls } = base('inquilino')
+    expect(await pendencias(c)).toEqual([null])
+    expect(touched(calls, 'gestao_vistorias')).toBe(false)
+  })
+
+  test('inquilino com vistoria publicada, publicadaEm e prazo futuro: pendência vistoria, consulta escopada por tenant', async () => {
+    const { c, calls } = base('inquilino')
+    expect(await pendencias(c)).toEqual(['vistoria'])
+    expect(eqs(calls, 'gestao_vistorias')).toContainEqual(['tenant_id', T])
+    // Sem o filtro o resultado continua certo, mas o LIMITE_LISTA_VISTORIAS pode cortar linhas que importam.
+    expect(eqs(calls, 'gestao_vistorias')).toContainEqual(['estado', 'publicada'])
+    expect(calls).toContainEqual({ table: 'gestao_vistorias', method: 'in', args: ['locacao_id', [ID]] })
+  })
+
+  test('prazo vencido (aprovada por decurso): sem a marca de vistoria', async () => {
+    const { c } = base('inquilino', { data: [linhaVist({ prazo_ate: new Date(AGORA - 3 * 24 * 3600_000).toISOString() })], error: null })
+    expect(await pendencias(c)).toEqual([null])
+  })
+
+  test('vistoria de outra locação do mesmo tenant não marca esta', async () => {
+    const { c } = base('inquilino', { data: [linhaVist({ locacao_id: 'L-2026-0002' })], error: null })
+    expect(await pendencias(c)).toEqual([null])
+  })
+
+  test('a consulta de vistorias falha: a lista volta igual, sem vistoria, e o erro vai para o log', async () => {
+    const { c } = base('inquilino', { data: null, error: { message: 'boom' } })
+    expect(await pendencias(c)).toEqual([null])
+    expect(fronteira.log[0]?.[0]).toBe('portal.locacoes.vistoria_falhou')
   })
 })

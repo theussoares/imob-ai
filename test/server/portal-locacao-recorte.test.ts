@@ -70,6 +70,8 @@ const loc: Locacao = {
 const imovel: ImovelPortal = { titulo: 'Apartamento 12', endereco: 'Apartamento 12 · Edifício Aurora', tipo: 'apartamento', bairro: 'Centro', cidade: 'Campinas', foto: null }
 const ctx = { hoje: '2026-11-25', encargos: ENCARGOS_PADRAO, imovel, documentos: [{ id: 'd1', nome: 'Contrato.pdf', categoria: 'contrato', tamanho: 1000 }] }
 
+const SEM_VISTORIA = { hoje: ctx.hoje, temVistoriaParaConferir: false }
+
 const json = (p: PapelPortal) => JSON.stringify(paraPapel(loc, p, ctx))
 
 describe('recorte da locação por papel', () => {
@@ -163,6 +165,15 @@ describe('recorte da locação por papel', () => {
     expect(r[0]!.acao).toBe('Encerrou 0')
   })
 
+  test.each(['proprietario', 'fiador'] as const)('%s: o resumo leva só o código da pendência', (p) => {
+    const r = resumoParaPortal(loc, p, SEM_VISTORIA)
+    expect(Object.keys(r)).toEqual(['id', 'papel', 'imovel', 'encerrada', 'disponivelAte', 'pendencia'])
+    expect(r.pendencia).toBe('atraso')
+    const j = JSON.stringify(r)
+    expect(j).not.toContain('2500')
+    expect(j).not.toContain('pix.png')
+  })
+
   describe('disponivelAte', () => {
     const papeis = ['inquilino', 'proprietario', 'fiador'] as const
     const encerrada = (encerradaEm?: string): Locacao => ({ ...loc, status: 'Encerrada', encerradaEm })
@@ -170,18 +181,18 @@ describe('recorte da locação por papel', () => {
 
     test.each(papeis)('%s: encerrada com data recebe o último dia de acesso', (p) => {
       expect(paraPapel(encerrada('2026-12-08'), p, ctx).disponivelAte).toBe('2027-03-08')
-      expect(resumoParaPortal(encerrada('2026-12-08'), p).disponivelAte).toBe('2027-03-08')
+      expect(resumoParaPortal(encerrada('2026-12-08'), p, SEM_VISTORIA).disponivelAte).toBe('2027-03-08')
     })
 
     test.each(papeis)('%s: encerrada sem data não inventa prazo', (p) => {
       expect(paraPapel(encerrada(), p, ctx).disponivelAte).toBeNull()
-      expect(resumoParaPortal(encerrada(), p).disponivelAte).toBeNull()
+      expect(resumoParaPortal(encerrada(), p, SEM_VISTORIA).disponivelAte).toBeNull()
     })
 
     test.each(papeis)('%s: em curso não tem prazo, mesmo com data residual', (p) => {
       for (const l of [emCurso(), emCurso('2026-12-08')]) {
         expect(paraPapel(l, p, ctx).disponivelAte).toBeNull()
-        expect(resumoParaPortal(l, p).disponivelAte).toBeNull()
+        expect(resumoParaPortal(l, p, SEM_VISTORIA).disponivelAte).toBeNull()
       }
     })
   })

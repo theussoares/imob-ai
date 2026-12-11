@@ -73,6 +73,15 @@ describe('trava do modo demonstração', () => {
 describe('dados da demonstração', () => {
   const HOJE = '2026-12-02'
 
+  test('a pendência da lista vem do seed: vistoria para o inquilino, atraso para proprietário e fiador', () => {
+    const agora = new Date(`${HOJE}T15:00:00Z`)
+    const p = Object.fromEntries(listaDemo(HOJE, agora).map((l) => [`${l.id}:${l.papel}`, l.pendencia]))
+    expect(p['L-2026-0001:inquilino']).toBe('vistoria')
+    expect(p['L-2026-0001:proprietario']).toBe('atraso')
+    expect(p['L-2026-0001:fiador']).toBe('atraso')
+    expect(p['L-2026-0002:proprietario']).toBeNull()
+  })
+
   test('lista um vínculo por papel, e o detalhe recusa papel que o cliente não tem', () => {
     const lista = listaDemo(HOJE)
     expect(lista.map((l) => `${l.id}:${l.papel}`)).toEqual([

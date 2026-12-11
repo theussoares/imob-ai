@@ -12,6 +12,15 @@ export type PapelPortal = 'inquilino' | 'proprietario' | 'fiador'
 
 export const ROTULO_PAPEL: Record<PapelPortal, string> = { inquilino: 'Inquilino', proprietario: 'Proprietário', fiador: 'Fiador' }
 
+/** O que faz um contrato pedir a pessoa primeiro na troca de contrato. Regra em `layers/gestao/domain/portal-pendencia.ts`. */
+export type PendenciaContrato = 'vistoria' | 'comprovante-recusado' | 'atraso'
+
+export const ROTULO_PENDENCIA: Record<PendenciaContrato, string> = {
+  vistoria: 'Vistoria para conferir',
+  'comprovante-recusado': 'Comprovante recusado',
+  atraso: 'Aluguel em atraso',
+}
+
 /** `endereco` é o texto `l.imovel` digitado no painel; `properties.location` é coluna interna e não entra. */
 export interface ImovelPortal {
   titulo: string
@@ -97,4 +106,6 @@ export interface ResumoLocacaoPortal {
   encerrada: boolean
   /** Mesmo significado de `BasePortal.disponivelAte`. */
   disponivelAte: string | null
+  /** A mais urgente, pela ordem da spec B2; nula quando não há nada. */
+  pendencia: PendenciaContrato | null
 }

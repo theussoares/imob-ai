@@ -199,6 +199,19 @@ describe('listarVistorias', () => {
     expect(calls).toEqual([])
   })
 
+  test('locacaoIds vira eq de tenant e in de locacao_id', async () => {
+    const { client, calls } = fakeSupabase(RESULTADOS)
+    await listarVistorias(client, T, { locacaoIds: ['a', 'b'] })
+    expect(calls).toContainEqual({ table: 'gestao_vistorias', method: 'eq', args: ['tenant_id', T] })
+    expect(calls).toContainEqual({ table: 'gestao_vistorias', method: 'in', args: ['locacao_id', ['a', 'b']] })
+  })
+
+  test('locacaoIds vazio devolve vazio sem consultar: lista vazia nunca vira «todas as vistorias do tenant»', async () => {
+    const { client, calls } = fakeSupabase(RESULTADOS)
+    expect(await listarVistorias(client, T, { locacaoIds: [] })).toEqual([])
+    expect(calls).toEqual([])
+  })
+
   test('filtros viram where', async () => {
     const { client, calls } = fakeSupabase(RESULTADOS)
     const r = await listarVistorias(client, T, { estado: 'em_revisao', locacaoId: 'L-2026-0001', vistoriadorId: M })
