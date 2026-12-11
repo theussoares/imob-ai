@@ -1,7 +1,8 @@
 import type { TenantSettingsInput } from '~~/shared/models/tenant'
 import { updateTenantSettings } from '~~/server/repositories/tenant.repository'
-import { areaClienteAtiva, quemSomosAtiva, sitePremiumAtivo } from '~~/server/utils/entitlement'
-import { PREMIUM_SITE_OFF } from '~~/shared/utils/premium-site'
+import { areaClienteAtiva, quemSomosAtiva, secoesPremiumAtivas } from '~~/server/utils/entitlement'
+import { premiumEfetivo } from '~~/shared/utils/premium-site'
+import { PREMIUM_SECTIONS } from '~~/shared/models/premium-site'
 
 /** Salva as configurações da imobiliária (branding, contato, textos). */
 export default defineEventHandler(async (event) => {
@@ -24,11 +25,12 @@ export default defineEventHandler(async (event) => {
   //
   // Vale igual para `aboutEnabled`, e pelo mesmo motivo: `/admin/config` e
   // `/admin/site` também mandam o formulário inteiro a cada salvamento.
-  const [temPortal, temQuemSomos, temPremium] = await Promise.all([
+  const [temPortal, temQuemSomos, secoesPremium] = await Promise.all([
     areaClienteAtiva(tenant.id),
     quemSomosAtiva(tenant.id),
-    sitePremiumAtivo(tenant.id),
+    secoesPremiumAtivas(tenant.id),
   ])
+  const temPremium = PREMIUM_SECTIONS.some((s) => secoesPremium[s])
 
   if (body.portalEnabled !== undefined && !temPortal) {
     logWarn('tenant.portal_enabled_ignorado', { tenant: tenant.slug, motivo: 'sem_recurso' })
@@ -40,6 +42,9 @@ export default defineEventHandler(async (event) => {
     delete body.aboutEnabled
   }
 
+  // Sem NENHUMA seção premium, o campo é descartado como os de cima. Com alguma,
+  // grava inteiro: a leitura (`premiumEfetivo`) é quem esconde a seção sem
+  // recurso, e assim o texto de uma seção que volta a valer não se perde.
   if (body.premiumSite !== undefined && !temPremium) {
     logWarn('tenant.premium_site_ignorado', { tenant: tenant.slug, motivo: 'sem_recurso' })
     delete body.premiumSite
@@ -56,6 +61,6 @@ export default defineEventHandler(async (event) => {
     ...updated,
     portalEnabled: updated.portalEnabled && temPortal,
     aboutEnabled: updated.aboutEnabled && temQuemSomos,
-    premiumSite: temPremium ? updated.premiumSite : PREMIUM_SITE_OFF,
+    premiumSite: premiumEfetivo(updated.premiumSite, secoesPremium),
   }
 })

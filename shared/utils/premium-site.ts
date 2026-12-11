@@ -111,11 +111,39 @@ export function sanitizePremiumSite(raw: unknown): PremiumSite {
   }
 }
 
-/** O que vai ao payload quando o recurso não vale: tudo desligado, nada de conteúdo. */
+/** O que vai ao payload sem nenhuma seção valendo: tudo desligado, nada de conteúdo. */
 export const PREMIUM_SITE_OFF: PremiumSite = sanitizePremiumSite({})
+
+/** Seção a seção: o recurso dela vale para a imobiliária? (`secoesPremiumAtivas`) */
+export type SecoesAtivas = Record<PremiumSection, boolean>
+
+export const NENHUMA_SECAO: SecoesAtivas = { ...PREMIUM_SITE_OFF.sections }
 
 export function algumaSecaoLigada(p: PremiumSite): boolean {
   return PREMIUM_SECTIONS.some((k) => p.sections[k])
+}
+
+/** As seções que o cliente ligou no painel (o recurso pode ou não valer). */
+export function secoesLigadas(p: PremiumSite): PremiumSection[] {
+  return PREMIUM_SECTIONS.filter((k) => p.sections[k])
+}
+
+/**
+ * O pacote como o site o vê: seção valendo = ligada no painel E com o recurso.
+ *
+ * A seção sem recurso sai também SEM o conteúdo dela, não só desligada: o
+ * texto do MCMV de quem não paga o MCMV não tem por que ir ao HTML — e "tem o
+ * recurso mas desligou" continua indistinguível, de fora, de "não tem".
+ */
+export function premiumEfetivo(raw: PremiumSite, ativos: SecoesAtivas): PremiumSite {
+  const sections = Object.fromEntries(PREMIUM_SECTIONS.map((k) => [k, raw.sections[k] && ativos[k]])) as SecoesAtivas
+  if (!PREMIUM_SECTIONS.some((k) => sections[k])) return PREMIUM_SITE_OFF
+  return {
+    sections,
+    mcmv: sections.mcmv ? raw.mcmv : PREMIUM_SITE_OFF.mcmv,
+    aboutTeaser: sections.aboutTeaser ? raw.aboutTeaser : PREMIUM_SITE_OFF.aboutTeaser,
+    googleReviewUrl: sections.reviews ? raw.googleReviewUrl : null,
+  }
 }
 
 /**

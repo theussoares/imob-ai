@@ -3,7 +3,10 @@ import {
   algumaSecaoLigada,
   dataValida,
   mcmvPublicavel,
+  NENHUMA_SECAO,
+  premiumEfetivo,
   PREMIUM_SITE_OFF,
+  secoesLigadas,
   sanitizePremiumSite,
   teaserPublicavel,
 } from '~~/shared/utils/premium-site'
@@ -57,6 +60,42 @@ describe('premium_site: o que vai ao HTML é saneado', () => {
 
   test('pacote desligado não tem seção nenhuma', () => {
     expect(algumaSecaoLigada(PREMIUM_SITE_OFF)).toBe(false)
+  })
+})
+
+describe('premium_site: uma flag por seção', () => {
+  const tudoLigado = sanitizePremiumSite({
+    sections: { mcmv: true, reviews: true, aboutTeaser: true, areaGuides: true },
+    mcmv: { faixas: [{ name: 'Faixa 1', income: 'Até R$ 2.850' }], checkedOn: '2026-12-01' },
+    aboutTeaser: { name: 'Fulano', text: 'Texto' },
+    googleReviewUrl: 'https://g.page/r/abc/review',
+  })
+
+  test('seção ligada no painel mas não contratada não vai ao ar, e o conteúdo dela some', () => {
+    // O painel guarda a config; o contrato decide. Sem zerar o conteúdo, o
+    // texto do MCMV iria no payload de um tenant que não paga por ele.
+    const p = premiumEfetivo(tudoLigado, { ...NENHUMA_SECAO, areaGuides: true, reviews: true })
+    expect(p.sections).toEqual({ mcmv: false, reviews: true, aboutTeaser: false, areaGuides: true })
+    expect(p.mcmv.faixas).toEqual([])
+    expect(p.aboutTeaser.name).toBeFalsy()
+    expect(p.googleReviewUrl).toBe('https://g.page/r/abc/review')
+  })
+
+  test('contratada mas desligada no painel também fica fora', () => {
+    const p = premiumEfetivo(sanitizePremiumSite({ sections: { reviews: false }, googleReviewUrl: 'https://g.page/x' }), {
+      ...NENHUMA_SECAO,
+      reviews: true,
+    })
+    expect(p).toEqual(PREMIUM_SITE_OFF)
+  })
+
+  test('nenhuma contratada: pacote desligado inteiro', () => {
+    expect(premiumEfetivo(tudoLigado, NENHUMA_SECAO)).toEqual(PREMIUM_SITE_OFF)
+  })
+
+  test('secoesLigadas lista só o que o painel ligou (é o que vai à consulta de entitlement)', () => {
+    expect(secoesLigadas(sanitizePremiumSite({ sections: { mcmv: true, areaGuides: true } }))).toEqual(['mcmv', 'areaGuides'])
+    expect(secoesLigadas(PREMIUM_SITE_OFF)).toEqual([])
   })
 })
 

@@ -1,13 +1,27 @@
 /**
- * Seções do pacote premium do site, cada uma com interruptor próprio em
- * `tenants.premium_site.sections`.
+ * Seções premium do site. Cada uma é vendida avulsa — um recurso próprio em
+ * `tenant_features` (`PREMIUM_SECTION_FEATURE`) — e tem, além disso, um
+ * interruptor de conteúdo em `tenants.premium_site.sections`.
  *
- * O interruptor é conteúdo, não cobrança: quem decide se a imobiliária TEM o
- * pacote é `tenant_features` (`premium`). O payload público já chega com as
- * seções desligadas quando o recurso não vale — ver `comLinksEfetivos`.
+ * O interruptor não é cobrança: quem decide se a imobiliária TEM a seção é o
+ * recurso. O payload público já chega com a seção desligada (e sem o conteúdo
+ * dela) quando o recurso não vale — ver `premiumEfetivo`.
  */
 export const PREMIUM_SECTIONS = ['mcmv', 'reviews', 'aboutTeaser', 'areaGuides'] as const
 export type PremiumSection = (typeof PREMIUM_SECTIONS)[number]
+
+/**
+ * A linha de `tenant_features` de cada seção. Chave do banco em português,
+ * como `cobranca`/`vistorias`: é o que quem liga o recurso por SQL lê.
+ */
+export const PREMIUM_SECTION_FEATURE = {
+  mcmv: 'mcmv',
+  reviews: 'avaliacoes',
+  aboutTeaser: 'corretor_home',
+  areaGuides: 'guia_bairros',
+} as const satisfies Record<PremiumSection, string>
+
+export type PremiumFeature = (typeof PREMIUM_SECTION_FEATURE)[PremiumSection]
 
 export const PREMIUM_SECTION_LABELS: Record<PremiumSection, string> = {
   mcmv: 'Página Minha Casa Minha Vida',

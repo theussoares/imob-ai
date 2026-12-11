@@ -24,10 +24,11 @@ o bairro dele; o título carrega a marca duas vezes quando o nome do tenant tem 
 
 ## Escopo
 
-Tudo atrás de **um** recurso, `premium` em `tenant_features`, e de um interruptor por seção
-em `tenants.premium_site` (o cliente com premium pode desligar o que não quer). O payload
-público carrega o valor **efetivo**: sem o recurso, todas as seções saem desligadas, como
-`portalEnabled` já faz.
+Cada seção tem o **seu** recurso em `tenant_features` (`mcmv`, `avaliacoes`, `corretor_home`,
+`guia_bairros`; mapa em `PREMIUM_SECTION_FEATURE`) e um interruptor em `tenants.premium_site`
+(o cliente pode desligar o que contratou). O payload público carrega o valor **efetivo**:
+seção vale só ligada no painel E contratada; sem isso ela sai desligada e o conteúdo dela
+zerado, como `portalEnabled` já faz.
 
 1. **Página Minha Casa Minha Vida** (`/minha-casa-minha-vida`). Texto, faixas e perguntas
    vêm do painel; a data de conferência das faixas é obrigatória e aparece na página com o
@@ -68,7 +69,7 @@ público carrega o valor **efetivo**: sem o recurso, todas as seções saem desl
 
 | Decisão | Alternativa descartada | Motivo |
 | --- | --- | --- |
-| Um recurso `premium` + interruptor por seção | Uma linha de `tenant_features` por seção | Pedido do Matheus ("flag, modelo premium"); vende-se um pacote. O interruptor deixa o cliente esconder seção sem mexer no que é cobrado. |
+| Uma linha de `tenant_features` por seção + interruptor no painel | Um recurso `premium` só para o pacote | Pedido do Matheus (11/12): vender seção avulsa. As seções premium são lidas numa consulta só (`recursosLigados`), sem custo extra por seção na resolução do tenant. O interruptor deixa o cliente esconder seção sem mexer no que é cobrado. |
 | Configuração num jsonb `tenants.premium_site`, saneado na leitura | Uma coluna por campo | Mesmo padrão de `seo_pages`/`about_content`; a fase 3 acrescenta seções sem migration. |
 | Valor efetivo colapsado no payload | Campo `premiumEnabled` separado | "Tem o pacote mas desligou" é informação comercial; de fora os casos ficam iguais. |
 | Avaliações em tabela só do servidor (`revoke all` de anon e authenticated) | Ler pela anon key com RLS | Tabela com dado de pessoa (nome do autor); o servidor lista colunas e filtra `approved`. |
@@ -89,7 +90,7 @@ público carrega o valor **efetivo**: sem o recurso, todas as seções saem desl
 
 ## Testes
 
-- `premium_site`: saneador (seções, datas, faixas, links), colapso sem recurso.
+- `premium_site`: saneador (seções, datas, faixas, links), colapso por seção sem recurso (`premiumEfetivo`).
 - Avaliações: só publicadas saem, colunas explícitas, nome abreviado, escopo por tenant.
 - Resumo de catálogo e trilha do imóvel: contagem, faixa de preço, bairro sem página.
 - MCMV: elegibilidade, 404 sem data/faixa, sitemap e llms.txt só com a página ativa.

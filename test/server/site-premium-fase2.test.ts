@@ -6,6 +6,7 @@ import { listPublicReviews, updateReview } from '~~/server/repositories/review.r
 import { buildLlmsTxt } from '~~/server/utils/markdown'
 import { sitemapUrls } from '~~/server/utils/sitemap'
 import { sanitizePremiumSite, PREMIUM_SITE_OFF } from '~~/shared/utils/premium-site'
+import { PREMIUM_SECTION_FEATURE } from '~~/shared/models/premium-site'
 import { toPropertyRow } from '~~/server/mappers/property.mapper'
 import { fakeSupabase } from '../helpers/fake-supabase'
 import { imovelPublico } from '../helpers/imovel-publico'
@@ -31,8 +32,15 @@ describe('0073: o que é público e o que só o servidor lê', () => {
     expect(MIGRATION).toMatch(/grant select \(accepts_mcmv\) on public\.properties to anon/i)
   })
 
-  test('premium entra na lista fechada de recursos sem perder os anteriores', () => {
-    expect(MIGRATION).toContain("('portal', 'about', 'ai', 'crm', 'cobranca', 'gestao', 'vistorias', 'premium')")
+  test('cada seção premium tem o seu recurso na lista fechada, sem perder os anteriores', () => {
+    // Uma flag por seção é o que deixa vender a página do MCMV sem as
+    // avaliações. Se o mapa do código ganhar um recurso que a constraint não
+    // conhece, o insert em `tenant_features` cai — e a seção nunca liga.
+    const lista = MIGRATION.match(/check \(feature in \(([^)]*)\)\)/)?.[1] ?? ''
+    const recursos = [...lista.matchAll(/'([a-z_]+)'/g)].map((m) => m[1])
+    for (const antigo of ['portal', 'about', 'ai', 'crm', 'cobranca', 'gestao', 'vistorias']) expect(recursos).toContain(antigo)
+    for (const novo of Object.values(PREMIUM_SECTION_FEATURE)) expect(recursos).toContain(novo)
+    expect(recursos).not.toContain('premium')
   })
 })
 

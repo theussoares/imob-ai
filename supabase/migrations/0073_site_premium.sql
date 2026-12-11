@@ -1,9 +1,11 @@
--- Site premium: página Minha Casa Minha Vida, avaliações, chamada do corretor.
+-- Site premium: página Minha Casa Minha Vida, avaliações, chamada do corretor,
+-- guia de bairro.
 --
--- Por que um recurso só (`premium`) e não um por seção: é vendido como pacote
--- (spec 2026-12-11-seo-local-olmi-fase2-design.md). Dentro do pacote, o cliente
--- liga e desliga cada seção em `tenants.premium_site` — interruptor de
--- conteúdo, que não mexe no que é cobrado.
+-- Um recurso por seção em `tenant_features`, e não um pacote só: a decisão do
+-- Matheus (11/12) é poder vender e ligar cada coisa avulsa. Além do recurso,
+-- o cliente liga e desliga cada seção em `tenants.premium_site` — interruptor
+-- de conteúdo, que não mexe no que é cobrado. Vale no site o que tiver os dois
+-- (spec 2026-12-11-seo-local-olmi-fase2-design.md).
 --
 -- `premium_site` é público por natureza (o que está nele vai inteiro para o
 -- HTML), por isso entra no grant por coluna do anon, como `seo_pages` (0066).
@@ -27,7 +29,10 @@
 alter table public.tenant_features drop constraint if exists tenant_features_feature_check;
 alter table public.tenant_features
   add constraint tenant_features_feature_check
-  check (feature in ('portal', 'about', 'ai', 'crm', 'cobranca', 'gestao', 'vistorias', 'premium'));
+  check (feature in (
+    'portal', 'about', 'ai', 'crm', 'cobranca', 'gestao', 'vistorias',
+    'mcmv', 'avaliacoes', 'corretor_home', 'guia_bairros'
+  ));
 
 alter table public.tenants
   add column if not exists premium_site jsonb not null default '{}'::jsonb;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { PREMIUM_SECTION_LABELS, PREMIUM_SECTIONS, type PremiumSite } from "~~/shared/models/premium-site";
 import { REVIEW_STATUS_LABELS, REVIEW_STATUSES, type Review, type ReviewInput } from "~~/shared/models/review";
-import { MCMV_FONTE_OFICIAL, MCMV_PATH, mcmvPublicavel, sanitizePremiumSite } from "~~/shared/utils/premium-site";
+import { MCMV_FONTE_OFICIAL, MCMV_PATH, mcmvPublicavel, NENHUMA_SECAO, sanitizePremiumSite, type SecoesAtivas } from "~~/shared/utils/premium-site";
 import { nomeAbreviado } from "~~/shared/utils/review";
 
 definePageMeta({ layout: "admin", middleware: ["admin", "site-premium"] });
@@ -17,7 +17,7 @@ const toast = useToast();
 
 const { data: inicial, pending, error: loadError, refresh } = await useAsyncData(
   "admin:premium-site",
-  () => adminFetch<PremiumSite>("/api/admin/premium-site"),
+  () => adminFetch<{ config: PremiumSite; ativas: SecoesAtivas }>("/api/admin/premium-site"),
   { server: false },
 );
 
@@ -25,10 +25,15 @@ const form = reactive<PremiumSite>(sanitizePremiumSite({}));
 watch(
   inicial,
   (v) => {
-    if (v) Object.assign(form, structuredClone(toRaw(v)));
+    if (v) Object.assign(form, structuredClone(toRaw(v.config)));
   },
   { immediate: true },
 );
+
+// Cada seção é um recurso avulso: a tela só oferece o que a imobiliária tem.
+// A seção sem recurso some daqui, mas o que estava escrito nela fica guardado.
+const ativas = computed<SecoesAtivas>(() => inicial.value?.ativas ?? NENHUMA_SECAO);
+const secoesOferecidas = computed(() => PREMIUM_SECTIONS.filter((s) => ativas.value[s]));
 
 const saving = ref(false);
 const erro = ref("");
@@ -62,9 +67,10 @@ const novaFaixa = () => form.mcmv.faixas.push({ name: "", income: "", conditions
 const novaPergunta = () => form.mcmv.faq.push({ question: "", answer: "" });
 
 // ---- Avaliações ----
+// Sem o recurso de avaliações a rota responde 404; aí a lista fica vazia e a seção escondida.
 const { data: avaliacoes, refresh: recarregarAvaliacoes } = await useAsyncData(
   "admin:reviews",
-  () => adminFetch<Review[]>("/api/admin/reviews"),
+  () => adminFetch<Review[]>("/api/admin/reviews").catch(() => [] as Review[]),
   { server: false, default: () => [] as Review[] },
 );
 
@@ -113,8 +119,8 @@ async function apagar(r: Review) {
       <div>
         <h1>Site premium</h1>
         <p class="sub">
-          Páginas e seções extras do site. Cada uma tem interruptor próprio: desligar esconde do site e guarda o que
-          você escreveu.
+          Páginas e seções extras do site contratadas pela imobiliária. Cada uma tem interruptor próprio: desligar
+          esconde do site e guarda o que você escreveu.
         </p>
       </div>
     </div>
@@ -124,12 +130,12 @@ async function apagar(r: Review) {
     <form v-else class="sp" @submit.prevent="salvar">
       <fieldset class="admin-card">
         <legend class="section-t">O que aparece no site</legend>
-        <label v-for="s in PREMIUM_SECTIONS" :key="s" class="sp-check">
+        <label v-for="s in secoesOferecidas" :key="s" class="sp-check">
           <input v-model="form.sections[s]" type="checkbox" /> {{ PREMIUM_SECTION_LABELS[s] }}
         </label>
       </fieldset>
 
-      <fieldset class="admin-card">
+      <fieldset v-if="ativas.mcmv" class="admin-card">
         <legend class="section-t">Página Minha Casa Minha Vida</legend>
         <p class="hint-text">
           Fica em <code>{{ MCMV_PATH }}</code>. As regras do programa mudam por portaria: confira na
@@ -185,7 +191,7 @@ async function apagar(r: Review) {
         </button>
       </fieldset>
 
-      <fieldset class="admin-card">
+      <fieldset v-if="ativas.aboutTeaser" class="admin-card">
         <legend class="section-t">Chamada do corretor na home</legend>
         <p class="hint-text">Aparece com nome e texto preenchidos. O botão leva ao Quem somos, quando ele está no ar.</p>
         <div class="sp-row">
@@ -212,7 +218,7 @@ async function apagar(r: Review) {
         <textarea id="sp-tt" v-model="form.aboutTeaser.text" class="admin-input" rows="4" maxlength="600" />
       </fieldset>
 
-      <fieldset class="admin-card">
+      <fieldset v-if="ativas.reviews" class="admin-card">
         <legend class="section-t">Link para avaliar no Google</legend>
         <p class="hint-text">
           No Perfil da Empresa no Google, “Pedir avaliações” gera este link. Ele vira o botão “Avaliar no Google” ao
@@ -225,7 +231,7 @@ async function apagar(r: Review) {
       <button class="admin-btn" :disabled="saving">{{ saving ? "Salvando..." : "Salvar" }}</button>
     </form>
 
-    <section class="admin-card sp-aval" aria-labelledby="sp-aval-t">
+    <section v-if="ativas.reviews" class="admin-card sp-aval" aria-labelledby="sp-aval-t">
       <h2 id="sp-aval-t" class="section-t">Avaliações</h2>
       <p class="hint-text">
         Só entram avaliações reais, com a data em que foram feitas. No site aparecem o primeiro nome e a inicial do
