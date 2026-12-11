@@ -75,3 +75,29 @@ Marca uma vez, sempre no fim. O título longo atual da home da OLMI vem de
 
 Nenhuma seção vai ao ar vazia: MCMV sem faixa/data dá 404, avaliações sem
 nenhuma publicada não aparecem, chamada do corretor sem nome/texto não aparece.
+
+## 5. Fase 3: seções do site (0074)
+
+Spec: `docs/superpowers/specs/2026-12-11-seo-local-olmi-fase3-design.md`.
+
+1. Aplicar `supabase/migrations/0074_site_tema.sql` **antes** do código: a resolução de tenant lê
+   `tenants.site_sections`, e o formulário de atendimento grava `source = 'atendimento'`.
+2. Liberar as seções da OLMI (tire da lista o que não for liberado):
+
+```sql
+insert into public.tenant_features (tenant_id, feature, enabled, notes)
+select t.id, f.feature, true, 'Fase 3 seções do site (11/12)'
+from public.tenants t
+cross join (values
+  ('header_flutuante'), ('hero_tela_cheia'), ('faixa_numeros'), ('destaques_editoriais'),
+  ('busca_bairro'), ('tour_fotos'), ('atendimento_form'), ('rodape_completo')
+) as f(feature)
+where t.slug = 'olmi'
+on conflict (tenant_id, feature) do update set enabled = true;
+```
+
+3. A equipe da OLMI liga as seções em **/gestao → Configurações → Seções do site** (perfil
+   admin). O site atualiza em até um minuto.
+
+A demo (`demo`) fica sem nenhuma linha dessas: é o critério de aceite "desligadas na demo sem
+quebrar nada".

@@ -614,6 +614,44 @@ summary,
   }
 }
 
+/* ---------- Cabeçalho flutuante (seção `floatingHeader`) ----------
+   A barra deixa de ser uma faixa colada no topo e vira uma pílula solta sobre
+   a página. A faixa externa fica transparente e sem clique (`pointer-events`):
+   o vão em volta da pílula não pode engolir o toque no conteúdo de trás.
+   Os estilos de cor (`data-cabecalho`) passam a pintar a pílula, não a faixa —
+   daí o seletor com o atributo, que precisa vencer o `[data-cabecalho] .bar`. */
+.bar.flutuante,
+[data-cabecalho] .bar.flutuante {
+  top: 10px;
+  padding: 10px 12px 0;
+  background: transparent;
+  border-bottom: 0;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+.bar.flutuante .bar-in {
+  pointer-events: auto;
+  padding: 6px 10px 6px 14px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+}
+[data-cabecalho="marca"] .bar.flutuante .bar-in {
+  background: var(--brand);
+  border-color: transparent;
+}
+[data-cabecalho="escuro"] .bar.flutuante .bar-in {
+  background: var(--ink);
+  border-color: transparent;
+}
+@media (min-width: 768px) {
+  .bar.flutuante .bar-in {
+    border-radius: var(--r-pill);
+  }
+}
+
 /* ---------- Eyebrow (usado no Hero.vue e no error.vue) ---------- */
 .eyebrow {
   display: inline-flex;
@@ -639,6 +677,14 @@ summary,
   max-width: 1140px;
   margin: 24px auto 0;
   padding: 0 18px;
+}
+/* Capa em tela cheia: a busca sobe sobre a borda de baixo da foto. É a
+   "chamada de busca" da capa sem duplicar o formulário dentro dela — um só
+   conjunto de filtros, ligado à mesma lista. */
+.search.sobre-capa {
+  position: relative;
+  z-index: 2;
+  margin-top: -56px;
 }
 @media (max-width: 639px) {
   .search {

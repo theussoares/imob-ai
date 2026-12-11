@@ -27,6 +27,12 @@ export interface CatalogQueryFilters {
   bedrooms: number
   maxPrice: number
   sort: CatalogSort
+  /**
+   * Bairro escolhido no seletor (seção "busca por bairro"), pela grafia de
+   * exibição. Comparado por `slugify`, como as páginas de bairro: "Jardim dos
+   * Ipês" acha os imóveis gravados como "Jardim dos Ipes".
+   */
+  neighborhood?: string
 }
 
 const SORTS: readonly CatalogSort[] = ['rel', 'menor', 'maior', 'area']
@@ -75,6 +81,9 @@ export function catalogFiltersFromQuery(
   const ate = inteiroPositivo(query.ate)
   if (ate > 0) out.maxPrice = ate
 
+  const bairro = primeiro(query.bairro).trim().slice(0, 80)
+  if (bairro) out.neighborhood = bairro
+
   const ordem = primeiro(query.ordem) as CatalogSort
   if (SORTS.includes(ordem) && ordem !== 'rel') out.sort = ordem
 
@@ -90,9 +99,11 @@ export function catalogFiltersToQuery(f: CatalogQueryFilters): Record<string, st
   if (f.type) out.tipo = f.type
   if (f.bedrooms) out.quartos = String(f.bedrooms)
   if (f.maxPrice) out.ate = String(f.maxPrice)
+  const bairro = f.neighborhood?.trim()
+  if (bairro) out.bairro = bairro
   if (f.sort !== 'rel') out.ordem = f.sort
   return out
 }
 
 /** Chaves que esta busca controla — o resto da query (utm_*, tenant) fica. */
-export const CATALOG_QUERY_KEYS = ['finalidade', 'q', 'tipo', 'quartos', 'ate', 'ordem'] as const
+export const CATALOG_QUERY_KEYS = ['finalidade', 'q', 'tipo', 'quartos', 'ate', 'bairro', 'ordem'] as const

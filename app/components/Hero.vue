@@ -5,10 +5,21 @@ const props = defineProps<{
   tenant: Tenant | null
   /** Só o site público: a pré-visualização do painel não tem LCP a ganhar. */
   preload?: boolean
+  /**
+   * Seção "capa em tela cheia": a foto vira fundo da primeira tela, seja qual
+   * for a posição escolhida no painel (lado a lado não cabe em tela cheia).
+   */
+  telaCheia?: boolean
+  /** Selos sob o título (números da carteira, CRECI). Já vêm prontos e verdadeiros. */
+  selos?: string[]
+  /** Botões da capa em tela cheia (ex.: "Ver imóveis à venda"). Rotas internas. */
+  acoes?: { label: string; to: string }[]
 }>()
 
 const hasImage = computed(() => !!props.tenant?.heroImage)
-const isBackground = computed(() => hasImage.value && props.tenant?.heroImagePosition === 'background')
+const isBackground = computed(
+  () => hasImage.value && (props.telaCheia || props.tenant?.heroImagePosition === 'background'),
+)
 const isSplit = computed(() => hasImage.value && !isBackground.value)
 const imageOnLeft = computed(() => props.tenant?.heroImagePosition === 'left')
 const hasCta = computed(() => !!props.tenant?.heroCtaLabel && !!props.tenant?.heroCtaHref)
@@ -111,7 +122,16 @@ useHead(() => {
 </script>
 
 <template>
-  <section class="hero" :class="{ split: isSplit, 'img-left': isSplit && imageOnLeft, 'bg-mode': isBackground }">
+  <section
+    class="hero"
+    :class="{
+      split: isSplit,
+      'img-left': isSplit && imageOnLeft,
+      'bg-mode': isBackground,
+      'tela-cheia': telaCheia,
+      'sem-foto': telaCheia && !hasImage,
+    }"
+  >
     <div v-if="isBackground" class="hero-bg">
       <!-- LCP quase certo no modo fundo: alta prioridade, nunca lazy. -->
       <img
@@ -139,6 +159,14 @@ useHead(() => {
         >
           {{ tenant!.heroCtaLabel }}
         </NuxtLink>
+        <div v-if="acoes?.length" class="hero-acoes">
+          <NuxtLink v-for="(a, i) in acoes" :key="a.to" :to="a.to" class="hero-acao" :class="{ sec: i > 0 }">
+            {{ a.label }}
+          </NuxtLink>
+        </div>
+        <ul v-if="selos?.length" class="hero-selos">
+          <li v-for="s in selos" :key="s">{{ s }}</li>
+        </ul>
       </div>
       <div v-if="isSplit" class="hero-media">
         <img
@@ -269,6 +297,75 @@ useHead(() => {
   color: rgba(255, 255, 255, 0.85);
 }
 
+/* ---------- Capa em tela cheia (seção `fullHero`) ----------
+   Altura da tela menos o cabeçalho e a ponta da busca, que sobe por cima da
+   borda da capa (ver `.search.sobre-capa` em main.css): a pessoa vê que há o
+   que fazer logo abaixo. `svh`, não `vh`: no celular o `vh` conta a barra do
+   navegador recolhida e a capa estouraria a primeira tela.
+   Sem animação de entrada no título: a capa É o candidato a LCP, e um fade
+   adiaria a pintura que o PageSpeed mede. */
+.hero.tela-cheia .hero-in {
+  min-height: calc(100svh - 150px);
+  display: flex;
+  align-items: center;
+  padding-top: 48px;
+  padding-bottom: 88px;
+}
+.hero.tela-cheia.sem-foto {
+  background: linear-gradient(160deg, var(--brand), color-mix(in srgb, var(--brand) 55%, #000));
+}
+.hero.tela-cheia.sem-foto h1,
+.hero.tela-cheia.sem-foto p.sub {
+  color: #fff;
+}
+.hero-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+.hero-acao {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 22px;
+  border-radius: var(--r-btn);
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+.hero-acao.sec {
+  background: rgba(255, 255, 255, 0.14);
+  border: 1.5px solid rgba(255, 255, 255, 0.7);
+}
+.hero:not(.bg-mode):not(.sem-foto) .hero-acao.sec {
+  background: transparent;
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+.hero-selos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.hero-selos li {
+  padding: 6px 12px;
+  border-radius: var(--r-pill);
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: var(--fs-caption);
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+.hero:not(.bg-mode):not(.sem-foto) .hero-selos li {
+  background: var(--brand-ghost);
+  color: var(--brand);
+}
+
 /*
  * Celular: o hero em texto mais a busca ocupavam a primeira tela inteira, e o
  * primeiro imóvel só aparecia depois de ~1000px de rolagem. Num site de
@@ -293,6 +390,12 @@ useHead(() => {
     padding-top: 36px;
     padding-bottom: 36px;
     min-height: 300px;
+  }
+  /* No celular a tela cheia cede: 100% da altura empurraria o primeiro imóvel
+     para a terceira rolagem — o problema que o bloco acima existe para evitar. */
+  .hero.tela-cheia .hero-in {
+    min-height: 72svh;
+    padding-bottom: 72px;
   }
 }
 </style>

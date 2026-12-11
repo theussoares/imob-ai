@@ -6,6 +6,7 @@ import { sanitizeFooterPageOverrides } from '~~/shared/utils/footer-pages'
 import { sanitizeAboutContent } from '~~/shared/utils/about-content'
 import { sanitizeSeoPages } from '~~/shared/utils/seo-pages'
 import { sanitizePremiumSite } from '~~/shared/utils/premium-site'
+import { sanitizeSiteSections } from '~~/shared/utils/site-sections'
 import { sanitizeGoogleBusinessUrl, sanitizeOpeningHours } from '~~/shared/utils/opening-hours'
 
 type TenantRow = Database['public']['Tables']['tenants']['Row']
@@ -35,7 +36,7 @@ export const TENANT_PUBLIC_COLUMNS = [
   'latitude', 'longitude',
   'brand_primary', 'brand_accent', 'whatsapp_button_color', 'logo_url', 'favicon_url',
   'alternate_names', 'footer_text', 'footer_links', 'footer_pages', 'about_content',
-  'seo_pages', 'opening_hours', 'google_business_url', 'premium_site',
+  'seo_pages', 'opening_hours', 'google_business_url', 'premium_site', 'site_sections',
 ] as const satisfies readonly (keyof TenantRow)[]
 
 export type TenantPublicRow = Pick<TenantRow, (typeof TENANT_PUBLIC_COLUMNS)[number]>
@@ -100,6 +101,9 @@ export function toTenantModel(row: TenantPublicRow): Tenant {
     // A coluna crua. O valor efetivo (sem recurso = tudo desligado) é aplicado
     // em `comLinksEfetivos`, que é quem sabe ler `tenant_features`.
     premiumSite: sanitizePremiumSite(row.premium_site),
+    // Idem: a coluna crua; liberação aplicada em `comLinksEfetivos`. Não entra
+    // em `toTenantUpdateRow` — quem grava é o /gestao, por rota própria.
+    siteSections: sanitizeSiteSections(row.site_sections),
     active: row.active,
   }
 }

@@ -46,3 +46,27 @@ export function sanitizeGoogleBusinessUrl(raw: unknown): string | null {
     return null
   }
 }
+
+const DIA_CURTO: Record<DiaDaSemana, string> = {
+  Mo: 'Seg', Tu: 'Ter', We: 'Qua', Th: 'Qui', Fr: 'Sex', Sa: 'Sáb', Su: 'Dom',
+}
+
+/**
+ * O horário como a pessoa lê: "Seg a Sex · 08:00 às 18:00".
+ *
+ * Dias seguidos viram intervalo; dias soltos, lista ("Seg, Qua"). É o MESMO
+ * dado que vai ao JSON-LD — mostrar na página um horário diferente do marcado
+ * é o descompasso que o Google pune (e que a auditoria achou: o site dizia 17h,
+ * a demo 18h).
+ */
+export function horariosLegiveis(lista: readonly OpeningHours[]): string[] {
+  return lista
+    .filter((h) => h.days.length)
+    .map((h) => {
+      const idx = h.days.map((d) => DIAS.indexOf(d)).sort((a, b) => a - b)
+      const seguidos = idx.length > 2 && idx.every((v, i) => i === 0 || v === idx[i - 1]! + 1)
+      const nome = (i: number) => DIA_CURTO[DIAS[i] as DiaDaSemana]
+      const dias = seguidos ? `${nome(idx[0]!)} a ${nome(idx[idx.length - 1]!)}` : idx.map(nome).join(', ')
+      return `${dias} · ${h.opens} às ${h.closes}`
+    })
+}

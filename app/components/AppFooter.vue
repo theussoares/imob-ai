@@ -85,6 +85,20 @@ const pages = computed(() => {
 });
 
 const links = computed(() => tenant.value?.footerLinks ?? []);
+
+/**
+ * Seção "rodapé completo": link para avaliar no Google e entrada do painel.
+ *
+ * O link de avaliação prefere o que a seção de avaliações guarda (o "escrever
+ * avaliação" direto) e cai no perfil da empresa. Sem nenhum dos dois, some —
+ * botão que leva a lugar nenhum é pior que botão nenhum.
+ */
+const rodapeCompleto = computed(() => tenant.value?.siteSections?.richFooter === true);
+const avaliarUrl = computed(() =>
+  rodapeCompleto.value
+    ? tenant.value?.premiumSite?.googleReviewUrl || tenant.value?.googleBusinessUrl || null
+    : null,
+);
 /** Link interno usa NuxtLink (navegação sem recarregar); externo abre em aba. */
 const isInternal = (href: string) => href.startsWith("/");
 const year = new Date().getFullYear();
@@ -95,7 +109,9 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
 </script>
 
 <template>
-  <footer class="site-footer">
+  <!-- `id`: destino do item "Contato" do cabeçalho flutuante quando não há
+       formulário de atendimento (ver `itensDoMenuCompleto`). -->
+  <footer id="contato" class="site-footer">
     <div class="foot-in">
       <div>
         <div class="foot-brand">
@@ -122,7 +138,9 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
         </a>
         <!-- Era âncora vazia: link que não leva a lugar nenhum, anunciado como
              link por leitor de tela. Endereço/cidade é informação, não navegação. -->
-        <span v-if="address" class="foot-place">
+        <!-- Com mapa, o endereço já está na capa dele logo abaixo: eram duas
+             linhas iguais no mesmo rodapé (achado da auditoria de 11/12). -->
+        <span v-if="address && !mapSrc" class="foot-place">
           <AppIcon name="pin" /> {{ address }}
         </span>
         <span v-else-if="tenant?.city" class="foot-place">
@@ -138,6 +156,9 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
           rel="noopener"
         >
           <AppIcon :name="p.icon" /> {{ p.label }}
+        </a>
+        <a v-if="avaliarUrl" :href="avaliarUrl" target="_blank" rel="noopener">
+          <AppIcon name="star" /> Avalie no Google
         </a>
       </div>
 
@@ -171,7 +192,7 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
       </div>
 
       <nav
-        v-if="pages.length || links.length || tenant?.portalEnabled"
+        v-if="pages.length || links.length || tenant?.portalEnabled || rodapeCompleto"
         class="foot-links"
         aria-label="Links do rodapé"
       >
@@ -179,6 +200,9 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
         <NuxtLink v-if="tenant?.portalEnabled" to="/area-cliente">
           Área do Cliente
         </NuxtLink>
+        <!-- `<a>` e nofollow: o painel é outro app (SPA, login), não página do
+             site — NuxtLink faria prefetch dele em toda visita ao rodapé. -->
+        <a v-if="rodapeCompleto" href="/admin" rel="nofollow">Área do corretor</a>
         <NuxtLink v-for="p in pages" :key="p.path" :to="p.path">{{
           p.label
         }}</NuxtLink>

@@ -14,7 +14,8 @@ import {
   categoryLabel,
   allCategories,
 } from "~~/shared/utils/category";
-import { qualifyingNeighborhoods } from "~~/shared/utils/neighborhood";
+import { allNeighborhoods, qualifyingNeighborhoods } from "~~/shared/utils/neighborhood";
+import { numerosDaCarteira, numerosExibidos } from "~~/shared/utils/site-numeros";
 import { realEstateAgentJsonLd } from "~~/shared/utils/tenant-jsonld";
 import { loteDoCatalogo } from "~~/shared/utils/catalog-lote";
 import { resolveSeoText } from "~~/shared/utils/seo-pages";
@@ -153,6 +154,37 @@ const hoodLinks = computed(() =>
   })),
 );
 
+// ---- Seções opcionais do site (fase 3) ----
+// O valor já chega efetivo (ligada no /gestao E liberada): aqui só se lê.
+const secoes = computed(() => tenant.value?.siteSections);
+
+/** Contados da carteira pública, nunca digitados — ver `numerosDaCarteira`. */
+const numeros = computed(() => numerosExibidos(numerosDaCarteira(list.value)));
+
+/** Bairros da carteira, um por grupo (as grafias do mesmo bairro viram uma opção). */
+const bairrosDaCarteira = computed(() =>
+  [...allNeighborhoods(list.value)].sort((a, b) => a.label.localeCompare(b.label, "pt-BR")),
+);
+
+/**
+ * Selos da capa em tela cheia: os dois primeiros números e o CRECI. Selo com
+ * número inventado ou "+ de 500 clientes felizes" não entra — o que está aqui
+ * a pessoa confere rolando a página.
+ */
+const selosDaCapa = computed(() => [
+  ...numeros.value.slice(0, 2).map((n) => `${n.valor.toLocaleString("pt-BR")} ${n.rotulo}`),
+  ...(tenant.value?.creci ? [`CRECI ${tenant.value.creci}`] : []),
+]);
+
+/** "Quero alugar" só com imóvel para alugar: botão para lista vazia é promessa quebrada. */
+const acoesDaCapa = computed(() => {
+  const n = numerosDaCarteira(list.value);
+  return [
+    ...(n.aVenda ? [{ label: "Ver imóveis à venda", to: "/imoveis/a-venda" }] : []),
+    ...(n.paraAlugar ? [{ label: "Quero alugar", to: "/imoveis/para-alugar" }] : []),
+  ];
+});
+
 const resultsEl = ref<HTMLElement | null>(null);
 function scrollToResults() {
   resultsEl.value?.scrollIntoView({ behavior: "smooth" });
@@ -242,14 +274,35 @@ useHead(() => ({
        da Olmi. Em chunk próprio, só o domínio da plataforma baixa. -->
   <LazyMoradiLanding v-if="platformRoot" />
   <div v-else>
-    <Hero :tenant="tenant" preload />
+    <Hero
+      :tenant="tenant"
+      preload
+      :tela-cheia="secoes?.fullHero"
+      :selos="secoes?.fullHero ? selosDaCapa : undefined"
+      :acoes="secoes?.fullHero ? acoesDaCapa : undefined"
+    />
 
-    
-        <div class="search">
-          <PropertySearch :filters="filters" @search="scrollToResults" />
-        </div>
-    <HomeDestaques v-if="filters.purpose === 'venda'" :properties="list" purpose="venda" />
-    <LazyHomeDestaques v-if="filters.purpose === 'aluguel'" :properties="list" purpose="aluguel" />
+    <div class="search" :class="{ 'sobre-capa': secoes?.fullHero }">
+      <PropertySearch
+        :filters="filters"
+        :bairros="secoes?.neighborhoodSearch ? bairrosDaCarteira : []"
+        :limpar="secoes?.neighborhoodSearch"
+        @search="scrollToResults"
+      />
+    </div>
+    <LazyFaixaNumeros v-if="secoes?.statsBand" :numeros="numeros" />
+    <HomeDestaques
+      v-if="filters.purpose === 'venda'"
+      :properties="list"
+      purpose="venda"
+      :editorial="secoes?.editorialFeatured"
+    />
+    <LazyHomeDestaques
+      v-if="filters.purpose === 'aluguel'"
+      :properties="list"
+      purpose="aluguel"
+      :editorial="secoes?.editorialFeatured"
+    />
 
     <div ref="resultsEl" class="wrap">
       <div class="res-head">
@@ -394,9 +447,16 @@ useHead(() => ({
         :google-business-url="tenant?.googleBusinessUrl"
       />
 
+      <!-- Com o atendimento ligado, ele é a saída de quem rolou a lista inteira:
+           dois formulários seguidos no fim da página disputariam o mesmo clique. -->
+      <LazyAtendimentoSecao
+        v-if="secoes?.contactForm"
+        :bairros="bairrosDaCarteira.map((b) => b.label)"
+      />
+
       <!-- Quem viu a lista inteira e não gostou de nada não passa pelo estado
            vazio, então essa saída não existiria para ela. -->
-      <div v-if="filtered.length" class="browse-lead">
+      <div v-else-if="filtered.length" class="browse-lead">
         <LazyLeadForm
           source="catalog_footer"
           :lead-type="seekingTypeFor(filters.purpose)"

@@ -8,6 +8,8 @@ export interface SearchCriteria {
   type: PropertyType | ''
   bedrooms: number
   maxPrice: number
+  /** Bairro do seletor, já na grafia de exibição. */
+  neighborhood?: string
 }
 
 /**
@@ -39,6 +41,8 @@ export function searchCriteriaParts(f: SearchCriteria): string[] {
   // de 4, que serviria.
   if (f.bedrooms) partes.push(`a partir de ${f.bedrooms} ${f.bedrooms === 1 ? 'quarto' : 'quartos'}`)
   if (f.maxPrice) partes.push(`até ${reais(f.maxPrice)}`)
+  // Aqui dá para afirmar o bairro: veio de uma lista, não de texto livre.
+  if (f.neighborhood?.trim()) partes.push(`no bairro ${f.neighborhood.trim()}`)
   // Busca livre casa com bairro, cidade, título e código — por isso "buscando
   // por", e não "no bairro X": não dá para afirmar o que o termo significava.
   if (f.q.trim()) partes.push(`buscando por "${f.q.trim()}"`)

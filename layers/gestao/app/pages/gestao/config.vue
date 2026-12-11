@@ -49,6 +49,7 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
 </script>
 
 <template>
+  <div class="flex flex-col gap-4">
   <form class="flex flex-col gap-4" novalidate @submit.prevent="salvar">
     <header>
       <h1 class="m-0 text-[length:var(--fs-title)] leading-tight font-bold">Configurações</h1>
@@ -114,4 +115,8 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
       </button>
     </div>
   </form>
+
+  <!-- Fora do formulário: salva sozinho, em outra rota, e não pode ser enviado pelo Enter de um campo acima. -->
+  <GestaoSecoesSite />
+  </div>
 </template>

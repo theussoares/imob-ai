@@ -1,8 +1,9 @@
 import type { H3Event } from 'h3'
 import type { Tenant } from '~~/shared/models/tenant'
 import { getTenantByDomain, getTenantBySlug } from '~~/server/repositories/tenant.repository'
-import { areaClienteAtiva, quemSomosAtiva, secoesPremiumAtivas } from '~~/server/utils/entitlement'
+import { areaClienteAtiva, quemSomosAtiva, recursosDoSite } from '~~/server/utils/entitlement'
 import { premiumEfetivo, PREMIUM_SITE_OFF, secoesLigadas } from '~~/shared/utils/premium-site'
+import { secoesDoSiteEfetivas, secoesDoSiteLigadas, SITE_SECTIONS_OFF } from '~~/shared/utils/site-sections'
 
 declare module 'h3' {
   interface H3EventContext {
@@ -175,18 +176,23 @@ async function comLinksEfetivos(tenant: Tenant | null): Promise<Tenant | null> {
   // As duas consultas vão juntas quando os dois estão ligados. Sequenciar seria
   // somar duas idas ao banco no caminho mais quente do site.
   //
-  // As seções premium seguem a mesma regra: uma consulta só, e só pelas seções
-  // que a imobiliária ligou no painel (nenhuma ligada = nenhuma consulta).
-  const ligadas = secoesLigadas(tenant.premiumSite)
-  const [portalEnabled, aboutEnabled, premiumSite] = await Promise.all([
+  // As seções premium e as do site (fase 3) seguem a mesma regra, juntas numa
+  // consulta só, e só pelas seções que a imobiliária ligou (nenhuma ligada =
+  // nenhuma consulta).
+  const premiumLigadas = secoesLigadas(tenant.premiumSite)
+  const siteLigadas = secoesDoSiteLigadas(tenant.siteSections)
+  const [portalEnabled, aboutEnabled, secoes] = await Promise.all([
     tenant.portalEnabled ? areaClienteAtiva(tenant.id) : Promise.resolve(false),
     tenant.aboutEnabled ? quemSomosAtiva(tenant.id) : Promise.resolve(false),
-    ligadas.length
-      ? secoesPremiumAtivas(tenant.id, ligadas).then((ativos) => premiumEfetivo(tenant.premiumSite, ativos))
-      : Promise.resolve(PREMIUM_SITE_OFF),
+    premiumLigadas.length || siteLigadas.length
+      ? recursosDoSite(tenant.id, premiumLigadas, siteLigadas).then((ativos) => ({
+          premiumSite: premiumEfetivo(tenant.premiumSite, ativos.premium),
+          siteSections: secoesDoSiteEfetivas(tenant.siteSections, ativos.site),
+        }))
+      : Promise.resolve({ premiumSite: PREMIUM_SITE_OFF, siteSections: SITE_SECTIONS_OFF }),
   ])
 
-  return { ...tenant, portalEnabled, aboutEnabled, premiumSite }
+  return { ...tenant, portalEnabled, aboutEnabled, ...secoes }
 }
 
 /**

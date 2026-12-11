@@ -92,3 +92,41 @@ export function itensDoMenu(
 
   return itens
 }
+
+/** Âncora do contato: o formulário de atendimento (home) ou o rodapé (todas as páginas). */
+export const ANCORA_ATENDIMENTO = 'atendimento'
+export const ANCORA_RODAPE = 'contato'
+
+/**
+ * Menu do cabeçalho flutuante (seção opcional da fase 3): Início, Comprar,
+ * Alugar, Sobre e Contato, com o WhatsApp em destaque.
+ *
+ * Comprar e Alugar levam às páginas de pretensão (`/imoveis/a-venda` e
+ * `/imoveis/para-alugar`), não a um filtro da home: são as URLs que o Google
+ * indexa, e link interno no cabeçalho de toda página é o mais forte que existe.
+ *
+ * "Sobre" só com o Quem somos valendo — `aboutEnabled` já chega efetivo — e a
+ * Área do Cliente segue a mesma regra do menu de sempre (ver `itensDoMenu`).
+ *
+ * Contato aponta para o formulário de atendimento quando ele está ligado (fica
+ * na home), e para o rodapé, que existe em toda página, quando não está. Assim
+ * o item nunca leva a uma âncora inexistente.
+ */
+export function itensDoMenuCompleto(
+  tenant: Pick<Tenant, 'portalEnabled' | 'whatsapp' | 'aboutEnabled' | 'siteSections'> | null | undefined,
+  whatsappHref: string,
+): ItemDoMenu[] {
+  const itens: ItemDoMenu[] = [
+    { label: 'Início', to: CATALOGO },
+    { label: 'Comprar', to: '/imoveis/a-venda' },
+    { label: 'Alugar', to: '/imoveis/para-alugar' },
+  ]
+  if (tenant?.aboutEnabled) itens.push({ label: 'Sobre', to: '/quem-somos' })
+  itens.push({
+    label: 'Contato',
+    to: tenant?.siteSections?.contactForm ? `/#${ANCORA_ATENDIMENTO}` : `#${ANCORA_RODAPE}`,
+  })
+  if (tenant?.portalEnabled) itens.push({ label: 'Área do Cliente', to: '/area-cliente' })
+  if (tenant?.whatsapp) itens.push({ label: 'WhatsApp', to: whatsappHref, externo: true })
+  return itens
+}

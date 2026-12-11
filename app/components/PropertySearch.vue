@@ -2,7 +2,20 @@
 import type { CatalogFilters } from '~/composables/useCatalog'
 import { PROPERTY_TYPES, PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 
-const props = defineProps<{ filters: CatalogFilters }>()
+const props = withDefaults(
+  defineProps<{
+    filters: CatalogFilters
+    /**
+     * Bairros do seletor (seção "busca por bairro"). Vazio = sem seletor, a
+     * busca de sempre. Vêm agrupados como as páginas de bairro, então cada
+     * bairro aparece uma vez, com a grafia mais cuidada.
+     */
+    bairros?: { slug: string; label: string; count: number }[]
+    /** Botão "Limpar filtros" sempre à mão (mesma seção). */
+    limpar?: boolean
+  }>(),
+  { bairros: () => [], limpar: false },
+)
 const emit = defineEmits<{ search: [] }>()
 
 /**
@@ -72,6 +85,17 @@ const activeCount = computed(() => {
   return n
 })
 
+/** Algum filtro além da pretensão? É quando "Limpar filtros" tem o que limpar. */
+const algumFiltro = computed(
+  () => !!props.filters.q.trim() || !!props.filters.neighborhood || activeCount.value > 0,
+)
+
+function limparTudo() {
+  clearFilters()
+  props.filters.q = ''
+  props.filters.neighborhood = ''
+}
+
 function applyAndClose() {
   drawerOpen.value = false
   emit('search')
@@ -123,7 +147,7 @@ watch(drawerOpen, async (open) => {
       </button>
     </nav>
 
-    <div class="fields">
+    <div class="fields" :class="{ 'com-bairro': bairros.length }">
       <!-- Sempre visível, nas duas larguras: é a busca que a maioria usa. -->
       <div class="field field-q">
         <label for="q">Bairro, cidade ou palavra-chave</label>
@@ -136,6 +160,19 @@ watch(drawerOpen, async (open) => {
           autocomplete="off"
           @keydown.enter="emit('search')"
         />
+      </div>
+
+      <!--
+        Bairro fora do painel do celular: é a segunda pergunta de quem procura
+        imóvel na própria cidade, logo depois de comprar/alugar. Escondido em
+        "Filtros" ele seria o que a busca por texto já era — adivinhação.
+      -->
+      <div v-if="bairros.length" class="field field-bairro">
+        <label for="fBairro">Bairro</label>
+        <select id="fBairro" v-model="filters.neighborhood" class="ctl">
+          <option value="">Todos os bairros</option>
+          <option v-for="b in bairros" :key="b.slug" :value="b.label">{{ b.label }}</option>
+        </select>
       </div>
 
       <!--
@@ -200,6 +237,9 @@ watch(drawerOpen, async (open) => {
       >
         Filtros
         <span v-if="activeCount" class="filters-n">{{ activeCount }}</span>
+      </button>
+      <button v-if="limpar && algumFiltro" type="button" class="filters-btn limpar-btn" @click="limparTudo">
+        Limpar filtros
       </button>
       <button type="button" class="search-go" @click="emit('search')">
         <AppIcon name="search" />
@@ -332,6 +372,9 @@ watch(drawerOpen, async (open) => {
 }
 
 @media (max-width: 819px) {
+  .field-bairro {
+    grid-column: 1 / -1;
+  }
   /* Sozinho na grade enquanto os refinamentos estão no painel: entre 560 e
      819px o `.fields` tem duas colunas e o campo ficaria com metade da largura
      e um vão do lado. */
@@ -408,7 +451,8 @@ watch(drawerOpen, async (open) => {
   .adv-head,
   .adv-foot,
   .adv-backdrop,
-  .filters-btn {
+  /* O "Limpar filtros" tem a cara do "Filtros", mas fica nas duas larguras. */
+  .filters-btn:not(.limpar-btn) {
     display: none;
   }
   .adv-fields {
@@ -416,6 +460,9 @@ watch(drawerOpen, async (open) => {
   }
   .go-row .search-go {
     flex: 1;
+  }
+  .fields.com-bairro {
+    grid-template-columns: 1.2fr 1fr 1fr 1fr 0.9fr;
   }
 }
 

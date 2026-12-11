@@ -32,8 +32,10 @@ const props = withDefaults(
      * quem tem hero é que precisa abrir mão.
      */
     lcpCandidate?: boolean;
+    /** Seção "tour de fotos": as fotos passam sozinhas sob o mouse. */
+    tour?: boolean;
   }>(),
-  { index: 99, lcpCandidate: true },
+  { index: 99, lcpCandidate: true, tour: false },
 );
 
 const {
@@ -69,6 +71,34 @@ if (hasMany.value) {
   });
 }
 
+/**
+ * Tour no hover: com o mouse parado sobre a foto, ela troca sozinha.
+ *
+ * Só com mouse de verdade (`hover: hover` e `pointer: fine`): no celular o
+ * "hover" é emulado no toque, e o tour começaria justamente no toque que abre o
+ * imóvel. Ali vale o arraste de sempre. E não com movimento reduzido pedido
+ * pelo sistema — troca de imagem automática é o que essa preferência desliga.
+ *
+ * O intervalo não roda em segundo plano: começa no `mouseenter` e para no
+ * `mouseleave`. Uma grade de 24 cards com timers próprios gastaria CPU com
+ * fotos que ninguém está olhando. Cada troca baixa uma foto só (a do `src`),
+ * então o custo de rede é o mesmo de clicar nas setas.
+ */
+const TOUR_MS = 1400;
+const tourLigado = computed(() => props.tour && hasMany.value);
+let tourTimer: ReturnType<typeof setInterval> | null = null;
+function iniciarTour() {
+  if (!tourLigado.value || tourTimer) return;
+  if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  tourTimer = setInterval(() => go(1), TOUR_MS);
+}
+function pararTour() {
+  if (tourTimer) clearInterval(tourTimer);
+  tourTimer = null;
+}
+onBeforeUnmount(pararTour);
+
 function onTap() {
   if (justSwiped) {
     justSwiped = false;
@@ -79,7 +109,14 @@ function onTap() {
 </script>
 
 <template>
-  <div v-if="activeImage" ref="stage" class="cc" @click="onTap">
+  <div
+    v-if="activeImage"
+    ref="stage"
+    class="cc"
+    @click="onTap"
+    @mouseenter="iniciarTour"
+    @mouseleave="pararTour"
+  >
     <img
       :ref="bindImg"
       :src="activeSrc"
@@ -100,7 +137,9 @@ function onTap() {
         mouse por cima via uma foto só e decidia por ela. `aria-hidden` porque
         para o leitor de tela as setas já são a informação — "Próxima foto".
       -->
-      <span class="cc-count" aria-hidden="true">{{ activeIndex + 1 }}/{{ images.length }}</span>
+      <span class="cc-count" aria-hidden="true">
+        <template v-if="tourLigado">Tour · </template>{{ activeIndex + 1 }}/{{ images.length }}
+      </span>
       <button
         type="button"
         class="cc-nav cc-prev"

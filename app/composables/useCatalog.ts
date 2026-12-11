@@ -1,6 +1,7 @@
 import type { Ref } from 'vue'
 import type { PropertyCard, PropertyType, PropertyPurpose } from '~~/shared/models/property'
 import { quartosEfetivos } from '~~/shared/utils/quartos'
+import { slugify } from '~~/shared/utils/property-url'
 
 export type SortKey = 'rel' | 'menor' | 'maior' | 'area'
 
@@ -11,6 +12,8 @@ export interface CatalogFilters {
   bedrooms: number
   maxPrice: number
   sort: SortKey
+  /** Seletor de bairro (seção "busca por bairro"); vazio = todos. */
+  neighborhood: string
 }
 
 function semAcento(s: string): string {
@@ -18,7 +21,7 @@ function semAcento(s: string): string {
 }
 
 export function createCatalogFilters(): CatalogFilters {
-  return { purpose: 'venda', q: '', type: '', bedrooms: 0, maxPrice: 0, sort: 'rel' }
+  return { purpose: 'venda', q: '', type: '', bedrooms: 0, maxPrice: 0, sort: 'rel', neighborhood: '' }
 }
 
 /**
@@ -39,6 +42,8 @@ export function useCatalog(properties: Ref<PropertyCard[]>, filters: CatalogFilt
         semAcento(`${p.neighborhood ?? ''} ${p.city ?? ''} ${p.title} ${p.code}`).includes(term),
       )
     }
+    const bairro = slugify(filters.neighborhood || '')
+    if (bairro) list = list.filter((p) => !!p.neighborhood && slugify(p.neighborhood) === bairro)
     if (filters.type) list = list.filter((p) => p.type === filters.type)
     if (filters.bedrooms) list = list.filter((p) => quartosEfetivos(p) >= filters.bedrooms)
     if (filters.maxPrice) list = list.filter((p) => p.price <= filters.maxPrice)
@@ -56,6 +61,7 @@ export function useCatalog(properties: Ref<PropertyCard[]>, filters: CatalogFilt
     filters.type = ''
     filters.bedrooms = 0
     filters.maxPrice = 0
+    filters.neighborhood = ''
     filters.sort = 'rel'
   }
 

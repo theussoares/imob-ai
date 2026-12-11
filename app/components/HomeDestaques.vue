@@ -5,6 +5,7 @@ import { propertyPath } from '~~/shared/utils/property-url'
 import { formatArea } from '~~/shared/utils/property-specs'
 import { cardQualifier, CARD_QUALIFIER_LABELS } from '~~/shared/utils/property-badges'
 import { quartosEfetivos } from '~~/shared/utils/quartos'
+import ScrollCarousel from '~/components/ScrollCarousel.vue'
 
 /**
  * Vitrine dos imóveis marcados como destaque, no topo da home.
@@ -23,8 +24,24 @@ import { quartosEfetivos } from '~~/shared/utils/quartos'
  * a OLMI tem 3 imóveis para alugar contra 59 à venda.
  */
 const props = withDefaults(
-  defineProps<{ properties: PropertyCard[]; purpose: PropertyPurpose; limite?: number }>(),
-  { limite: 6 },
+  defineProps<{
+    properties: PropertyCard[]
+    purpose: PropertyPurpose
+    limite?: number
+    /**
+     * Seção "destaques editoriais": cartões grandes em grade, o primeiro maior,
+     * no lugar do carrossel. Mesmos imóveis e o mesmo link real para a página
+     * de cada um — a demo concorrente abria um modal sem URL, que não vale como
+     * link interno nem pode ser compartilhado.
+     */
+    editorial?: boolean
+  }>(),
+  { limite: 6, editorial: false },
+)
+
+/** Mesmo conteúdo, outro contêiner: grade no editorial, carrossel no padrão. */
+const contentor = computed(() =>
+  props.editorial ? { is: 'div', attrs: { class: 'dq-grid' } } : { is: ScrollCarousel, attrs: { label: titulo.value } },
 )
 
 const titulo = computed(() => (props.purpose === 'aluguel' ? 'Destaques para alugar' : 'Destaques à venda'))
@@ -35,8 +52,13 @@ const titulo = computed(() => (props.purpose === 'aluguel' ? 'Destaques para alu
  */
 const MINIMO = 2
 
+/** No editorial, cinco: um grande e quatro em volta fecham a grade sem buraco. */
+const LIMITE_EDITORIAL = 5
+
 const itens = computed(() =>
-  props.properties.filter((p) => p.featured && p.purpose === props.purpose).slice(0, props.limite),
+  props.properties
+    .filter((p) => p.featured && p.purpose === props.purpose)
+    .slice(0, props.editorial ? LIMITE_EDITORIAL : props.limite),
 )
 const visivel = computed(() => itens.value.length >= MINIMO)
 
@@ -58,31 +80,34 @@ function rotulo(p: PropertyCard) {
   return q ? CARD_QUALIFIER_LABELS[q] : null
 }
 
-function foto(p: PropertyCard) {
+/** O cartão grande do editorial ocupa meia página: a versão pequena sairia borrada. */
+function foto(p: PropertyCard, grande = false) {
   const capa = p.images[0]
-  return capa ? capa.urlSm || capa.url : null
+  if (!capa) return null
+  return grande ? capa.url : capa.urlSm || capa.url
 }
 </script>
 
 <template>
   <section v-if="visivel" class="destaques" aria-labelledby="destaques-titulo">
     <h2 id="destaques-titulo" class="destaques-t">{{ titulo }}</h2>
-    <ScrollCarousel :label="titulo">
+    <component :is="contentor.is" v-bind="contentor.attrs">
       <!--
         Uma foto só, sem o carrossel de fotos do card da grade: carrossel dentro
         de carrossel faz o mesmo arraste significar duas coisas (trocar de foto
         ou trocar de imóvel), e no celular sempre acerta a errada.
       -->
       <NuxtLink
-        v-for="p in itens"
+        v-for="(p, i) in itens"
         :key="p.id"
         class="dq"
+        :class="{ 'dq-maior': editorial && i === 0 }"
         :to="propertyPath(p)"
       >
         <div class="dq-ph">
           <img
             v-if="foto(p)"
-            :src="foto(p)!"
+            :src="foto(p, editorial && i === 0)!"
             :alt="local(p) ? `${PROPERTY_TYPE_LABELS[p.type]} em ${local(p)}` : PROPERTY_TYPE_LABELS[p.type]"
             loading="lazy"
             decoding="async"
@@ -100,7 +125,7 @@ function foto(p: PropertyCard) {
           <span v-if="local(p)" class="dq-loc"><AppIcon name="pin" />{{ local(p) }}</span>
         </div>
       </NuxtLink>
-    </ScrollCarousel>
+    </component>
   </section>
 </template>
 
@@ -230,5 +255,33 @@ function foto(p: PropertyCard) {
 :global([data-tema="moderno"] .dq-price) {
   font-weight: 800;
   letter-spacing: -0.03em;
+}
+
+/* ---------- Editorial (seção `editorialFeatured`) ----------
+   Grade de cartões grandes: no desktop o primeiro ocupa duas linhas e meia
+   largura, os outros quatro dividem o resto. No celular, um embaixo do outro —
+   sem o carrossel, nada fica escondido para o lado. */
+.dq-grid {
+  display: grid;
+  gap: 14px;
+}
+.dq-grid .dq {
+  width: auto;
+}
+.dq-grid .dq-ph {
+  aspect-ratio: 4 / 3;
+}
+@media (min-width: 820px) {
+  .dq-grid {
+    grid-template-columns: 2fr 1fr 1fr;
+    grid-auto-rows: 260px;
+  }
+  .dq-grid .dq-maior {
+    grid-row: span 2;
+  }
+  .dq-grid .dq-ph {
+    aspect-ratio: auto;
+    height: 100%;
+  }
 }
 </style>

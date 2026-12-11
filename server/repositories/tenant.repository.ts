@@ -1,7 +1,9 @@
 import type { PremiumSite } from '~~/shared/models/premium-site'
 import { sanitizePremiumSite } from '~~/shared/utils/premium-site'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Database } from '~~/shared/types/database.types'
+import type { Database, Json } from '~~/shared/types/database.types'
+import type { SiteSections } from '~~/shared/models/site-sections'
+import { sanitizeSiteSections } from '~~/shared/utils/site-sections'
 import type { Tenant, TenantSettingsInput } from '~~/shared/models/tenant'
 import type { TenantMember } from '~~/shared/models/member'
 import type { AiTone } from '~~/shared/models/ai-tone'
@@ -106,6 +108,26 @@ export async function getPremiumSite(client: Client, tenantId: string): Promise<
   const { data, error } = await client.from('tenants').select('premium_site').eq('id', tenantId).maybeSingle()
   if (error) throw error
   return sanitizePremiumSite(data?.premium_site)
+}
+
+/**
+ * Seções do site CRUAS (o que o /gestao gravou), para a tela de interruptores.
+ * O payload público traz o valor efetivo, que esconde o que está gravado mas
+ * não liberado — a tela precisa do cru para não regravar por cima.
+ */
+export async function getSiteSections(client: Client, tenantId: string): Promise<SiteSections> {
+  const { data, error } = await client.from('tenants').select('site_sections').eq('id', tenantId).maybeSingle()
+  if (error) throw error
+  return sanitizeSiteSections(data?.site_sections)
+}
+
+/** Grava só a coluna `site_sections`, escopada por tenant. */
+export async function setSiteSections(client: Client, tenantId: string, sections: SiteSections): Promise<void> {
+  const { error } = await client
+    .from('tenants')
+    .update({ site_sections: sections as unknown as Json })
+    .eq('id', tenantId)
+  if (error) throw error
 }
 
 export async function getMembership(

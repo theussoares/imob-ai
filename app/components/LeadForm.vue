@@ -61,6 +61,11 @@ const props = withDefaults(
   },
 )
 
+const emit = defineEmits<{
+  /** A mensagem que foi gravada, para quem quer oferecer o mesmo texto no WhatsApp em seguida. */
+  enviado: [mensagem: string]
+}>()
+
 const name = ref('')
 const phone = ref('')
 const message = ref('')
@@ -118,12 +123,13 @@ async function submit() {
   status.value = 'sending'
   error.value = ''
   try {
+    const mensagem = props.buildMessage(message.value)
     await $fetch('/api/leads', {
       method: 'POST',
       body: {
         name: name.value,
         phone: phone.value,
-        message: props.buildMessage(message.value),
+        message: mensagem,
         propertyCode: props.propertyCode,
         source: props.source,
         leadType: props.leadType,
@@ -132,6 +138,7 @@ async function submit() {
     status.value = 'ok'
     // Só a origem e o tipo: o conteúdo do formulário não sai para a Vercel.
     rastrear('lead_enviado', { origem: props.source ?? 'sem_origem', comImovel: !!props.propertyCode })
+    emit('enviado', mensagem)
     name.value = ''
     phone.value = ''
     message.value = ''
@@ -215,6 +222,10 @@ async function submit() {
           {{ fieldErrors.phone }}
         </p>
       </div>
+
+      <!-- Campos estruturados de quem usa o formulário (o de atendimento: pretensão,
+           tipo, bairro). Entram ANTES da mensagem, que é o "algo mais". -->
+      <slot name="campos" />
 
       <div class="lead-field">
         <label :for="`lead-msg-${uid}`">{{ notePlaceholder }}</label>

@@ -1,4 +1,5 @@
 import type { PremiumSite } from './premium-site'
+import type { SiteSections } from './site-sections'
 import type { SeoPages } from '~~/shared/utils/seo-pages'
 import type { OpeningHours } from '~~/shared/utils/opening-hours'
 import type { FooterLink } from '~~/shared/utils/footer-links'
@@ -91,10 +92,12 @@ export interface Tenant {
   /** Link do Perfil da Empresa no Google (https), ou null. */
   googleBusinessUrl: string | null
   /**
-   * Pacote premium do site, já EFETIVO: sem o recurso `premium`, todas as seções
-   * chegam desligadas e sem conteúdo. Ver `comLinksEfetivos`.
+   * Seções premium do site, já EFETIVAS: seção sem o seu recurso chega
+   * desligada e sem conteúdo. Ver `comLinksEfetivos`.
    */
   premiumSite: PremiumSite
+  /** Seções opcionais do site (fase 3), já efetivas: ligada no /gestao E liberada. */
+  siteSections: SiteSections
   active: boolean
 }
 
