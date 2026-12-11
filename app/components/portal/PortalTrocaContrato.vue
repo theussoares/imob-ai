@@ -204,4 +204,13 @@ function aplicar(chave: string) {
   color: var(--ink-soft);
   font-size: var(--fs-label);
 }
+/* Abaixo de 340 px (um celular de 375 com o texto a 200% já cai aqui) o botão, o sino e o avatar não cabem
+   numa linha: o papel, que nunca corta, vazava para fora do botão e aparecia entre o sino e o avatar. O botão
+   ganha a linha de cima inteira e o sino e o avatar descem para a de baixo. Alternativa descartada: inverter
+   com `order` e deixar o sino em cima, que separaria a ordem do Tab da ordem que se vê. */
+@media (max-width: 339px) {
+  .troca {
+    flex: 1 1 100%;
+  }
+}
 </style>

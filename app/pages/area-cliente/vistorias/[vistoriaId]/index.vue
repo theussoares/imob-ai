@@ -1200,6 +1200,12 @@ textarea:focus-visible {
   text-decoration: underline;
   cursor: pointer;
 }
+/* O `<a>` do NuxtLink é inline, e o `min-height` acima não vale para inline: «Laudo para impressão» ficava
+   com 17 px de altura de toque enquanto os botões irmãos tinham 44. */
+a.vi-link {
+  display: inline-flex;
+  align-items: center;
+}
 .vi-contestar {
   display: block;
 }
