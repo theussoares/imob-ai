@@ -1,7 +1,9 @@
 import type { Database } from '~~/shared/types/database.types'
 import type { PapelPortal } from '~~/shared/models/portal-gestao'
 
-type LinhaVinculo = Database['public']['Tables']['gestao_portal_vinculos']['Row']
+// Sem `aviso_fim_acesso_em` (0071): marca do cron do aviso, não faz parte do vínculo de domínio e nenhuma leitura do
+// vínculo a seleciona.
+type LinhaVinculo = Omit<Database['public']['Tables']['gestao_portal_vinculos']['Row'], 'aviso_fim_acesso_em'>
 
 /**
  * Quem, dentro da locação, recebeu o acesso. Posicional (`fiador:n` é o índice em

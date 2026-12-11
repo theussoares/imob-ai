@@ -47,6 +47,12 @@ interface BasePortal {
   papel: PapelPortal
   imovel: ImovelPortal
   encerrada: boolean
+  /**
+   * Último dia, inclusive, em que o cliente ainda entra numa locação encerrada (aaaa-mm-dd); `null` se
+   * em curso ou sem data de encerramento. Vem calculado do servidor: a regra (prazo e inclusividade) mora
+   * em `retencao-portal.ts`, e recalculá-la no navegador duplicaria a constante e divergiria no dia do corte.
+   */
+  disponivelAte: string | null
   contrato: ContratoPortal | null
   documentos: DocumentoPortal[]
   atividades: AtividadePortal[]
@@ -89,4 +95,6 @@ export interface ResumoLocacaoPortal {
   papel: PapelPortal
   imovel: string
   encerrada: boolean
+  /** Mesmo significado de `BasePortal.disponivelAte`. */
+  disponivelAte: string | null
 }

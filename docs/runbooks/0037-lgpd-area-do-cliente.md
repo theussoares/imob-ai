@@ -70,6 +70,7 @@ lugar:
 | `gestao_vistoria_midias` (`alvo_tipo = 'contestacao'`) + bucket `gestao-vistorias` | **foto que o inquilino envia** na contestação: refeita no canvas do aparelho (`resizeForUpload`), sem os metadados da câmera; até 10 por item. Guarda data do arquivo, sha256, tamanho e quem enviou | inquilino | execução de contrato (art. 7º, V) |
 | `gestao_vistoria_ocorrencias` | **problema relatado pelo inquilino** durante a locação (a goteira): texto livre (até 4000 caracteres), autor (id do cliente), data; e, quando a imobiliária marca como visto, quem marcou e quando. Até 5 por dia por inquilino. Eventos `ocorrencia_registrada` e `ocorrencia_vista` em `gestao_vistoria_eventos`, só com o id | inquilino | execução de contrato (art. 7º, V): o contrato manda avisar o locador do dano |
 | `gestao_vistoria_midias` (`alvo_tipo = 'ocorrencia'`) + bucket `gestao-vistorias` (`<tenant>/ocorrencias/<id>/`) | **foto do problema relatado**, pelo mesmo caminho da contestação (`resizeForUpload`, sem metadados da câmera); até 10 por relato, só enquanto a imobiliária não o marcou como visto | inquilino | execução de contrato (art. 7º, V) |
+| e-mail pelo Resend (EUA), aviso de fim de acesso | a quem tem acesso à locação encerrada (inquilino, proprietário e fiador), a partir de `PORTAL_AVISO_FIM_ACESSO_DIAS` dias antes do corte: primeiro nome, imobiliária, endereço do imóvel, data e link da Área do Cliente. Marca `aviso_fim_acesso_em` no vínculo, que some com ele aos 90 dias | inquilino, proprietário e fiador | execução de contrato (art. 7º, V), a mesma dos outros avisos; transferência pelo art. 33, IX |
 | e-mail pelo Resend (EUA), vistoria | ao inquilino, a publicação (imobiliária, endereço do imóvel, tipo, prazo e link); à imobiliária, o aviso de contestação e o de problema relatado (endereço e link do painel, **sem** o texto nem as fotos) | inquilino | execução de contrato (art. 7º, V); transferência pelo art. 33, IX |
 | link `wa.me` da segunda via | montado **no aparelho** (`shared/utils/segunda-via.ts`); nome, imóvel, código da locação, mês, vencimento e valor. Sem CPF, telefone nem e-mail. O servidor não envia nada ao WhatsApp | inquilino | — (a mensagem é enviada por ele) |
 
@@ -95,6 +96,13 @@ Implementação em `server/utils/portal-retencao.ts` e `layers/gestao/domain/ret
 
 - **`PORTAL_ACESSO_DIAS_APOS_FIM` = 90 dias** depois do encerramento: a leitura
   deixa de mostrar a locação e o cron apaga o vínculo.
+- **`PORTAL_AVISO_FIM_ACESSO_DIAS` = 15 dias** antes do fim do acesso (o aviso sai a partir daí,
+  não só no dia exato): quem tem
+  acesso à locação encerrada (inquilino, proprietário e fiador) recebe um
+  um e-mail por pessoa e locação com o primeiro nome, a imobiliária, o endereço do imóvel, a data
+  e o link da Área do Cliente (execução de contrato, art. 7º, V; mesma base dos
+  outros avisos). Fica só a data de envio em `aviso_fim_acesso_em`, no vínculo,
+  que o cron apaga junto com ele aos 90 dias: não cria prazo de retenção novo.
 - **`PORTAL_RETENCAO_ANOS` = 5 anos** depois do encerramento, o expurgo apaga o
   boleto anexado (inclusive os substituídos por segunda via), os comprovantes do
   cliente e os envios nunca confirmados — linha de documento e arquivo, com todas

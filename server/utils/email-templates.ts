@@ -705,6 +705,54 @@ export function emailVistoriaPublicada(d: DadosVistoriaPublicada): CorpoEmail {
   return { assunto, html, texto }
 }
 
+export interface DadosFimDeAcesso {
+  nomeImobiliaria: string
+  nomeCliente: string
+  imovel: string
+  /** Já em «dd/mm/aaaa»: o template não conhece o formato interno nem o fuso. */
+  disponivelAte: string
+  link: string
+}
+
+/**
+ * Aviso de que o acesso à locação encerrada vai acabar. Leva a data real e não «em 15 dias»: o e-mail fica
+ * na caixa de entrada e é aberto dias depois, e uma contagem relativa estaria errada na hora da leitura.
+ *
+ * Sem valor, CPF ou dado da outra parte, como os demais avisos do portal: a caixa pode ser compartilhada e o
+ * detalhe mora atrás do login. O imóvel é o mínimo para o cliente reconhecer de qual locação se trata.
+ */
+export function emailFimDeAcesso(d: DadosFimDeAcesso): CorpoEmail {
+  const imob = esc(d.nomeImobiliaria)
+  const nome = esc(d.nomeCliente.split(' ')[0] || d.nomeCliente)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Olá, ${nome}.</p>`,
+      `<p style="margin:0 0 14px">A <b>${imob}</b> encerrou a locação de <b>${esc(d.imovel)}</b>.`,
+      ` Você pode consultar os dados e baixar os documentos na Área do Cliente até <b>${esc(d.disponivelAte)}</b>.`,
+      ' Depois disso o acesso termina: baixe o que quiser guardar até lá.</p>',
+      botao(d.link, 'Abrir a Área do Cliente'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    `Você recebeu este e-mail porque tem acesso à Área do Cliente da ${imob}.` +
+      ' Se não reconhece este contato, responda a este e-mail.',
+  )
+  const texto = [
+    `Olá, ${d.nomeCliente.split(' ')[0] || d.nomeCliente}.`,
+    '',
+    `A ${d.nomeImobiliaria} encerrou a locação de ${d.imovel}.`,
+    `Você pode consultar os dados e baixar os documentos na Área do Cliente até ${d.disponivelAte}.`,
+    'Depois disso o acesso termina: baixe o que quiser guardar até lá.',
+    '',
+    d.link,
+    '',
+    `Você recebeu este e-mail porque tem acesso à Área do Cliente da ${d.nomeImobiliaria}.`,
+    'Se não reconhece este contato, responda a este e-mail.',
+  ].join('\n')
+  return { assunto: `Seu acesso à locação termina em ${d.disponivelAte}`, html, texto }
+}
+
 export interface DadosAvisoVistoriaImobiliaria {
   tipo: 'contestacao' | 'ocorrencia'
   imovel: string

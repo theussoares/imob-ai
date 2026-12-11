@@ -1,5 +1,6 @@
 import { ROTULO_PAPEL } from '../models/portal-gestao'
 import type { PapelPortal, ResumoLocacaoPortal } from '../models/portal-gestao'
+import { dataIsoParaBR } from './data-iso-br'
 
 /**
  * Regras de navegação da Área do Cliente no celular (abas fixas + folha «Mais»), puras para serem testadas
@@ -100,6 +101,8 @@ export interface OpcaoContrato {
   imovel: string
   papelRotulo: string
   encerrada: boolean
+  /** `08/03`, sem o ano: a folha é estreita e o ano não muda a leitura. Nulo sem data e em locação em curso. */
+  ateCurto: string | null
 }
 
 /**
@@ -116,6 +119,7 @@ export function opcoesDeContrato(lista: readonly ResumoLocacaoPortal[]): OpcaoCo
       imovel: l.imovel,
       papelRotulo: ROTULO_PAPEL[l.papel],
       encerrada: l.encerrada,
+      ateCurto: l.encerrada && l.disponivelAte ? dataIsoParaBR(l.disponivelAte).slice(0, 5) : null,
     }))
     .sort((a, b) => Number(a.encerrada) - Number(b.encerrada))
 }

@@ -100,7 +100,7 @@ function aplicar(chave: string) {
           >
           <span class="opcao-txt">
             <span class="opcao-imovel">{{ o.imovel }}</span>
-            <span class="opcao-papel">{{ o.papelRotulo }}<template v-if="o.encerrada"> · Encerrada</template></span>
+            <span class="opcao-papel">{{ o.papelRotulo }}<template v-if="o.encerrada"> · Encerrada<template v-if="o.ateCurto"> · até {{ o.ateCurto }}</template></template></span>
           </span>
         </label>
       </fieldset>

@@ -1,0 +1,22 @@
+-- Marca de «já avisei este cliente que o acesso à locação encerrada acaba»
+-- (aviso de 15 dias antes do corte de 90 dias, `PORTAL_ACESSO_DIAS_APOS_FIM`).
+--
+-- Sintoma que isto evita: o cron roda todo dia e a janela do aviso dura vários
+-- dias. Sem registro de quem já foi avisado, o mesmo cliente receberia o mesmo
+-- e-mail em cada execução da janela, e duas execuções simultâneas (retry da
+-- Vercel, disparo manual) mandariam em dobro. A coluna é a reserva: o cron
+-- grava `aviso_fim_acesso_em` ANTES de enviar, com `where ... is null`, e só
+-- envia para quem a gravação de fato pegou.
+--
+-- Fica no vínculo, e não em tabela própria de «avisos enviados»: o vínculo
+-- morre no corte (`removerVinculosDasLocacoes`), então o registro some junto,
+-- sem criar um prazo de guarda novo para dado de pessoa (LGPD). Uma tabela à
+-- parte exigiria expurgo próprio e uma entrada na política de privacidade para
+-- um dado que não serve a nada depois do corte. O custo aceito: um vínculo
+-- recriado (reliberação do acesso) nasce sem marca e pode ser avisado de novo,
+-- o que é o comportamento certo, pois é um acesso novo.
+--
+-- RLS e `revoke all from anon, authenticated` da 0065 valem para a tabela
+-- inteira, coluna nova incluída: nada a repetir aqui.
+alter table public.gestao_portal_vinculos
+  add column if not exists aviso_fim_acesso_em timestamptz;

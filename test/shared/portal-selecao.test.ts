@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { ResumoLocacaoPortal } from '~~/shared/models/portal-gestao'
 import { chaveLocacao, detalheDaChave, escolherLocacao, respostaVale } from '~~/shared/utils/portal-selecao'
 
-const L = (id: string, papel: ResumoLocacaoPortal['papel'], encerrada = false): ResumoLocacaoPortal => ({ id, papel, imovel: id, encerrada })
+const L = (id: string, papel: ResumoLocacaoPortal['papel'], encerrada = false): ResumoLocacaoPortal => ({ id, papel, imovel: id, encerrada, disponivelAte: null })
 const lista = [L('L-1', 'inquilino', true), L('L-2', 'inquilino'), L('L-3', 'proprietario')]
 
 describe('escolherLocacao', () => {

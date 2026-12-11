@@ -259,7 +259,7 @@ watch(
         esquecer uma. Lê só `vistorias.itens`, já carregado aqui pelo watch da locação: não abre pedido novo.
       -->
       <div v-if="detalhe?.encerrada" class="portal-encerrada" role="status">
-        <p v-for="linha in linhasDaEncerrada(detalhe.papel, vistorias.itens.value)" :key="linha">{{ linha }}</p>
+        <p v-for="linha in linhasDaEncerrada(detalhe.papel, vistorias.itens.value, detalhe.disponivelAte)" :key="linha">{{ linha }}</p>
       </div>
 
       <main id="portal-conteudo" class="portal-main" tabindex="-1">

@@ -662,6 +662,7 @@ export type Database = {
       }
       gestao_portal_vinculos: {
         Row: {
+          aviso_fim_acesso_em: string | null
           created_at: string
           criado_por: string
           id: string
@@ -672,6 +673,7 @@ export type Database = {
           tenant_id: string
         }
         Insert: {
+          aviso_fim_acesso_em?: string | null
           created_at?: string
           criado_por: string
           id?: string
@@ -682,6 +684,7 @@ export type Database = {
           tenant_id: string
         }
         Update: {
+          aviso_fim_acesso_em?: string | null
           created_at?: string
           criado_por?: string
           id?: string

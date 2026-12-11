@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import type { ResumoVistoriaPortal } from '../../shared/models/portal-vistoria'
+import { TEXTO_VISTORIA } from '../../shared/utils/portal-vistoria'
 import { MENSAGEM_DE_FALHA } from '../../shared/utils/session-error'
 import {
   faixaDoPortal, linhasDaEncerrada, MOTIVO_SEM_CONEXAO, motivoDoBloqueio, TEXTO_SEM_CONEXAO,
@@ -54,25 +55,33 @@ describe('faixaDoPortal', () => {
 })
 
 describe('linhasDaEncerrada', () => {
-  test('inquilino', () => {
-    expect(linhasDaEncerrada('inquilino', [])).toEqual(['Locação encerrada: boleto e comprovante ficam só para consulta.'])
+  test('inquilino com data', () =>
+    expect(linhasDaEncerrada('inquilino', [], '2027-03-08')).toEqual([
+      'Locação encerrada: boleto e comprovante ficam só para consulta. Disponível até 08/03/2027.',
+    ]))
+  test.each(['proprietario', 'fiador'] as const)('%s com data', (papel) =>
+    expect(linhasDaEncerrada(papel, [], '2027-03-08')).toEqual([
+      'Locação encerrada: os dados ficam só para consulta. Disponível até 08/03/2027.',
+    ]))
+  test('sem data, o texto de hoje', () => {
+    expect(linhasDaEncerrada('inquilino', [], null)).toEqual(['Locação encerrada: boleto e comprovante ficam só para consulta.'])
+    expect(linhasDaEncerrada('fiador', [], null)).toEqual(['Locação encerrada: os dados ficam só para consulta.'])
   })
-  test.each(['proprietario', 'fiador'] as const)('%s', (papel) => {
-    expect(linhasDaEncerrada(papel, [])).toEqual(['Locação encerrada: os dados ficam só para consulta.'])
-  })
+  test('a linha da vistoria de saída não muda', () =>
+    expect(linhasDaEncerrada('inquilino', [vistoria('publicada')], '2027-03-08')[1]).toBe(TEXTO_VISTORIA.encerradaPodeResponder))
   test('proprietário com vistoria de saída publicada: uma linha só, quem responde é o inquilino', () => {
-    expect(linhasDaEncerrada('proprietario', [vistoria('publicada')])).toHaveLength(1)
+    expect(linhasDaEncerrada('proprietario', [vistoria('publicada')], null)).toHaveLength(1)
   })
   test('inquilino com vistoria de entrada publicada: uma linha', () => {
-    expect(linhasDaEncerrada('inquilino', [vistoria('publicada', 'entrada')])).toHaveLength(1)
+    expect(linhasDaEncerrada('inquilino', [vistoria('publicada', 'entrada')], null)).toHaveLength(1)
   })
   test('vistoria publicada ainda pode ser respondida', () => {
-    expect(linhasDaEncerrada('inquilino', [vistoria('publicada')])).toEqual([
+    expect(linhasDaEncerrada('inquilino', [vistoria('publicada')], null)).toEqual([
       'Locação encerrada: boleto e comprovante ficam só para consulta.',
       'A vistoria de saída ainda pode ser aceita ou contestada até o fim do prazo.',
     ])
   })
   test('vistorias em outros estados não acrescentam linha', () => {
-    expect(linhasDaEncerrada('inquilino', [vistoria('aceita'), vistoria('contestada')])).toHaveLength(1)
+    expect(linhasDaEncerrada('inquilino', [vistoria('aceita'), vistoria('contestada')], null)).toHaveLength(1)
   })
 })

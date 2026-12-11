@@ -72,6 +72,7 @@ describe('acessosRapidos', () => {
     id: 'L-2026-0001',
     imovel: { titulo: 'Apartamento 12', endereco: 'Rua das Flores, 200', tipo: null, bairro: null, cidade: null, foto: null },
     encerrada: false,
+    disponivelAte: null,
     contrato: { inicio: '2026-01-10', fim: '2028-01-09', diaVencimento: 10, valor: 2000 },
     documentos: [] as DocumentoPortal[],
     atividades: [],

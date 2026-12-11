@@ -25,6 +25,12 @@ export const PORTAL_RETENCAO_ANOS = 5
  */
 export const PORTAL_ACESSO_DIAS_APOS_FIM = 90
 
+/**
+ * Quantos dias antes do fim do acesso o cliente recebe o e-mail de aviso. A política de privacidade lê o valor,
+ * como lê os demais prazos desta página: o que ela promete e o que o cron envia não têm como divergir.
+ */
+export const PORTAL_AVISO_FIM_ACESSO_DIAS = 15
+
 /** Papel de alguém DENTRO de um contrato — não é atributo da pessoa. */
 export type ContractPartyRole = 'inquilino' | 'proprietario' | 'fiador'
 

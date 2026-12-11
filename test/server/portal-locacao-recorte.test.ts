@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { paraPapel } from '~~/server/mappers/portal-locacao.mapper'
+import { paraPapel, resumoParaPortal } from '~~/server/mappers/portal-locacao.mapper'
 import { atividadesDoPapel } from '~~/layers/gestao/domain/portal-atividades'
 import { devidoDaCobranca, ENCARGOS_PADRAO } from '~~/layers/gestao/domain/cobranca'
 import type { Cobranca, Locacao, Pessoa } from '~~/layers/gestao/domain/types'
@@ -161,5 +161,28 @@ describe('recorte da locação por papel', () => {
     const r = atividadesDoPapel(hist, 'fiador')
     expect(r).toHaveLength(20)
     expect(r[0]!.acao).toBe('Encerrou 0')
+  })
+
+  describe('disponivelAte', () => {
+    const papeis = ['inquilino', 'proprietario', 'fiador'] as const
+    const encerrada = (encerradaEm?: string): Locacao => ({ ...loc, status: 'Encerrada', encerradaEm })
+    const emCurso = (encerradaEm?: string): Locacao => ({ ...loc, status: 'Ativa', encerradaEm })
+
+    test.each(papeis)('%s: encerrada com data recebe o último dia de acesso', (p) => {
+      expect(paraPapel(encerrada('2026-12-08'), p, ctx).disponivelAte).toBe('2027-03-08')
+      expect(resumoParaPortal(encerrada('2026-12-08'), p).disponivelAte).toBe('2027-03-08')
+    })
+
+    test.each(papeis)('%s: encerrada sem data não inventa prazo', (p) => {
+      expect(paraPapel(encerrada(), p, ctx).disponivelAte).toBeNull()
+      expect(resumoParaPortal(encerrada(), p).disponivelAte).toBeNull()
+    })
+
+    test.each(papeis)('%s: em curso não tem prazo, mesmo com data residual', (p) => {
+      for (const l of [emCurso(), emCurso('2026-12-08')]) {
+        expect(paraPapel(l, p, ctx).disponivelAte).toBeNull()
+        expect(resumoParaPortal(l, p).disponivelAte).toBeNull()
+      }
+    })
   })
 })
