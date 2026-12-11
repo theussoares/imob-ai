@@ -467,6 +467,21 @@ onBeforeUnmount(pararContagem)
     background: var(--surface);
   }
 }
+/* Abaixo de 300 px (18,6875em: em `em` pelo motivo do `PortalTrocaContrato`) o ícone de 40 px, a seta e os espaços deixavam uns 45 px para o texto, e as palavras
+   partiam no meio («Boleto s», «paga mento»). O ícone é só decoração (`aria-hidden`): sai e devolve a largura
+   ao texto. Alternativa descartada: `hyphens`, que ainda partiria «Contrato» em três linhas. */
+@media (max-width: 18.6875em) {
+  .vg-cartao .vg-ic,
+  .vg-atalho .vg-ic {
+    display: none;
+  }
+  .vg-cartao {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vg-atalho {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .vg-cartao,
   .vg-atalho,

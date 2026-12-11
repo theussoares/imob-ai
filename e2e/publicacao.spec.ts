@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { apagarAmbiente, criarAmbiente, type Ambiente } from './support/tenant'
 import { service } from './support/supabase'
-import { apiDoPortal, entrarNoPortal } from './support/portal'
+import { apiDoPortal, botaoBaixar, entrarNoPortal } from './support/portal'
 import { DOCUMENTOS, LOCACAO_A } from './support/dados'
 
 /**
@@ -40,12 +40,12 @@ test('ligar a chave libera o documento, desligar tira de novo', async ({ page })
   await entrarNoPortal(page, amb.slug, amb.proprietario)
 
   await page.goto('/area-cliente/documentos')
-  await expect(page.getByText(nome, { exact: true })).toHaveCount(0)
+  await expect(botaoBaixar(page, nome)).toHaveCount(0)
 
   await marcar(amb.documentos.garantia, true)
   try {
     await page.reload()
-    await expect(page.getByText(nome, { exact: true })).toBeVisible()
+    await expect(botaoBaixar(page, nome)).toBeVisible()
     expect((await apiDoPortal(page, download, { method: 'POST' })).status).toBe(200)
   } finally {
     // No `finally`: se a asserção falhar, o ambiente não pode ficar com o
@@ -54,6 +54,6 @@ test('ligar a chave libera o documento, desligar tira de novo', async ({ page })
   }
 
   await page.reload()
-  await expect(page.getByText(nome, { exact: true })).toHaveCount(0)
+  await expect(botaoBaixar(page, nome)).toHaveCount(0)
   expect((await apiDoPortal(page, download, { method: 'POST' })).status).toBe(404)
 })

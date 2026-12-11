@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import type { Cliente } from './tenant'
 
 /**
@@ -69,4 +69,17 @@ export async function apiDoPortal(
     },
     { caminho, init },
   )
+}
+
+/**
+ * A linha de um documento na tela Documentos, achada pelo «Baixar» dela.
+ *
+ * Desde a lista com estados a linha mostra o nome sem a extensão («Contrato de locação assinado», e o tipo
+ * à parte como «PDF · 1 KB»), e o nome inteiro só existe no rótulo acessível do botão. Procurar o nome com
+ * extensão por `getByText` deixava a ausência sempre verdadeira: o `toHaveCount(0)` passaria mesmo com o
+ * documento escondido aparecendo na tela. O botão é o que o cliente usa para levar o arquivo, então é o
+ * que prova presença e ausência.
+ */
+export function botaoBaixar(page: Page, nome: string): Locator {
+  return page.getByRole('button', { name: `Baixar ${nome}`, exact: true })
 }

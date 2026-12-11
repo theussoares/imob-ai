@@ -204,4 +204,16 @@ function aplicar(chave: string) {
   color: var(--ink-soft);
   font-size: var(--fs-label);
 }
+/* Abaixo de 340 px (21,1875em com a letra padrão de 16 px) o botão, o sino e o avatar não cabem
+   numa linha: o papel, que nunca corta, vazava para fora do botão e aparecia entre o sino e o avatar. O botão
+   ganha a linha de cima inteira e o sino e o avatar descem para a de baixo. Alternativa descartada: inverter
+   com `order` e deixar o sino em cima, que separaria a ordem do Tab da ordem que se vê.
+   Em `em`, e não em px: no media query o `em` segue a letra padrão do navegador, e o Dimensionamento de
+   texto do Chrome no Android aumenta a letra sem estreitar a tela. Com px, um celular de 375 com texto a
+   200% nunca entrava no corte e o papel vazava de novo; com `em` o corte vira 678 px e ele entra. */
+@media (max-width: 21.1875em) {
+  .troca {
+    flex: 1 1 100%;
+  }
+}
 </style>
