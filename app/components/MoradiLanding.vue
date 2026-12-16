@@ -462,7 +462,7 @@ useOgCard(() => ({
               <div class="screen"><img src="/moradi/gestao-dashboard.webp" alt="Dashboard do painel de gestão de demonstração, com vendas em andamento, locações ativas, aluguéis em atraso e a lista do que precisa de atenção" width="1400" height="875" loading="lazy" decoding="async"></div>
               <div class="base" />
             </div>
-            <div class="phone"><img src="/moradi/area-cliente.webp" alt="Área do Cliente no celular, vista como inquilino, com o próximo aluguel e os acessos rápidos" width="700" height="1400" loading="lazy" decoding="async"></div>
+            <div class="phone"><img src="/moradi/area-cliente.webp" alt="Início da Área do Cliente no celular, visto como inquilino, com o que fazer agora: responder à vistoria de saída e o aluguel em atraso" width="700" height="1400" loading="lazy" decoding="async"></div>
           </div>
           <div class="telas">
             <figure v-for="t in telasGestao" :key="t.t" class="tela">
