@@ -38,6 +38,7 @@ const waSite = wa(
 // Terceira mensagem porque a demo pública é só o site: o painel de gestão fica
 // atrás de login, e quem quer vê-lo precisa que alguém mostre.
 const waGestao = wa("Olá! Quero ver o painel de gestão de vendas e locações da Moradi.");
+const waVistoria = wa("Olá! Quero ver a vistoria digital da Moradi funcionando.");
 
 const incluso = [
   {
@@ -87,13 +88,26 @@ const recursos = [
  * (scripts/prints-gestao-landing.mjs), nunca do painel de um cliente: lá há
  * nome, CPF e contrato de gente de verdade.
  *
- * A vistoria fica de fora de propósito: ela ainda é "em breve" no card do plano,
- * e um print dela aqui desmentiria o card.
+ * A vistoria tem seção própria (#vistoria), e não um card a mais aqui: o que
+ * ela vende é o caminho inteiro, do celular do vistoriador à ciência do
+ * inquilino, e um print solto não conta isso.
  */
 const telasGestao = [
   { img: "/moradi/gestao-vendas.webp", t: "Contratos de venda", d: "Cada venda na sua etapa, da proposta ao registro, com a pendência de documento no próprio card.", alt: "Lista de contratos de venda do painel de demonstração, com etapa, comprador, vendedor e pendências de cada processo" },
   { img: "/moradi/gestao-locacao.webp", t: "Locação do começo ao fim", d: "Documentos, garantia e contrato por etapas, com aviso de aluguel em atraso e de fim de contrato.", alt: "Detalhe de uma locação no painel de demonstração, com avisos de atraso, barra de progresso e as etapas" },
   { img: "/moradi/gestao-historico.webp", t: "Histórico de alterações", d: "Quem fez o quê e quando, em cada contrato. Corretor, recepção, jurídico e dono, cada um com o seu acesso.", alt: "Histórico de alterações do painel de demonstração, com data, pessoa, ação e contrato" },
+];
+
+/**
+ * Telas da vistoria, do mesmo seed fictício. A lista e o app de campo vão no
+ * palco; aqui ficam o laudo, que é o que a imobiliária entrega, e o adendo,
+ * que responde à pergunta de todo dono de imobiliária ("e se o laudo sair
+ * errado?"). A saída em rascunho fica de fora: a comparação dela conta como
+ * "mudou" todo item que o seed não preencheu.
+ */
+const telasVistoria = [
+  { img: "/moradi/vistoria-laudo.webp", t: "Laudo para imprimir ou salvar em PDF", d: "Cada ambiente com o estado de cada item, as observações e as fotos com data e hora.", alt: "Laudo de vistoria de entrada para impressão, com a tabela de itens da sala, estado, descrição e as fotos de cada item" },
+  { img: "/moradi/vistoria-adendo.webp", t: "Correção só por adendo", d: "Publicado, o laudo não se edita: muda por adendo, com o motivo, e o original fica guardado no PDF.", alt: "Vistoria publicada no painel de demonstração, com o prazo do inquilino e um adendo que corrige o estado do chuveiro" },
 ];
 
 /**
@@ -160,10 +174,7 @@ const planos = [
       "Vários corretores, com perfil e leads atribuídos",
       "Gestão de vendas e locações, com permissões por perfil",
       "Área do Cliente para inquilino, proprietário e fiador",
-      // "Em breve" no texto, e não fora da lista: a vistoria já entra no preço
-      // deste plano (tabela de 03/12), e esconder isso faria o reajuste
-      // parecer sem motivo. Tire o "em breve" quando ela estiver no ar.
-      "Vistoria digital (em breve)",
+      "Vistoria digital, com app de campo",
       "Página Quem somos",
     ],
     cta: "Quero o Imobiliária",
@@ -473,6 +484,48 @@ useOgCard(() => ({
           <p class="fine">
             Prints do painel de demonstração, com dados fictícios.
             <a :href="waGestao" target="_blank" rel="noopener">Peça para ver o painel funcionando</a>.
+          </p>
+        </section>
+
+        <!-- ============ VISTORIA ============ -->
+        <!-- Logo depois da gestão porque é o mesmo plano e a mesma locação: a
+             vistoria de entrada sai do contrato e a de saída o encerra. Cada
+             frase da ciência é regra do servidor (spec 2026-12-02-vistorias),
+             não promessa: o prazo de 5 dias corridos e o silêncio como aceite
+             têm efeito jurídico, e a landing não pode dizer outra coisa. -->
+        <section id="vistoria" class="section">
+          <div class="head">
+            <span class="lp-eyebrow">Plano Imobiliária · Vistoria digital</span>
+            <h2>Vistoria feita no celular, laudo com foto e a resposta do inquilino registrada.</h2>
+            <p>O vistoriador preenche e fotografa pelo app, mesmo sem sinal: as fotos sobem quando a rede volta. A imobiliária revisa, publica e acompanha cada vistoria até a ciência do inquilino.</p>
+          </div>
+          <div class="stage gestao-stage">
+            <div class="laptop">
+              <div class="screen"><img src="/moradi/vistoria-lista.webp" alt="Lista de vistorias do painel de demonstração, com uma vistoria de saída em campo, uma publicada aguardando o inquilino e uma aceita" width="1400" height="875" loading="lazy" decoding="async"></div>
+              <div class="base" />
+            </div>
+            <div class="phone"><img src="/moradi/vistoria-campo.webp" alt="App de campo do vistoriador no celular, com o progresso por ambiente e o próximo item a avaliar" width="700" height="1400" loading="lazy" decoding="async"></div>
+          </div>
+          <div class="telas telas-2">
+            <figure v-for="t in telasVistoria" :key="t.t" class="tela">
+              <div class="janela"><img :src="t.img" :alt="t.alt" width="1200" height="750" loading="lazy" decoding="async"></div>
+              <figcaption><b>{{ t.t }}</b><span>{{ t.d }}</span></figcaption>
+            </figure>
+          </div>
+          <div class="cliente ciencia">
+            <div>
+              <h3>O inquilino recebe o laudo por e-mail e responde pela Área do Cliente</h3>
+              <div class="papeis">
+                <div><i>PUBLICADA</i><span>O aviso chega por e-mail, e o laudo abre com as fotos de cada item. Fica registrado quando ele abriu.</span></div>
+                <div><i>5 DIAS</i><span>Ele aceita ou contesta item por item, com foto. Sem resposta no prazo, a vistoria vale como aceita.</span></div>
+                <div><i>NA SAÍDA</i><span>A vistoria de saída vem comparada com a de entrada, para ninguém discutir de memória.</span></div>
+              </div>
+            </div>
+            <div class="phone"><img src="/moradi/vistoria-cliente.webp" alt="Vistoria de saída na Área do Cliente, vista como inquilino, com o prazo de resposta e os botões Contestar itens e Aceitar vistoria" width="700" height="1400" loading="lazy" decoding="async"></div>
+          </div>
+          <p class="fine">
+            Prints do painel de demonstração, com dados fictícios.
+            <a :href="waVistoria" target="_blank" rel="noopener">Peça para ver uma vistoria de ponta a ponta</a>.
           </p>
         </section>
 
@@ -822,6 +875,9 @@ em.s { font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
 .cliente h3 { margin: 0 0 20px; font: 700 19px var(--display); letter-spacing: -0.01em; max-width: 60ch; }
 .papeis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
 .papeis div { display: grid; gap: 6px; }
+.telas-2 { grid-template-columns: repeat(2, 1fr); }
+.ciencia { display: grid; grid-template-columns: 1fr 220px; gap: 56px; align-items: center; }
+.ciencia .papeis { grid-template-columns: 1fr; gap: 18px; }
 .cliente i { font: normal 600 13px var(--body); letter-spacing: 0.04em; color: var(--muted); }
 .cliente span { color: var(--ink-2); font-size: 15.5px; }
 .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; padding-block: 36px 72px; margin-top: 40px; border-top: 1px solid #34383d; }
@@ -971,6 +1027,8 @@ em.s { font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
   .showcase { padding: 56px 24px 0; }
   .notes { grid-template-columns: 1fr; gap: 20px; }
   .telas, .papeis { grid-template-columns: 1fr; gap: 20px; }
+  .ciencia { grid-template-columns: 1fr; gap: 32px; }
+  .ciencia .phone { width: 220px; justify-self: center; }
   .gestao-stage { margin-bottom: 64px; }
   .split, .faq { grid-template-columns: 1fr; gap: 36px; }
   .steps, .plans, .brands { grid-template-columns: 1fr; }

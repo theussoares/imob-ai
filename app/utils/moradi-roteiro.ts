@@ -121,16 +121,18 @@ export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<
 
     // Nó próprio, e não uma frase a mais em "site": quem tem locação pergunta
     // pelo painel de contratos antes do preço, e é ele que justifica o reajuste
-    // do plano Imobiliária. A vistoria entra como "chegando", igual ao card do
-    // plano: prometer pronta seria o chat desmentindo a página.
+    // do plano Imobiliária. A vistoria diz o mesmo que a seção #vistoria da
+    // página, nem mais nem menos: o chat não pode prometer o que a página não
+    // mostra.
     gestao: {
       falas: [
         'No plano Imobiliária, vendas e locações andam por etapas no painel, com documentos, prazos e pendências à vista, e um histórico de quem fez o quê.',
         'Inquilino, proprietário e fiador entram na Área do Cliente com login próprio e veem só a sua parte: boleto, repasses ou a situação do contrato.',
-        'A vistoria digital está chegando e já faz parte do plano.',
+        'A vistoria digital também vem no plano: o vistoriador faz pelo celular, com foto, e o inquilino aceita ou contesta pela Área do Cliente.',
       ],
       acoes: [
         { tipo: 'secao', id: 'gestao', rotulo: 'Ver as telas do painel' },
+        { tipo: 'secao', id: 'vistoria', rotulo: 'Ver a vistoria' },
         pessoa('Quero ver o painel funcionando', 'Olá! Quero ver o painel de gestão de vendas e locações da Moradi.'),
         { tipo: 'no', para: 'precos', rotulo: 'Ver os preços' },
         voltar,
