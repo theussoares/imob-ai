@@ -1,6 +1,6 @@
 /**
  * Refaz os prints do painel de gestão e da Área do Cliente usados na landing
- * (seção #gestao de app/components/MoradiLanding.vue).
+ * (seções #gestao e #vistoria de app/components/MoradiLanding.vue).
  *
  * Script separado do `prints-landing.mjs` porque o servidor é outro: estas
  * telas só abrem sem banco em `pnpm dev:gestao` (mocker + acesso rápido de
@@ -65,13 +65,14 @@ async function entrarComoDono(page) {
 }
 
 /**
- * `pronto` é um texto que só existe com a tela montada. O /gestao é SPA: o
- * `networkidle` chega ainda com o splash de carregamento, e foi ele que saiu no
- * primeiro print.
+ * `pronto` é um texto que só existe com a tela montada, ou um locator quando a
+ * tela não tem texto fixo que a identifique. O /gestao é SPA: o `networkidle`
+ * chega ainda com o splash de carregamento, e foi ele que saiu no primeiro
+ * print.
  */
 async function abrir(page, caminho, pronto) {
   await page.goto(`${BASE}${caminho}`, { waitUntil: 'networkidle' })
-  await page.getByText(pronto, { exact: false }).first().waitFor({ state: 'visible' })
+  await marcaDe(page, pronto).first().waitFor({ state: 'visible' })
   // A tela monta POR BAIXO da abertura dos prédios, que segura 2,7 s de
   // propósito (plugins/gestao-splash.client.ts): o texto já está «visível» para
   // o Playwright enquanto o print ainda sairia com o splash por cima.
@@ -80,6 +81,44 @@ async function abrir(page, caminho, pronto) {
   await page.evaluate(() => document.fonts.ready)
   // A entrada do painel (`gestao-entrando`) é um fade curto; o print no meio dele sai lavado.
   await page.waitForTimeout(700)
+}
+
+const marcaDe = (page, pronto) => (typeof pronto === 'string' ? page.getByText(pronto, { exact: false }) : pronto)
+
+/**
+ * A lista de vistorias, já com os dados: o subtítulo da página sai antes deles,
+ * e o print sairia vazio. A tabela é a do notebook, os blocos os do celular;
+ * cada tela esconde a outra, daí o `:visible`.
+ */
+const listaVistorias = (page) => page.locator('[data-testid="vistorias-tabela"]:visible, [data-testid="vistorias-blocos"]:visible')
+
+/**
+ * Abre uma tela por clique, e não por `page.goto`: as vistorias do demo vivem
+ * num `useState` do navegador, semeadas com ids aleatórios a cada carga
+ * (layers/gestao/domain/vistoria-demo.ts). Recarregar a página sorteia ids
+ * novos, e o endereço copiado da lista cai em «Vistoria não encontrada».
+ * `pronto` como em `abrir`.
+ */
+async function seguir(page, alvo, pronto) {
+  await alvo.first().click()
+  await marcaDe(page, pronto).first().waitFor({ state: 'visible' })
+  await page.addStyleTag({ content: SEM_DEVTOOLS })
+  await page.waitForTimeout(700)
+}
+
+/**
+ * O app de campo, aberto no navegador, cobre a tela com o aviso «faça pelo
+ * ícone do app» (campo.vue, `instalado`): é o aviso certo para o vistoriador e
+ * o print errado para a landing, que mostra o app como ele é usado, instalado.
+ * Só a consulta `display-mode: standalone` responde «sim»; o resto da tela é a
+ * de sempre.
+ */
+function comoAppInstalado() {
+  const original = window.matchMedia.bind(window)
+  window.matchMedia = (q) =>
+    q.includes('display-mode: standalone')
+      ? { matches: true, media: q, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false }
+      : original(q)
 }
 
 async function salvar(buf, arquivo, { width, height }) {
@@ -117,12 +156,61 @@ try {
     await ctx.close()
   }
 
+  // Vistorias. O notebook é a fila da gestão; as duas telas menores, o laudo
+  // para impressão (o que vai para a assinatura) e a correção por adendo. A
+  // saída em rascunho fica de fora: a comparação dela no painel conta como
+  // «mudou» todo item que o seed não preencheu, e o número assusta sem dizer
+  // nada. A comparação que entra é a da Área do Cliente, mais abaixo.
+  {
+    const ctx = await contexto(browser, { width: 1280, height: 800, scale: 1400 / 1280 })
+    const page = await ctx.newPage()
+    await entrarComoDono(page)
+    await abrir(page, '/gestao/vistorias', listaVistorias(page))
+    await salvar(await page.screenshot(), 'vistoria-lista', { width: 1400, height: 875 })
+    await ctx.close()
+  }
+  {
+    const ctx = await contexto(browser, { width: 1280, height: 800, scale: 1200 / 1280 })
+    const page = await ctx.newPage()
+    await entrarComoDono(page)
+    await abrir(page, '/gestao/vistorias?estado=aceita', listaVistorias(page))
+    // No notebook o link do laudo fica no painel lateral; o do menu «⋯» existe
+    // no DOM, mas escondido (é o do celular).
+    const laudo = page.locator('[data-testid="vistoria-laudo-impressao-painel"]')
+    await seguir(page, page.locator('[data-testid="vistorias-linha"] a'), laudo)
+    await seguir(page, laudo, 'Laudo de vistoria')
+    await salvar(await page.screenshot(), 'vistoria-laudo', { width: 1200, height: 750 })
+    await abrir(page, '/gestao/vistorias?estado=publicada', listaVistorias(page))
+    await seguir(page, page.locator('[data-testid="vistorias-linha"] a'), 'Adendos publicados')
+    await salvar(await page.screenshot(), 'vistoria-adendo', { width: 1200, height: 750 })
+    await ctx.close()
+  }
+  {
+    const ctx = await contexto(browser, { width: 350, height: 700, scale: 2, mobile: true })
+    await ctx.addInitScript(comoAppInstalado)
+    const page = await ctx.newPage()
+    await entrarComoDono(page)
+    await abrir(page, '/gestao/vistorias?estado=rascunho', listaVistorias(page))
+    await seguir(page, page.locator('a[href$="/campo"]'), page.locator('[data-testid="campo-progresso"]'))
+    await salvar(await page.screenshot(), 'vistoria-campo', { width: 700, height: 1400 })
+    await ctx.close()
+  }
+  {
+    const ctx = await contexto(browser, { width: 350, height: 700, scale: 2, mobile: true })
+    const page = await ctx.newPage()
+    const saida = page.locator('a[data-testid^="vistoria-"]').filter({ hasText: /saída/i })
+    await abrir(page, '/area-cliente/vistorias', saida)
+    await seguir(page, saida, page.locator('[data-testid="vistoria-aceitar"]'))
+    await salvar(await page.screenshot(), 'vistoria-cliente', { width: 700, height: 1400 })
+    await ctx.close()
+  }
+
   // Área do Cliente no celular: 350x700 a 2x = 700x1400, a mesma moldura dos
   // celulares de tema. Em demonstração ela entra sem senha (ver `portalEmDemo`).
   {
     const ctx = await contexto(browser, { width: 350, height: 700, scale: 2, mobile: true })
     const page = await ctx.newPage()
-    await abrir(page, '/area-cliente', 'Próximo aluguel')
+    await abrir(page, '/area-cliente', page.locator('[data-testid^="atalho-"]'))
     await salvar(await page.screenshot(), 'area-cliente', { width: 700, height: 1400 })
     await ctx.close()
   }
