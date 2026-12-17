@@ -210,7 +210,11 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
-[data-layout='editorial'] .ed-ph {
+/* `:where` no prefixo (especificidade 0,1,0): `position: relative` é só o
+   padrão do contêiner de foto. Com 0,2,0 ele empatava com o
+   `.ed-capa-foto { position: absolute }` da capa e, vindo depois, vencia: o
+   contêiner ficava com altura 0 e a foto da capa sumia. */
+:where([data-layout='editorial']) .ed-ph {
   position: relative;
   overflow: hidden;
   background: linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 55%, var(--accent)));
@@ -237,6 +241,25 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   background: transparent;
   position: sticky;
   top: 0;
+  transition:
+    background-color 0.25s,
+    box-shadow 0.25s;
+}
+/* Véu sob o cabeçalho transparente: logo e menu em branco precisam de
+   contraste AA mesmo sobre uma foto de céu. Some quando a barra fica sólida.
+   É pseudo-elemento, então não ocupa espaço e a altura da barra não muda. */
+.ed-hd::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -28px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(10, 14, 12, 0.55), rgba(10, 14, 12, 0));
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.ed-hd--fixo:not(.ed-hd--solido)::before {
+  opacity: 1;
 }
 .ed-hd--fixo {
   position: fixed;
@@ -274,6 +297,10 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   height: 40px;
   width: auto;
 }
+/* Logo escuro no cabeçalho transparente fica quase invisível sobre a foto. Fica
+   assim por decisão: o cliente sobe um logo claro. Alternativa descartada: chapa
+   branca atrás do logo, que virava uma caixa solta sobre a foto. O campo "logo
+   para fundo escuro" fica para a fase 2. */
 .ed-nav {
   display: none;
 }

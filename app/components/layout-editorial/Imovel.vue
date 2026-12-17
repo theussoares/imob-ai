@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Property, PropertyCard } from '~~/shared/models/property'
 import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
-import { neighborhoodMapsEmbedSrc, neighborhoodMapsLink } from '~~/shared/utils/address'
+import { neighborhoodMapsEmbedSrc } from '~~/shared/utils/address'
 import { formatPropertyCode, propertySpecs } from '~~/shared/utils/property-specs'
 import { similarProperties } from '~~/shared/utils/similar-properties'
 import { trilhaDoImovel } from '~~/shared/utils/property-trilha'
@@ -17,6 +17,10 @@ import { corSobre } from '~~/shared/utils/editorial-vitrine'
  * Reaproveitados sem alteração: `PropertyGallery` (galeria com tela cheia e
  * navegação por teclado), `PropertyCaptador`, `LeadForm` e `PropertyStickyCta`
  * (a barra de contato fixa do celular).
+ *
+ * Cada informação aparece uma vez: o código do imóvel só na trilha, o CRECI só
+ * no rodapé, o mapa por um único botão (o link "abrir no Google Maps" levava
+ * ao mesmo mapa) e o caminho para a lista como link, não como segundo botão.
  *
  * Fora desta ficha, por ser dado novo (fase 2): "Agendar visita", texto do
  * bairro e condomínio/IPTU. O bloco do bairro é só o que já existe — o mapa do
@@ -76,7 +80,6 @@ const paragrafos = (p.description || '')
   .filter(Boolean)
 
 const mapSrc = neighborhoodMapsEmbedSrc(p)
-const mapLink = neighborhoodMapsLink(p)
 /**
  * O mapa só entra quando a pessoa pede. O iframe do Google Maps traz o
  * JavaScript do Maps inteiro (a Vitrine mediu o custo no rodapé); o bloco no
@@ -110,7 +113,7 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
         <article>
           <header class="ed-tt">
             <p class="ed-tt-rotulo">
-              {{ isRent ? 'Para alugar' : 'À venda' }} · {{ formatPropertyCode(p.code) }}<template v-if="p.highStandard"> · Alto padrão</template>
+              {{ isRent ? 'Para alugar' : 'À venda' }}<template v-if="p.highStandard"> · Alto padrão</template>
             </p>
             <h1 class="ed-d">{{ titulo }}</h1>
             <p v-if="locality" class="ed-tt-local">
@@ -158,11 +161,10 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
               />
               <div v-else class="ed-mapa-capa">
                 <button class="ed-btn ed-btn--dark" type="button" @click="mapaAberto = true">Ver mapa do bairro</button>
-                <a v-if="mapLink" class="ed-lnk" :href="mapLink" target="_blank" rel="noopener">Abrir no Google Maps ↗</a>
               </div>
             </div>
             <p class="ed-bairro-mais">
-              <NuxtLink class="ed-btn ed-btn--dark" :to="crumbMeio.href">{{ crumbMeio.label }}</NuxtLink>
+              <NuxtLink class="ed-lnk" :to="crumbMeio.href">{{ crumbMeio.label }}</NuxtLink>
             </p>
           </section>
         </article>
@@ -182,7 +184,6 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
             <a v-if="tenant?.phone" class="ed-btn ed-btn--dark" :href="telLink()">Ligar para a imobiliária</a>
             <hr />
             <LeadForm :property-code="p.code" source="property_page" :heading-level="2" secondary />
-            <p v-if="tenant?.creci" class="ed-ag-creci">CRECI {{ tenant.creci }}</p>
           </div>
         </aside>
       </div>
@@ -297,7 +298,7 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   color: var(--ed-muted);
 }
 .ed-rd {
-  max-width: 64ch;
+  max-width: 65ch;
 }
 .ed-rd p {
   margin: 0 0 18px;
@@ -395,12 +396,6 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   margin: 6px 0;
   border: 0;
   border-top: 1px solid var(--ed-line);
-}
-.ed-ag-creci {
-  margin: 0;
-  font-size: 12px;
-  text-align: center;
-  color: var(--ed-muted);
 }
 
 /* ---------- Parecidos ---------- */
