@@ -11,6 +11,8 @@ import { portalOrigin } from '~~/server/utils/portal-origin'
 import { requestIpHash } from '~~/server/utils/request-ip-hash'
 import { assertMaxLength, assertSubmitRateLimit } from '~~/server/utils/rate-limit'
 
+/** Cadastros por IP a cada 10 min (janela padrão de `assertSubmitRateLimit`). */
+const LIMITE_CADASTROS = 3
 const SENHA_MIN = 8
 // O bcrypt do GoTrue corta em 72 bytes: acima disso senhas diferentes valeriam a mesma.
 const SENHA_MAX = 72
@@ -33,7 +35,7 @@ const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: 
  * O tenant vem do host; `tenantId` no corpo é ignorado. Termos aceitos = agora: quem
  * preenche o formulário marcou o aceite (400 sem ele).
  *
- * Limite de 3 por IP a cada 10 min, contado em `classificados_tentativas` (0078) e
+ * Limite de 3 por IP a cada 10 min, gravado e contado em `classificados_tentativas` (0078) e
  * aplicado a TODO corpo válido, e-mail novo ou existente: o caminho existente não grava
  * linha de anunciante, e sem a tentativa gravada ele seria uma máquina de mandar e-mail.
  * Sem IP identificável (`requestIpHash` nulo) o limite não roda, como nos outros
@@ -71,18 +73,25 @@ export default defineEventHandler(async (event) => {
 
   const ipHash = requestIpHash(event)
   if (ipHash) {
+    // Grava ANTES de contar, e a contagem inclui a própria linha (`max: LIMITE + 1`), como a denúncia e o contato.
+    // "Contar e depois gravar" deixava uma rajada paralela inteira ver zero e mandar um e-mail cada à vítima. E aqui
+    // falha FECHADO (gravação ou leitura): este caminho manda e-mail a endereço digitado por qualquer um, e o limite
+    // é a única coisa entre o formulário e o bombardeio. Custo: com o banco degradado, ninguém se cadastra.
+    const { error: eTentativa } = await cru.from('classificados_tentativas').insert({ tenant_id: tenant.id, acao: 'cadastro', ip_hash: ipHash })
+    if (eTentativa) {
+      logWarn('classificados.cadastro.tentativa_nao_gravada', { tenant: tenant.slug, reason: eTentativa.message })
+      throw createError({ statusCode: 503, statusMessage: 'Não foi possível concluir o cadastro agora. Tente novamente em instantes.' })
+    }
     await assertSubmitRateLimit(db, {
       table: 'classificados_tentativas',
       tenantId: tenant.id,
       column: 'ip_hash',
       value: ipHash,
       where: { acao: 'cadastro' },
+      max: LIMITE_CADASTROS + 1,
+      failClosed: true,
       message: 'Muitas tentativas de cadastro. Tente novamente em alguns minutos.',
     })
-    const { error: eTentativa } = await (db as unknown as import('@supabase/supabase-js').SupabaseClient)
-      .from('classificados_tentativas')
-      .insert({ tenant_id: tenant.id, acao: 'cadastro', ip_hash: ipHash })
-    if (eTentativa) logWarn('classificados.cadastro.tentativa_nao_gravada', { tenant: tenant.slug, reason: eTentativa.message })
   } else {
     logWarn('classificados.cadastro.sem_ip', { tenant: tenant.slug })
   }

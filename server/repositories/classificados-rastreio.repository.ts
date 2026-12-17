@@ -172,6 +172,22 @@ export async function contarCliquesWhatsapp(
 }
 
 /**
+ * Cliques no WhatsApp recentes de UM anúncio, base do teto por anúncio do redirect de contato. Como o índice único
+ * deduplica visitante, anúncio e dia, o total é de pessoas distintas que levaram o número, não de reaberturas.
+ */
+export async function contarCliquesDoAnuncio(db: Client, tenantId: string, propertyId: string, desdeIso: string): Promise<number> {
+  const { count, error } = await db
+    .from('classificados_eventos')
+    .select('id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('tipo', 'clique_whatsapp')
+    .eq('property_id', propertyId)
+    .gte('created_at', desdeIso)
+  if (error) throw error
+  return count ?? 0
+}
+
+/**
  * `classificados_config.lancado_em` (0076): o dia em que o site foi ao ar, de onde as metas começam a contar.
  * `null` enquanto não houver lançamento (ou linha de config).
  */

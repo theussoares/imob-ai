@@ -181,6 +181,59 @@ describe('GET /api/classificados/contato/[codigo]', () => {
     expect(h.redirect?.codigo).toBe(302)
   })
 
+  /**
+   * L4 da auditoria: o limite era só por IP, e a spec pede também por anúncio. Com vários IPs (proxies, prefixos /64
+   * de uma VPS) o mesmo número saía sem freio, e o clique de cada IP novo inflava a métrica do anúncio. O teto por
+   * anúncio conta visitantes DISTINTOS (o índice único já deduplica o mesmo visitante no dia), então quem reabre o
+   * contato não gasta nada, e o clique que leva 429 sai da métrica.
+   */
+  describe('teto por anúncio', () => {
+    const outrosVisitantes = (n: number, dia: string, criadoEm = agora()) =>
+      Array.from({ length: n }, (_, i) => ({
+        tenant_id: T, tipo: 'clique_whatsapp', chave_ip: `ip${i}`, visitante: `outro${i}`, property_id: 'p1', dia, created_at: criadoEm,
+      }))
+
+    test('com 30 visitantes distintos no mesmo anúncio em 10 min, o próximo (de IP novo) é 429 e o clique dele sai da métrica', async () => {
+      const v = await visitanteDoDia({} as any, m.db)
+      banco({ classificados_eventos: outrosVisitantes(30, v!.dia) })
+      h.params.codigo = 'CABCD23'
+      await expect((await contato())({})).rejects.toMatchObject({ statusCode: 429 })
+      expect(h.redirect).toBeNull()
+      expect(eventos().filter((e) => e.tipo === 'clique_whatsapp' && e.visitante === v!.visitante)).toHaveLength(0)
+    })
+
+    test('29 no anúncio: o 30º visitante ainda recebe o contato; cliques antigos não contam', async () => {
+      const v = await visitanteDoDia({} as any, m.db)
+      const velho = new Date(Date.now() - 11 * 60 * 1000).toISOString()
+      banco({ classificados_eventos: [...outrosVisitantes(29, v!.dia), ...outrosVisitantes(40, v!.dia, velho).map((e, i) => ({ ...e, visitante: `velho${i}` }))] })
+      h.params.codigo = 'CABCD23'
+      await (await contato())({})
+      expect(h.redirect?.codigo).toBe(302)
+    })
+
+    test('quem já clicou hoje reabre o contato mesmo com o anúncio no teto (não é clique novo)', async () => {
+      const v = await visitanteDoDia({} as any, m.db)
+      const meu = { tenant_id: T, tipo: 'clique_whatsapp', chave_ip: v!.chaveIp, visitante: v!.visitante, property_id: 'p1', dia: v!.dia, created_at: agora() }
+      banco({ classificados_eventos: [...outrosVisitantes(30, v!.dia), meu] })
+      // O índice único parcial do banco (0077): o mesmo visitante, anúncio e dia é 23505, que o fake não conhece.
+      const from = m.db.from
+      m.db.from = (t: string) => {
+        const c = from(t)
+        if (t === 'classificados_eventos') {
+          const ins = c.insert
+          c.insert = (x: any) =>
+            eventos().some((e) => e.tipo === x.tipo && e.visitante === x.visitante && e.property_id === x.property_id && e.dia === x.dia)
+              ? Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate key' } })
+              : ins(x)
+        }
+        return c
+      }
+      h.params.codigo = 'CABCD23'
+      await (await contato())({})
+      expect(h.redirect?.codigo).toBe(302)
+    })
+  })
+
   /** 25 ads no ar, cada um com seu código: a rajada pede códigos diferentes, como o raspador. */
   function comVinteECincoAnuncios() {
     const codigos = Array.from({ length: 25 }, (_, i) => `CRAJ${String(i).padStart(3, '0')}`)

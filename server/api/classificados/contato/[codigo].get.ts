@@ -1,11 +1,18 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { buscarContatoDoAnuncio } from '~~/server/repositories/classificados.repository'
-import { contarCliquesWhatsapp, desfazerCliqueWhatsapp, registrarEvento } from '~~/server/repositories/classificados-rastreio.repository'
+import { contarCliquesDoAnuncio, contarCliquesWhatsapp, desfazerCliqueWhatsapp, registrarEvento } from '~~/server/repositories/classificados-rastreio.repository'
 import { visitanteDoDia } from '~~/server/utils/classificados-visitante'
 import { portalOrigin } from '~~/server/utils/portal-origin'
 
 /** Anúncios distintos por pessoa (IP) a cada 10 min: uso humano fica longe, raspar telefone em lote não. */
 const LIMITE_CLIQUES = 20
+/**
+ * Pessoas distintas que levam o número de UM anúncio a cada 10 min. Freia o raspador que troca de IP (proxies,
+ * prefixos /64 de uma VPS), que o limite por IP não vê, e segura a inflação da métrica de cliques do anúncio. Um
+ * anúncio de dono numa cidade não chega perto de 30 contatos novos em 10 min; se chegar, quem passou do teto espera
+ * minutos, e quem já clicou hoje reabre sem gastar nada (o índice único não grava de novo).
+ */
+const LIMITE_POR_ANUNCIO = 30
 const JANELA_MS = 10 * 60 * 1000
 const CODIGO = /^[A-Za-z0-9]{7}$/
 /** Onde o botão estava. Lista fechada: o valor vai para o banco e para o painel. */
@@ -31,7 +38,8 @@ const naoEncontrado = () => createError({ statusCode: 404, statusMessage: 'Anún
  * gravados (`chave_ip`, sem user-agent). Alternativa descartada: contar só por
  * visitante, que trocar o user-agent zera. Custo da escolhida: quem divide IP
  * (rede móvel com CGNAT) divide também o limite; 20 anúncios distintos em 10 min
- * ainda é muito mais do que alguém abre de verdade.
+ * ainda é muito mais do que alguém abre de verdade. E um teto por anúncio
+ * (`LIMITE_POR_ANUNCIO`), que a spec pede ao lado do por visitante.
  *
  * A mensagem do WhatsApp é montada aqui, do título e do endereço PÚBLICOS do
  * anúncio, e vai codificada. Nada vem da query string além da origem do clique.
@@ -70,6 +78,7 @@ export default defineEventHandler(async (event) => {
   // raspagem; com o banco degradado ela não pode sumir (o inverso do formulário de lead, que é anti-flood).
   let gravou: boolean
   let total: number
+  let doAnuncio = 0
   try {
     gravou = await registrarEvento(db, tenant.id, {
       tipo: 'clique_whatsapp',
@@ -81,11 +90,15 @@ export default defineEventHandler(async (event) => {
     })
     // Sem IP identificável o limite cai para o visitante (hash do UA): fraco, mas identificar errado seria pior.
     total = await contarCliquesWhatsapp(db, tenant.id, { chaveIp: v.chaveIp, visitante: v.visitante }, new Date(Date.now() - JANELA_MS).toISOString())
+    // Só para clique NOVO: quem já levou este número hoje (23505) não é pessoa nova, e barrá-lo esconderia um contato legítimo.
+    if (gravou) doAnuncio = await contarCliquesDoAnuncio(db, tenant.id, anuncio.propertyId, new Date(Date.now() - JANELA_MS).toISOString())
   } catch (e) {
     logWarn('classificados.contato.limite_falhou', { tenant: tenant.slug, propertyId: anuncio.propertyId, reason: errMessage(e) })
     throw createError({ statusCode: 503, statusMessage: 'Não foi possível abrir o contato agora. Tente novamente.' })
   }
-  if (total > LIMITE_CLIQUES) {
+  const porAnuncio = doAnuncio > LIMITE_POR_ANUNCIO
+  if (porAnuncio) logWarn('classificados.contato.limite_anuncio', { tenant: tenant.slug, propertyId: anuncio.propertyId })
+  if (total > LIMITE_CLIQUES || porAnuncio) {
     // O clique que levou 429 não é clique de verdade: sai da métrica de cliques (meta do painel). Só desfaz a
     // linha que ESTA requisição criou; repetição do mesmo anúncio no dia (23505) já era um clique contado antes.
     if (gravou) {

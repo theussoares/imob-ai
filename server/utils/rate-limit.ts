@@ -34,6 +34,12 @@ export async function assertSubmitRateLimit(
     max?: number
     /** Mensagem do 429. O padrão fala de formulário, que não serve a todo caso. */
     message?: string
+    /**
+     * Leitura que falha vira 503 em vez de deixar passar. Para caminho que manda e-mail a um endereço digitado por
+     * qualquer um (cadastro e recuperação dos classificados): ali o limite é o que impede bombardear um terceiro, e
+     * "na dúvida, passa" com o banco degradado é exatamente quando a rajada chega.
+     */
+    failClosed?: boolean
   },
 ): Promise<void> {
   const windowMs = opts.windowMs ?? 10 * 60 * 1000
@@ -62,6 +68,7 @@ export async function assertSubmitRateLimit(
       tenant: opts.tenantId,
       reason: error.message,
     })
+    if (opts.failClosed) throw createError({ statusCode: 503, statusMessage: 'Não foi possível concluir agora. Tente novamente em instantes.' })
     return
   }
   if ((count ?? 0) >= max) {

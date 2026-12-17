@@ -20,7 +20,7 @@ import { FORMATO_EMAIL } from '~~/shared/utils/portal-entrada'
  * Só recebe link quem é anunciante DESTE tenant (busca por `tenant_id`). O pool do Auth é um só (painel, Área do
  * Cliente, classificados): sem isto, qualquer conta da plataforma poderia ser alvo de e-mail de recuperação daqui.
  *
- * Limite de 3 por IP a cada 10 min em `classificados_tentativas`, contado ANTES de consultar a conta e para todo
+ * Limite de 3 por IP a cada 10 min em `classificados_tentativas`, gravado e contado ANTES de consultar a conta e para todo
  * pedido de formato válido, existindo a conta ou não. O 429 não depende da conta, então não revela nada; contar só
  * as contas existentes revelaria. Sem IP identificável o limite não roda (como no cadastro). Alternativa descartada:
  * intervalo por conta (como o do portal, em `portal_users.last_recovery_at`), que pede coluna nova e deixaria um IP
@@ -29,6 +29,9 @@ import { FORMATO_EMAIL } from '~~/shared/utils/portal-entrada'
  * O link aponta para a NOSSA página com `token_hash`, e `verifyOtp` só roda no clique (a prévia do WhatsApp gastaria
  * o token). A origem sai do banco, nunca do header Host. Nada aqui registra o e-mail em log.
  */
+/** Pedidos por IP a cada 10 min (janela padrão de `assertSubmitRateLimit`). */
+const LIMITE_RECUPERACOES = 3
+
 export default defineEventHandler(async (event) => {
   const tenant = useTenantContext(event)
   await exigirClassificados(tenant.id)
@@ -43,18 +46,24 @@ export default defineEventHandler(async (event) => {
 
   const ipHash = requestIpHash(event)
   if (ipHash) {
+    // Grava antes de contar e falha fechado: mesma razão e mesmo custo do cadastro (`cadastro.post.ts`).
+    const { error } = await (db as unknown as SupabaseClient)
+      .from('classificados_tentativas')
+      .insert({ tenant_id: tenant.id, acao: 'recuperacao', ip_hash: ipHash })
+    if (error) {
+      logWarn('classificados.recuperacao.tentativa_nao_gravada', { tenant: tenant.slug, reason: error.message })
+      throw createError({ statusCode: 503, statusMessage: 'Não foi possível concluir agora. Tente novamente em instantes.' })
+    }
     await assertSubmitRateLimit(db, {
       table: 'classificados_tentativas',
       tenantId: tenant.id,
       column: 'ip_hash',
       value: ipHash,
       where: { acao: 'recuperacao' },
+      max: LIMITE_RECUPERACOES + 1,
+      failClosed: true,
       message: 'Muitos pedidos de recuperação. Tente novamente em alguns minutos.',
     })
-    const { error } = await (db as unknown as SupabaseClient)
-      .from('classificados_tentativas')
-      .insert({ tenant_id: tenant.id, acao: 'recuperacao', ip_hash: ipHash })
-    if (error) logWarn('classificados.recuperacao.tentativa_nao_gravada', { tenant: tenant.slug, reason: error.message })
   } else {
     logWarn('classificados.recuperacao.sem_ip', { tenant: tenant.slug })
   }

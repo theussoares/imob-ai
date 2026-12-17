@@ -158,7 +158,8 @@ describe('POST /api/classificados/cadastro', () => {
 
   describe.each([['e-mail novo', []], ['e-mail já registrado', [{ id: 'u-x', email: 'maria@exemplo.com' }]]])('limite por IP (%s)', (_n, users) => {
     test('a 4a tentativa válida do mesmo IP é 429, sem criar nem enviar nada', async () => {
-      const f = fakeSupabaseWithAuth({ users, results: { classificados_tentativas: { data: null, error: null, count: 3 } } })
+      // A contagem inclui a linha que ESTA chamada acabou de gravar: 4 = esta é a quarta.
+      const f = fakeSupabaseWithAuth({ users, results: { classificados_tentativas: [{ data: null, error: null }, { data: null, error: null, count: 4 }] } })
       h.db = f.client
       h.corpo = VALIDO
       await expect((await cadastro())({})).rejects.toMatchObject({ statusCode: 429 })
@@ -177,6 +178,38 @@ describe('POST /api/classificados/cadastro', () => {
       expect(await (await cadastro())({})).toEqual({ ok: true })
       const ins = f.calls.find((c) => c.table === 'classificados_tentativas' && c.method === 'insert')!.args[0]
       expect(ins).toEqual({ tenant_id: T, acao: 'cadastro', ip_hash: 'hash-ip' })
+    })
+  })
+
+  /**
+   * M1 da auditoria: "contar e depois gravar" deixava uma rajada paralela inteira ver `count = 0` (cada requisição
+   * numa instância da Vercel) e mandar ~200 e-mails "você já tem conta" à vítima, queimando a cota e a reputação do
+   * remetente do tenant. E a falha de leitura deixava passar. Agora grava antes, conta incluindo a própria linha e,
+   * como este caminho manda e-mail, fecha quando o banco falha.
+   */
+  describe('limite grava antes de contar e falha fechado', () => {
+    test('a tentativa é gravada ANTES da contagem; a 3a (contando a própria) ainda passa', async () => {
+      const f = fakeSupabaseWithAuth({ results: { classificados_tentativas: [{ data: null, error: null }, { data: null, error: null, count: 3 }], classificados_anunciantes: { data: linhaAnunciante, error: null } } })
+      h.db = f.client
+      h.corpo = VALIDO
+      expect(await (await cadastro())({})).toEqual({ ok: true })
+      const daTabela = f.calls.filter((c) => c.table === 'classificados_tentativas')
+      const iInsert = daTabela.findIndex((c) => c.method === 'insert')
+      const iContagem = daTabela.findIndex((c) => c.method === 'select')
+      expect(iInsert).toBeGreaterThanOrEqual(0)
+      expect(iInsert).toBeLessThan(iContagem)
+    })
+
+    test.each([
+      ['a gravação da tentativa falha', [{ data: null, error: { message: 'insert caiu' } }]],
+      ['a contagem falha', [{ data: null, error: null }, { data: null, error: { message: 'select caiu' } }]],
+    ])('%s: 503, sem chamar o Auth e sem e-mail', async (_n, tentativas) => {
+      const f = fakeSupabaseWithAuth({ results: { classificados_tentativas: tentativas } })
+      h.db = f.client
+      h.corpo = VALIDO
+      await expect((await cadastro())({})).rejects.toMatchObject({ statusCode: 503 })
+      expect(f.authCalls).toEqual([])
+      expect(h.emails).toHaveLength(0)
     })
   })
 

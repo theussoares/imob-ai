@@ -76,7 +76,8 @@ describe('POST /api/classificados/recuperar-senha', () => {
   })
 
   test('limite por IP: a 4a tentativa é 429, sem consultar conta nem enviar, mesmo para e-mail inexistente', async () => {
-    const f = fakeSupabaseWithAuth({ users, results: { classificados_tentativas: { data: null, error: null, count: 3 } } })
+    // A contagem inclui a linha que ESTA chamada acabou de gravar: 4 = esta é a quarta.
+    const f = fakeSupabaseWithAuth({ users, results: { classificados_tentativas: [{ data: null, error: null }, { data: null, error: null, count: 4 }] } })
     h.db = f.client
     h.corpo = { email: 'ninguem@exemplo.com' }
     await expect((await chamar())({})).rejects.toMatchObject({ statusCode: 429 })
@@ -84,6 +85,32 @@ describe('POST /api/classificados/recuperar-senha', () => {
     const filtros = f.calls.filter((c) => c.table === 'classificados_tentativas' && c.method === 'eq').map((c) => c.args)
     expect(filtros).toContainEqual(['acao', 'recuperacao'])
     expect(filtros).toContainEqual(['ip_hash', 'hash-ip'])
+    expect(h.emails).toHaveLength(0)
+  })
+
+  /**
+   * M1 da auditoria: com "contar e depois gravar", 200 pedidos paralelos com o e-mail de um anunciante viravam 200
+   * e-mails "redefinir senha" do domínio do tenant, e a leitura que falhava deixava passar.
+   */
+  test('a tentativa é gravada ANTES da contagem; a 3a (contando a própria) ainda passa', async () => {
+    const f = fakeSupabaseWithAuth({ users, results: { classificados_tentativas: [{ data: null, error: null }, { data: null, error: null, count: 3 }], classificados_anunciantes: { data: [anunciante], error: null } } })
+    h.db = f.client
+    h.corpo = { email: 'maria@exemplo.com' }
+    expect(await (await chamar())({})).toEqual({ ok: true })
+    expect(h.emails).toHaveLength(1)
+    const daTabela = f.calls.filter((c) => c.table === 'classificados_tentativas')
+    expect(daTabela.findIndex((c) => c.method === 'insert')).toBeLessThan(daTabela.findIndex((c) => c.method === 'select'))
+  })
+
+  test.each([
+    ['a gravação da tentativa falha', [{ data: null, error: { message: 'insert caiu' } }]],
+    ['a contagem falha', [{ data: null, error: null }, { data: null, error: { message: 'select caiu' } }]],
+  ])('%s: 503, sem consultar conta e sem e-mail (falha fechada)', async (_n, tentativas) => {
+    const f = fakeSupabaseWithAuth({ users, results: { classificados_tentativas: tentativas, classificados_anunciantes: { data: [anunciante], error: null } } })
+    h.db = f.client
+    h.corpo = { email: 'maria@exemplo.com' }
+    await expect((await chamar())({})).rejects.toMatchObject({ statusCode: 503 })
+    expect(f.calls.some((c) => c.table === 'classificados_anunciantes')).toBe(false)
     expect(h.emails).toHaveLength(0)
   })
 
