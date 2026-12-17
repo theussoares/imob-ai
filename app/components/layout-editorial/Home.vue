@@ -130,7 +130,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
 </script>
 
 <template>
-  <div :style="estilo">
+  <div class="ed-home" :style="estilo">
     <section class="ed-capa ed-escuro" aria-label="Capa">
       <div class="ed-ph ed-capa-foto">
         <img
@@ -290,11 +290,25 @@ const intencao = ref<IntencaoEditorial>('comprar')
 
 <style scoped>
 /* ---------- Capa ---------- */
+/* Quanto a borda de cima da busca entra na foto. É UMA variável para o padding
+   da capa (sempre maior que ela, com folga) e a margem negativa da busca
+   saírem do mesmo número: o cartão nunca cobre o subtítulo, seja qual for a
+   altura dele (quatro linhas no celular, uma no desktop). Uma sobreposição
+   grande com padding fixo foi o bug do iPhone. */
+.ed-home {
+  --ed-sobe: 48px;
+}
+@media (min-width: 960px) {
+  .ed-home {
+    --ed-sobe: 56px;
+  }
+}
 .ed-capa {
   position: relative;
   /* Menos que a tela: a busca, que cruza a borda da capa, precisa caber na
-     primeira dobra — com 100svh ela nascia embaixo, fora de vista. */
-  min-height: clamp(520px, 80svh, 860px);
+     primeira dobra — com 100svh ela nascia embaixo, fora de vista. No celular
+     é ainda mais baixa: título, subtítulo e o começo da busca na mesma tela. */
+  min-height: clamp(380px, 62svh, 560px);
   display: flex;
   align-items: flex-end;
   color: #fff;
@@ -320,17 +334,16 @@ const intencao = ref<IntencaoEditorial>('comprar')
   position: relative;
   z-index: 2;
   width: 100%;
-  padding-top: 112px;
-  padding-bottom: 40px;
+  padding-top: 104px;
+  padding-bottom: calc(var(--ed-sobe) + 24px);
 }
-/* A sobreposição da busca só existe no desktop, onde ela é baixa (uma linha) e
-   o padding reserva o espaço dela: 56px de sobreposição + folga. No celular a
-   busca tem quatro linhas empilhadas; sobrepor com um padding fixo cortava o
-   subtítulo conforme a altura do cartão, então ali ela fica no fluxo, abaixo
-   da capa, e nada depende da altura dela. */
 @media (min-width: 960px) {
+  .ed-capa {
+    min-height: clamp(520px, 80svh, 860px);
+  }
   .ed-capa-in {
-    padding-bottom: 112px;
+    padding-top: 112px;
+    padding-bottom: calc(var(--ed-sobe) + 56px);
   }
 }
 .ed-capa h1 {
@@ -354,12 +367,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
 .ed-sb {
   position: relative;
   z-index: 5;
-  margin-top: 20px;
-}
-@media (min-width: 960px) {
-  .ed-sb {
-    margin-top: -56px;
-  }
+  margin-top: calc(var(--ed-sobe) * -1);
 }
 .ed-sb-form {
   background: #fff;
