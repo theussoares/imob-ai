@@ -14,6 +14,7 @@ import type { MidiaLocal } from './filaVistoriaIdb'
 import type { AcaoNaTela, FiltroOcorrencias, MidiaDaVistoria, OcorrenciaDaGestao, ResumoVistoria, VistoriaDaSessao, Vistoriador } from '../../domain/vistoria-respostas'
 import type { ArquivoGestao, DadosGestao, EscopoCarga, FiltroVistorias, GestaoRepository, Mudanca, NovaVistoria, Resultado, TipoAlvo } from './GestaoRepository'
 import { subirParaUrlAssinada, type Subir } from '~~/shared/utils/upload-assinado'
+import type { SiteLayout } from '~~/shared/models/site-layout'
 
 /** Onde ficam as versões lidas (`useState`, compartilhado entre componentes): `venda:V-…` / `locacao:L-…`. */
 export interface ArmazemVersoes {
@@ -338,6 +339,10 @@ export class HttpGestaoRepository implements GestaoRepository {
 
   salvarConfig(config: ConfiguracoesGestao) {
     return this.tentar(() => this.api.put<{ config: ConfiguracoesGestao }>('/api/gestao/configuracoes', { config }))
+  }
+
+  salvarLayoutSite(siteLayout: SiteLayout) {
+    return this.tentar(() => this.api.put<{ siteLayout: SiteLayout }>('/api/gestao/site-layout', { siteLayout }))
   }
 
   consultar(entrada: EntradaConsulta) {
