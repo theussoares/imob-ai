@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { PropertyCard } from '~~/shared/models/property'
-import { PROPERTY_TYPE_LABELS, temQuartos } from '~~/shared/models/property'
+import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { propertyPath } from '~~/shared/utils/property-url'
-import { formatArea, propertySpecs } from '~~/shared/utils/property-specs'
+import { propertySpecs } from '~~/shared/utils/property-specs'
 import { fotoDoCard } from '~~/shared/utils/editorial-vitrine'
 
 /**
@@ -14,6 +14,13 @@ import { fotoDoCard } from '~~/shared/utils/editorial-vitrine'
  * quer o oposto, "menos imóveis, mais desejo". Reaproveitados daqui: o mesmo
  * link canônico (`propertyPath`) e as mesmas especificações
  * (`propertySpecs`), para o número nunca divergir do da ficha.
+ *
+ * Estrutura fixa, de cima para baixo: foto (proporção única), preço, tipo,
+ * local, medidas. Cada linha tem uma linha só (reticências) e altura reservada
+ * mesmo vazia, então a grade nunca "pula" quando um imóvel não tem bairro ou
+ * medida cadastrada. O título leva só o tipo: quartos e área já estão nas
+ * medidas logo abaixo, e dizê-los nos dois lugares era a repetição que o dono
+ * do produto apontou.
  *
  * O cartão inteiro é UM link (o título), com a área clicável esticada por
  * `::after`. Foto e título como dois links levariam ao mesmo lugar e o leitor
@@ -36,14 +43,15 @@ const local = computed(() =>
   [(p.value.neighborhood || '').trim(), (p.value.city || '').trim()].filter(Boolean).join(', '),
 )
 const tipo = computed(() => PROPERTY_TYPE_LABELS[p.value.type])
-const titulo = computed(() => {
-  if (temQuartos(p.value.type) && p.value.bedrooms > 0) {
-    return `${tipo.value} · ${p.value.bedrooms} ${p.value.bedrooms === 1 ? 'quarto' : 'quartos'}`
-  }
-  return p.value.area > 0 ? `${tipo.value} · ${formatArea(p.value.area)} m²` : tipo.value
-})
-/** Até quatro medidas: o cartão é vitrine, a lista completa fica na ficha. */
-const medidas = computed(() => propertySpecs(p.value).slice(0, 4))
+/**
+ * Quartos, banheiros e área, nesta ordem e só se existirem. Vagas e suítes
+ * ficam para a ficha: com quatro medidas a linha quebra a 320px, e a área
+ * (a medida que todo tipo tem) era a primeira a ser cortada.
+ */
+const MEDIDAS_DO_CARTAO = ['bed', 'bath', 'area']
+const medidas = computed(() =>
+  propertySpecs(p.value).filter((m) => MEDIDAS_DO_CARTAO.includes(m.icon)),
+)
 const foto = computed(() => fotoDoCard(p.value, props.grande))
 </script>
 
@@ -64,12 +72,12 @@ const foto = computed(() => fotoDoCard(p.value, props.grande))
         {{ formatBRL(p.price) }}<small v-if="aluguel"> /mês</small>
       </p>
       <h3>
-        <NuxtLink class="ed-pc-link" :to="propertyPath(p)">{{ titulo }}</NuxtLink>
+        <NuxtLink class="ed-pc-link" :to="propertyPath(p)">{{ tipo }}</NuxtLink>
       </h3>
-      <p v-if="local" class="ed-pc-local">{{ local }}</p>
-      <ul v-if="medidas.length" class="ed-pc-medidas" aria-label="Medidas do imóvel">
+      <p class="ed-pc-local">{{ local }}</p>
+      <ul class="ed-pc-medidas" aria-label="Medidas do imóvel">
         <li v-for="m in medidas" :key="m.icon">
-          <b>{{ m.value }}</b> {{ m.long }}
+          <b>{{ m.value }}</b> {{ m.icon === 'area' ? 'm²' : m.long }}
         </li>
       </ul>
     </div>
@@ -79,13 +87,23 @@ const foto = computed(() => fotoDoCard(p.value, props.grande))
 <style scoped>
 .ed-pc {
   position: relative;
-  display: block;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 .ed-pc-foto {
   aspect-ratio: 4 / 3;
 }
-.ed-pc--grande .ed-pc-foto {
-  aspect-ratio: 4 / 5;
+/* Na grade 1+4 o cartão de abertura ocupa duas linhas: a foto absorve a altura
+   que sobra em vez de ganhar uma proporção própria, e o texto fica alinhado
+   aos dos vizinhos. Abaixo de 900px a grade é de uma coluna e ele é um cartão
+   como os outros. */
+@media (min-width: 900px) {
+  .ed-pc--grande .ed-pc-foto {
+    flex: 1 1 auto;
+    aspect-ratio: auto;
+    min-height: 320px;
+  }
 }
 .ed-pc-foto img {
   transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
@@ -96,13 +114,18 @@ const foto = computed(() => fotoDoCard(p.value, props.grande))
 .ed-pc-corpo {
   padding-top: 16px;
 }
+.ed-pc-corpo > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ed-pc-preco {
   margin: 0;
   font-size: 30px;
-  line-height: 1.1;
+  line-height: 1.15;
 }
 .ed-pc--grande .ed-pc-preco {
-  font-size: 40px;
+  font-size: clamp(30px, 3vw, 38px);
 }
 .ed-pc-preco small {
   font: 500 14px var(--font-body);
@@ -110,10 +133,7 @@ const foto = computed(() => fotoDoCard(p.value, props.grande))
 }
 .ed-pc h3 {
   margin: 6px 0 0;
-  font: 600 16px/1.35 var(--font-body);
-}
-.ed-pc--grande h3 {
-  font-size: 19px;
+  font: 600 16px/1.4 var(--font-body);
 }
 /* Área clicável do cartão inteiro, sem segundo link. */
 .ed-pc-link {
@@ -138,18 +158,24 @@ const foto = computed(() => fotoDoCard(p.value, props.grande))
 }
 .ed-pc-local {
   margin: 2px 0 0;
+  min-height: 1.5em;
   color: var(--ed-muted);
   font-size: 14px;
+  line-height: 1.5;
 }
 .ed-pc-medidas {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  margin: 10px 0 0;
+  gap: 0 16px;
+  margin: 8px 0 0;
   padding: 0;
+  min-height: 1.5em;
   list-style: none;
   font-size: 14px;
+  line-height: 1.5;
   color: var(--ed-muted);
+}
+.ed-pc-medidas li {
+  flex: none;
 }
 .ed-pc-medidas b {
   color: var(--ed-ink);

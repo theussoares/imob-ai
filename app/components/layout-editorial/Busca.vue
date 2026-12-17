@@ -118,13 +118,12 @@ const filtrando = computed(
 
 // ---- Textos ----
 const cidade = computed(() => (tenant.value?.city ? ` em ${tenant.value.city}` : ''))
-const abertura = computed(() => {
-  if (props.intro.length) return props.intro
-  const n = props.itens.length
-  return [
-    `${n} ${n === 1 ? 'opção disponível' : 'opções disponíveis'}${cidade.value}${tenant.value?.name ? ` na ${tenant.value.name}` : ''}.`,
-  ]
-})
+/**
+ * Sem texto de abertura da página, o título fala sozinho. O texto de reserva
+ * antigo ("12 opções disponíveis em…") repetia, um parágrafo acima, a contagem
+ * "12 imóveis encontrados" que a lista já mostra e atualiza com os filtros.
+ */
+const abertura = computed(() => props.intro)
 const purposeLabel = (p: PropertyPurpose) => (p === 'aluguel' ? 'para alugar' : 'à venda')
 
 // ---- Captura: mesma da Vitrine, mesmo contexto no card do funil ----
@@ -158,11 +157,6 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   <div :style="estilo">
     <section class="ed-bh">
       <div class="ed-wrap">
-        <nav class="ed-crumb" aria-label="Trilha de navegação">
-          <NuxtLink to="/">Início</NuxtLink>
-          <span aria-hidden="true"> / </span>
-          <span aria-current="page">{{ titulo }}</span>
-        </nav>
         <h1 class="ed-d">{{ titulo }}</h1>
         <p v-for="(p, i) in abertura" :key="i" class="ed-bh-txt">{{ p }}</p>
       </div>
@@ -287,18 +281,11 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
 .ed-bh {
   padding: 40px 0 8px;
 }
-.ed-crumb {
-  margin-bottom: 18px;
-  font-size: 14px;
-  color: var(--ed-muted);
-}
-.ed-crumb a {
-  color: inherit;
-}
 .ed-bh h1 {
   margin: 0;
   max-width: 18ch;
-  font-size: clamp(36px, 5.6vw, 72px);
+  font-size: clamp(34px, 5.2vw, 64px);
+  text-wrap: balance;
   line-height: 1.02;
   letter-spacing: -0.015em;
 }
@@ -311,25 +298,32 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
 
 /* ---------- Filtros em linha, discretos ---------- */
 .ed-flt {
-  position: sticky;
-  top: var(--ed-hh);
-  z-index: 20;
-  margin-top: 36px;
+  margin-top: 28px;
   background: var(--ed-paper);
   border-bottom: 1px solid var(--ed-line);
+}
+/* Só fixa no desktop: no celular os filtros quebram em três ou quatro linhas e
+   uma barra fixa assim comeria metade da tela sobre a lista. */
+@media (min-width: 900px) {
+  .ed-flt {
+    position: sticky;
+    top: var(--ed-hh);
+    z-index: 20;
+  }
 }
 .ed-flt-in {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 22px;
+  gap: 8px 20px;
   align-items: flex-end;
-  padding: 14px 0;
+  padding: 12px 0;
 }
 .ed-f {
   display: grid;
   gap: 2px;
   min-width: 132px;
   flex: 1 1 132px;
+  max-width: 220px;
 }
 .ed-f label {
   font-size: 12px;
@@ -389,10 +383,16 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   padding: 24px 0 clamp(48px, 7vw, 96px);
   list-style: none;
 }
-@media (min-width: 800px) {
+@media (min-width: 700px) {
   .ed-rg {
     grid-template-columns: 1fr 1fr;
-    gap: 64px 40px;
+    gap: 56px 32px;
+  }
+}
+/* Três por linha, como na home: o mesmo cartão com a mesma largura. */
+@media (min-width: 1100px) {
+  .ed-rg {
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 .ed-mais {

@@ -5,7 +5,6 @@ import type { PublicBroker } from '~~/shared/models/broker'
 import { qualifyingNeighborhoods } from '~~/shared/utils/neighborhood'
 import { slugify } from '~~/shared/utils/property-url'
 import {
-  bairrosDaBusca,
   colecoesEditorial,
   corSobre,
   faixasDePreco,
@@ -29,6 +28,12 @@ import {
  * equipe"; nada disso tem fonte de dado hoje (fase 2), e inventar prova social
  * ou texto de bairro em site de cliente real é pior do que a seção não existir.
  * Cada seção abaixo some sozinha quando falta o dado dela.
+ *
+ * Cada informação e cada ação aparece UMA vez na tela (refino pós-lançamento):
+ * os números só na faixa abaixo da capa, "vender ou alugar" só no atendimento,
+ * bairro só no guia (a busca da capa é tipo + valor + finalidade) e
+ * comprar/alugar só na busca, sem os dois botões que a capa repetia acima dela.
+ * O CRECI fica no rodapé e na seção do corretor.
  *
  * O único `<h1>` da página é o da capa.
  */
@@ -67,8 +72,7 @@ const subtitulo = computed(() => tenant.value?.heroSubtitle || tenant.value?.tag
 const numeros = computed(() => numerosDaCarteira(cards.value))
 
 // ---- Busca compacta ----
-const busca = reactive({ finalidade: 'venda' as PropertyPurpose, tipo: '' as '' | PropertyType, bairro: '', ate: 0 })
-const bairros = computed(() => bairrosDaBusca(cards.value))
+const busca = reactive({ finalidade: 'venda' as PropertyPurpose, tipo: '' as '' | PropertyType, ate: 0 })
 const faixas = computed(() => faixasDePreco(cards.value, busca.finalidade))
 // Trocar de venda para aluguel invalida a faixa escolhida (R$ 800 mil não existe em aluguel).
 watch(
@@ -82,7 +86,6 @@ const idBusca = useId()
 function buscar() {
   const query: Record<string, string> = {}
   if (busca.tipo) query.tipo = busca.tipo
-  if (busca.bairro) query.bairro = busca.bairro
   if (busca.ate) query.ate = String(busca.ate)
   return navigateTo({
     path: busca.finalidade === 'aluguel' ? '/imoveis/para-alugar' : '/imoveis/a-venda',
@@ -122,11 +125,8 @@ const iniciais = (nome: string) =>
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('')
 
-// ---- Captação e atendimento ----
+// ---- Atendimento ----
 const intencao = ref<IntencaoEditorial>('comprar')
-function anunciar(i: IntencaoEditorial) {
-  intencao.value = i
-}
 </script>
 
 <template>
@@ -146,20 +146,6 @@ function anunciar(i: IntencaoEditorial) {
       <div class="ed-capa-in ed-wrap">
         <h1 class="ed-d">{{ titulo }}</h1>
         <p v-if="subtitulo" class="ed-capa-sub">{{ subtitulo }}</p>
-        <div class="ed-capa-cta">
-          <NuxtLink class="ed-btn ed-btn--accent" to="/imoveis/a-venda">Comprar</NuxtLink>
-          <NuxtLink class="ed-btn ed-btn--line" to="/imoveis/para-alugar">Alugar</NuxtLink>
-        </div>
-        <ul v-if="numeros.length || tenant?.creci" class="ed-selos" aria-label="Em números">
-          <li v-for="n in numeros.slice(0, 2)" :key="n.rotulo">
-            <b>{{ n.valor }}</b
-            ><span>{{ n.rotulo }}</span>
-          </li>
-          <li v-if="tenant?.creci">
-            <b class="ed-selo-creci">CRECI {{ tenant.creci }}</b
-            ><span>registro da imobiliária</span>
-          </li>
-        </ul>
       </div>
     </section>
 
@@ -188,13 +174,6 @@ function anunciar(i: IntencaoEditorial) {
               <option v-for="t in PROPERTY_TYPES" :key="t" :value="t">{{ PROPERTY_TYPE_LABELS[t] }}</option>
             </select>
           </div>
-          <div class="ed-campo">
-            <label :for="`bai-${idBusca}`">Bairro</label>
-            <select :id="`bai-${idBusca}`" v-model="busca.bairro">
-              <option value="">Todos os bairros</option>
-              <option v-for="b in bairros" :key="b.slug" :value="b.slug">{{ b.label }}</option>
-            </select>
-          </div>
           <div v-if="faixas.length" class="ed-campo">
             <label :for="`ate-${idBusca}`">Preço até</label>
             <select :id="`ate-${idBusca}`" v-model.number="busca.ate">
@@ -202,7 +181,7 @@ function anunciar(i: IntencaoEditorial) {
               <option v-for="f in faixas" :key="f" :value="f">{{ formatBRL(f) }}</option>
             </select>
           </div>
-          <button class="ed-btn ed-btn--accent" type="submit">Buscar imóveis</button>
+          <button class="ed-btn ed-btn--accent" type="submit">Buscar</button>
         </form>
       </div>
     </div>
@@ -305,16 +284,6 @@ function anunciar(i: IntencaoEditorial) {
       </div>
     </section>
 
-    <section id="anunciar" class="ed-sec ed-cap ed-escuro" aria-labelledby="ed-t-cap">
-      <div class="ed-wrap ed-cap-in">
-        <h2 id="ed-t-cap" class="ed-d">Vai vender ou alugar o seu imóvel?</h2>
-        <div class="ed-cap-bt">
-          <a class="ed-btn ed-btn--accent" href="#atendimento" @click="anunciar('vender')">Quero vender</a>
-          <a class="ed-btn ed-btn--line" href="#atendimento" @click="anunciar('colocar')">Colocar para alugar</a>
-        </div>
-      </div>
-    </section>
-
     <LayoutEditorialAtendimento v-model="intencao" :itens="cards" />
   </div>
 </template>
@@ -323,7 +292,9 @@ function anunciar(i: IntencaoEditorial) {
 /* ---------- Capa ---------- */
 .ed-capa {
   position: relative;
-  min-height: 100svh;
+  /* Menos que a tela: a busca, que cruza a borda da capa, precisa caber na
+     primeira dobra — com 100svh ela nascia embaixo, fora de vista. */
+  min-height: clamp(520px, 80svh, 860px);
   display: flex;
   align-items: flex-end;
   color: #fff;
@@ -333,84 +304,58 @@ function anunciar(i: IntencaoEditorial) {
   position: absolute;
   inset: 0;
 }
+/* Três camadas, para o texto ler em qualquer foto (clara, estourada, cheia de
+   céu): véu no topo (cabeçalho transparente), véu geral à esquerda (onde o
+   título fica) e um piso escuro forte embaixo, onde o título termina. Um
+   gradiente só, calibrado para uma foto, falhava na foto seguinte. */
 .ed-capa::after {
   content: '';
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(90deg, rgba(10, 14, 12, 0.55) 0%, rgba(10, 14, 12, 0) 62%),
-    linear-gradient(180deg, rgba(10, 14, 12, 0.6) 0%, rgba(10, 14, 12, 0.12) 38%, rgba(10, 14, 12, 0.82) 100%);
+    linear-gradient(90deg, rgba(10, 14, 12, 0.6) 0%, rgba(10, 14, 12, 0.2) 55%, rgba(10, 14, 12, 0) 80%),
+    linear-gradient(180deg, rgba(10, 14, 12, 0.55) 0%, rgba(10, 14, 12, 0.1) 30%, rgba(10, 14, 12, 0.5) 60%, rgba(10, 14, 12, 0.88) 100%);
 }
 .ed-capa-in {
   position: relative;
   z-index: 2;
   width: 100%;
-  padding-top: 120px;
-  padding-bottom: 112px;
+  padding-top: 112px;
+  padding-bottom: 104px;
 }
 @media (min-width: 900px) {
   .ed-capa-in {
-    padding-bottom: 128px;
+    padding-bottom: 112px;
   }
 }
 .ed-capa h1 {
   margin: 0;
-  max-width: 15ch;
-  font-size: clamp(40px, 7vw, 92px);
+  max-width: 16ch;
+  font-size: clamp(38px, 6.4vw, 84px);
   line-height: 1;
   letter-spacing: -0.02em;
+  text-wrap: balance;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.4);
 }
 .ed-capa-sub {
-  margin: 20px 0 0;
-  max-width: 44ch;
-  font-size: clamp(16px, 1.6vw, 19px);
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.45);
-}
-.ed-capa-cta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 28px;
-}
-.ed-selos {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px 0;
-  margin: 44px 0 0;
-  padding: 0;
-  list-style: none;
-}
-.ed-selos li {
-  padding: 0 22px;
-  border-left: 1px solid rgba(255, 255, 255, 0.4);
-}
-.ed-selos li:first-child {
-  padding-left: 0;
-  border-left: 0;
-}
-.ed-selos b {
-  display: block;
-  font: 500 34px/1 var(--font-display);
-}
-.ed-selos .ed-selo-creci {
-  font-size: 20px;
-  padding-top: 8px;
-}
-.ed-selos span {
-  font-size: 13px;
+  margin: 18px 0 0;
+  max-width: 46ch;
+  font-size: clamp(16px, 1.5vw, 19px);
+  line-height: 1.5;
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.55);
 }
 
 /* ---------- Busca sobre a borda da capa ---------- */
 .ed-sb {
   position: relative;
   z-index: 5;
-  margin-top: -64px;
+  margin-top: -56px;
 }
 .ed-sb-form {
   background: #fff;
-  padding: 20px;
+  padding: 16px;
   display: grid;
-  gap: 16px;
+  gap: 12px;
   grid-template-columns: 1fr 1fr;
   box-shadow: 0 30px 60px -28px rgba(15, 25, 20, 0.55);
 }
@@ -418,20 +363,28 @@ function anunciar(i: IntencaoEditorial) {
 .ed-sb-form > .ed-btn {
   grid-column: 1 / -1;
 }
+/* Sem faixa de preço (catálogo sem valores), o tipo ocupa a linha inteira. */
+.ed-sb-form > .ed-campo:nth-child(2):nth-last-child(2) {
+  grid-column: 1 / -1;
+}
 .ed-sb-fin {
   border: 0;
   margin: 0;
   padding: 0;
+  min-width: 0;
 }
 .ed-sb-fin legend,
 .ed-campo label {
   padding: 0;
-  margin-bottom: 6px;
-  font-size: 13px;
+  margin-bottom: 4px;
+  font-size: 12px;
   font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ed-muted);
 }
 .ed-campo {
   display: grid;
+  min-width: 0;
 }
 .ed-campo select {
   min-height: 48px;
@@ -458,7 +411,7 @@ function anunciar(i: IntencaoEditorial) {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 48px;
+  min-height: 46px;
   padding: 0 22px;
   font-weight: 600;
   cursor: pointer;
@@ -473,20 +426,26 @@ function anunciar(i: IntencaoEditorial) {
 }
 @media (min-width: 960px) {
   .ed-sb-form {
-    grid-template-columns: auto 1fr 1.2fr 1fr auto;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
     align-items: end;
     gap: 20px;
-    padding: 24px 28px;
+    padding: 20px 24px;
   }
   .ed-sb-fin,
   .ed-sb-form > .ed-btn {
     grid-column: auto;
   }
+  .ed-sb-form > .ed-campo:nth-child(2):nth-last-child(2) {
+    grid-column: auto;
+  }
+  .ed-seg span {
+    min-height: 48px;
+  }
 }
 
 /* ---------- Números ---------- */
 .ed-nums {
-  padding: clamp(72px, 9vw, 120px) 0 0;
+  padding: clamp(56px, 7vw, 96px) 0 0;
 }
 .ed-nums ul {
   display: grid;
@@ -511,7 +470,7 @@ function anunciar(i: IntencaoEditorial) {
 }
 .ed-nums b {
   display: block;
-  font: 500 clamp(52px, 8vw, 96px) / 0.95 var(--font-display);
+  font: 500 clamp(44px, 6vw, 72px) / 1 var(--font-display);
   color: var(--brand);
   font-variant-numeric: lining-nums;
 }
@@ -724,33 +683,5 @@ function anunciar(i: IntencaoEditorial) {
 .ed-team small {
   display: block;
   color: var(--ed-muted);
-}
-
-/* ---------- Captação ---------- */
-.ed-cap {
-  background: var(--brand);
-  color: #fff;
-}
-.ed-cap-in {
-  display: grid;
-  gap: 30px;
-  align-items: end;
-}
-@media (min-width: 900px) {
-  .ed-cap-in {
-    grid-template-columns: 1.3fr 1fr;
-    gap: 72px;
-  }
-}
-.ed-cap h2 {
-  margin: 0;
-  max-width: 14ch;
-  font-size: clamp(36px, 5.2vw, 72px);
-  line-height: 1;
-}
-.ed-cap-bt {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
 }
 </style>

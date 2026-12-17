@@ -16,6 +16,12 @@ import { horariosEmTexto } from '~~/shared/utils/editorial-vitrine'
  * (ver `AppFooter`). Aqui o endereço é texto e o mapa, um link — nenhum script
  * de terceiro é carregado.
  *
+ * Na home o rodapé fica enxuto: o guia de bairros e o painel de contato do
+ * atendimento já dizem o que as colunas "Bairros" e "Atendimento" diriam, e
+ * repetir endereço, horário e WhatsApp a poucos pixels de distância era ruído.
+ * Nas demais páginas (ficha, listagem, institucionais) essas colunas são o único
+ * contato e voltam. O CRECI, na barra de baixo, fica sempre.
+ *
  * Os bairros vêm do catálogo já em cache (`useCatalogCards` tem chave fixa); em
  * página que não carrega o catálogo, a coluna só faz a requisição que a home
  * faria de qualquer jeito.
@@ -23,6 +29,8 @@ import { horariosEmTexto } from '~~/shared/utils/editorial-vitrine'
 const tenant = useTenant()
 const { whatsappLink } = useContact()
 const { data: cards } = useCatalogCards()
+const route = useRoute()
+const naHome = computed(() => route.path === '/')
 
 const bairros = computed(() => qualifyingNeighborhoods(cards.value ?? []).slice(0, 6))
 const endereco = computed(() =>
@@ -41,10 +49,15 @@ const texto = computed(() => {
     : 'Atendimento personalizado para compra, venda e locação de imóveis.'
 })
 
+/**
+ * "Quero vender ou alugar" vem do registro de páginas (antes saía também num
+ * `<li>` fixo, e o link aparecia duas vezes na mesma coluna). A privacidade
+ * sai daqui porque a barra de baixo já a linka, em toda página.
+ */
 const paginas = computed(() =>
   resolveFooterPages(STATIC_FOOTER_PAGES, tenant.value?.footerPages ?? {}, {
     about: tenant.value?.aboutEnabled === true,
-  }),
+  }).filter((p) => p.path !== '/privacidade'),
 )
 const links = computed(() => tenant.value?.footerLinks ?? [])
 const interno = (href: string) => href.startsWith('/')
@@ -61,7 +74,7 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
 <template>
   <footer class="ed-ft ed-escuro">
     <div class="ed-wrap">
-      <div class="ed-ft-g">
+      <div class="ed-ft-g" :class="{ 'ed-ft-g--home': naHome }">
         <div>
           <p class="ed-ft-marca ed-d">{{ tenant?.name || 'Imóveis' }}</p>
           <p class="ed-ft-txt">{{ texto }}</p>
@@ -72,7 +85,6 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
           <ul>
             <li><NuxtLink to="/imoveis/a-venda">Imóveis à venda</NuxtLink></li>
             <li><NuxtLink to="/imoveis/para-alugar">Imóveis para alugar</NuxtLink></li>
-            <li><NuxtLink to="/quero-vender">Quero vender ou alugar</NuxtLink></li>
             <li v-if="tenant?.portalEnabled"><NuxtLink to="/area-cliente">Área do Cliente</NuxtLink></li>
             <li v-for="p in paginas" :key="p.path"><NuxtLink :to="p.path">{{ p.label }}</NuxtLink></li>
             <li v-for="l in links" :key="l.href + l.label">
@@ -82,7 +94,7 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
           </ul>
         </nav>
 
-        <nav v-if="bairros.length" aria-label="Bairros">
+        <nav v-if="!naHome && bairros.length" aria-label="Bairros">
           <h2>Bairros</h2>
           <ul>
             <li v-for="b in bairros" :key="b.slug">
@@ -94,7 +106,7 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
         <!-- `data-nosnippet`: o Google já usou o e-mail do rodapé da Vitrine como
              descrição do resultado da marca; o atributo tira o bloco do snippet
              sem tirar o contato da página. -->
-        <div data-nosnippet>
+        <div v-if="!naHome" data-nosnippet>
           <h2>Atendimento</h2>
           <ul>
             <li v-if="tenant?.whatsapp">
@@ -133,7 +145,7 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
 .ed-ft {
   background: #151714;
   color: rgba(255, 255, 255, 0.88);
-  padding: 72px 0 32px;
+  padding: 56px 0 28px;
 }
 .ed-ft-g {
   display: grid;
@@ -142,6 +154,9 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
 @media (min-width: 900px) {
   .ed-ft-g {
     grid-template-columns: 1.4fr 1fr 1fr 1.3fr;
+  }
+  .ed-ft-g--home {
+    grid-template-columns: 1.4fr 1fr;
   }
 }
 .ed-ft h2 {
@@ -178,8 +193,8 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
   display: flex;
   flex-wrap: wrap;
   gap: 8px 28px;
-  margin-top: 56px;
-  padding-top: 24px;
+  margin-top: 40px;
+  padding-top: 20px;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
   font-size: 13px;
 }

@@ -237,6 +237,25 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   background: transparent;
   position: sticky;
   top: 0;
+  transition:
+    background-color 0.25s,
+    box-shadow 0.25s;
+}
+/* Véu sob o cabeçalho transparente: logo e menu em branco precisam de
+   contraste AA mesmo sobre uma foto de céu. Some quando a barra fica sólida.
+   É pseudo-elemento, então não ocupa espaço e a altura da barra não muda. */
+.ed-hd::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -28px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(10, 14, 12, 0.55), rgba(10, 14, 12, 0));
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.ed-hd--fixo:not(.ed-hd--solido)::before {
+  opacity: 1;
 }
 .ed-hd--fixo {
   position: fixed;
