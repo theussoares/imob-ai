@@ -4,7 +4,9 @@
  * não resolve nenhum tenant — ver `platformRoot` em `app/pages/index.vue`.
  *
  * Decisões de identidade, o que ficou de fora e por quê:
- * docs/superpowers/specs/2026-09-24-landing-moradi-design.md.
+ * docs/superpowers/specs/2026-09-24-landing-moradi-design.md. Layout atual
+ * (proporção áurea, "Um dia", fachadas) e por que o movimento é só CSS:
+ * docs/superpowers/specs/2026-12-16-landing-proposta-g-design.md.
  *
  * Toda imagem de produto aqui é print de verdade da demo,
  * e todo botão leva a algo que existe: a demo no ar ou uma conversa no
