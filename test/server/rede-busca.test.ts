@@ -146,6 +146,46 @@ describe('consultarRedeBusca', () => {
     nadaVazou()
   })
 
+  // Os testes reais só acontecem quando a imobiliária usar de verdade (cada código 0 é cobrado;
+  // em teste, só mock). Então o erro de produção tem de chegar ao log já com o suficiente para
+  // entender o problema sem reproduzir: quem, qual consulta, o que voltou e quanto demorou.
+  const RASTRO = { tenantId: 't-1', consultaId: 'C-0042' }
+  const ultimoLog = () => logs.at(-1) as [string, Record<string, unknown>]
+
+  test('erro da Rede Busca: o log diz quem, qual consulta, o que voltou e quanto demorou', async () => {
+    const fetch = vi.fn(async () => resposta(xml('erro-generico.xml')))
+    await consultarRedeBusca({ credencial: CREDENCIAL, documento: DOC, produto: 28, rastro: RASTRO }, { fetch: fetch as unknown as typeof globalThis.fetch })
+    const [evento, d] = ultimoLog()
+    expect(evento).toBe('rede_busca.retorno')
+    expect(d).toMatchObject({ tenantId: 't-1', consultaId: 'C-0042', produto: 28, codigo: 123, http: 200, mensagem: 'Servico temporariamente indisponivel' })
+    expect(d.contentType).toMatch(/xml/)
+    expect(d.bytes).toBeGreaterThan(0)
+    expect(typeof d.duracaoMs).toBe('number')
+    nadaVazou()
+  })
+
+  test('resposta fora do formato: o log marca o formato e o tamanho, sem o conteúdo', async () => {
+    // É o erro mais provável no primeiro uso real, com o parser ainda provisório. O conteúdo
+    // fica cifrado na linha da consulta (`xml_cifrado`); o log só aponta para ela.
+    const fetch = vi.fn(async () => new Response('<html>Manutenção 52998224725</html>', { status: 503, headers: { 'content-type': 'text/html' } }))
+    await consultarRedeBusca({ credencial: CREDENCIAL, documento: DOC, produto: 29, rastro: RASTRO }, { fetch: fetch as unknown as typeof globalThis.fetch })
+    const [, d] = ultimoLog()
+    expect(d).toMatchObject({ consultaId: 'C-0042', codigo: -1, http: 503, contentType: 'text/html', formato: 'inesperado' })
+    nadaVazou()
+  })
+
+  test('falha de rede: o log leva o tipo e o código técnico da causa, nunca a mensagem', async () => {
+    const fetch = vi.fn(async () => {
+      throw new TypeError('fetch failed: login=imob123&senha=ab_c', { cause: Object.assign(new Error('x senha=ab_c'), { code: 'ECONNRESET' }) })
+    })
+    await consultarRedeBusca({ credencial: CREDENCIAL, documento: DOC, produto: 28, rastro: RASTRO }, { fetch: fetch as unknown as typeof globalThis.fetch })
+    const [evento, d] = ultimoLog()
+    expect(evento).toBe('rede_busca.nao_concluida')
+    expect(d).toMatchObject({ tenantId: 't-1', consultaId: 'C-0042', produto: 28, motivo: 'rede', erro: 'TypeError', causa: 'ECONNRESET' })
+    expect(typeof d.duracaoMs).toBe('number')
+    nadaVazou()
+  })
+
   test('HTTP 500 sem XML é erro (não tenta de novo)', async () => {
     const fetch = vi.fn(async () => new Response('Internal Server Error', { status: 500 }))
     const r = await consultarRedeBusca({ credencial: CREDENCIAL, documento: DOC, produto: 28 }, { fetch: fetch as unknown as typeof globalThis.fetch })

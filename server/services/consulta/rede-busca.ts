@@ -117,12 +117,18 @@ export function interpretarXml(xml: string): Exclude<RespostaRedeBusca, { tipo: 
 }
 
 export async function consultarRedeBusca(
-  p: { credencial: CredencialRedeBusca; documento: string; produto: Produto },
+  p: { credencial: CredencialRedeBusca; documento: string; produto: Produto; rastro?: { tenantId: string; consultaId: string } },
   deps: { fetch?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<RespostaRedeBusca> {
   const f = deps.fetch ?? fetch
   const controle = new AbortController()
   const relogio = setTimeout(() => controle.abort(), deps.timeoutMs ?? TIMEOUT_MS)
+  const inicio = Date.now()
+  // Os testes reais só acontecem no uso da imobiliária (cada código 0 é cobrado; em teste, só
+  // mock). O erro de produção precisa chegar ao log pronto para diagnóstico, sem reproduzir:
+  // quem e qual consulta (`rastro`, que liga ao `xml_cifrado` da linha), o que voltou e quanto
+  // demorou. Nunca o corpo do POST, a URL com dados, o XML ou o documento.
+  const base = () => ({ ...p.rastro, produto: p.produto, duracaoMs: Date.now() - inicio })
   // PENDENTE: documentação WS v1.00 (nomes dos campos).
   const corpo = new URLSearchParams({
     login: p.credencial.login,
@@ -137,15 +143,33 @@ export async function consultarRedeBusca(
       body: corpo.toString(),
       signal: controle.signal,
     })
-    const r = interpretarXml(await res.text())
-    // Só o que identifica a chamada: produto, código e status HTTP. A mensagem da Rede
-    // Busca também fica de fora — não sabemos se ela ecoa o documento.
-    if (r.tipo !== 'concluida' && r.tipo !== 'sem-dados') logError('rede_busca.retorno', { produto: p.produto, codigo: r.codigo, http: res.status })
+    const bruto = await res.text()
+    const r = interpretarXml(bruto)
+    if (r.tipo !== 'concluida' && r.tipo !== 'sem-dados') {
+      // A mensagem já passou por `semDocumento`; o código -1 é a resposta que o parser não
+      // reconheceu — o conteúdo dela fica cifrado na linha da consulta, não aqui.
+      logError('rede_busca.retorno', {
+        ...base(),
+        codigo: r.codigo,
+        http: res.status,
+        contentType: res.headers.get('content-type') ?? '',
+        bytes: Buffer.byteLength(bruto),
+        mensagem: r.mensagem.slice(0, 200),
+        ...(r.codigo === CODIGO_RESPOSTA_INVALIDA ? { formato: 'inesperado' } : {}),
+      })
+    }
     return r
   } catch (e) {
     const timeout = controle.signal.aborted
-    // `e` NÃO vai ao log: a mensagem de erro de rede pode carregar a requisição.
-    logError('rede_busca.nao_concluida', { produto: p.produto, motivo: timeout ? 'timeout' : 'rede' })
+    // Só o tipo do erro e o código técnico da causa (ECONNRESET, UND_ERR_CONNECT_TIMEOUT…):
+    // a MENSAGEM de erro de rede pode carregar a requisição, com a senha.
+    const causa = (e as { cause?: { code?: unknown } } | null)?.cause?.code
+    logError('rede_busca.nao_concluida', {
+      ...base(),
+      motivo: timeout ? 'timeout' : 'rede',
+      erro: e instanceof Error ? e.name : typeof e,
+      ...(typeof causa === 'string' ? { causa } : {}),
+    })
     return { tipo: 'nao-concluida', motivo: timeout ? 'timeout' : 'rede' }
   } finally {
     clearTimeout(relogio)

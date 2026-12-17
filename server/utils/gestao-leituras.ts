@@ -288,12 +288,25 @@ export async function consultar(ctx: ContextoGestao, corpo: unknown): Promise<Co
   })
   if (reservou === 'duplicada') throw createError({ statusCode: 409, statusMessage: 'Outra consulta foi feita ao mesmo tempo. Tente de novo.' })
 
-  const d = desfecho(await consultarRedeBusca({ credencial: { login: conta.login, senha }, documento, produto }))
-  const consulta = await finalizarConsulta(ctx.db, tenantId, id, {
-    status: d.status, faturavel: d.faturavel, codigo: d.codigo, mensagem: d.mensagem,
-    situacao: d.situacao, score: d.score, restricoes: [...d.restricoes],
-    xmlCifrado: d.xml ? cifrar(d.xml, 'consulta') : null,
-  })
+  const d = desfecho(await consultarRedeBusca({ credencial: { login: conta.login, senha }, documento, produto, rastro: { tenantId, consultaId: id } }))
+  let consulta: ConsultaFeita
+  try {
+    consulta = await finalizarConsulta(ctx.db, tenantId, id, {
+      status: d.status, faturavel: d.faturavel, codigo: d.codigo, mensagem: d.mensagem,
+      situacao: d.situacao, score: d.score, restricoes: [...d.restricoes],
+      xmlCifrado: d.xml ? cifrar(d.xml, 'consulta') : null,
+    })
+  } catch (e) {
+    // A Rede Busca já respondeu — e pode ter cobrado. Sem este log o único rastro seria a
+    // reserva órfã «indefinida», sem o código que voltou nem o motivo da recusa do banco.
+    logError('gestao.consulta_finalizar_falhou', {
+      tenantId, consultaId: id, produto, status: d.status, codigo: d.codigo, faturavel: d.faturavel, reason: errMessage(e),
+    })
+    throw createError({
+      statusCode: 500,
+      statusMessage: `A consulta ${id} foi feita, mas o resultado não foi gravado. Ela pode ter sido cobrada; não repita sem falar com o suporte.`,
+    })
+  }
 
   await registrarEvento(ctx.db, tenantId, {
     atorUserId: ctx.membro.userId,

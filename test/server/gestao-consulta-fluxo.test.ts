@@ -128,7 +128,8 @@ describe('consultar', () => {
     comConta()
     const c = await consultar(ctx('recepcao', null, mem.db), { documento: CPF, finalidade: 'Locação', produto: 28, quem: 'Hacker', tenantId: OUTRO })
     expect(redeBusca.consultar).toHaveBeenCalledTimes(1)
-    expect(redeBusca.consultar.mock.calls[0]![0]).toEqual({ credencial: { login: 'imob', senha: 'ab_c' }, documento: CPF, produto: 28 })
+    // `rastro` liga o log de erro da Rede Busca à linha da consulta (diagnóstico do uso real).
+    expect(redeBusca.consultar.mock.calls[0]![0]).toEqual({ credencial: { login: 'imob', senha: 'ab_c' }, documento: CPF, produto: 28, rastro: { tenantId: T, consultaId: 'C-0001' } })
     expect(c).toMatchObject({ id: 'C-0001', status: 'concluida', faturavel: 'sim', produto: 28, score: 720, quem: 'Fulana', simulada: false })
     const linha = mem.tabelas.gestao_consultas![0]!
     expect(linha).toMatchObject({ tenant_id: T, ator_user_id: 'u-1', status: 'concluida', faturavel: 'sim', codigo_retorno: 0, documento_hmac: hmacDeDocumento(CPF) })
@@ -238,6 +239,37 @@ describe('consultar', () => {
     const c = await consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda', produto: 28, contratoId: '' })
     expect(c.contratoId ?? null).toBeNull()
     expect(redeBusca.consultar).toHaveBeenCalledTimes(1)
+  })
+
+  test('falha ao gravar depois da chamada: log com a consulta e o desfecho, e a tela avisa que pode ter sido cobrada', async () => {
+    // A Rede Busca já respondeu (talvez cobrou) e o banco recusou o resultado — score fora da
+    // faixa da 0063, por exemplo. Sem este log o único rastro seria uma órfã «indefinida».
+    comConta()
+    const logs: unknown[][] = []
+    vi.stubGlobal('logError', (...a: unknown[]) => logs.push(a))
+    let leituras = 0
+    const recusa = { data: null, error: { message: 'new row violates check constraint "gestao_consultas_score_check"' } }
+    const cadeia: unknown = new Proxy(() => {}, {
+      get: (_a, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok(recusa) : () => cadeia),
+    })
+    const db = new Proxy(mem.db as object, {
+      get(alvo, k) {
+        if (k !== 'from') return Reflect.get(alvo, k)
+        return (t: string) => {
+          if (t === 'gestao_consultas' && redeBusca.consultar.mock.calls.length > 0 && ++leituras === 1) return cadeia
+          return (alvo as { from: (t: string) => unknown }).from(t)
+        }
+      },
+    })
+    const e = await erro(consultar(ctx('dono', null, db), { documento: CPF, finalidade: 'Venda', produto: 28 }))
+    expect(e?.statusCode).toBe(500)
+    expect(e?.statusMessage).toMatch(/C-0001[\s\S]*pode ter sido cobrada/)
+    const [evento, d] = logs.at(-1) as [string, Record<string, unknown>]
+    expect(evento).toBe('gestao.consulta_finalizar_falhou')
+    expect(d).toMatchObject({ tenantId: T, consultaId: 'C-0001', produto: 28, status: 'concluida', codigo: 0, faturavel: 'sim' })
+    expect(String(d.reason)).toContain('score_check')
+    expect(JSON.stringify(logs)).not.toContain('52998224725')
+    expect(JSON.stringify(logs)).not.toContain('<retorno>')
   })
 
   test('timeout: linha não concluída com cobrança indefinida, UMA chamada só', async () => {
