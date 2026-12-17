@@ -17,10 +17,13 @@ const props = defineProps<{
 const L = 600
 const A = 200
 const M = { e: 34, d: 10, t: 12, b: 24 }
+// Cores por variável, com o visual do /anunciar como reserva: o mesmo gráfico vive no painel do anunciante (fundo
+// creme) e no /gestao, que tem tema escuro. Com as cores fixas, no escuro a série principal saía em café sobre quase
+// preto (invisível) e a grade em creme forte; quem dá as cores do /gestao é `.an-gestao` (classificados-an.css).
 const ESTILOS = [
-  { cor: 'var(--an-primary, #2b2420)', tracejado: '', marcador: 'c' },
-  { cor: '#8a5a00', tracejado: '6 4', marcador: 'q' },
-  { cor: '#2e7d4f', tracejado: '2 3', marcador: 't' },
+  { cor: 'var(--an-graf-1, var(--an-primary, #2b2420))', tracejado: '', marcador: 'c' },
+  { cor: 'var(--an-graf-2, #8a5a00)', tracejado: '6 4', marcador: 'q' },
+  { cor: 'var(--an-graf-3, #2e7d4f)', tracejado: '2 3', marcador: 't' },
 ] as const
 
 const maximo = computed(() => {

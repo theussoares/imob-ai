@@ -79,6 +79,7 @@ const pages = computed(() => {
   // público colapsa os dois, então o rodapé continua lendo um campo só.
   return resolveFooterPages(STATIC_FOOTER_PAGES, tenant.value?.footerPages ?? {}, {
     about: tenant.value?.aboutEnabled === true,
+    classificados: tenant.value?.classificados === true,
   });
 });
 

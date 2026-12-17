@@ -116,7 +116,7 @@ const cartaoContato = ref<HTMLElement | null>(null)
           <section v-if="mapaLink" class="pl-blk">
             <h2>Localização</h2>
             <p class="pl-desc">
-              Bairro {{ p.neighborhood }}. O endereço exato é informado pelo corretor.
+              Bairro {{ p.neighborhood }}. O endereço exato é informado pelo {{ classificados ? 'anunciante' : 'corretor' }}.
             </p>
             <a class="pl-mapa" :href="mapaLink" target="_blank" rel="noopener">
               <AppIcon name="pin" /> Abrir o bairro no Google Maps

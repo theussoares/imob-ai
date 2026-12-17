@@ -11,8 +11,12 @@ import { portalOrigin } from '~~/server/utils/portal-origin'
  */
 const TETO_MS = 4000
 
-/** Tela da fila na /gestao do tenant de classificados. */
+/**
+ * Telas da /gestao do tenant de classificados. A denúncia não aparece na fila (tem tela própria): o link para a fila
+ * mostrava a quem abria o e-mail uma fila vazia, com o anúncio denunciado ainda no ar.
+ */
 const CAMINHO_MODERACAO = '/gestao/classificados/fila'
+const CAMINHO_DENUNCIAS = '/gestao/classificados/denuncias'
 
 /**
  * Avisa quem modera que entrou algo na fila: anúncio novo, edição de anúncio no ar
@@ -53,7 +57,7 @@ async function enviar(tenant: Tenant, tipo: 'anuncio' | 'edicao' | 'denuncia', p
     nomeSite: tenant.name,
     tipo,
     propertyId,
-    link: `${await portalOrigin(db, tenant)}${CAMINHO_MODERACAO}`,
+    link: `${await portalOrigin(db, tenant)}${tipo === 'denuncia' ? CAMINHO_DENUNCIAS : CAMINHO_MODERACAO}`,
   })
   const remetente = { nome: tenant.name, endereco: await remetenteDoTenant(tenant), replyTo: null }
   // Um e-mail por destinatário: os membros não precisam ver o endereço uns dos outros.

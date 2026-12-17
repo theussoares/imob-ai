@@ -10,7 +10,10 @@
  * só sobre a primária (café), nunca sobre o ipê (1,9:1); o ipê é UM elemento por tela, o botão principal.
  *
  * Fora do tenant de classificados a página não existe: os endpoints respondem 404 e uma tela de login que leva a
- * um cadastro que falha seria pior que dizer logo que não há nada aqui.
+ * um cadastro que falha seria pior que dizer logo que não há nada aqui. E 404 de verdade, como o `/termos`: antes era
+ * um texto "Página não encontrada" com HTTP 200, que o buscador indexava em toda imobiliária. O erro sai daqui, e não
+ * de um middleware de rota, porque o tenant só é carregado no `app.vue`, depois dos middlewares: lá ele ainda é nulo
+ * e o 404 valeria também no tenant certo. Toda página de `pages/anunciar/` usa esta moldura (o teste confere).
  */
 const props = withDefaults(defineProps<{
   titulo: string
@@ -24,7 +27,9 @@ const props = withDefaults(defineProps<{
 const tenant = useTenant()
 const { signOut } = useAnuncianteAuth()
 const saindo = ref(false)
-const habilitado = computed(() => tenant.value?.classificados === true)
+if (tenant.value?.classificados !== true) {
+  throw createError({ statusCode: 404, statusMessage: 'Página não encontrada.', fatal: true })
+}
 
 async function sair() {
   saindo.value = true
@@ -50,21 +55,14 @@ useHead(() => ({
 <template>
   <div class="an">
     <div class="an-miolo" :class="{ 'an-larga': largura === 'larga' }">
-      <template v-if="habilitado">
-        <nav v-if="painel" class="an-nav" aria-label="Painel do anunciante">
-          <NuxtLink to="/anunciar" class="an-nav-link" exact-active-class="an-nav-ativo">Meus anúncios</NuxtLink>
-          <NuxtLink to="/anunciar/novo" class="an-nav-link" active-class="an-nav-ativo">Novo anúncio</NuxtLink>
-          <button type="button" class="an-nav-sair" :disabled="saindo" @click="sair">Sair</button>
-        </nav>
-        <h1 id="titulo-pagina" class="an-h1" tabindex="-1">{{ titulo }}</h1>
-        <p v-if="subtitulo" class="an-sub">{{ subtitulo }}</p>
-        <slot />
-      </template>
-      <template v-else>
-        <h1 class="an-h1">Página não encontrada</h1>
-        <p class="an-sub">Esta página não existe neste site.</p>
-        <NuxtLink to="/" class="an-btn an-btn-contorno">Voltar ao início</NuxtLink>
-      </template>
+      <nav v-if="painel" class="an-nav" aria-label="Painel do anunciante">
+        <NuxtLink to="/anunciar" class="an-nav-link" exact-active-class="an-nav-ativo">Meus anúncios</NuxtLink>
+        <NuxtLink to="/anunciar/novo" class="an-nav-link" active-class="an-nav-ativo">Novo anúncio</NuxtLink>
+        <button type="button" class="an-nav-sair" :disabled="saindo" @click="sair">Sair</button>
+      </nav>
+      <h1 id="titulo-pagina" class="an-h1" tabindex="-1">{{ titulo }}</h1>
+      <p v-if="subtitulo" class="an-sub">{{ subtitulo }}</p>
+      <slot />
     </div>
   </div>
 </template>

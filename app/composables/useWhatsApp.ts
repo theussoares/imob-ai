@@ -22,6 +22,10 @@ export function useContact() {
       // "VD-0010" da tela e duvidar se é o mesmo imóvel. A chave que casa o
       // lead no banco continua sendo `property.code` cru, no LeadForm.
       msg = `Olá! Tenho interesse no imóvel ${formatPropertyCode(property.code)} — ${PROPERTY_TYPE_LABELS[property.type]}${local} (${property.purpose === 'aluguel' ? 'aluguel' : 'venda'} · ${price}). Ainda está disponível?`
+    } else if (tenant.value?.classificados) {
+      // No site de classificados este número é o da plataforma, não o de quem anuncia (o contato do anúncio tem
+      // rota própria). "Informações sobre os imóveis" levava o visitante a perguntar do imóvel a quem não o conhece.
+      msg = `Olá! Tenho uma dúvida sobre o site de anúncios ${tenant.value.name}.`
     } else {
       msg = 'Olá! Vi o site e gostaria de mais informações sobre os imóveis.'
     }

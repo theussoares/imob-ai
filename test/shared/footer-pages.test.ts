@@ -210,3 +210,27 @@ describe('página obrigatória', () => {
     expect(STATIC_FOOTER_PAGES.find((p) => p.path === '/privacidade')?.obrigatoria).toBe(true)
   })
 })
+
+describe('rodapé do site de classificados (B2)', () => {
+  /**
+   * No site de classificados quem vende não procura uma imobiliária: anuncia. O link "Quero vender ou alugar" levava à
+   * página de captação de imóvel para corretor, que lá não existe como serviço; nesse tenant ele vai ao /anunciar.
+   * Os outros tenants não mudam (é o erro caro: o rodapé de toda imobiliária apontar para uma rota que dá 404).
+   */
+  test('tenant de classificados: "Quero vender ou alugar" vai ao /anunciar, com o rótulo do cliente', () => {
+    const r = resolveFooterPages(STATIC_FOOTER_PAGES, { '/quero-vender': { label: 'Anuncie' } }, { classificados: true })
+    expect(r[0]).toEqual({ path: '/anunciar', label: 'Anuncie' })
+  })
+
+  test('outros tenants (ou sem a informação): continua /quero-vender', () => {
+    for (const f of [{}, { classificados: false }, { about: true }]) {
+      expect(resolveFooterPages(STATIC_FOOTER_PAGES, {}, f).map((p) => p.path)).toContain('/quero-vender')
+      expect(resolveFooterPages(STATIC_FOOTER_PAGES, {}, f).map((p) => p.path)).not.toContain('/anunciar')
+    }
+  })
+
+  test('o cliente esconde o link pelo caminho de sempre, em qualquer tenant', () => {
+    const r = resolveFooterPages(STATIC_FOOTER_PAGES, { '/quero-vender': { visible: false } }, { classificados: true })
+    expect(r.map((p) => p.path)).not.toContain('/anunciar')
+  })
+})

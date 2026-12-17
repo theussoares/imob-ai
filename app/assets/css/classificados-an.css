@@ -294,6 +294,9 @@ textarea.an-inp {
   --an-line: var(--line, #e6dccb);
   --an-line2: var(--line-2, #d9ccb4);
   --an-sf: var(--paper, #fff);
+  --an-graf-1: var(--grafico-1, var(--brand, #2b2420));
+  --an-graf-2: var(--grafico-2, #8a5a00);
+  --an-graf-3: var(--grafico-3, #2e7d4f);
   background: transparent;
   min-height: 0;
   padding: 0;

@@ -38,6 +38,7 @@ const texto = computed(() => {
 const paginas = computed(() =>
   resolveFooterPages(STATIC_FOOTER_PAGES, tenant.value?.footerPages ?? {}, {
     about: tenant.value?.aboutEnabled === true,
+    classificados: tenant.value?.classificados === true,
   }),
 )
 const extras = computed(() => tenant.value?.footerLinks ?? [])

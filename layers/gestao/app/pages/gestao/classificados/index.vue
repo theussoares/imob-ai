@@ -112,7 +112,10 @@ const botaoPeriodo = 'inline-flex min-h-11 cursor-pointer items-center rounded-x
       <section class="[display:grid] gap-2 rounded-[14px] border border-[var(--line)] bg-[var(--paper)] p-4" aria-labelledby="painel-grafico">
         <h2 id="painel-grafico" class="m-0 text-[length:var(--fs-title-sm)] font-bold">Por dia, nos últimos {{ dias }} dias</h2>
         <p v-if="!serie.length" class="m-0 text-[var(--ink-soft)]">Sem movimento no período.</p>
-        <ClassificadosGraficoDias v-else :serie="serie" :series="SERIES" :descricao="`Visitantes, buscas e cliques no WhatsApp por dia, nos últimos ${dias} dias`" />
+        <!-- `EstiloGestao` dá ao gráfico as cores do tema do painel (claro e escuro); sem ele valiam as do /anunciar. -->
+        <ClassificadosEstiloGestao v-else>
+          <ClassificadosGraficoDias :serie="serie" :series="SERIES" :descricao="`Visitantes, buscas e cliques no WhatsApp por dia, nos últimos ${dias} dias`" />
+        </ClassificadosEstiloGestao>
       </section>
 
       <div class="[display:grid] gap-4 lg:grid-cols-2">

@@ -97,9 +97,9 @@ modera não pode ficar só com senha. Pelo menos **duas** pessoas com o perfil, 
 a fila não parar quando uma estiver fora; os avisos de fila vão aos membros do
 tenant e ao `tenants.email`.
 
-O link da fila nos e-mails é `CAMINHO_MODERACAO`, que é
-`/gestao/classificados/fila` (`server/utils/classificados-aviso.ts`). Abra-o
-logado antes do lançamento.
+Os links nos e-mails de aviso são `CAMINHO_MODERACAO` (`/gestao/classificados/fila`,
+para anúncio e edição) e `CAMINHO_DENUNCIAS` (`/gestao/classificados/denuncias`)
+(`server/utils/classificados-aviso.ts`). Abra os dois logado antes do lançamento.
 
 ## 5. `classificados_config.lancado_em`: só no dia do lançamento
 
