@@ -187,6 +187,16 @@ export default defineNuxtConfig({
     // imobiliárias precisam reconectar a conta. Guarde-a como se guarda a
     // service_role.
     paymentsEncryptionKey: '',
+    // Chave-mestra da consulta cadastral (Rede Busca): cifra a senha de cada
+    // imobiliária e o XML das consultas, e deriva o HMAC do documento
+    // (`server/utils/cofre.ts`, cofre `consulta`). Separada da de pagamentos
+    // para vazar uma não abrir a outra. NUXT_CONSULTA_ENCRYPTION_KEY, 32+
+    // caracteres.
+    //
+    // ⚠️ Trocar esta chave torna ilegíveis as senhas e os XMLs gravados (as
+    // imobiliárias recadastram a senha) e muda todos os HMACs: as consultas
+    // antigas deixam de ser oferecidas para reaproveitar.
+    consultaEncryptionKey: '',
     // Pepper do HMAC do código do 2º fator e do token de convite do /gestao
     // (`server/utils/gestao-otp.ts`). Sem default, como as duas acima:
     // NUXT_GESTAO_OTP_PEPPER, 32+ caracteres aleatórios. Sem ele, em produção, o
