@@ -321,9 +321,14 @@ const intencao = ref<IntencaoEditorial>('comprar')
   z-index: 2;
   width: 100%;
   padding-top: 112px;
-  padding-bottom: 104px;
+  padding-bottom: 40px;
 }
-@media (min-width: 900px) {
+/* A sobreposição da busca só existe no desktop, onde ela é baixa (uma linha) e
+   o padding reserva o espaço dela: 56px de sobreposição + folga. No celular a
+   busca tem quatro linhas empilhadas; sobrepor com um padding fixo cortava o
+   subtítulo conforme a altura do cartão, então ali ela fica no fluxo, abaixo
+   da capa, e nada depende da altura dela. */
+@media (min-width: 960px) {
   .ed-capa-in {
     padding-bottom: 112px;
   }
@@ -349,7 +354,12 @@ const intencao = ref<IntencaoEditorial>('comprar')
 .ed-sb {
   position: relative;
   z-index: 5;
-  margin-top: -56px;
+  margin-top: 20px;
+}
+@media (min-width: 960px) {
+  .ed-sb {
+    margin-top: -56px;
+  }
 }
 .ed-sb-form {
   background: #fff;
