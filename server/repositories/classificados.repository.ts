@@ -352,7 +352,8 @@ export async function atualizarSituacao(
 
 /** Anúncios que esperam o moderador: os novos e os no ar com edição pendente. Mais antigo primeiro. */
 export async function listarFila(client: Client, tenantId: string): Promise<Anuncio[]> {
-  const base = () => client.from('classificados_anuncios').select(ANUNCIO_COLUNAS).eq('tenant_id', tenantId)
+  // `created_at` só aqui: é o que ordena a fila, e a coluna não é pública nem entra no modelo.
+  const base = () => client.from('classificados_anuncios').select(`${ANUNCIO_COLUNAS}, created_at`).eq('tenant_id', tenantId)
   const [novos, editados] = await Promise.all([
     base().eq('situacao', 'em_analise'),
     base().eq('situacao', 'no_ar').not('pendencia', 'is', null),

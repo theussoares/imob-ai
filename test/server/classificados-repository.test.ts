@@ -29,7 +29,7 @@ const {
   apagarAnuncio,
   buscarAnuncio,
 } = await import('~~/server/repositories/classificados.repository')
-const { toAnuncio, toAnunciante } = await import('~~/server/mappers/classificados.mapper')
+const { toAnunciante } = await import('~~/server/mappers/classificados.mapper')
 
 const T = 't1'
 const A = 'anunciante-a'
@@ -77,6 +77,27 @@ describe('contarAnunciosNoLimite', () => {
   test('encerrado e fora_do_ar não contam', async () => {
     const m = semear(['encerrado', 'fora_do_ar', 'no_ar'])
     expect(await contarAnunciosNoLimite(m.db, T, A)).toBe(1)
+  })
+})
+
+describe('criarAnuncio: colisão de código', () => {
+  const comTenant = () => memoriaSupabase({ tenants: [{ id: T, city: 'X', state: 'MS' }], classificados_anuncios: [], properties: [], property_images: [] })
+  const conflito = () => Object.assign(new Error('dup'), { statusCode: 409 })
+
+  test('409 na primeira tentativa sorteia outro código e cria o anúncio', async () => {
+    const m = comTenant()
+    createProperty.mockRejectedValueOnce(conflito()).mockResolvedValueOnce({ id: 'prop-2', code: 'CXYZ234' })
+    await criarAnuncio(m.db, T, A, campos)
+    expect(createProperty).toHaveBeenCalledTimes(2)
+    expect(m.tabelas.classificados_anuncios![0]).toMatchObject({ property_id: 'prop-2' })
+  })
+
+  test('5 colisões seguidas: relança o 409 e não cria a lateral', async () => {
+    const m = comTenant()
+    createProperty.mockRejectedValue(conflito())
+    await expect(criarAnuncio(m.db, T, A, campos)).rejects.toMatchObject({ statusCode: 409 })
+    expect(createProperty).toHaveBeenCalledTimes(5)
+    expect(m.tabelas.classificados_anuncios).toHaveLength(0)
   })
 })
 
@@ -138,6 +159,14 @@ describe('leituras e atualização', () => {
     expect(fila.map((a) => a.propertyId).sort()).toEqual(['p0', 'p1'])
   })
 
+  test('listarFila devolve o mais antigo primeiro, qualquer que seja a ordem de inserção', async () => {
+    const m = semear(['em_analise', 'em_analise', 'no_ar'])
+    Object.assign(m.tabelas.classificados_anuncios![0]!, { created_at: '2026-12-17T12:00:00Z' })
+    Object.assign(m.tabelas.classificados_anuncios![1]!, { created_at: '2026-12-17T08:00:00Z' })
+    Object.assign(m.tabelas.classificados_anuncios![2]!, { created_at: '2026-12-17T10:00:00Z', pendencia: { campos: {}, fotos: null, enviadaEm: 'x' } })
+    expect((await listarFila(m.db, T)).map((a) => a.propertyId)).toEqual(['p1', 'p2', 'p0'])
+  })
+
   test('listarParaCiclo traz no_ar, fora_do_ar e recusado', async () => {
     const m = semear(['em_analise', 'no_ar', 'fora_do_ar', 'recusado', 'encerrado'])
     const l = await listarParaCiclo(m.db, T)
@@ -190,7 +219,6 @@ describe('mapper', () => {
       id: '1', tenant_id: T, user_id: 'u', nome: 'n', email: 'e', whatsapp: 'w',
       termos_aceitos_em: null, criado_por: null, consentimento_verbal_em: null,
     })).filter((k) => k.includes('_'))).toEqual([])
-    expect(toAnuncio).toBeTypeOf('function')
   })
 
   test('não vaza tenant_id nem user_id do anunciante', () => {
