@@ -1,7 +1,9 @@
 import { formatarDocumento, tipoDeDocumento } from '~~/shared/utils/cpf-cnpj'
 
 /**
- * Consulta cadastral (SPC/Serasa) — SIMULADA.
+ * Consulta cadastral. O provedor real é a Rede Busca (Rede Acerta 28 e Rede Define 29,
+ * spec 2026-12-17-consulta-rede-busca), feita no servidor. O motor SIMULADO abaixo
+ * continua para a demonstração sem backend (MockGestaoRepository).
  *
  * Nada aqui chama um bureau de crédito: o resultado sai de uma conta sobre os dígitos do
  * documento, para a mesma entrada dar sempre a mesma resposta e a Olmi poder validar a
@@ -18,8 +20,42 @@ export type Finalidade = (typeof FINALIDADES)[number]
 
 export type SituacaoConsulta = 'sem-restricoes' | 'com-restricoes'
 
+export const PRODUTOS = [28, 29] as const
+export type Produto = (typeof PRODUTOS)[number]
+export const ROTULO_PRODUTO: Record<Produto, string> = { 28: 'Rede Acerta', 29: 'Rede Define' }
+
+/**
+ * Uma linha por CHAMADA, não por resultado: a conferência da fatura precisa ver também
+ * o erro e o timeout. `em-andamento` é a reserva gravada antes de chamar a Rede Busca.
+ */
+export type StatusConsulta = 'em-andamento' | 'concluida' | 'sem-dados' | 'credencial-invalida' | 'erro' | 'nao-concluida'
+
+/**
+ * Três valores e não booleano: no timeout a Rede Busca pode ter concluído e cobrado, e a
+ * conferência precisa ver «verificar», não «não».
+ */
+export type Faturavel = 'sim' | 'nao' | 'indefinido'
+
+export const ROTULO_STATUS_CONSULTA: Record<StatusConsulta, string> = {
+  'em-andamento': 'Em andamento',
+  concluida: 'Concluída',
+  'sem-dados': 'Documento não disponível na base',
+  'credencial-invalida': 'Login da Rede Busca inválido',
+  erro: 'Erro da Rede Busca',
+  'nao-concluida': 'Consulta não concluída',
+}
+
+/** Uma chamada não leva mais que o timeout de 30 s; reserva mais velha que isto é de uma função que morreu. */
+export const RESERVA_EXPIRA_MS = 60_000
+
+export function statusEfetivo(c: { status: StatusConsulta; quandoIso: string }, agora: Date): StatusConsulta {
+  if (c.status !== 'em-andamento') return c.status
+  return agora.getTime() - new Date(c.quandoIso).getTime() > RESERVA_EXPIRA_MS ? 'nao-concluida' : 'em-andamento'
+}
+
 export interface Restricao {
-  fonte: 'SPC' | 'Serasa'
+  /** Não exibida: a Rede Busca ainda não disse a origem dos dados (pendência comercial). */
+  fonte?: 'SPC' | 'Serasa'
   credor: string
   /** valor em reais */
   valor: number
@@ -38,17 +74,39 @@ export interface ConsultaFeita {
   quem: string
   /** dd/mm/aaaa hh:mm */
   quando: string
-  situacao: SituacaoConsulta
+  provedor: 'simulado' | 'rede-busca'
+  /** nulo nas simuladas */
+  produto: Produto | null
+  status: StatusConsulta
+  /** nulo nas simuladas (nada foi cobrado) */
+  faturavel: Faturavel | null
+  /** mensagem da Rede Busca quando não concluiu */
+  mensagem: string | null
+  /** passou do prazo de retenção: o resultado foi apagado, a linha ficou */
+  expurgada: boolean
+  /** só `concluida` tem resultado */
+  situacao: SituacaoConsulta | null
   /** 0..1000 */
-  score: number
+  score: number | null
   restricoes: Restricao[]
-  simulada: true
+  simulada: boolean
+}
+
+/** Login da Rede Busca como a tela vê: nunca a senha. */
+export interface ContaRedeBuscaVista {
+  login: string
+  atualizadoPorNome: string | null
+  /** ISO */
+  atualizadoEm: string
 }
 
 export interface EntradaConsulta {
   documento: string
   finalidade: Finalidade | ''
   contratoId?: string | null
+  produto?: Produto
+  /** o usuário viu o aviso «já consultado» e escolheu pagar uma nova */
+  confirmarNova?: boolean
 }
 
 export type ResultadoConsulta = { ok: true; consulta: ConsultaFeita } | { ok: false; erro: string }
@@ -109,6 +167,12 @@ export function realizarConsulta(
       contratoId: entrada.contratoId || null,
       quem: ator.nome,
       quando,
+      provedor: 'simulado',
+      produto: null,
+      status: 'concluida',
+      faturavel: null,
+      mensagem: null,
+      expurgada: false,
       simulada: true,
       ...simularConsulta(entrada.documento),
     },

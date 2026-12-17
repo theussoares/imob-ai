@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { ConsultaFeita } from '~~/layers/gestao/domain/consulta'
+import type { ConsultaFeita, Faturavel, Finalidade, Produto, Restricao, SituacaoConsulta, StatusConsulta } from '~~/layers/gestao/domain/consulta'
+import { corteDeRetencaoDeConsultas } from '~~/shared/models/consulta'
 import { COLUNAS_CONSULTA, toConsultaModel } from '~~/server/mappers/gestao-consulta'
 
 /**
@@ -66,8 +67,197 @@ export async function inserirConsulta(
     score: c.score,
     restricoes: c.restricoes,
     simulada: true,
+    provedor: 'simulado',
+    status: 'concluida',
   })
   if ((error as { code?: string } | null)?.code === '23505') return 'duplicada'
   if (error) falha(error, 'gravar')
   return 'ok'
+}
+
+// ------------------------------------------------------------ consulta real (0076)
+
+/**
+ * A consulta reaproveitável mais recente: mesmo tenant, produto e documento (pelo HMAC),
+ * concluída, não expurgada e dentro de `CONSULTA_RETENCAO_MESES`. Só `concluida`: o
+ * «documento não disponível» é grátis, repetir não custa nada.
+ */
+export async function buscarReaproveitavel(
+  db: SupabaseClient,
+  tenantId: string,
+  p: { produto: Produto; documentoHmac: string },
+  agora: Date = new Date(),
+): Promise<ConsultaFeita | null> {
+  const { data, error } = await db
+    .from('gestao_consultas')
+    .select(COLUNAS_CONSULTA)
+    .eq('tenant_id', tenantId)
+    .eq('produto', p.produto)
+    .eq('documento_hmac', p.documentoHmac)
+    .eq('status', 'concluida')
+    .is('expurgada_em', null)
+    .gte('quando', corteDeRetencaoDeConsultas(agora).toISOString())
+    .order('quando', { ascending: false })
+    .limit(1)
+  if (error) falha(error, 'buscar')
+  const row = ((data ?? []) as unknown[])[0]
+  return row ? toConsultaModel(row, agora) : null
+}
+
+/** Outra chamada do mesmo documento e produto reservada depois de `desdeIso` (duas abas, duplo clique). */
+export async function existeEmAndamento(
+  db: SupabaseClient,
+  tenantId: string,
+  p: { produto: Produto; documentoHmac: string; desdeIso: string },
+): Promise<boolean> {
+  const { data, error } = await db
+    .from('gestao_consultas')
+    .select('id')
+    .eq('tenant_id', tenantId)
+    .eq('produto', p.produto)
+    .eq('documento_hmac', p.documentoHmac)
+    .eq('status', 'em-andamento')
+    .gte('quando', p.desdeIso)
+    .limit(1)
+  if (error) falha(error, 'buscar')
+  return ((data ?? []) as unknown[]).length > 0
+}
+
+/**
+ * Grava a linha ANTES de chamar a Rede Busca. Se a função morrer no meio, a linha fica
+ * como prova de que uma chamada (talvez cobrada) aconteceu — e é ela que trava uma
+ * segunda chamada simultânea pelo `existeEmAndamento`.
+ */
+export async function reservarConsulta(
+  db: SupabaseClient,
+  tenantId: string,
+  r: {
+    id: string
+    documentoMascarado: string
+    tipo: 'cpf' | 'cnpj'
+    finalidade: Finalidade
+    contratoId: string | null
+    produto: Produto
+    documentoHmac: string
+    ator: { userId: string; nome: string }
+  },
+): Promise<'ok' | 'duplicada'> {
+  const { error } = await db.from('gestao_consultas').insert({
+    tenant_id: tenantId,
+    id: r.id,
+    documento_mascarado: r.documentoMascarado,
+    tipo: r.tipo,
+    finalidade: r.finalidade,
+    contrato_id: r.contratoId,
+    ator_user_id: r.ator.userId,
+    ator_nome: r.ator.nome,
+    situacao: null,
+    score: null,
+    restricoes: [],
+    simulada: false,
+    provedor: 'rede-busca',
+    produto: r.produto,
+    status: 'em-andamento',
+    documento_hmac: r.documentoHmac,
+  })
+  if ((error as { code?: string } | null)?.code === '23505') return 'duplicada'
+  if (error) falha(error, 'gravar')
+  return 'ok'
+}
+
+export async function finalizarConsulta(
+  db: SupabaseClient,
+  tenantId: string,
+  id: string,
+  f: {
+    status: Exclude<StatusConsulta, 'em-andamento'>
+    faturavel: Faturavel
+    codigo: number | null
+    mensagem: string | null
+    situacao: SituacaoConsulta | null
+    score: number | null
+    restricoes: Restricao[]
+    xmlCifrado: string | null
+  },
+): Promise<ConsultaFeita> {
+  const { data, error } = await db
+    .from('gestao_consultas')
+    .update({
+      status: f.status,
+      faturavel: f.faturavel,
+      codigo_retorno: f.codigo,
+      mensagem_retorno: f.mensagem,
+      situacao: f.situacao,
+      score: f.score,
+      restricoes: f.restricoes,
+      xml_cifrado: f.xmlCifrado,
+    })
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .select(COLUNAS_CONSULTA)
+    .single()
+  if (error) falha(error, 'gravar')
+  return toConsultaModel(data)
+}
+
+/**
+ * Expurgo de `CONSULTA_RETENCAO_MESES` (cron, ENTRE tenants — por isso sem `tenant_id`).
+ * Apaga o conteúdo de crédito e a impressão digital; a linha fica (quem, quando, para
+ * quê, código e cobrança), que é o registro de accountability e a conferência da fatura.
+ */
+export async function expurgarConsultas(db: SupabaseClient, corte: Date, agora: Date = new Date()): Promise<number> {
+  const { data, error } = await db
+    .from('gestao_consultas')
+    .update({ xml_cifrado: null, documento_hmac: null, score: null, situacao: null, restricoes: [], expurgada_em: agora.toISOString() })
+    .lt('quando', corte.toISOString())
+    .is('expurgada_em', null)
+    .select('id')
+  if (error) falha(error, 'expurgar')
+  return ((data ?? []) as unknown[]).length
+}
+
+/**
+ * Reserva que nunca recebeu resposta (a função morreu). Cron, ENTRE tenants. Fica
+ * `indefinido`: a Rede Busca pode ter concluído e cobrado sem a gente ver.
+ */
+export async function encerrarOrfas(db: SupabaseClient, limiteIso: string): Promise<number> {
+  const { data, error } = await db
+    .from('gestao_consultas')
+    .update({ status: 'nao-concluida', faturavel: 'indefinido' })
+    .eq('status', 'em-andamento')
+    .lt('quando', limiteIso)
+    .select('id')
+  if (error) falha(error, 'encerrar')
+  return ((data ?? []) as unknown[]).length
+}
+
+/**
+ * Encerra a órfã de UM documento antes de reservar: com o índice único da reserva (0076),
+ * a linha `em-andamento` de uma função que morreu travaria o documento até o cron. Mesmo
+ * desfecho do cron — «não concluída», cobrança a conferir.
+ */
+export async function encerrarOrfasDoDocumento(
+  db: SupabaseClient,
+  tenantId: string,
+  d: { produto: Produto; documentoHmac: string; antesDeIso: string },
+): Promise<number> {
+  const { data, error } = await db
+    .from('gestao_consultas')
+    .update({ status: 'nao-concluida', faturavel: 'indefinido' })
+    .eq('tenant_id', tenantId)
+    .eq('produto', d.produto)
+    .eq('documento_hmac', d.documentoHmac)
+    .eq('status', 'em-andamento')
+    .lt('quando', d.antesDeIso)
+    .select('id')
+  if (error) falha(error, 'encerrar')
+  return ((data ?? []) as unknown[]).length
+}
+
+/** Uma consulta do tenant pelo código (`C-NNNN`). Outra imobiliária = `null`, igual a «não existe». */
+export async function buscarConsulta(db: SupabaseClient, tenantId: string, id: string): Promise<{ consulta: ConsultaFeita; quandoIso: string } | null> {
+  const { data, error } = await db.from('gestao_consultas').select(COLUNAS_CONSULTA).eq('tenant_id', tenantId).eq('id', id).maybeSingle()
+  if (error) falha(error, 'buscar')
+  if (!data) return null
+  return { consulta: toConsultaModel(data), quandoIso: (data as { quando: string }).quando }
 }
