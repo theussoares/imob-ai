@@ -94,6 +94,8 @@ export interface Anuncio {
   expiraEm: string | null
   saiuDoArEm: string | null
   recusadoEm: string | null
+  /** Última remoção por denúncia; só é zerada quando o moderador aprova de novo. Aparece na fila. */
+  removidoPorAbusoEm: string | null
   encerramento: Encerramento | null
   peloSite: boolean | null
 }

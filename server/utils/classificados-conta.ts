@@ -20,7 +20,7 @@ type Client = SupabaseClient
  *
  * Erro de leitura LANÇA: na dúvida, não se apaga conta nenhuma.
  */
-async function temOutroPapel(db: Client, tenantId: string, userId: string): Promise<boolean> {
+export async function temOutroPapel(db: Client, tenantId: string, userId: string): Promise<boolean> {
   // O mesmo usuário pode ser anunciante de outro tenant (índice único é por tenant + usuário): apagar o Auth
   // levaria, em cascata, a linha e os anúncios de lá, e deixaria imóveis e fotos órfãos.
   const { data: outros, error: e0 } = await db

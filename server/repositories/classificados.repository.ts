@@ -43,7 +43,7 @@ const SITUACOES: SituacaoAnuncio[] = ['em_analise', 'recusado', 'no_ar', 'fora_d
 
 const ANUNCIANTE_COLUNAS = 'id, tenant_id, user_id, nome, email, whatsapp, termos_aceitos_em, criado_por, consentimento_verbal_em'
 const ANUNCIO_COLUNAS =
-  'property_id, tenant_id, anunciante_id, situacao, whatsapp, pendencia, motivo_recusa, numero_conferido, numero_conferido_em, publicado_em, expira_em, saiu_do_ar_em, recusado_em, encerramento, pelo_site'
+  'property_id, tenant_id, anunciante_id, situacao, whatsapp, pendencia, motivo_recusa, numero_conferido, numero_conferido_em, publicado_em, expira_em, saiu_do_ar_em, recusado_em, removido_por_abuso_em, encerramento, pelo_site'
 const PROPERTY_COLUNAS = 'id, code, type, purpose, price, neighborhood, bedrooms, bathrooms, parking, area, description'
 const IMAGEM_COLUNAS = 'id, property_id, url, url_sm, alt, position, is_cover'
 
@@ -353,7 +353,7 @@ type PatchSituacao = Partial<
   Pick<
     Anuncio,
     | 'situacao' | 'motivoRecusa' | 'numeroConferido' | 'numeroConferidoEm' | 'publicadoEm' | 'expiraEm'
-    | 'saiuDoArEm' | 'recusadoEm' | 'encerramento' | 'peloSite' | 'pendencia'
+    | 'saiuDoArEm' | 'recusadoEm' | 'removidoPorAbusoEm' | 'encerramento' | 'peloSite' | 'pendencia'
   >
 >
 
@@ -366,6 +366,7 @@ const COLUNA_DO_CAMPO: Record<keyof PatchSituacao, string> = {
   expiraEm: 'expira_em',
   saiuDoArEm: 'saiu_do_ar_em',
   recusadoEm: 'recusado_em',
+  removidoPorAbusoEm: 'removido_por_abuso_em',
   encerramento: 'encerramento',
   peloSite: 'pelo_site',
   pendencia: 'pendencia',
@@ -396,6 +397,35 @@ export async function atualizarSituacao(
     .eq('tenant_id', tenantId)
     .eq('property_id', propertyId)
   if (error) throw error
+}
+
+/**
+ * Escrita da aprovação, condicionada ao que o moderador viu: número conferido, WhatsApp da lateral e a versão da
+ * pendência (`enviadaEm`, que `salvarPendencia` renova a cada edição; `null` = sem pendência). Zero linhas = o
+ * anunciante mexeu no meio da aprovação, e quem chama responde 409 em vez de publicar número que ninguém conferiu.
+ * Leitura-depois-escrita não fecharia a janela; o filtro no próprio UPDATE a fecha, no banco. `whatsapp` grava o
+ * número efetivo na lateral (o da pendência, se houver).
+ */
+export async function atualizarAnuncioSe(
+  client: Client,
+  tenantId: string,
+  propertyId: string,
+  patch: PatchSituacao & { whatsapp?: string },
+  cond: { numeroConferido: string | null; whatsapp: string; enviadaEm: string | null },
+): Promise<boolean> {
+  const row: Record<string, unknown> = {}
+  for (const [campo, coluna] of Object.entries(COLUNA_DO_CAMPO)) {
+    const v = patch[campo as keyof PatchSituacao]
+    if (v !== undefined) row[coluna] = v
+  }
+  if (patch.whatsapp !== undefined) row.whatsapp = patch.whatsapp
+  if (patch.pendencia === null) row.fotos_pendentes = []
+  let q = client.from('classificados_anuncios').update(row).eq('tenant_id', tenantId).eq('property_id', propertyId).eq('whatsapp', cond.whatsapp)
+  q = cond.numeroConferido === null ? q.is('numero_conferido', null) : q.eq('numero_conferido', cond.numeroConferido)
+  q = cond.enviadaEm === null ? q.is('pendencia', null) : q.eq('pendencia->>enviadaEm', cond.enviadaEm)
+  const { data, error } = await q.select('property_id')
+  if (error) throw error
+  return (data ?? []).length > 0
 }
 
 /** Anúncios que esperam o moderador: os novos e os no ar com edição pendente. Mais antigo primeiro. */
@@ -864,4 +894,17 @@ export async function contarAnunciantesSozinhos(client: Client, tenantId: string
     total += count ?? 0
   }
   return total
+}
+
+/** Anunciante deste tenant com o e-mail (já em minúsculas), para o cadastro em nome recusar duplicata antes de criar usuário. */
+export async function buscarAnunciantePorEmail(client: Client, tenantId: string, email: string): Promise<Anunciante | null> {
+  const { data, error } = await client
+    .from('classificados_anunciantes')
+    .select(ANUNCIANTE_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('email', email)
+    .limit(1)
+  if (error) throw error
+  const row = (data ?? [])[0] as AnuncianteRow | undefined
+  return row ? toAnunciante(row) : null
 }

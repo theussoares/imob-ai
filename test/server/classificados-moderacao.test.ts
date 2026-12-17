@@ -38,6 +38,7 @@ const h = vi.hoisted(() => ({
   ativos: new Set<string>(),
   corpo: null as unknown,
   param: '' as string,
+  params: {} as Record<string, string>,
   query: {} as Record<string, unknown>,
   sessao: null as unknown,
   avisos: [] as unknown[][],
@@ -88,6 +89,7 @@ beforeEach(() => {
   h.emails = []
   h.corpo = null
   h.param = ''
+  h.params = {}
   h.query = {}
   h.promover.mockClear()
   h.ativos = new Set([T])
@@ -97,7 +99,7 @@ beforeEach(() => {
   h.sessao = { user: { email_confirmed_at: '2026-12-01T00:00:00Z' }, tenant, anunciante: { id: A, criadoPor: null } }
   vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
   vi.stubGlobal('readBody', async () => h.corpo)
-  vi.stubGlobal('getRouterParam', () => h.param)
+  vi.stubGlobal('getRouterParam', (_e: unknown, nome: string) => h.params[nome] ?? h.param)
   vi.stubGlobal('getQuery', () => h.query)
   vi.stubGlobal('useTenantContext', () => tenant)
   vi.stubGlobal('serviceSupabase', () => h.db)
@@ -118,6 +120,9 @@ const rotas: Record<string, () => Promise<{ default: unknown }>> = {
   anunciantes: () => import('~~/server/api/gestao/classificados/anunciantes.post'),
   anuncioEmNome: () => import('~~/server/api/gestao/classificados/anunciantes/[id]/anuncios.post'),
   acao: () => import('~~/server/api/classificados/anuncios/[id]/acao.post'),
+  put: () => import('~~/server/api/classificados/anuncios/[id].put'),
+  fotosEmNome: () => import('~~/server/api/gestao/classificados/anunciantes/[id]/anuncios/[propertyId]/fotos.post'),
+  editarEmNome: () => import('~~/server/api/gestao/classificados/anunciantes/[id]/anuncios/[propertyId].put'),
 }
 const handler = async (nome: string) => (await rotas[nome]!()).default as (e: unknown) => Promise<any>
 
@@ -477,11 +482,11 @@ describe('renovar com edição pendente', () => {
 
 describe('POST anunciantes (cadastro em nome)', () => {
   const CORPO = { nome: 'Dona Maria', email: 'Maria@Exemplo.com', whatsapp: '(67) 99999-9999', consentimentoVerbal: true }
-  function comAuth(m: ReturnType<typeof cenario>, resposta: { data?: unknown; error?: unknown } = {}) {
+  function comAuth(m: ReturnType<typeof cenario>, resposta: { data?: unknown; error?: unknown; criadoEm?: string } = {}) {
     const generateLink = vi.fn(async (_a: unknown) =>
       resposta.error
         ? { data: { user: null, properties: null }, error: resposta.error }
-        : { data: { user: { id: 'user-novo' }, properties: { hashed_token: 'tok123', verification_type: 'invite' } }, error: null })
+        : { data: { user: { id: 'user-novo', created_at: resposta.criadoEm ?? new Date().toISOString() }, properties: { hashed_token: 'tok123', verification_type: 'invite' } }, error: null })
     const deleteUser = vi.fn(async () => ({ error: null }))
     m.db.auth = { admin: { generateLink, deleteUser } }
     return { generateLink, deleteUser }
@@ -584,5 +589,175 @@ describe('POST anunciantes/[id]/anuncios (cadastro assistido do anúncio)', () =
     await expect((await handler('anuncioEmNome'))({})).rejects.toMatchObject({ statusCode: 404 })
     h.param = A
     await expect((await handler('anuncioEmNome'))({})).rejects.toMatchObject({ statusCode: 409 })
+  })
+})
+
+describe('convite em nome: nunca apaga nem reaproveita usuário que este fluxo não criou', () => {
+  const CORPO = { nome: 'Dona Maria', email: 'maria@exemplo.com', whatsapp: '(67) 99999-9999', consentimentoVerbal: true }
+  function auth(m: ReturnType<typeof cenario>, criadoEm?: string) {
+    const generateLink = vi.fn(async (_a: unknown) => ({
+      data: { user: { id: 'user-existente', created_at: criadoEm ?? new Date().toISOString() }, properties: { hashed_token: 'tok', verification_type: 'invite' } },
+      error: null,
+    }))
+    const deleteUser = vi.fn(async () => ({ error: null }))
+    m.db.auth = { admin: { generateLink, deleteUser } }
+    return { generateLink, deleteUser }
+  }
+
+  test('usuário não confirmado que já existia (convite do GoTrue devolve o id dele): 409, sem anunciante, sem e-mail e sem deleteUser', async () => {
+    const m = cenario([])
+    const a = auth(m, '2026-12-01T00:00:00.000Z')
+    h.corpo = CORPO
+    await expect((await handler('anunciantes'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(a.deleteUser).not.toHaveBeenCalled()
+    expect(m.tabelas.classificados_anunciantes).toHaveLength(2)
+    expect(h.emails).toHaveLength(0)
+  })
+
+  test('usuário existente + falha ao gravar o anunciante: deleteUser NÃO é chamado (era o do primeiro convite)', async () => {
+    const m = cenario([])
+    const a = auth(m, '2026-12-01T00:00:00.000Z')
+    const from = m.db.from
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anunciantes') c.insert = () => { throw new Error('duplicado') }
+      return c
+    }
+    h.corpo = CORPO
+    await expect((await handler('anunciantes'))({})).rejects.toBeTruthy()
+    expect(a.deleteUser).not.toHaveBeenCalled()
+  })
+
+  test('repetir o convite de um anunciante deste tenant (e-mail não saiu na 1ª vez) é 409 e não toca no registro nem no Auth', async () => {
+    const m = cenario([], { classificados_anunciantes: [anunciante(A, { email: 'maria@exemplo.com', criado_por: 'user-moderador', termos_aceitos_em: null })] })
+    const a = auth(m)
+    h.corpo = CORPO
+    await expect((await handler('anunciantes'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(a.generateLink).not.toHaveBeenCalled()
+    expect(a.deleteUser).not.toHaveBeenCalled()
+    expect(m.tabelas.classificados_anunciantes).toHaveLength(1)
+  })
+
+  test('usuário recém-criado que, por corrida, já tem outro papel (temOutroPapel) não é apagado no rollback', async () => {
+    const m = cenario([], { gestao_members: [{ user_id: 'user-existente', tenant_id: T2 }] })
+    const a = auth(m)
+    const from = m.db.from
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anunciantes') c.insert = () => { throw new Error('boom') }
+      return c
+    }
+    h.corpo = CORPO
+    await expect((await handler('anunciantes'))({})).rejects.toBeTruthy()
+    expect(a.deleteUser).not.toHaveBeenCalled()
+  })
+})
+
+describe('anúncio removido por abuso que o anunciante reenvia', () => {
+  test('a fila mostra a marca removidoPorAbusoEm mesmo depois da edição limpar motivo e data da recusa', async () => {
+    const m = cenario([linha(P1, A, 'no_ar', { publicado_em: '2026-11-01T00:00:00Z' })], {
+      classificados_denuncias: [{ id: D1, tenant_id: T, property_id: P1, motivo: 'golpe', texto: null, resolvida_em: null, created_at: '2026-12-16T00:00:00Z' }],
+    })
+    h.param = D1
+    h.corpo = { desfecho: 'tirar_do_ar' }
+    await (await handler('resolver'))({})
+    expect(lateral(m, P1).removido_por_abuso_em).toBe(AGORA.toISOString())
+
+    h.param = P1
+    h.corpo = { campos: { description: 'Casa reformada, agora é outra' } }
+    await (await handler('put'))({})
+    expect(lateral(m, P1).situacao).toBe('em_analise')
+    expect(lateral(m, P1).recusado_em).toBeNull()
+
+    const fila = await (await handler('fila'))({})
+    expect(fila.find((a: any) => a.propertyId === P1).removidoPorAbusoEm).toBe(AGORA.toISOString())
+  })
+
+  test('quando o moderador aprova, a marca some', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS, removido_por_abuso_em: '2026-12-10T00:00:00Z' })])
+    h.param = P1
+    await (await handler('aprovar'))({})
+    expect(lateral(m, P1).removido_por_abuso_em).toBeNull()
+  })
+})
+
+describe('aprovar não publica número que mudou durante a aprovação', () => {
+  test('o anunciante troca o WhatsApp entre a leitura e a escrita: 409, anúncio segue em análise e imóvel escondido', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    const from = m.db.from
+    let trocou = false
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anuncios') {
+        const update = c.update
+        c.update = (...a: unknown[]) => {
+          if (!trocou) { trocou = true; lateral(m, P1).whatsapp = WHATS_NOVO }
+          return update(...a)
+        }
+      }
+      return c
+    }
+    h.param = P1
+    await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(lateral(m, P1).situacao).toBe('em_analise')
+    expect(imovel(m, P1).status).toBe('draft')
+    expect(h.emails).toHaveLength(0)
+  })
+
+  test('a edição pendente é reenviada durante a aprovação: 409 e nada vai ao ar', async () => {
+    const m = cenario([linha(P1, A, 'no_ar', { numero_conferido: WHATS, publicado_em: '2026-11-01T00:00:00Z', pendencia: pend({ description: 'v1' }) })])
+    const from = m.db.from
+    let trocou = false
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anuncios') {
+        const update = c.update
+        c.update = (...a: unknown[]) => {
+          if (!trocou) { trocou = true; lateral(m, P1).pendencia = { ...pend({ description: 'v2' }), enviadaEm: '2026-12-17T14:59:00Z' } }
+          return update(...a)
+        }
+      }
+      return c
+    }
+    h.param = P1
+    await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(imovel(m, P1).description).toBe('Casa antiga')
+    expect(lateral(m, P1).pendencia).not.toBeNull()
+  })
+})
+
+describe('moderador sobe fotos e edita em nome do anunciante', () => {
+  const jpeg = (n = 0) => `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, n, 1, 2, 3]).toString('base64')}`
+
+  test('POST fotos: grava no bucket privado do anúncio do anunciante da URL, no tenant do contexto', async () => {
+    const m = cenario([linha(P1, A, 'em_analise')])
+    h.params = { id: A, propertyId: P1 }
+    h.corpo = { fotos: [{ url: jpeg(1), urlSm: jpeg(2) }], tenantId: T2 }
+    const r = await (await handler('fotosEmNome'))({})
+    expect(r.fotos).toHaveLength(1)
+    expect(r.fotos[0].path.startsWith(`${SLUG}/${P1}/`)).toBe(true)
+    expect(m.noBucket(BUCKET)).toHaveLength(2)
+  })
+
+  test('PUT: com anunciante sem e-mail confirmado, aplica o texto e o plano em nome dele', async () => {
+    const m = cenario([linha(P1, A, 'em_analise')], { classificados_anunciantes: [anunciante(A, { criado_por: null }), anunciante(B)] })
+    h.params = { id: A, propertyId: P1 }
+    h.corpo = { campos: { description: 'Descrição pelo telefone' } }
+    await (await handler('editarEmNome'))({})
+    expect(imovel(m, P1).description).toBe('Descrição pelo telefone')
+  })
+
+  test('anunciante ou anúncio de outro tenant/anunciante é 404, nos dois endpoints, sem escrever', async () => {
+    const m = cenario([linha(P1, A, 'em_analise'), linha(P2, B, 'em_analise')], {
+      classificados_anunciantes: [anunciante(A), anunciante(B), anunciante(DE_FORA, {}, T2)],
+    })
+    h.corpo = { fotos: [{ url: jpeg(1), urlSm: jpeg(2) }], campos: { description: 'invasão' } }
+    for (const par of [{ id: DE_FORA, propertyId: P1 }, { id: A, propertyId: P2 }, { id: A, propertyId: PX }]) {
+      h.params = par
+      await expect((await handler('fotosEmNome'))({})).rejects.toMatchObject({ statusCode: 404 })
+      await expect((await handler('editarEmNome'))({})).rejects.toMatchObject({ statusCode: 404 })
+    }
+    expect(m.noBucket(BUCKET)).toEqual([])
+    expect(imovel(m, P2).description).toBe('Casa antiga')
   })
 })

@@ -128,6 +128,9 @@ create table if not exists public.classificados_anuncios (
   expira_em timestamptz,
   saiu_do_ar_em timestamptz,
   recusado_em timestamptz,
+  -- Marca de remoção por denúncia: sobrevive à edição do anunciante (que limpa `recusado_em` e o motivo ao reenviar),
+  -- para o moderador ver, na fila, que aquele anúncio já foi tirado do ar por abuso uma vez.
+  removido_por_abuso_em timestamptz,
   encerramento text,
   pelo_site boolean,
   created_at timestamptz not null default now(),

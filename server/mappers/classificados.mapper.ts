@@ -42,6 +42,7 @@ export interface AnuncioRow {
   expira_em: string | null
   saiu_do_ar_em: string | null
   recusado_em: string | null
+  removido_por_abuso_em: string | null
   encerramento: string | null
   pelo_site: boolean | null
 }
@@ -107,6 +108,7 @@ export function toAnuncio(row: AnuncioRow, prop: AnuncioPropertyRow, imagens: Pr
     expiraEm: row.expira_em,
     saiuDoArEm: row.saiu_do_ar_em,
     recusadoEm: row.recusado_em,
+    removidoPorAbusoEm: row.removido_por_abuso_em ?? null,
     encerramento: row.encerramento as Encerramento | null,
     peloSite: row.pelo_site,
   }

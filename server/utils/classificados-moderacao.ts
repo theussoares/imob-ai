@@ -16,9 +16,10 @@ import {
 import { FORMATO_EMAIL } from '~~/shared/utils/portal-entrada'
 import {
   atualizarImovelDoAnuncio,
+  atualizarAnuncioSe,
   atualizarSituacao,
-  atualizarWhatsappDoAnuncio,
   buscarAnuncio,
+  buscarAnunciantePorEmail,
   buscarAnunciantePorId,
   buscarAnunciantesDaFila,
   buscarDenuncia,
@@ -29,8 +30,9 @@ import {
   resolverDenuncias,
 } from '~~/server/repositories/classificados.repository'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
-import { CHAVES_DO_TITULO, criarAnuncioSemConferirEmail } from '~~/server/utils/classificados-anuncios'
-import { descartarPendentes, promoverFotos, urlsAssinadas } from '~~/server/utils/classificados-fotos'
+import { CHAVES_DO_TITULO, criarAnuncioSemConferirEmail, editarAnuncioDaSessao } from '~~/server/utils/classificados-anuncios'
+import { temOutroPapel } from '~~/server/utils/classificados-conta'
+import { adicionarFotosAnuncio, descartarPendentes, promoverFotos, urlsAssinadas } from '~~/server/utils/classificados-fotos'
 import { emailAnuncioAprovado, emailAnuncioRecusado, emailAssumirConta, type CorpoEmail } from '~~/server/utils/email-templates'
 import { exigirClassificados } from '~~/server/utils/entitlement'
 import { exigirPermissao, type ContextoGestao } from '~~/server/utils/gestao-auth'
@@ -145,6 +147,9 @@ export async function conferirNumero(ctx: Ctx, propertyId: string): Promise<Anun
 /**
  * Aprova: aplica a pendência (campos no imóvel, WhatsApp na lateral, fotos pelo plano), zera a pendência e põe no ar.
  *
+ * Concorrência: o anunciante pode editar enquanto o moderador aprova. A primeira escrita e a que publica são
+ * condicionais ao que foi conferido (`atualizarAnuncioSe`); o que mudou no meio dá 409 e o anúncio fica como estava.
+ *
  * Ordem das escritas, a mesma do cron e do `renovar`: primeiro o que não expõe nada (campos, WhatsApp, fotos),
  * depois a situação, e por ÚLTIMO o imóvel `active`. Se qualquer passo cai, o erro deixa o anúncio escondido e a
  * nova tentativa de aprovar recomeça de forma idempotente; a ordem inversa poderia publicar o imóvel de um
@@ -166,6 +171,13 @@ export async function aprovar(ctx: Ctx, propertyId: string): Promise<Anuncio> {
   const agora = new Date()
   const now = agora.toISOString()
   const { whatsapp, ...doImovel } = a.pendencia?.campos ?? {}
+  const efetivo = whatsapp ?? a.campos.whatsapp
+  const visto = { numeroConferido: a.numeroConferido, enviadaEm: a.pendencia?.enviadaEm ?? null }
+  const mudou = () => conflito('O anúncio mudou durante a aprovação. Confira o número e aprove de novo.')
+
+  // 1º passo, antes de qualquer outra escrita: grava o WhatsApp efetivo NA CONDIÇÃO do que o moderador viu. Se o
+  // anunciante trocou o número (ou reenviou a edição) depois da leitura, nada foi tocado e a resposta é 409.
+  if (!(await atualizarAnuncioSe(db, tenant.id, propertyId, { whatsapp: efetivo }, { ...visto, whatsapp: a.campos.whatsapp }))) throw mudou()
 
   if (Object.keys(doImovel).length) {
     const mexeNoTitulo = CHAVES_DO_TITULO.some((k) => k !== 'whatsapp' && (doImovel as Record<string, unknown>)[k] !== undefined)
@@ -174,18 +186,24 @@ export async function aprovar(ctx: Ctx, propertyId: string): Promise<Anuncio> {
       titulo: mexeNoTitulo ? tituloDoAnuncio({ ...a.campos, ...doImovel }) : undefined,
     })
   }
-  if (whatsapp) await atualizarWhatsappDoAnuncio(db, tenant.id, a.anuncianteId, propertyId, whatsapp)
   if (a.pendencia?.fotos) await promoverFotos(db, tenant.id, tenant.slug, propertyId, a.pendencia.fotos)
 
-  await atualizarSituacao(db, tenant.id, propertyId, {
-    situacao: 'no_ar',
-    pendencia: null,
-    publicadoEm: a.publicadoEm ?? now,
-    expiraEm: new Date(agora.getTime() + DIAS_NO_AR * DIA_MS).toISOString(),
-    motivoRecusa: null,
-    recusadoEm: null,
-    saiuDoArEm: null,
-  })
+  // Publicar também é condicional: edição reenviada durante o passo acima muda `enviadaEm` e não vai ao ar sem nova conferência.
+  const publicou = await atualizarAnuncioSe(
+    db, tenant.id, propertyId,
+    {
+      situacao: 'no_ar',
+      pendencia: null,
+      publicadoEm: a.publicadoEm ?? now,
+      expiraEm: new Date(agora.getTime() + DIAS_NO_AR * DIA_MS).toISOString(),
+      motivoRecusa: null,
+      recusadoEm: null,
+      removidoPorAbusoEm: null,
+      saiuDoArEm: null,
+    },
+    { ...visto, whatsapp: efetivo },
+  )
+  if (!publicou) throw mudou()
   await atualizarImovelDoAnuncio(db, tenant.id, propertyId, { status: 'active' })
 
   const aprovado = await anuncioDoTenant(ctx, propertyId)
@@ -248,6 +266,8 @@ const MOTIVO_REMOVIDO_POR_DENUNCIA = 'Anúncio removido após análise de uma de
  *   ciclo o apaga em 30 dias. Alternativa descartada: um marcador de bloqueio próprio, que pediria coluna nova
  *   (migration) para algo que `recusado` já expressa. O imóvel sai de `active` ANTES de a situação mudar, pela mesma
  *   regra de "o que tira do público vem primeiro". Também recusa quem ainda está `fora_do_ar` ou `em_analise`.
+ *   `removidoPorAbusoEm` guarda a marca: se o anunciante editar e reenviar, `recusado` vira `em_analise` e limpa motivo e
+ *   data, mas a marca fica e aparece na fila, para o moderador saber que é reincidência. Só aprovar a zera.
  *   Edição pendente e fotos pendentes vão junto. As demais denúncias abertas do mesmo anúncio perdem o objeto e
  *   são encerradas na mesma operação.
  */
@@ -271,7 +291,7 @@ export async function resolverDenuncia(ctx: Ctx, denunciaId: string, corpo: unkn
   if (a && (a.situacao === 'em_analise' || a.situacao === 'no_ar' || a.situacao === 'fora_do_ar')) {
     await atualizarImovelDoAnuncio(db, tenant.id, a.propertyId, { status: 'draft' })
     await atualizarSituacao(db, tenant.id, a.propertyId, {
-      situacao: 'recusado', recusadoEm: agora, motivoRecusa: MOTIVO_REMOVIDO_POR_DENUNCIA, pendencia: null,
+      situacao: 'recusado', recusadoEm: agora, removidoPorAbusoEm: agora, motivoRecusa: MOTIVO_REMOVIDO_POR_DENUNCIA, pendencia: null,
     })
     await descartarPendentes(db, tenant.slug, a)
     await avisarAnunciante(ctx, a, (origem) =>
@@ -294,12 +314,17 @@ function jaRegistrado(e: { code?: string; message?: string }): boolean {
  * e o aceite dos termos acontece quando o dono abre a tela (`conta/assumir`); até lá `termosAceitosEm` fica nulo.
  * `consentimentoVerbal: true` é obrigatório: é o registro de que o proprietário autorizou o cadastro, com a data.
  *
- * E-mail que já é de um usuário do Auth é 409 sem NENHUM efeito: o convite do GoTrue falha antes de criar
- * qualquer coisa, e vale para qualquer papel (membro do painel, da gestão, cliente da Área do Cliente, anunciante
- * de outro tenant), porque o pool de Auth é um só. Por isso aqui não há consulta de `temOutroPapel`: ela só serve a
- * quem decide apagar um usuário, e este fluxo só apaga o usuário que ele mesmo acabou de criar (sem papel algum).
- * O 409 diz que o e-mail já tem conta: quem chama é a equipe autenticada, que precisa saber para orientar o proprietário
- * (diferente do cadastro público, que responde igual para não virar verificador de contas).
+ * Usuário que JÁ existia nunca é tocado, e há três barreiras: (1) anunciante deste tenant com o e-mail é 409 antes
+ * de chamar o Auth (é o caso de repetir o convite cujo e-mail não saiu: o registro do primeiro convite segue de
+ * pé; alternativa descartada, reenviar um convite novo para o mesmo usuário, que exigiria regenerar o link por uma
+ * rota própria só para este caso raro); (2) o GoTrue devolve `email_exists` para usuário CONFIRMADO, e é 409; (3)
+ * para usuário NÃO confirmado (convite de gestão pendente, cliente da Área do Cliente, convite anterior) o GoTrue
+ * devolve sucesso com o id DELE, então `created_at` de antes desta chamada também é 409. Sem (3) o rollback abaixo
+ * apagaria a conta alheia (e, em cascata, o anunciante e os anúncios do primeiro convite), ou, se o insert passasse,
+ * a conta ganharia papel de anunciante sem o dono saber. O rollback só apaga usuário criado por esta chamada E sem
+ * outro papel (`temOutroPapel`, que na dúvida lança e não apaga). O 409 diz que o e-mail já tem conta: quem chama é a
+ * equipe autenticada, que precisa saber para orientar o proprietário (o cadastro público responde igual, para não
+ * virar verificador de contas).
  *
  * O link NUNCA volta na resposta: com ele, a equipe poderia assumir a conta no lugar do dono. Se o e-mail falha,
  * `emailEnviado: false` e é preciso pedir outro. Nada aqui registra o e-mail em log.
@@ -316,8 +341,13 @@ export async function criarAnuncianteEmNome(ctx: Ctx, corpo: unknown): Promise<{
   if (!whatsapp) throw invalido('WhatsApp inválido. Informe DDD e número.')
   if (b.consentimentoVerbal !== true) throw invalido('É preciso confirmar o consentimento verbal do proprietário.')
 
+  if (await buscarAnunciantePorEmail(db, tenant.id, email)) throw conflito('Já existe um anunciante com este e-mail.')
+
   const origem = await portalOrigin(db as ReturnType<typeof serviceSupabase>, tenant)
   const destino = `${origem}/anunciar/assumir`
+  // Folga para o relógio do GoTrue (outro servidor) andar à frente ou atrás deste: sem ela um usuário que ESTA chamada
+  // criou pareceria antigo. Um usuário de verdade antigo tem horas ou dias, bem além dos 10 s.
+  const antesDaChamada = Date.now() - 10_000
   const { data, error } = await db.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo: destino } })
   if (error) {
     if (jaRegistrado(error)) throw conflito('Já existe uma conta com este e-mail.')
@@ -325,10 +355,18 @@ export async function criarAnuncianteEmNome(ctx: Ctx, corpo: unknown): Promise<{
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível criar a conta. Tente novamente.' })
   }
   const userId = data?.user?.id
+  const criadoAgora = !!data?.user?.created_at && Date.parse(data.user.created_at) >= antesDaChamada
   const link = linkDeAcesso(destino, data?.properties)
+
+  if (userId && !criadoAgora) throw conflito('Já existe uma conta com este e-mail.')
 
   const desfazerUsuario = async () => {
     if (!userId) return
+    try {
+      if (await temOutroPapel(db, tenant.id, userId)) return
+    } catch {
+      return // na dúvida não se apaga conta nenhuma
+    }
     const { error: e2 } = await db.auth.admin.deleteUser(userId)
     if (e2) logError('classificados.moderacao.desfazer_usuario_falhou', { tenant: tenant.slug })
   }
@@ -381,7 +419,29 @@ export async function criarAnuncioEmNome(ctx: Ctx, anuncianteId: string, corpo: 
   if (!anunciante) throw naoEncontrado('Anunciante não encontrado.')
   return criarAnuncioSemConferirEmail(
     ctx.db as Client,
-    { user: { email_confirmed_at: null }, tenant: ctx.tenant, anunciante: { id: anunciante.id, criadoPor: anunciante.criadoPor } },
+    { tenant: ctx.tenant, anunciante: { id: anunciante.id, criadoPor: anunciante.criadoPor } },
     corpo,
   )
+}
+
+/** Anunciante da URL no tenant do contexto, ou 404; a sessão "em nome" que as funções de anúncio recebem (sem `user`). */
+async function sessaoEmNome(ctx: Ctx, anuncianteId: string) {
+  const anunciante = await buscarAnunciantePorId(ctx.db as Client, ctx.tenant.id, anuncianteId)
+  if (!anunciante) throw naoEncontrado('Anunciante não encontrado.')
+  return { tenant: ctx.tenant, anunciante: { id: anunciante.id, criadoPor: anunciante.criadoPor } }
+}
+
+/**
+ * Foto enviada pela /gestao para o anúncio de um anunciante. Mesma função do upload do anunciante
+ * (`adicionarFotosAnuncio`): teto de 15, validação de bytes, bucket privado; ela confere o anúncio por tenant E
+ * anunciante antes de escrever. Os três ids vêm do contexto e da URL, nunca do corpo.
+ */
+export async function adicionarFotosEmNome(ctx: Ctx, anuncianteId: string, propertyId: string, corpo: unknown) {
+  const s = await sessaoEmNome(ctx, anuncianteId)
+  return adicionarFotosAnuncio(ctx.db as Client, { id: ctx.tenant.id, slug: ctx.tenant.slug }, s.anunciante.id, propertyId, corpo)
+}
+
+/** Edição em nome do anunciante: a mesma regra do PUT dele (preço direto, o resto em pendência, plano de fotos), sem a conferência de e-mail. */
+export async function editarAnuncioEmNome(ctx: Ctx, anuncianteId: string, propertyId: string, corpo: unknown): Promise<AnuncioDoAnunciante> {
+  return editarAnuncioDaSessao(ctx.db as Client, await sessaoEmNome(ctx, anuncianteId), propertyId, corpo)
 }

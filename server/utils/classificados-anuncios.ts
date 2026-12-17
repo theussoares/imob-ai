@@ -32,7 +32,11 @@ import { BUCKET_PENDENTES, apagarPendentes, arquivosPendentes, caminhosPendentes
 type Client = SupabaseClient
 
 export interface SessaoAnunciante {
-  user: { email_confirmed_at?: string | null }
+  /**
+   * Ausente = ação da equipe em nome do anunciante (`/gestao`), que não passa pela conferência de e-mail. Só a /gestao
+   * autenticada monta uma sessão assim; `requireAnunciante` sempre devolve `user`.
+   */
+  user?: { email_confirmed_at?: string | null }
   tenant: Tenant
   anunciante: Pick<Anunciante, 'id' | 'criadoPor'>
 }
@@ -49,7 +53,7 @@ const naoEncontrado = () => createError({ statusCode: 404, statusMessage: 'Anún
  * assume a conta, e o cadastro assistido existe justamente para quem não faz isso sozinho.
  */
 function exigirEmailConfirmado(s: SessaoAnunciante): void {
-  if (s.user.email_confirmed_at || s.anunciante.criadoPor) return
+  if (!s.user || s.user.email_confirmed_at || s.anunciante.criadoPor) return
   throw createError({ statusCode: 403, statusMessage: 'Confirme seu e-mail antes de enviar anúncios. Procure o link na sua caixa de entrada.' })
 }
 
