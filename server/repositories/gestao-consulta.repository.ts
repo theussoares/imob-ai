@@ -66,6 +66,8 @@ export async function inserirConsulta(
     score: c.score,
     restricoes: c.restricoes,
     simulada: true,
+    provedor: 'simulado',
+    status: 'concluida',
   })
   if ((error as { code?: string } | null)?.code === '23505') return 'duplicada'
   if (error) falha(error, 'gravar')

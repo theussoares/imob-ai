@@ -3,6 +3,7 @@ import { brl } from '../../../domain/acoes-processo'
 import {
   FINALIDADES,
   ROTULO_SITUACAO_CONSULTA,
+  ROTULO_STATUS_CONSULTA,
   type ConsultaFeita,
   type Finalidade,
 } from '../../../domain/consulta'
@@ -87,7 +88,7 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
       <h2 id="res-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">
         {{ resultado.documentoMascarado }} ·
         <span :class="resultado.situacao === 'com-restricoes' ? 'text-[#7f1d1d]' : 'text-[#064e3b]'" data-testid="consulta-situacao">
-          {{ ROTULO_SITUACAO_CONSULTA[resultado.situacao] }}
+          {{ resultado.situacao ? ROTULO_SITUACAO_CONSULTA[resultado.situacao] : ROTULO_STATUS_CONSULTA[resultado.status] }}
         </span>
       </h2>
       <p class="m-0 text-[var(--ink-soft)]">
@@ -121,7 +122,7 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
               <td :class="td" class="whitespace-nowrap">{{ c.quando }}</td>
               <td :class="td">{{ c.documentoMascarado }}<div v-if="c.contratoId" class="text-[length:var(--fs-caption)] text-[var(--ink-soft)]">{{ c.contratoId }}</div></td>
               <td :class="td">{{ c.finalidade }}</td>
-              <td :class="td" class="font-bold">{{ ROTULO_SITUACAO_CONSULTA[c.situacao] }}</td>
+              <td :class="td" class="font-bold">{{ c.situacao ? ROTULO_SITUACAO_CONSULTA[c.situacao] : ROTULO_STATUS_CONSULTA[c.status] }}</td>
               <td :class="td">{{ c.quem }}</td>
             </tr>
           </tbody>
