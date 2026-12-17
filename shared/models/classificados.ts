@@ -1,4 +1,5 @@
 import type { PropertyImage, PropertyPurpose, PropertyType } from '~~/shared/models/property'
+import type { FiltrosBusca } from '~~/shared/utils/classificados-rastreio'
 import { PROPERTY_TYPE_LABELS, temQuartos } from '~~/shared/models/property-type'
 
 /**
@@ -97,6 +98,9 @@ export interface Anuncio {
   peloSite: boolean | null
 }
 
+/** Quem o moderador vê na fila. Só a /gestao recebe isto: nunca vai a payload público nem ao próprio anunciante. */
+export type AnuncianteNaFila = Pick<Anunciante, 'id' | 'nome' | 'email' | 'whatsapp'>
+
 /** Foto do plano de uma edição pendente, com URL assinada de poucos minutos (o bucket é privado). */
 export interface FotoPendenteComUrl {
   path: string
@@ -105,6 +109,9 @@ export interface FotoPendenteComUrl {
   url?: string
   urlSm: string
 }
+
+/** Item da fila de moderação: o anúncio, quem o enviou e as fotos pendentes com URL assinada (grandes, para conferir). */
+export type AnuncioNaFila = Anuncio & { anunciante: AnuncianteNaFila | null; fotosPendentes: FotoPendenteComUrl[] }
 
 /** O que o anunciante recebe: o modelo mais as fotos pendentes que ele precisa enxergar. */
 export type AnuncioDoAnunciante = Anuncio & { fotosPendentes: FotoPendenteComUrl[] }
@@ -197,4 +204,49 @@ export function diaBrasilia(d: Date): string {
     month: '2-digit',
     day: '2-digit',
   }).format(d)
+}
+
+/** O que o moderador decide numa denúncia. `tirar_do_ar` recusa o anúncio; `manter` só encerra a denúncia. */
+export const DESFECHOS_DENUNCIA = ['tirar_do_ar', 'manter'] as const
+export type DesfechoDenuncia = (typeof DESFECHOS_DENUNCIA)[number]
+
+export interface DenunciaAnuncio {
+  id: string
+  propertyId: string
+  /** Código público do anúncio; null se a leitura do imóvel não o devolveu. */
+  code: string | null
+  motivo: MotivoDenuncia
+  texto: string | null
+  criadaEm: string
+  resolvidaEm: string | null
+}
+
+export const DIAS_DO_PAINEL = [7, 30] as const
+export type DiasDoPainel = (typeof DIAS_DO_PAINEL)[number]
+
+/** Painel do moderador (`GET /gestao/classificados/painel`). Só agregados: nenhuma linha por visitante. */
+export interface PainelClassificados {
+  metas: {
+    lancadoEm: string | null
+    anunciosAtivos: number
+    anunciantesSozinhos: number
+    cliquesWhatsapp: number
+    alvo: typeof METAS
+  }
+  porDia: { dia: string; visitantes: number; buscas: number; cliques: number }[]
+  origens: { origem: string; visitantes: number; cliques: number }[]
+  semResultado: { filtros: FiltrosBusca; vezes: number }[]
+  funilCadastro: { inicio: number; fotos: number; concluido: number }
+  situacoes: Record<SituacaoAnuncio, number>
+}
+
+/** Desempenho de UM anúncio para o dono dele (`GET /classificados/anuncios/[id]/desempenho`). */
+export interface DesempenhoAnuncio {
+  aparicoes: number
+  aberturas: number
+  cliques: number
+  taxaAbertura: number
+  taxaClique: number
+  origens: { origem: string; pct: number }[]
+  porDia: { dia: string; aparicoes: number; aberturas: number; cliques: number }[]
 }

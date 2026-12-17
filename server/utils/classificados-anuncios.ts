@@ -118,6 +118,16 @@ export async function lerAnuncioDaSessao(db: Client, s: SessaoAnunciante, proper
  */
 export async function criarAnuncioDaSessao(db: Client, s: SessaoAnunciante, corpo: unknown): Promise<AnuncioDoAnunciante> {
   exigirEmailConfirmado(s)
+  return criarAnuncioSemConferirEmail(db, s, corpo)
+}
+
+/**
+ * O mesmo cadastro, sem a exigência de e-mail confirmado: é o caminho do moderador que anuncia em nome do
+ * proprietário (`anunciantes/[id]/anuncios`), cuja conta ainda nem foi assumida. Limite de 3, validação de campos e
+ * aviso à moderação continuam valendo; só a confirmação do e-mail, que prova quem está digitando, sai. Quem chama
+ * é a /gestao autenticada e decide o `anunciante` por tenant, nunca a partir do corpo.
+ */
+export async function criarAnuncioSemConferirEmail(db: Client, s: SessaoAnunciante, corpo: unknown): Promise<AnuncioDoAnunciante> {
   const b = (corpo ?? {}) as { campos?: unknown; fotos?: unknown }
   const campos = lerCampos(b.campos, { parcial: false })
   if (b.fotos !== undefined && (!Array.isArray(b.fotos) || b.fotos.length)) {
@@ -129,7 +139,7 @@ export async function criarAnuncioDaSessao(db: Client, s: SessaoAnunciante, corp
   return reler(db, s, novo.propertyId)
 }
 
-const CHAVES_DO_TITULO: (keyof CamposAnuncio)[] = ['type', 'purpose', 'bedrooms', 'neighborhood']
+export const CHAVES_DO_TITULO: (keyof CamposAnuncio)[] = ['type', 'purpose', 'bedrooms', 'neighborhood']
 
 /**
  * PUT /anuncios/[id].
@@ -251,6 +261,9 @@ export async function agirNoAnuncio(db: Client, s: SessaoAnunciante, propertyId:
     await exigirVaga(db, s, situacao, 'no_ar')
     await atualizarSituacao(db, tenant.id, propertyId, { situacao: 'no_ar', expiraEm: new Date(agora.getTime() + DIAS_NO_AR * DIA_MS).toISOString(), saiuDoArEm: null })
     await atualizarImovelDoAnuncio(db, tenant.id, propertyId, { status: 'active' })
+    // Uma edição que esperava no fora_do_ar (ali não era avisada: não está na fila) passa a esperar no ar. Sem este
+    // aviso o item entraria na fila sem ninguém saber, e o público continuaria vendo a versão antiga até alguém abri-la.
+    if (anuncio.pendencia) await avisarModeracao(tenant, 'edicao', propertyId)
   } else {
     if (situacao !== 'no_ar' && situacao !== 'fora_do_ar') throw recusar('encerrar')
     await atualizarImovelDoAnuncio(db, tenant.id, propertyId, { status: acao === 'alugado' ? 'rented' : 'sold' })

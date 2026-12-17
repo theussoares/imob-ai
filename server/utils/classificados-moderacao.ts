@@ -1,0 +1,387 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  DESFECHOS_DENUNCIA,
+  DIAS_NO_AR,
+  podeAprovar,
+  tituloDoAnuncio,
+  normalizarWhatsapp,
+  type Anunciante,
+  type Anuncio,
+  type AnuncioDoAnunciante,
+  type AnuncioNaFila,
+  type DenunciaAnuncio,
+  type DesfechoDenuncia,
+  type FotoPendenteComUrl,
+} from '~~/shared/models/classificados'
+import { FORMATO_EMAIL } from '~~/shared/utils/portal-entrada'
+import {
+  atualizarImovelDoAnuncio,
+  atualizarSituacao,
+  atualizarWhatsappDoAnuncio,
+  buscarAnuncio,
+  buscarAnunciantePorId,
+  buscarAnunciantesDaFila,
+  buscarDenuncia,
+  criarAnunciante,
+  emailDoAnunciante,
+  listarDenunciasAbertas,
+  listarFila,
+  resolverDenuncias,
+} from '~~/server/repositories/classificados.repository'
+import { linkDeAcesso } from '~~/server/utils/auth-link'
+import { CHAVES_DO_TITULO, criarAnuncioSemConferirEmail } from '~~/server/utils/classificados-anuncios'
+import { descartarPendentes, promoverFotos, urlsAssinadas } from '~~/server/utils/classificados-fotos'
+import { emailAnuncioAprovado, emailAnuncioRecusado, emailAssumirConta, type CorpoEmail } from '~~/server/utils/email-templates'
+import { exigirClassificados } from '~~/server/utils/entitlement'
+import { exigirPermissao, type ContextoGestao } from '~~/server/utils/gestao-auth'
+import { remetenteDoTenant } from '~~/server/utils/mail-sender'
+import { enviarEmail } from '~~/server/utils/mailer'
+import { portalOrigin } from '~~/server/utils/portal-origin'
+
+type Client = SupabaseClient
+type Ctx = Pick<ContextoGestao, 'db' | 'tenant' | 'membro'>
+
+const DIA_MS = 24 * 60 * 60 * 1000
+const MOTIVO_MAX = 500
+const NOME_MAX = 120
+const EMAIL_MAX = 254
+const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: msg })
+const conflito = (msg: string) => createError({ statusCode: 409, statusMessage: msg })
+const naoEncontrado = (msg = 'Anúncio não encontrado.') => createError({ statusCode: 404, statusMessage: msg })
+
+/**
+ * Condições de toda rota de moderação, DEPOIS de `requireGestaoMember(event)` (que cada rota chama à vista, para o
+ * guardrail de gestão enxergar a autenticação): recurso `classificados` ligado no tenant (404, como a rota que não
+ * existe) e permissão `admin` da matriz (403, só o dono). O tenant é o do contexto autenticado: um membro de OUTRA
+ * imobiliária não tem linha em `gestao_members` deste host e cai no 401 de `requireGestaoMember`, e mesmo que
+ * tivesse, toda query abaixo carrega o `tenant_id` do contexto, nunca o do corpo ou da URL.
+ *
+ * Moderar é decidir o que vai ao ar e ver o contato dos anunciantes: não é o `convidar`/`criar` do dia a dia da
+ * imobiliária, por isso `admin` e não uma permissão mais larga.
+ */
+export async function exigirModeracao(ctx: ContextoGestao): Promise<ContextoGestao> {
+  await exigirClassificados(ctx.tenant.id)
+  exigirPermissao(ctx, 'admin')
+  return ctx
+}
+
+/** Anúncio que o moderador pode decidir: novo (em análise) ou no ar com edição esperando. */
+const esperaModeracao = (a: Pick<Anuncio, 'situacao' | 'pendencia'>) =>
+  a.situacao === 'em_analise' || (a.situacao === 'no_ar' && a.pendencia !== null)
+
+async function anuncioDoTenant(ctx: Ctx, propertyId: string): Promise<Anuncio> {
+  const a = await buscarAnuncio(ctx.db as Client, ctx.tenant.id, propertyId)
+  if (!a) throw naoEncontrado()
+  return a
+}
+
+/**
+ * E-mail ao anunciante, depois de a decisão já estar gravada. Nunca lança e nunca desfaz: o anúncio JÁ foi aprovado
+ * ou recusado, e o pior caso de um e-mail perdido é o anunciante ver o resultado no painel. O log leva só ids e o
+ * NOME do erro: a mensagem de um erro de SMTP costuma repetir o endereço do destinatário.
+ */
+async function avisarAnunciante(ctx: Ctx, a: Anuncio, montar: (origem: string) => CorpoEmail): Promise<void> {
+  const { tenant } = ctx
+  try {
+    const para = await emailDoAnunciante(ctx.db as Client, tenant.id, a.anuncianteId)
+    if (!para) {
+      logWarn('classificados.moderacao.sem_email', { tenant: tenant.slug, propertyId: a.propertyId, anuncianteId: a.anuncianteId })
+      return
+    }
+    const corpo = montar(await portalOrigin(ctx.db as ReturnType<typeof serviceSupabase>, tenant))
+    await enviarEmail({
+      para,
+      ...corpo,
+      remetente: { nome: tenant.name, endereco: await remetenteDoTenant(tenant), replyTo: tenant.email },
+    })
+  } catch (e) {
+    logWarn('classificados.moderacao.email_falhou', {
+      tenant: tenant.slug, propertyId: a.propertyId, anuncianteId: a.anuncianteId, erro: e instanceof Error ? e.name : 'desconhecido',
+    })
+  }
+}
+
+/**
+ * Fila para o moderador: anúncios novos e edições de anúncios no ar, com o contato do anunciante (o moderador
+ * confere o número por ligação) e as fotos pendentes em URL assinada de 5 min (bucket privado). Isto é
+ * /gestao: o contato do anunciante NUNCA entra em rota pública nem na do próprio anunciante.
+ * Foto que não assina fica de fora com log, em vez de derrubar a fila inteira.
+ */
+export async function filaDeModeracao(ctx: Ctx): Promise<AnuncioNaFila[]> {
+  const db = ctx.db as Client
+  const anuncios = await listarFila(db, ctx.tenant.id)
+  const anunciantes = await buscarAnunciantesDaFila(db, ctx.tenant.id, anuncios.map((a) => a.anuncianteId))
+  const saida: AnuncioNaFila[] = []
+  for (const a of anuncios) {
+    const fotosPendentes: FotoPendenteComUrl[] = []
+    for (const f of a.pendencia?.fotos ?? []) {
+      if (f.origem !== 'pendente') continue
+      try {
+        const urls = await urlsAssinadas(db, [f.path, f.pathSm])
+        fotosPendentes.push({ path: f.path, pathSm: f.pathSm, url: urls[f.path]!, urlSm: urls[f.pathSm]! })
+      } catch (e) {
+        logWarn('classificados.moderacao.assinar_foto', { tenant: ctx.tenant.slug, propertyId: a.propertyId, reason: errMessage(e) })
+      }
+    }
+    saida.push({ ...a, anunciante: anunciantes.get(a.anuncianteId) ?? null, fotosPendentes })
+  }
+  return saida
+}
+
+/**
+ * Grava o número que o moderador confirmou: o WhatsApp EFETIVO, ou seja, o da edição pendente se houver. A conferência
+ * vale para um número só (`podeAprovar`): se o anunciante trocar depois, precisa conferir de novo.
+ */
+export async function conferirNumero(ctx: Ctx, propertyId: string): Promise<Anuncio> {
+  const a = await anuncioDoTenant(ctx, propertyId)
+  if (!esperaModeracao(a)) throw conflito('Este anúncio não está esperando moderação.')
+  await atualizarSituacao(ctx.db as Client, ctx.tenant.id, propertyId, {
+    numeroConferido: a.pendencia?.campos.whatsapp ?? a.campos.whatsapp,
+    numeroConferidoEm: new Date().toISOString(),
+  })
+  return anuncioDoTenant(ctx, propertyId)
+}
+
+/**
+ * Aprova: aplica a pendência (campos no imóvel, WhatsApp na lateral, fotos pelo plano), zera a pendência e põe no ar.
+ *
+ * Ordem das escritas, a mesma do cron e do `renovar`: primeiro o que não expõe nada (campos, WhatsApp, fotos),
+ * depois a situação, e por ÚLTIMO o imóvel `active`. Se qualquer passo cai, o erro deixa o anúncio escondido e a
+ * nova tentativa de aprovar recomeça de forma idempotente; a ordem inversa poderia publicar o imóvel de um
+ * anúncio que o banco ainda diz estar em análise. Num anúncio que JÁ está no ar (aprovação de edição) a falha
+ * no meio pode deixar parte da edição visível com a pendência ainda na fila: aceito, é a versão que o moderador
+ * já ia aprovar, e aprovar de novo termina o serviço.
+ *
+ * O slug de `promoverFotos` é o do contexto autenticado, e o plano (dado do anunciante) é conferido lá dentro
+ * contra a pasta `<slug>/<propertyId>/`. As fotos soltas (subidas e fora de qualquer plano) NÃO são apagadas aqui: o
+ * anunciante pode estar subindo as da próxima edição agora; o descarte delas é do ciclo e das ações do anunciante.
+ */
+export async function aprovar(ctx: Ctx, propertyId: string): Promise<Anuncio> {
+  const db = ctx.db as Client
+  const { tenant } = ctx
+  const a = await anuncioDoTenant(ctx, propertyId)
+  if (!esperaModeracao(a)) throw conflito('Este anúncio não está esperando moderação.')
+  if (!podeAprovar(a)) throw conflito('Confira o número do anunciante antes de aprovar.')
+
+  const agora = new Date()
+  const now = agora.toISOString()
+  const { whatsapp, ...doImovel } = a.pendencia?.campos ?? {}
+
+  if (Object.keys(doImovel).length) {
+    const mexeNoTitulo = CHAVES_DO_TITULO.some((k) => k !== 'whatsapp' && (doImovel as Record<string, unknown>)[k] !== undefined)
+    await atualizarImovelDoAnuncio(db, tenant.id, propertyId, {
+      campos: doImovel,
+      titulo: mexeNoTitulo ? tituloDoAnuncio({ ...a.campos, ...doImovel }) : undefined,
+    })
+  }
+  if (whatsapp) await atualizarWhatsappDoAnuncio(db, tenant.id, a.anuncianteId, propertyId, whatsapp)
+  if (a.pendencia?.fotos) await promoverFotos(db, tenant.id, tenant.slug, propertyId, a.pendencia.fotos)
+
+  await atualizarSituacao(db, tenant.id, propertyId, {
+    situacao: 'no_ar',
+    pendencia: null,
+    publicadoEm: a.publicadoEm ?? now,
+    expiraEm: new Date(agora.getTime() + DIAS_NO_AR * DIA_MS).toISOString(),
+    motivoRecusa: null,
+    recusadoEm: null,
+    saiuDoArEm: null,
+  })
+  await atualizarImovelDoAnuncio(db, tenant.id, propertyId, { status: 'active' })
+
+  const aprovado = await anuncioDoTenant(ctx, propertyId)
+  await avisarAnunciante(ctx, aprovado, (origem) =>
+    emailAnuncioAprovado({ nomeSite: tenant.name, codigo: aprovado.code, link: `${origem}/anunciar/${propertyId}` }),
+  )
+  return aprovado
+}
+
+function lerMotivo(corpo: unknown): string {
+  const motivo = (corpo as { motivo?: unknown } | null)?.motivo
+  const texto = typeof motivo === 'string' ? motivo.trim() : ''
+  if (!texto) throw invalido('Informe o motivo da recusa.')
+  if (texto.length > MOTIVO_MAX) throw invalido(`O motivo aceita até ${MOTIVO_MAX} caracteres.`)
+  return texto
+}
+
+/**
+ * Recusa. Edição de um anúncio no ar: descarta SÓ a edição (pendência e fotos pendentes, pelo mesmo helper do
+ * anunciante e do cron) e o anúncio segue no ar com a versão aprovada; recusar o anúncio inteiro por causa de uma
+ * edição tiraria do ar um anúncio bom. Anúncio novo: vira `recusado` (o anunciante pode corrigir e reenviar; sem
+ * reenvio o ciclo o apaga 30 dias depois de `recusadoEm`). Anúncio no ar sem edição não passa por aqui: o caminho
+ * para tirá-lo é a denúncia. A pendência é zerada ANTES de apagar os arquivos: se o Storage falhar sobra arquivo
+ * privado (logado), nunca uma pendência apontando para o vazio.
+ */
+export async function recusar(ctx: Ctx, propertyId: string, corpo: unknown): Promise<Anuncio> {
+  const db = ctx.db as Client
+  const { tenant } = ctx
+  const motivo = lerMotivo(corpo)
+  const a = await anuncioDoTenant(ctx, propertyId)
+  if (!esperaModeracao(a)) throw conflito('Este anúncio não está esperando moderação.')
+
+  const edicao = a.situacao === 'no_ar'
+  if (edicao) {
+    await atualizarSituacao(db, tenant.id, propertyId, { pendencia: null })
+    await descartarPendentes(db, tenant.slug, a)
+  } else {
+    await atualizarSituacao(db, tenant.id, propertyId, { situacao: 'recusado', recusadoEm: new Date().toISOString(), motivoRecusa: motivo })
+  }
+
+  const depois = await anuncioDoTenant(ctx, propertyId)
+  await avisarAnunciante(ctx, depois, (origem) =>
+    emailAnuncioRecusado({ nomeSite: tenant.name, codigo: depois.code, motivo, link: `${origem}/anunciar/${propertyId}`, edicao }),
+  )
+  return depois
+}
+
+export const listarDenuncias = (ctx: Ctx): Promise<DenunciaAnuncio[]> => listarDenunciasAbertas(ctx.db as Client, ctx.tenant.id)
+
+/** Texto mostrado ao anunciante cujo anúncio saiu por denúncia; o conteúdo da denúncia NUNCA é repassado (quem denuncia é anônimo). */
+const MOTIVO_REMOVIDO_POR_DENUNCIA = 'Anúncio removido após análise de uma denúncia.'
+
+/**
+ * Dá desfecho a uma denúncia.
+ *
+ * - `manter`: o anúncio fica como está e só a denúncia some da fila.
+ * - `tirar_do_ar`: o anúncio vira `recusado`, e NÃO `fora_do_ar`. `renovar` só exige que o anúncio já tenha sido
+ *   publicado (`publicadoEm`), então um `fora_do_ar` por denúncia voltaria ao ar com um clique do anunciante,
+ *   e o golpe denunciado estaria de volta. `recusado` só volta por edição, que passa de novo pela moderação, e o
+ *   ciclo o apaga em 30 dias. Alternativa descartada: um marcador de bloqueio próprio, que pediria coluna nova
+ *   (migration) para algo que `recusado` já expressa. O imóvel sai de `active` ANTES de a situação mudar, pela mesma
+ *   regra de "o que tira do público vem primeiro". Também recusa quem ainda está `fora_do_ar` ou `em_analise`.
+ *   Edição pendente e fotos pendentes vão junto. As demais denúncias abertas do mesmo anúncio perdem o objeto e
+ *   são encerradas na mesma operação.
+ */
+export async function resolverDenuncia(ctx: Ctx, denunciaId: string, corpo: unknown): Promise<{ ok: true }> {
+  const db = ctx.db as Client
+  const { tenant } = ctx
+  const desfecho = (corpo as { desfecho?: unknown } | null)?.desfecho
+  if (!(DESFECHOS_DENUNCIA as readonly unknown[]).includes(desfecho)) throw invalido('Desfecho inválido.')
+
+  const denuncia = await buscarDenuncia(db, tenant.id, denunciaId)
+  if (!denuncia) throw naoEncontrado('Denúncia não encontrada.')
+  if (denuncia.resolvidaEm) throw conflito('Esta denúncia já foi resolvida.')
+
+  const agora = new Date().toISOString()
+  if ((desfecho as DesfechoDenuncia) === 'manter') {
+    await resolverDenuncias(db, tenant.id, { id: denuncia.id }, agora)
+    return { ok: true }
+  }
+
+  const a = await buscarAnuncio(db, tenant.id, denuncia.propertyId)
+  if (a && (a.situacao === 'em_analise' || a.situacao === 'no_ar' || a.situacao === 'fora_do_ar')) {
+    await atualizarImovelDoAnuncio(db, tenant.id, a.propertyId, { status: 'draft' })
+    await atualizarSituacao(db, tenant.id, a.propertyId, {
+      situacao: 'recusado', recusadoEm: agora, motivoRecusa: MOTIVO_REMOVIDO_POR_DENUNCIA, pendencia: null,
+    })
+    await descartarPendentes(db, tenant.slug, a)
+    await avisarAnunciante(ctx, a, (origem) =>
+      emailAnuncioRecusado({ nomeSite: tenant.name, codigo: a.code, motivo: MOTIVO_REMOVIDO_POR_DENUNCIA, link: `${origem}/anunciar/${a.propertyId}` }),
+    )
+  }
+  await resolverDenuncias(db, tenant.id, { propertyId: denuncia.propertyId }, agora)
+  return { ok: true }
+}
+
+/** O GoTrue recusa convite de e-mail existente com `email_exists`; a mensagem é o plano B de versões antigas. */
+function jaRegistrado(e: { code?: string; message?: string }): boolean {
+  return e.code === 'email_exists' || e.code === 'user_already_exists' || /already.*registered/i.test(e.message ?? '')
+}
+
+/**
+ * Cadastro de anunciante em nome do proprietário (atendimento assistido).
+ *
+ * O usuário nasce por `generateLink({ type: 'invite' })`: o convite de uso único é o link do e-mail "assumir conta",
+ * e o aceite dos termos acontece quando o dono abre a tela (`conta/assumir`); até lá `termosAceitosEm` fica nulo.
+ * `consentimentoVerbal: true` é obrigatório: é o registro de que o proprietário autorizou o cadastro, com a data.
+ *
+ * E-mail que já é de um usuário do Auth é 409 sem NENHUM efeito: o convite do GoTrue falha antes de criar
+ * qualquer coisa, e vale para qualquer papel (membro do painel, da gestão, cliente da Área do Cliente, anunciante
+ * de outro tenant), porque o pool de Auth é um só. Por isso aqui não há consulta de `temOutroPapel`: ela só serve a
+ * quem decide apagar um usuário, e este fluxo só apaga o usuário que ele mesmo acabou de criar (sem papel algum).
+ * O 409 diz que o e-mail já tem conta: quem chama é a equipe autenticada, que precisa saber para orientar o proprietário
+ * (diferente do cadastro público, que responde igual para não virar verificador de contas).
+ *
+ * O link NUNCA volta na resposta: com ele, a equipe poderia assumir a conta no lugar do dono. Se o e-mail falha,
+ * `emailEnviado: false` e é preciso pedir outro. Nada aqui registra o e-mail em log.
+ */
+export async function criarAnuncianteEmNome(ctx: Ctx, corpo: unknown): Promise<{ anunciante: Anunciante; emailEnviado: boolean }> {
+  const db = ctx.db as Client
+  const { tenant, membro } = ctx
+  const b = (corpo ?? {}) as Record<string, unknown>
+  const nome = typeof b.nome === 'string' ? b.nome.trim() : ''
+  const email = typeof b.email === 'string' ? b.email.trim().toLowerCase() : ''
+  const whatsapp = typeof b.whatsapp === 'string' ? normalizarWhatsapp(b.whatsapp) : null
+  if (!nome || nome.length > NOME_MAX) throw invalido(`Informe o nome (até ${NOME_MAX} caracteres).`)
+  if (!FORMATO_EMAIL.test(email) || email.length > EMAIL_MAX) throw invalido('E-mail inválido.')
+  if (!whatsapp) throw invalido('WhatsApp inválido. Informe DDD e número.')
+  if (b.consentimentoVerbal !== true) throw invalido('É preciso confirmar o consentimento verbal do proprietário.')
+
+  const origem = await portalOrigin(db as ReturnType<typeof serviceSupabase>, tenant)
+  const destino = `${origem}/anunciar/assumir`
+  const { data, error } = await db.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo: destino } })
+  if (error) {
+    if (jaRegistrado(error)) throw conflito('Já existe uma conta com este e-mail.')
+    logError('classificados.moderacao.convite_falhou', { tenant: tenant.slug, code: (error as { code?: string }).code })
+    throw createError({ statusCode: 500, statusMessage: 'Não foi possível criar a conta. Tente novamente.' })
+  }
+  const userId = data?.user?.id
+  const link = linkDeAcesso(destino, data?.properties)
+
+  const desfazerUsuario = async () => {
+    if (!userId) return
+    const { error: e2 } = await db.auth.admin.deleteUser(userId)
+    if (e2) logError('classificados.moderacao.desfazer_usuario_falhou', { tenant: tenant.slug })
+  }
+  if (!userId || !link) {
+    logError('classificados.moderacao.convite_sem_link', { tenant: tenant.slug })
+    await desfazerUsuario()
+    throw createError({ statusCode: 500, statusMessage: 'Não foi possível criar a conta. Tente novamente.' })
+  }
+
+  let anunciante: Anunciante
+  try {
+    anunciante = await criarAnunciante(db, tenant.id, {
+      userId,
+      nome,
+      email,
+      whatsapp,
+      termosAceitosEm: null,
+      criadoPor: membro.userId,
+      consentimentoVerbalEm: new Date().toISOString(),
+    })
+  } catch (e) {
+    // Sem a linha o usuário ficaria preso: e-mail "já registrado" e nenhuma conta de anunciante.
+    logError('classificados.moderacao.anunciante_falhou', { tenant: tenant.slug, code: (e as { code?: string }).code })
+    await desfazerUsuario()
+    throw createError({ statusCode: 500, statusMessage: 'Não foi possível criar a conta. Tente novamente.' })
+  }
+
+  let emailEnviado = false
+  try {
+    const r = await enviarEmail({
+      para: email,
+      ...emailAssumirConta({ nomeSite: tenant.name, link }),
+      remetente: { nome: tenant.name, endereco: await remetenteDoTenant(tenant), replyTo: tenant.email },
+    })
+    emailEnviado = r.enviado
+  } catch (e) {
+    logWarn('classificados.moderacao.assumir_email_falhou', { tenant: tenant.slug, anuncianteId: anunciante.id, erro: e instanceof Error ? e.name : 'desconhecido' })
+  }
+  return { anunciante, emailEnviado }
+}
+
+/**
+ * Anúncio criado pela /gestao para um anunciante do tenant. O anunciante vem da URL, mas passa por
+ * `buscarAnunciantePorId` com o tenant do contexto: id de outro tenant é 404. Cria como na rota do anunciante
+ * (em análise, limite de 3, sem fotos no POST) e sem exigir e-mail confirmado nem aceite dos termos: o
+ * proprietário ainda não assumiu a conta, que é a razão do cadastro assistido.
+ */
+export async function criarAnuncioEmNome(ctx: Ctx, anuncianteId: string, corpo: unknown): Promise<AnuncioDoAnunciante> {
+  const anunciante = await buscarAnunciantePorId(ctx.db as Client, ctx.tenant.id, anuncianteId)
+  if (!anunciante) throw naoEncontrado('Anunciante não encontrado.')
+  return criarAnuncioSemConferirEmail(
+    ctx.db as Client,
+    { user: { email_confirmed_at: null }, tenant: ctx.tenant, anunciante: { id: anunciante.id, criadoPor: anunciante.criadoPor } },
+    corpo,
+  )
+}

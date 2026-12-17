@@ -2,6 +2,8 @@ import type { PropertyImage } from '~~/shared/models/property'
 import type {
   Anunciante,
   Anuncio,
+  DenunciaAnuncio,
+  MotivoDenuncia,
   CamposAnuncio,
   Encerramento,
   PendenciaAnuncio,
@@ -107,5 +109,28 @@ export function toAnuncio(row: AnuncioRow, prop: AnuncioPropertyRow, imagens: Pr
     recusadoEm: row.recusado_em,
     encerramento: row.encerramento as Encerramento | null,
     peloSite: row.pelo_site,
+  }
+}
+
+/** `classificados_denuncias` (0076). Sem IP nem dado de quem denunciou: a tabela não os tem. */
+export interface DenunciaRow {
+  id: string
+  tenant_id: string
+  property_id: string
+  motivo: string
+  texto: string | null
+  resolvida_em: string | null
+  created_at: string
+}
+
+export function toDenuncia(row: DenunciaRow, code: string | null): DenunciaAnuncio {
+  return {
+    id: row.id,
+    propertyId: row.property_id,
+    code,
+    motivo: row.motivo as MotivoDenuncia,
+    texto: row.texto,
+    criadaEm: row.created_at,
+    resolvidaEm: row.resolvida_em,
   }
 }

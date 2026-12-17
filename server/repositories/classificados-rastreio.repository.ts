@@ -170,3 +170,92 @@ export async function contarCliquesWhatsapp(
   if (error) throw error
   return count ?? 0
 }
+
+/**
+ * `classificados_config.lancado_em` (0076): o dia em que o site foi ao ar, de onde as metas começam a contar.
+ * `null` enquanto não houver lançamento (ou linha de config).
+ */
+export async function lerLancadoEm(db: Client, tenantId: string): Promise<string | null> {
+  const { data, error } = await db.from('classificados_config').select('lancado_em').eq('tenant_id', tenantId).maybeSingle()
+  if (error) throw error
+  return (data as { lancado_em: string | null } | null)?.lancado_em ?? null
+}
+
+/**
+ * Evento reduzido ao que a agregação precisa. `visitante` (hash do dia) existe só para contar visitantes
+ * DISTINTOS dentro do servidor: quem consome (`classificados-metricas`) nunca o repassa, e `chave_ip` nem é lida.
+ */
+export interface EventoDoPeriodo {
+  tipo: TipoEvento
+  dia: string
+  visitante: string | null
+  origem: string | null
+  filtros: unknown
+  propertyId: string | null
+}
+
+const PAGINA = 1000
+/** 50 mil linhas por consulta: acima disso o painel mostra o que coube e o log avisa, em vez de segurar a requisição. */
+const PAGINAS_MAX = 50
+
+/**
+ * Eventos do tenant de `desdeDia` ('AAAA-MM-DD', Brasília) em diante, em páginas de 1000 (o PostgREST corta
+ * em 1000 por padrão: sem paginar, o painel de 30 dias contaria só os primeiros). A agregação é feita no servidor
+ * porque agrupar no SQL pediria uma RPC nova (migration); o custo é ler as linhas, limitado pelo teto acima e pela
+ * retenção de 180 dias. Alternativa descartada: ler tudo sem teto, que travaria o painel num tenant com muito tráfego.
+ */
+export async function listarEventosDoPeriodo(
+  db: Client,
+  tenantId: string,
+  desdeDia: string,
+  filtro: { tipos?: TipoEvento[]; propertyId?: string } = {},
+): Promise<EventoDoPeriodo[]> {
+  const saida: EventoDoPeriodo[] = []
+  for (let pagina = 0; pagina < PAGINAS_MAX; pagina++) {
+    let q = db
+      .from('classificados_eventos')
+      .select('tipo, dia, visitante, origem, filtros, property_id')
+      .eq('tenant_id', tenantId)
+      .gte('dia', desdeDia)
+    if (filtro.propertyId) q = q.eq('property_id', filtro.propertyId)
+    if (filtro.tipos) q = q.in('tipo', filtro.tipos)
+    const { data, error } = await q.order('id', { ascending: true }).range(pagina * PAGINA, (pagina + 1) * PAGINA - 1)
+    if (error) throw error
+    const linhas = (data ?? []) as { tipo: TipoEvento; dia: string; visitante: string | null; origem: string | null; filtros: unknown; property_id: string | null }[]
+    for (const l of linhas) {
+      saida.push({ tipo: l.tipo, dia: l.dia, visitante: l.visitante, origem: l.origem, filtros: l.filtros, propertyId: l.property_id })
+    }
+    if (linhas.length < PAGINA) return saida
+  }
+  logWarn('classificados.metricas.leitura_truncada', { tenantId, desdeDia, linhas: saida.length })
+  return saida
+}
+
+/** Cliques no WhatsApp de `desdeDia` em diante: a meta de 100 cliques conta só depois do lançamento. */
+export async function contarCliquesDesde(db: Client, tenantId: string, desdeDia: string): Promise<number> {
+  const { count, error } = await db
+    .from('classificados_eventos')
+    .select('id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('tipo', 'clique_whatsapp')
+    .gte('dia', desdeDia)
+  if (error) throw error
+  return count ?? 0
+}
+
+/** Contador diário de aparições de UM anúncio (a tabela agregada da 0077), de `desdeDia` em diante. */
+export async function listarAparicoesDoAnuncio(
+  db: Client,
+  tenantId: string,
+  propertyId: string,
+  desdeDia: string,
+): Promise<{ dia: string; total: number }[]> {
+  const { data, error } = await db
+    .from('classificados_aparicoes')
+    .select('dia, total')
+    .eq('tenant_id', tenantId)
+    .eq('property_id', propertyId)
+    .gte('dia', desdeDia)
+  if (error) throw error
+  return ((data ?? []) as { dia: string; total: number }[]).map((r) => ({ dia: r.dia, total: r.total ?? 0 }))
+}

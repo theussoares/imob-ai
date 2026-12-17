@@ -5,14 +5,18 @@ import {
   tituloDoAnuncio,
   type Anunciante,
   type Anuncio,
+  type AnuncianteNaFila,
   type CamposAnuncio,
+  type DenunciaAnuncio,
   type PendenciaAnuncio,
   type SituacaoAnuncio,
 } from '~~/shared/models/classificados'
 import {
   toAnunciante,
   toAnuncio,
+  toDenuncia,
   type AnuncianteRow,
+  type DenunciaRow,
   type AnuncioPropertyRow,
   type AnuncioRow,
 } from '~~/server/mappers/classificados.mapper'
@@ -697,4 +701,151 @@ export async function tenantIdsComDadosDeClassificados(client: Client, eventosAn
   await ler(client.from('classificados_eventos').select('tenant_id').lt('dia', eventosAntesDoDia).limit(1000))
   await ler(client.from('classificados_tentativas').select('tenant_id').lt('created_at', tentativasAntesDe).limit(1000))
   return [...ids]
+}
+
+/**
+ * Anunciante do tenant pelo id, para a /gestao agir em nome dele. Outro tenant (ou id que não existe) é `null`,
+ * e a rota responde 404: o id vem da URL e a service_role não tem RLS para barrar.
+ */
+export async function buscarAnunciantePorId(client: Client, tenantId: string, anuncianteId: string): Promise<Anunciante | null> {
+  const { data, error } = await client
+    .from('classificados_anunciantes')
+    .select(ANUNCIANTE_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('id', anuncianteId)
+    .maybeSingle()
+  if (error) throw error
+  return data ? toAnunciante(data as AnuncianteRow) : null
+}
+
+/**
+ * Contato dos anunciantes que aparecem na fila de moderação (nome, e-mail, WhatsApp): quem modera precisa
+ * conferir o número por ligação. Devolve só estes quatro campos, e só para a /gestao; o consumo é `fila.get`.
+ */
+export async function buscarAnunciantesDaFila(client: Client, tenantId: string, ids: string[]): Promise<Map<string, AnuncianteNaFila>> {
+  const saida = new Map<string, AnuncianteNaFila>()
+  const unicos = [...new Set(ids)]
+  for (let i = 0; i < unicos.length; i += LOTE) {
+    const { data, error } = await client
+      .from('classificados_anunciantes')
+      .select(ANUNCIANTE_COLUNAS)
+      .eq('tenant_id', tenantId)
+      .in('id', unicos.slice(i, i + LOTE))
+    if (error) throw error
+    for (const row of (data ?? []) as AnuncianteRow[]) {
+      saida.set(row.id, { id: row.id, nome: row.nome, email: row.email, whatsapp: row.whatsapp })
+    }
+  }
+  return saida
+}
+
+const DENUNCIA_COLUNAS = 'id, tenant_id, property_id, motivo, texto, resolvida_em, created_at'
+
+/** Códigos públicos dos imóveis dados (mesma leitura escopada por tenant do `hidratar`). */
+async function codigosDosImoveis(client: Client, tenantId: string, ids: string[]): Promise<Map<string, string>> {
+  const saida = new Map<string, string>()
+  const unicos = [...new Set(ids)]
+  for (let i = 0; i < unicos.length; i += LOTE) {
+    const { data, error } = await client.from('properties').select('id, code').eq('tenant_id', tenantId).in('id', unicos.slice(i, i + LOTE))
+    if (error) throw error
+    for (const p of (data ?? []) as { id: string; code: string }[]) saida.set(p.id, p.code)
+  }
+  return saida
+}
+
+/** Denúncias ainda sem desfecho, a mais antiga primeiro. */
+export async function listarDenunciasAbertas(client: Client, tenantId: string): Promise<DenunciaAnuncio[]> {
+  const { data, error } = await client
+    .from('classificados_denuncias')
+    .select(DENUNCIA_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .is('resolvida_em', null)
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  const linhas = (data ?? []) as DenunciaRow[]
+  const codigos = await codigosDosImoveis(client, tenantId, linhas.map((l) => l.property_id))
+  return linhas.map((l) => toDenuncia(l, codigos.get(l.property_id) ?? null))
+}
+
+export async function buscarDenuncia(client: Client, tenantId: string, denunciaId: string): Promise<DenunciaAnuncio | null> {
+  const { data, error } = await client
+    .from('classificados_denuncias')
+    .select(DENUNCIA_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('id', denunciaId)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  const row = data as DenunciaRow
+  return toDenuncia(row, (await codigosDosImoveis(client, tenantId, [row.property_id])).get(row.property_id) ?? null)
+}
+
+/**
+ * Dá desfecho a uma denúncia (`id`) ou a TODAS as abertas do mesmo anúncio (`propertyId`): ao tirar o anúncio do
+ * ar, as outras denúncias contra ele ficam sem objeto e continuariam na fila do moderador.
+ */
+export async function resolverDenuncias(
+  client: Client,
+  tenantId: string,
+  alvo: { id: string } | { propertyId: string },
+  agora: string,
+): Promise<void> {
+  let q = client.from('classificados_denuncias').update({ resolvida_em: agora }).eq('tenant_id', tenantId).is('resolvida_em', null)
+  q = 'id' in alvo ? q.eq('id', alvo.id) : q.eq('property_id', alvo.propertyId)
+  const { error } = await q
+  if (error) throw error
+}
+
+/** Anúncios do tenant por situação, para o painel. Uma contagem (head) por situação: nenhuma linha trafega. */
+export async function contarAnunciosPorSituacao(client: Client, tenantId: string): Promise<Record<SituacaoAnuncio, number>> {
+  const saida = Object.fromEntries(SITUACOES.map((s) => [s, 0])) as Record<SituacaoAnuncio, number>
+  for (const situacao of SITUACOES) {
+    const { count, error } = await client
+      .from('classificados_anuncios')
+      .select('property_id', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId)
+      .eq('situacao', situacao)
+    if (error) throw error
+    saida[situacao] = count ?? 0
+  }
+  return saida
+}
+
+/** No ar e publicado de `desdeIso` em diante: a meta de 30 anúncios conta o que o lançamento trouxe. */
+export async function contarAnunciosNoArDesde(client: Client, tenantId: string, desdeIso: string): Promise<number> {
+  const { count, error } = await client
+    .from('classificados_anuncios')
+    .select('property_id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('situacao', 'no_ar')
+    .gte('publicado_em', desdeIso)
+  if (error) throw error
+  return count ?? 0
+}
+
+/**
+ * Anunciantes que vieram sozinhos (`criado_por` nulo) e já tiveram anúncio publicado desde `desdeIso`. Cadastro
+ * sem anúncio no ar não conta: a meta mede quem chegou até o fim do funil, não quem abriu uma conta.
+ */
+export async function contarAnunciantesSozinhos(client: Client, tenantId: string, desdeIso: string): Promise<number> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .select('anunciante_id')
+    .eq('tenant_id', tenantId)
+    .not('publicado_em', 'is', null)
+    .gte('publicado_em', desdeIso)
+  if (error) throw error
+  const ids = [...new Set(((data ?? []) as { anunciante_id: string }[]).map((r) => r.anunciante_id))]
+  let total = 0
+  for (let i = 0; i < ids.length; i += LOTE) {
+    const { count, error: e2 } = await client
+      .from('classificados_anunciantes')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId)
+      .is('criado_por', null)
+      .in('id', ids.slice(i, i + LOTE))
+    if (e2) throw e2
+    total += count ?? 0
+  }
+  return total
 }

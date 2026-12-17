@@ -976,3 +976,52 @@ export function emailNovoNaFila(d: {
   ].join('\n')
   return { assunto: `${d.nomeSite} · ${assuntoTipo} para moderar`, html, texto }
 }
+
+/**
+ * Anúncio aprovado. Só o código (público) e o link do painel do anunciante: sem nome da pessoa nem dado do imóvel,
+ * pelo mesmo motivo dos outros e-mails de classificados (nada digitado por terceiro no nosso domínio).
+ */
+export function emailAnuncioAprovado(d: { nomeSite: string; codigo: string; link: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Seu anúncio <b>${esc(d.codigo)}</b> foi aprovado e já está no ar no <b>${site}</b>.</p>`,
+      '<p style="margin:0">Ele fica no ar por 30 dias. Você pode acompanhar e editar por aqui:</p>',
+      botao(d.link, 'Ver meu anúncio'),
+    ].join(''),
+    `Você recebeu este e-mail porque anunciou no ${site}.`,
+  )
+  const texto = [
+    `Seu anúncio ${d.codigo} foi aprovado e já está no ar no ${d.nomeSite}.`,
+    '',
+    'Ele fica no ar por 30 dias. Você pode acompanhar e editar por aqui:',
+    d.link,
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · anúncio ${d.codigo} aprovado`, html, texto }
+}
+
+/**
+ * Anúncio (ou edição) recusado, com o motivo escrito por quem modera. O motivo é texto livre de uma pessoa da
+ * equipe e vai escapado no HTML; no texto puro não há o que escapar. `edicao` muda a frase: o anúncio segue no ar
+ * com a versão que já tinha, e quem lê precisa saber disso.
+ */
+export function emailAnuncioRecusado(d: { nomeSite: string; codigo: string; motivo: string; link: string; edicao?: boolean }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const frase = d.edicao
+    ? `A alteração que você pediu no anúncio <b>${esc(d.codigo)}</b> do <b>${site}</b> não foi aprovada. O anúncio continua no ar como estava.`
+    : `Seu anúncio <b>${esc(d.codigo)}</b> no <b>${site}</b> não foi aprovado.`
+  const fraseTexto = d.edicao
+    ? `A alteração que você pediu no anúncio ${d.codigo} do ${d.nomeSite} não foi aprovada. O anúncio continua no ar como estava.`
+    : `Seu anúncio ${d.codigo} no ${d.nomeSite} não foi aprovado.`
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">${frase}</p>`,
+      `<p style="margin:0 0 14px"><b>Motivo:</b> ${esc(d.motivo)}</p>`,
+      '<p style="margin:0">Você pode corrigir e enviar de novo:</p>',
+      botao(d.link, 'Abrir meu anúncio'),
+    ].join(''),
+    `Você recebeu este e-mail porque anunciou no ${site}.`,
+  )
+  const texto = [fraseTexto, '', `Motivo: ${d.motivo}`, '', 'Você pode corrigir e enviar de novo:', d.link].join('\n')
+  return { assunto: `${d.nomeSite} · anúncio ${d.codigo} não aprovado`, html, texto }
+}

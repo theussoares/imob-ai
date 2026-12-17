@@ -1,0 +1,588 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { memoriaSupabase } from '../helpers/memoria-supabase'
+import { idDeRota } from '~~/server/utils/validate'
+
+/**
+ * Ameaças cobertas:
+ *  - aprovar sem a conferência do número (ou com a conferência velha, depois de o anunciante trocar o WhatsApp);
+ *  - aprovação que deixa o imóvel exposto (`active`) com o anúncio ainda fora do ar quando uma escrita cai;
+ *  - recusar uma edição apagar o anúncio que está no ar, ou deixar foto pendente no bucket privado;
+ *  - tirar do ar por denúncia e o anunciante reviver o golpe por `renovar`;
+ *  - moderador/tenant errado vendo a fila (a fila carrega nome, e-mail e WhatsApp do anunciante);
+ *  - conta criada em nome de alguém: e-mail que já tem conta, e-mail nos logs, tenant vindo do corpo;
+ *  - texto do moderador (motivo) virar HTML no e-mail ao anunciante.
+ */
+const T = 't-classificados'
+const T2 = 't-outra-imobiliaria'
+const SLUG = 'classificados'
+const A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
+const tenant = { id: T, slug: SLUG, name: 'Classificados', email: 'equipe@exemplo.com' }
+const tenant2 = { id: T2, slug: 'outra', name: 'Outra', email: 'o@exemplo.com' }
+const AGORA = new Date('2026-12-17T15:00:00.000Z')
+const DIA = 24 * 60 * 60 * 1000
+const P1 = '11111111-1111-4111-8111-111111111111'
+const P2 = '22222222-2222-4222-8222-222222222222'
+const P3 = '33333333-3333-4333-8333-333333333333'
+const PX = '99999999-9999-4999-8999-999999999999'
+const D1 = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+const D2 = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
+const DE_FORA = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const WHATS = '5567999999999'
+const WHATS_NOVO = '5567988887777'
+const BUCKET = 'classificados-pendentes'
+
+const h = vi.hoisted(() => ({
+  db: null as any,
+  ctx: null as any,
+  ativos: new Set<string>(),
+  corpo: null as unknown,
+  param: '' as string,
+  query: {} as Record<string, unknown>,
+  sessao: null as unknown,
+  avisos: [] as unknown[][],
+  emails: [] as any[],
+  promover: vi.fn(async (..._a: unknown[]) => {}),
+  status: 200,
+}))
+
+vi.mock('~~/server/utils/gestao-auth', async (orig) => ({
+  ...(await orig<typeof import('~~/server/utils/gestao-auth')>()),
+  requireGestaoMember: async () => h.ctx,
+}))
+vi.mock('~~/server/utils/entitlement', () => ({
+  exigirClassificados: async (id: string) => {
+    if (!h.ativos.has(id)) throw createError({ statusCode: 404, statusMessage: 'Classificados não está ativo.' })
+  },
+}))
+vi.mock('~~/server/utils/classificados-auth', () => ({ requireAnunciante: async () => h.sessao }))
+vi.mock('~~/server/utils/classificados-aviso', () => ({ avisarModeracao: async (...a: unknown[]) => { h.avisos.push(a) } }))
+vi.mock('~~/server/utils/mailer', () => ({ enviarEmail: async (m: unknown) => { h.emails.push(m); return { enviado: true, provedor: 'teste' } } }))
+vi.mock('~~/server/utils/mail-sender', () => ({ remetenteDoTenant: async () => 'no-reply@exemplo.com' }))
+vi.mock('~~/server/utils/portal-origin', () => ({ portalOrigin: async () => 'https://classificados.exemplo' }))
+vi.mock('~~/server/utils/classificados-fotos', async (orig) => ({
+  ...(await orig<typeof import('~~/server/utils/classificados-fotos')>()),
+  promoverFotos: (...a: unknown[]) => h.promover(...a),
+}))
+vi.mock('~~/server/repositories/property.repository', async () => {
+  const real = await vi.importActual<typeof import('~~/server/repositories/property.repository')>('~~/server/repositories/property.repository')
+  return {
+    createProperty: async (client: any, tenantId: string, input: Record<string, unknown>) => {
+      const { data, error } = await client.from('properties').insert({ ...input, tenant_id: tenantId }).select('id').single()
+      if (error) throw error
+      return { id: data.id }
+    },
+    deleteProperty: vi.fn(),
+    insertPropertyImages: real.insertPropertyImages,
+    updatePropertyImageOrder: vi.fn(),
+    deletePropertyImage: vi.fn(),
+  }
+})
+
+const logs = { warn: [] as unknown[][], error: [] as unknown[][] }
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(AGORA)
+  h.avisos = []
+  h.emails = []
+  h.corpo = null
+  h.param = ''
+  h.query = {}
+  h.promover.mockClear()
+  h.ativos = new Set([T])
+  logs.warn = []
+  logs.error = []
+  h.ctx = null
+  h.sessao = { user: { email_confirmed_at: '2026-12-01T00:00:00Z' }, tenant, anunciante: { id: A, criadoPor: null } }
+  vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
+  vi.stubGlobal('readBody', async () => h.corpo)
+  vi.stubGlobal('getRouterParam', () => h.param)
+  vi.stubGlobal('getQuery', () => h.query)
+  vi.stubGlobal('useTenantContext', () => tenant)
+  vi.stubGlobal('serviceSupabase', () => h.db)
+  vi.stubGlobal('idDeRota', idDeRota)
+  vi.stubGlobal('setResponseStatus', (_e: unknown, s: number) => { h.status = s })
+  vi.stubGlobal('logWarn', (...a: unknown[]) => logs.warn.push(a))
+  vi.stubGlobal('logError', (...a: unknown[]) => logs.error.push(a))
+})
+afterEach(() => vi.useRealTimers())
+
+const rotas: Record<string, () => Promise<{ default: unknown }>> = {
+  fila: () => import('~~/server/api/gestao/classificados/fila.get'),
+  conferir: () => import('~~/server/api/gestao/classificados/[id]/conferir-numero.post'),
+  aprovar: () => import('~~/server/api/gestao/classificados/[id]/aprovar.post'),
+  recusar: () => import('~~/server/api/gestao/classificados/[id]/recusar.post'),
+  denuncias: () => import('~~/server/api/gestao/classificados/denuncias.get'),
+  resolver: () => import('~~/server/api/gestao/classificados/denuncias/[id]/resolver.post'),
+  anunciantes: () => import('~~/server/api/gestao/classificados/anunciantes.post'),
+  anuncioEmNome: () => import('~~/server/api/gestao/classificados/anunciantes/[id]/anuncios.post'),
+  acao: () => import('~~/server/api/classificados/anuncios/[id]/acao.post'),
+}
+const handler = async (nome: string) => (await rotas[nome]!()).default as (e: unknown) => Promise<any>
+
+function linha(id: string, anunciante: string, situacao: string, extra: Record<string, unknown> = {}, prop: Record<string, unknown> = {}, tenantId = T) {
+  return {
+    anuncio: {
+      property_id: id, tenant_id: tenantId, anunciante_id: anunciante, situacao, whatsapp: WHATS,
+      pendencia: null, fotos_pendentes: [], motivo_recusa: null, numero_conferido: null, numero_conferido_em: null,
+      publicado_em: null, expira_em: null, saiu_do_ar_em: null, recusado_em: null, encerramento: null, pelo_site: null, created_at: '2026-12-10T00:00:00Z', ...extra,
+    },
+    prop: {
+      id, tenant_id: tenantId, code: `C${id.slice(0, 4).toUpperCase()}`, type: 'casa', purpose: 'venda', price: 100000,
+      status: situacao === 'no_ar' ? 'active' : 'draft',
+      neighborhood: 'Centro', bedrooms: 2, bathrooms: 1, parking: 0, area: 50, description: 'Casa antiga', title: 'Casa', ...prop,
+    },
+  }
+}
+const anunciante = (id: string, extra: Record<string, unknown> = {}, tenantId = T) => ({
+  id, tenant_id: tenantId, user_id: `user-${id}`, nome: `Nome ${id}`, email: `${id}@exemplo.com`, whatsapp: WHATS,
+  termos_aceitos_em: '2026-12-01T00:00:00Z', criado_por: null, consentimento_verbal_em: null, ...extra,
+})
+
+function cenario(linhas: ReturnType<typeof linha>[], extras: Record<string, Record<string, unknown>[]> = {}) {
+  const m = memoriaSupabase({
+    classificados_anuncios: linhas.map((l) => l.anuncio),
+    properties: linhas.map((l) => l.prop),
+    classificados_anunciantes: [anunciante(A), anunciante(B)],
+    classificados_denuncias: [],
+    tenants: [{ id: T, city: 'Campo Grande', state: 'MS' }],
+    ...extras,
+  })
+  h.db = m.db
+  h.ctx = {
+    membro: { id: 'm1', userId: 'user-moderador', tenantId: T, nome: 'Moderadora', perfil: 'dono', brokerId: null },
+    tenant,
+    matriz: { admin: { dono: 'sim', recepcao: 'nao', corretor: 'nao', juridico: 'nao', vistoriador: 'nao' } },
+    db: m.db,
+  }
+  return m
+}
+const lateral = (m: ReturnType<typeof cenario>, id: string) => m.tabelas.classificados_anuncios!.find((r) => r.property_id === id)!
+const imovel = (m: ReturnType<typeof cenario>, id: string) => m.tabelas.properties!.find((r) => r.id === id)!
+const pend = (campos: Record<string, unknown> = {}, fotos: unknown = null) => ({ campos, fotos, enviadaEm: '2026-12-15T00:00:00Z' })
+const arquivo = (id: string, nome: string) => `${SLUG}/${id}/${nome}`
+
+describe('permissão e tenant', () => {
+  test('perfil sem a permissão admin é 403 e membro de outra imobiliária (sem o recurso) é 404: nunca a fila', async () => {
+    cenario([linha(P1, A, 'em_analise')])
+    h.ctx.membro.perfil = 'recepcao'
+    await expect((await handler('fila'))({})).rejects.toMatchObject({ statusCode: 403 })
+
+    h.ctx.membro.perfil = 'dono'
+    h.ctx = { ...h.ctx, tenant: tenant2, membro: { ...h.ctx.membro, tenantId: T2 } }
+    await expect((await handler('fila'))({})).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  test('mesmo com o recurso ligado, a fila do outro tenant nunca traz anúncio de T (o where tem tenant_id)', async () => {
+    const m = cenario([linha(P1, A, 'em_analise')])
+    h.ativos.add(T2)
+    h.ctx = { ...h.ctx, tenant: tenant2, membro: { ...h.ctx.membro, tenantId: T2 } }
+    expect(await (await handler('fila'))({})).toEqual([])
+    expect(m.consultas.filter((c) => c.table === 'classificados_anuncios').every((c) => c.eq.tenant_id === T2)).toBe(true)
+  })
+
+  test('aprovar/recusar/conferir um anúncio de outro tenant é 404 e não escreve', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS }, {}, T)])
+    h.ativos.add(T2)
+    h.ctx = { ...h.ctx, tenant: tenant2, membro: { ...h.ctx.membro, tenantId: T2 } }
+    h.param = P1
+    h.corpo = { motivo: 'x' }
+    for (const r of ['aprovar', 'recusar', 'conferir']) {
+      await expect((await handler(r))({})).rejects.toMatchObject({ statusCode: 404 })
+    }
+    expect(lateral(m, P1).situacao).toBe('em_analise')
+    expect(imovel(m, P1).status).toBe('draft')
+  })
+})
+
+describe('GET fila', () => {
+  test('traz o anunciante (nome, e-mail, WhatsApp) e URLs assinadas das fotos pendentes; só o que espera moderação', async () => {
+    const f = arquivo(P1, 'a.jpg')
+    const m = cenario([
+      linha(P1, A, 'em_analise', { pendencia: pend({}, [{ origem: 'pendente', path: f, pathSm: arquivo(P1, 'a@sm.jpg') }]) }),
+      linha(P2, B, 'no_ar', { pendencia: pend({ description: 'nova' }) }),
+      linha(P3, B, 'no_ar'),
+    ])
+    for (const c of [f, arquivo(P1, 'a@sm.jpg')]) await m.db.storage.from(BUCKET).upload(c, Buffer.from([1]))
+    const r = await (await handler('fila'))({})
+    expect(r.map((a: any) => a.propertyId).sort()).toEqual([P1, P2])
+    const a1 = r.find((a: any) => a.propertyId === P1)
+    expect(a1.anunciante).toEqual({ id: A, nome: `Nome ${A}`, email: `${A}@exemplo.com`, whatsapp: WHATS })
+    expect(a1.fotosPendentes[0].url).toContain('?sig')
+    expect(a1).not.toHaveProperty('tenant_id')
+  })
+})
+
+describe('POST [id]/conferir-numero', () => {
+  test('grava o WhatsApp EFETIVO (o da pendência, se houver) e a data', async () => {
+    const m = cenario([linha(P1, A, 'no_ar', { pendencia: pend({ whatsapp: WHATS_NOVO }) })])
+    h.param = P1
+    await (await handler('conferir'))({})
+    expect(lateral(m, P1).numero_conferido).toBe(WHATS_NOVO)
+    expect(lateral(m, P1).numero_conferido_em).toBe(AGORA.toISOString())
+  })
+})
+
+describe('POST [id]/aprovar', () => {
+  test('sem número conferido é 409 e nada muda', async () => {
+    const m = cenario([linha(P1, A, 'em_analise')])
+    h.param = P1
+    await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(lateral(m, P1).situacao).toBe('em_analise')
+    expect(imovel(m, P1).status).toBe('draft')
+    expect(h.emails).toHaveLength(0)
+  })
+
+  test('com o número conferido: no_ar, imóvel active, publicadoEm e expiraEm = +30 dias, e-mail ao anunciante', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    h.param = P1
+    const r = await (await handler('aprovar'))({})
+    expect(r.situacao).toBe('no_ar')
+    expect(lateral(m, P1).situacao).toBe('no_ar')
+    expect(lateral(m, P1).publicado_em).toBe(AGORA.toISOString())
+    expect(lateral(m, P1).expira_em).toBe(new Date(AGORA.getTime() + 30 * DIA).toISOString())
+    expect(imovel(m, P1).status).toBe('active')
+    expect(h.emails).toHaveLength(1)
+    expect(h.emails[0].para).toBe(`${A}@exemplo.com`)
+    expect(h.emails[0].assunto).toContain('Classificados')
+    expect(h.emails[0].html).toContain('C1111')
+    expect(h.emails[0].html).toContain('https://classificados.exemplo')
+  })
+
+  test('republicar mantém o publicadoEm de antes (a primeira aprovação é a que vale)', async () => {
+    const m = cenario([linha(P1, A, 'no_ar', { numero_conferido: WHATS, publicado_em: '2026-11-01T00:00:00Z', pendencia: pend({ description: 'nova' }) })])
+    h.param = P1
+    await (await handler('aprovar'))({})
+    expect(lateral(m, P1).publicado_em).toBe('2026-11-01T00:00:00Z')
+  })
+
+  test('número conferido, anunciante troca o WhatsApp na pendência, aprovar → 409 (a conferência velha não vale)', async () => {
+    const m = cenario([linha(P1, A, 'no_ar', { numero_conferido: WHATS, pendencia: pend({ whatsapp: WHATS_NOVO }) })])
+    h.param = P1
+    await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(lateral(m, P1).whatsapp).toBe(WHATS)
+    expect(lateral(m, P1).pendencia).not.toBeNull()
+  })
+
+  test('aprova a edição: campos na property, WhatsApp na lateral, fotos pelo plano da pendência com o slug do CONTEXTO, pendência zerada', async () => {
+    const plano = [{ origem: 'pendente', path: arquivo(P1, 'n.jpg'), pathSm: arquivo(P1, 'n@sm.jpg') }]
+    const m = cenario([linha(P1, A, 'no_ar', {
+      numero_conferido: WHATS_NOVO, publicado_em: '2026-11-01T00:00:00Z',
+      pendencia: pend({ description: 'Casa reformada', whatsapp: WHATS_NOVO, bedrooms: 3 }, plano),
+      fotos_pendentes: [plano[0]!.path, plano[0]!.pathSm],
+    })])
+    h.param = P1
+    h.corpo = { slug: 'invasor', tenantId: T2 }
+    await (await handler('aprovar'))({})
+    expect(h.promover).toHaveBeenCalledWith(m.db, T, SLUG, P1, plano)
+    expect(imovel(m, P1).description).toBe('Casa reformada')
+    expect(imovel(m, P1).bedrooms).toBe(3)
+    expect(imovel(m, P1).title).toContain('3 quartos')
+    expect(lateral(m, P1).whatsapp).toBe(WHATS_NOVO)
+    expect(lateral(m, P1).pendencia).toBeNull()
+    expect(lateral(m, P1).fotos_pendentes).toEqual([])
+    expect(lateral(m, P1).situacao).toBe('no_ar')
+  })
+
+  test('falha ao gravar a situação deixa o imóvel ESCONDIDO (draft), nunca exposto sem estar no ar', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    const from = m.db.from
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anuncios') {
+        c.update = () => { throw new Error('banco caiu') }
+      }
+      return c
+    }
+    h.param = P1
+    await expect((await handler('aprovar'))({})).rejects.toThrow('banco caiu')
+    expect(imovel(m, P1).status).toBe('draft')
+  })
+
+  test('falha no e-mail é logada sem dado pessoal e não desfaz a aprovação', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    const mailer = await import('~~/server/utils/mailer')
+    vi.spyOn(mailer, 'enviarEmail').mockRejectedValueOnce(new Error(`smtp recusou ${A}@exemplo.com`))
+    h.param = P1
+    const r = await (await handler('aprovar'))({})
+    expect(r.situacao).toBe('no_ar')
+    expect(lateral(m, P1).situacao).toBe('no_ar')
+    const todo = JSON.stringify(logs)
+    expect(logs.error.length + logs.warn.length).toBeGreaterThan(0)
+    expect(todo).not.toContain('@exemplo.com')
+  })
+
+  test('anúncio recusado ou encerrado não é aprovável: 409', async () => {
+    cenario([linha(P1, A, 'recusado', { numero_conferido: WHATS }), linha(P2, A, 'encerrado', { numero_conferido: WHATS })])
+    for (const id of [P1, P2]) {
+      h.param = id
+      await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+    }
+  })
+})
+
+describe('POST [id]/recusar', () => {
+  test('sem motivo, só espaços ou com mais de 500 caracteres é 400', async () => {
+    const m = cenario([linha(P1, A, 'em_analise')])
+    h.param = P1
+    for (const motivo of [undefined, '   ', 'x'.repeat(501), 42]) {
+      h.corpo = { motivo }
+      await expect((await handler('recusar'))({})).rejects.toMatchObject({ statusCode: 400 })
+    }
+    expect(lateral(m, P1).situacao).toBe('em_analise')
+  })
+
+  test('anúncio novo: vira recusado com recusadoEm e motivo; e-mail com o motivo ESCAPADO', async () => {
+    const m = cenario([linha(P1, A, 'em_analise')])
+    h.param = P1
+    h.corpo = { motivo: 'Foto de outro <script>alert(1)</script> imóvel' }
+    const r = await (await handler('recusar'))({})
+    expect(r.situacao).toBe('recusado')
+    expect(lateral(m, P1).situacao).toBe('recusado')
+    expect(lateral(m, P1).recusado_em).toBe(AGORA.toISOString())
+    expect(lateral(m, P1).motivo_recusa).toContain('Foto de outro')
+    expect(h.emails).toHaveLength(1)
+    expect(h.emails[0].html).not.toContain('<script>')
+    expect(h.emails[0].html).toContain('&lt;script&gt;')
+  })
+
+  test('edição de anúncio no ar: continua no ar, pendência zerada, imóvel intacto e fotos pendentes apagadas do bucket', async () => {
+    const f = arquivo(P1, 'n.jpg')
+    const m = cenario([linha(P1, A, 'no_ar', {
+      publicado_em: '2026-11-01T00:00:00Z',
+      pendencia: pend({ description: 'golpe' }, [{ origem: 'pendente', path: f, pathSm: f }]), fotos_pendentes: [f],
+    })])
+    for (const c of [f, arquivo(P1, 'solta.jpg')]) await m.db.storage.from(BUCKET).upload(c, Buffer.from([1]))
+    h.param = P1
+    h.corpo = { motivo: 'Descrição com telefone' }
+    const r = await (await handler('recusar'))({})
+    expect(r.situacao).toBe('no_ar')
+    expect(lateral(m, P1).situacao).toBe('no_ar')
+    expect(lateral(m, P1).pendencia).toBeNull()
+    expect(lateral(m, P1).fotos_pendentes).toEqual([])
+    expect(lateral(m, P1).recusado_em).toBeNull()
+    expect(imovel(m, P1).status).toBe('active')
+    expect(imovel(m, P1).description).toBe('Casa antiga')
+    expect(m.noBucket(BUCKET)).toEqual([])
+    expect(h.emails).toHaveLength(1)
+  })
+
+  test('anúncio no ar SEM pendência não é recusável (o caminho é denúncia): 409', async () => {
+    cenario([linha(P1, A, 'no_ar')])
+    h.param = P1
+    h.corpo = { motivo: 'x' }
+    await expect((await handler('recusar'))({})).rejects.toMatchObject({ statusCode: 409 })
+  })
+})
+
+describe('denúncias', () => {
+  const denuncia = (id: string, propertyId: string, extra: Record<string, unknown> = {}, tenantId = T) => ({
+    id, tenant_id: tenantId, property_id: propertyId, motivo: 'golpe', texto: 'pede dinheiro antes', resolvida_em: null, created_at: '2026-12-16T00:00:00Z', ...extra,
+  })
+
+  test('GET lista só as abertas do tenant, com o código do anúncio', async () => {
+    cenario([linha(P1, A, 'no_ar'), linha(P2, B, 'no_ar')], {
+      classificados_denuncias: [denuncia(D1, P1), denuncia(D2, P2, { resolvida_em: '2026-12-16T01:00:00Z' }), denuncia('ffffffff-ffff-4fff-8fff-ffffffffffff', PX, {}, T2)],
+    })
+    const r = await (await handler('denuncias'))({})
+    expect(r).toHaveLength(1)
+    expect(r[0]).toMatchObject({ id: D1, propertyId: P1, motivo: 'golpe', texto: 'pede dinheiro antes' })
+    expect(r[0].code).toBeTruthy()
+    expect(r[0]).not.toHaveProperty('tenant_id')
+  })
+
+  test('tirar do ar: imóvel sai de active, anúncio vira RECUSADO (não fora_do_ar) e `renovar` do anunciante é recusado com 409', async () => {
+    const m = cenario([linha(P1, A, 'no_ar', { publicado_em: '2026-11-01T00:00:00Z', expira_em: '2026-12-30T00:00:00Z' })], {
+      classificados_denuncias: [denuncia(D1, P1)],
+    })
+    h.param = D1
+    h.corpo = { desfecho: 'tirar_do_ar' }
+    await (await handler('resolver'))({})
+    expect(imovel(m, P1).status).toBe('draft')
+    expect(lateral(m, P1).situacao).toBe('recusado')
+    expect(lateral(m, P1).recusado_em).toBe(AGORA.toISOString())
+    expect(lateral(m, P1).motivo_recusa).toBeTruthy()
+    expect(m.tabelas.classificados_denuncias![0]!.resolvida_em).toBe(AGORA.toISOString())
+
+    h.param = P1
+    h.corpo = { acao: 'renovar' }
+    await expect((await handler('acao'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(imovel(m, P1).status).toBe('draft')
+  })
+
+  test('tirar do ar também alcança o anúncio fora_do_ar que já foi publicado (senão renovar o reviveria)', async () => {
+    const m = cenario([linha(P1, A, 'fora_do_ar', { publicado_em: '2026-11-01T00:00:00Z' })], { classificados_denuncias: [denuncia(D1, P1)] })
+    h.param = D1
+    h.corpo = { desfecho: 'tirar_do_ar' }
+    await (await handler('resolver'))({})
+    expect(lateral(m, P1).situacao).toBe('recusado')
+  })
+
+  test('tirar do ar descarta a edição pendente e as fotos pendentes', async () => {
+    const f = arquivo(P1, 'n.jpg')
+    const m = cenario([linha(P1, A, 'no_ar', { publicado_em: '2026-11-01T00:00:00Z', pendencia: pend({}, [{ origem: 'pendente', path: f, pathSm: f }]), fotos_pendentes: [f] })], {
+      classificados_denuncias: [denuncia(D1, P1)],
+    })
+    await m.db.storage.from(BUCKET).upload(f, Buffer.from([1]))
+    h.param = D1
+    h.corpo = { desfecho: 'tirar_do_ar' }
+    await (await handler('resolver'))({})
+    expect(lateral(m, P1).pendencia).toBeNull()
+    expect(m.noBucket(BUCKET)).toEqual([])
+  })
+
+  test('manter: o anúncio fica como está e só a denúncia é resolvida', async () => {
+    const m = cenario([linha(P1, A, 'no_ar', { publicado_em: '2026-11-01T00:00:00Z' })], { classificados_denuncias: [denuncia(D1, P1)] })
+    h.param = D1
+    h.corpo = { desfecho: 'manter' }
+    await (await handler('resolver'))({})
+    expect(lateral(m, P1).situacao).toBe('no_ar')
+    expect(imovel(m, P1).status).toBe('active')
+    expect(m.tabelas.classificados_denuncias![0]!.resolvida_em).toBe(AGORA.toISOString())
+  })
+
+  test('desfecho inválido é 400; denúncia de outro tenant ou já resolvida não é tocada', async () => {
+    const m = cenario([linha(P1, A, 'no_ar')], {
+      classificados_denuncias: [denuncia(D1, P1, {}, T2), denuncia(D2, P1, { resolvida_em: '2026-12-01T00:00:00Z' })],
+    })
+    h.param = D1
+    h.corpo = { desfecho: 'apagar_tudo' }
+    await expect((await handler('resolver'))({})).rejects.toMatchObject({ statusCode: 400 })
+    h.corpo = { desfecho: 'tirar_do_ar' }
+    await expect((await handler('resolver'))({})).rejects.toMatchObject({ statusCode: 404 })
+    h.param = D2
+    await expect((await handler('resolver'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(lateral(m, P1).situacao).toBe('no_ar')
+  })
+})
+
+describe('renovar com edição pendente', () => {
+  test('a pendência de um fora_do_ar entra na fila ao renovar: avisa a moderação', async () => {
+    cenario([linha(P1, A, 'fora_do_ar', { publicado_em: '2026-11-01T00:00:00Z', pendencia: pend({ description: 'nova' }) })])
+    h.param = P1
+    h.corpo = { acao: 'renovar' }
+    await (await handler('acao'))({})
+    expect(h.avisos).toEqual([[tenant, 'edicao', P1]])
+  })
+
+  test('renovar sem pendência não avisa ninguém', async () => {
+    cenario([linha(P1, A, 'fora_do_ar', { publicado_em: '2026-11-01T00:00:00Z' })])
+    h.param = P1
+    h.corpo = { acao: 'renovar' }
+    await (await handler('acao'))({})
+    expect(h.avisos).toHaveLength(0)
+  })
+})
+
+describe('POST anunciantes (cadastro em nome)', () => {
+  const CORPO = { nome: 'Dona Maria', email: 'Maria@Exemplo.com', whatsapp: '(67) 99999-9999', consentimentoVerbal: true }
+  function comAuth(m: ReturnType<typeof cenario>, resposta: { data?: unknown; error?: unknown } = {}) {
+    const generateLink = vi.fn(async (_a: unknown) =>
+      resposta.error
+        ? { data: { user: null, properties: null }, error: resposta.error }
+        : { data: { user: { id: 'user-novo' }, properties: { hashed_token: 'tok123', verification_type: 'invite' } }, error: null })
+    const deleteUser = vi.fn(async () => ({ error: null }))
+    m.db.auth = { admin: { generateLink, deleteUser } }
+    return { generateLink, deleteUser }
+  }
+
+  test('cria o usuário por convite, o anunciante com criadoPor do moderador e consentimento verbal, e manda o e-mail de assumir', async () => {
+    const m = cenario([])
+    const auth = comAuth(m)
+    h.corpo = { ...CORPO, tenantId: T2, criadoPor: 'outro' }
+    const r = await (await handler('anunciantes'))({})
+    expect(h.status).toBe(201)
+    expect(auth.generateLink).toHaveBeenCalledWith(expect.objectContaining({ type: 'invite', email: 'maria@exemplo.com' }))
+    const novo = m.tabelas.classificados_anunciantes!.find((a) => a.user_id === 'user-novo')!
+    expect(novo).toMatchObject({
+      tenant_id: T, nome: 'Dona Maria', email: 'maria@exemplo.com', whatsapp: '5567999999999',
+      criado_por: 'user-moderador', consentimento_verbal_em: AGORA.toISOString(), termos_aceitos_em: null,
+    })
+    expect(r.anunciante.id).toBe(novo.id)
+    expect(JSON.stringify(r)).not.toContain('tok123')
+    expect(h.emails).toHaveLength(1)
+    expect(h.emails[0].para).toBe('maria@exemplo.com')
+    expect(h.emails[0].html).toContain('https://classificados.exemplo/anunciar/assumir')
+    expect(h.emails[0].html).toContain('tok123')
+  })
+
+  test('sem consentimentoVerbal true, nome, e-mail ou WhatsApp válidos: 400 e nada é criado', async () => {
+    const m = cenario([])
+    const auth = comAuth(m)
+    for (const mudanca of [{ consentimentoVerbal: false }, { consentimentoVerbal: 'sim' }, { nome: ' ' }, { email: 'sem-arroba' }, { whatsapp: '9999' }]) {
+      h.corpo = { ...CORPO, ...mudanca }
+      await expect((await handler('anunciantes'))({})).rejects.toMatchObject({ statusCode: 400 })
+    }
+    expect(auth.generateLink).not.toHaveBeenCalled()
+    expect(m.tabelas.classificados_anunciantes).toHaveLength(2)
+  })
+
+  test('e-mail que já pertence a um usuário (de outro papel, inclusive) é 409, sem anunciante, sem e-mail e sem o e-mail nos logs', async () => {
+    const m = cenario([])
+    const auth = comAuth(m, { error: { code: 'email_exists', message: 'A user with this email address has already been registered' } })
+    h.corpo = CORPO
+    await expect((await handler('anunciantes'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(m.tabelas.classificados_anunciantes).toHaveLength(2)
+    expect(h.emails).toHaveLength(0)
+    expect(auth.deleteUser).not.toHaveBeenCalled()
+    expect(JSON.stringify(logs).toLowerCase()).not.toContain('maria@exemplo.com')
+  })
+
+  test('falha ao gravar o anunciante desfaz o usuário recém-criado (conta presa no Auth) e não loga o e-mail', async () => {
+    const m = cenario([])
+    const auth = comAuth(m)
+    const from = m.db.from
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anunciantes') c.insert = () => { throw new Error('boom maria@exemplo.com') }
+      return c
+    }
+    h.corpo = CORPO
+    await expect((await handler('anunciantes'))({})).rejects.toMatchObject({ statusCode: 500 })
+    expect(auth.deleteUser).toHaveBeenCalledWith('user-novo')
+    expect(h.emails).toHaveLength(0)
+    expect(JSON.stringify(logs).toLowerCase()).not.toContain('maria@exemplo.com')
+  })
+
+  test('e-mail que não saiu não derruba o cadastro: resposta diz emailEnviado false e nunca traz o link', async () => {
+    const m = cenario([])
+    comAuth(m)
+    const mailer = await import('~~/server/utils/mailer')
+    vi.spyOn(mailer, 'enviarEmail').mockRejectedValueOnce(new Error('smtp'))
+    h.corpo = CORPO
+    const r = await (await handler('anunciantes'))({})
+    expect(r.emailEnviado).toBe(false)
+    expect(JSON.stringify(r)).not.toContain('tok123')
+  })
+})
+
+describe('POST anunciantes/[id]/anuncios (cadastro assistido do anúncio)', () => {
+  const CAMPOS = { purpose: 'venda', type: 'casa', price: 250000, neighborhood: 'Centro', bedrooms: 2, bathrooms: 1, parking: 1, area: 80, description: 'Casa ampla', whatsapp: '(67) 99999-9999' }
+
+  test('cria em análise no tenant do moderador para o anunciante da URL, mesmo sem e-mail confirmado nem aceite dos termos', async () => {
+    const m = cenario([], {
+      classificados_anunciantes: [anunciante(A, { termos_aceitos_em: null, criado_por: 'user-moderador' })],
+    })
+    h.param = A
+    h.corpo = { campos: CAMPOS, fotos: [], tenantId: T2, anuncianteId: B }
+    const r = await (await handler('anuncioEmNome'))({})
+    expect(h.status).toBe(201)
+    expect(r.situacao).toBe('em_analise')
+    const l = m.tabelas.classificados_anuncios![0]!
+    expect(l).toMatchObject({ tenant_id: T, anunciante_id: A, situacao: 'em_analise', whatsapp: '5567999999999' })
+    expect(m.tabelas.properties![0]!.status).toBe('draft')
+    expect(h.avisos).toHaveLength(1)
+  })
+
+  test('anunciante de outro tenant ou inexistente é 404; o limite de 3 também vale (409)', async () => {
+    cenario([linha(P1, A, 'no_ar'), linha(P2, A, 'no_ar'), linha(P3, A, 'em_analise')], {
+      classificados_anunciantes: [anunciante(A), anunciante(DE_FORA, {}, T2)],
+    })
+    h.corpo = { campos: CAMPOS, fotos: [] }
+    h.param = DE_FORA
+    await expect((await handler('anuncioEmNome'))({})).rejects.toMatchObject({ statusCode: 404 })
+    h.param = A
+    await expect((await handler('anuncioEmNome'))({})).rejects.toMatchObject({ statusCode: 409 })
+  })
+})
