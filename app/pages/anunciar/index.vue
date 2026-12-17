@@ -34,6 +34,7 @@ const usados = computed(() => (anuncios.value ?? []).filter((a) => contaParaLimi
 const noLimite = computed(() => usados.value >= LIMITE_ANUNCIOS)
 const emailPendente = computed(() => !!conta.value && !conta.value.emailConfirmado && !conta.value.anunciante.criadoPor)
 const bemVindo = computed(() => route.query.bemvindo === '1')
+const cancelado = computed(() => route.query.cancelado === '1')
 
 function miniatura(a: AnuncioDoAnunciante): string | null {
   return a.fotos[0]?.urlSm || a.fotos[0]?.url || a.fotosPendentes[0]?.urlSm || null
@@ -66,6 +67,7 @@ async function excluirConta() {
 <template>
   <ClassificadosAnuncianteMoldura titulo="Meus anúncios" largura="larga" painel>
     <div v-if="bemVindo" class="an-caixa an-caixa-ok" role="status"><p>Conta ativada. Agora é só acompanhar o seu anúncio por aqui.</p></div>
+    <div v-if="cancelado" class="an-caixa an-caixa-ok" role="status"><p>Envio cancelado. O anúncio e as fotos foram apagados.</p></div>
     <div v-if="emailPendente" class="an-caixa an-caixa-aviso" role="status">
       <p>Confirme o seu e-mail para enviar anúncios: procure o link na sua caixa de entrada (e no spam).</p>
     </div>
@@ -100,7 +102,7 @@ async function excluirConta() {
             <p class="an-item-sub">Código {{ a.code }} · {{ formatBRL(a.campos.price) }}{{ a.campos.purpose === 'aluguel' ? '/mês' : '' }}</p>
             <p class="an-item-selos">
               <span class="an-selo" :class="classeSelo(a.situacao)">{{ ROTULO_SITUACAO_ANUNCIO[a.situacao] }}</span>
-              <span v-if="temAlteracaoEmAnalise(a)" class="an-selo an-selo-aviso">Alteração em análise</span>
+              <span v-if="temAlteracaoEmAnalise(a)" class="an-selo an-selo-aviso">{{ a.situacao === 'fora_do_ar' ? 'Alteração aguarda renovação' : 'Alteração em análise' }}</span>
               <span v-if="prazo(a)" class="an-item-prazo">{{ prazo(a) }}</span>
             </p>
           </div>

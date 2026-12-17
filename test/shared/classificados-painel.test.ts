@@ -30,9 +30,17 @@ describe('alterações', () => {
     expect(camposAlterados(base, { ...base })).toEqual({})
   })
   it('pendência vazia não conta como alteração em análise', () => {
-    expect(temAlteracaoEmAnalise({ pendencia: null })).toBe(false)
-    expect(temAlteracaoEmAnalise({ pendencia: { campos: {}, fotos: null, enviadaEm: '' } })).toBe(false)
-    expect(temAlteracaoEmAnalise({ pendencia: { campos: { description: 'y' }, fotos: null, enviadaEm: '' } })).toBe(true)
+    expect(temAlteracaoEmAnalise({ situacao: 'no_ar', pendencia: null })).toBe(false)
+    expect(temAlteracaoEmAnalise({ situacao: 'no_ar', pendencia: { campos: {}, fotos: null, enviadaEm: '' } })).toBe(false)
+    expect(temAlteracaoEmAnalise({ situacao: 'no_ar', pendencia: { campos: { description: 'y' }, fotos: null, enviadaEm: '' } })).toBe(true)
+    expect(temAlteracaoEmAnalise({ situacao: 'fora_do_ar', pendencia: { campos: { description: 'y' }, fotos: null, enviadaEm: '' } })).toBe(true)
+  })
+  // B1: o anúncio NOVO guarda as fotos como plano pendente; dizer "o site mostra a versão aprovada" para quem nunca
+  // teve versão aprovada é falso, e o selo "Alteração em análise" ao lado de "Em análise" confunde.
+  it('anúncio em análise ou recusado nunca mostra "alteração em análise", mesmo com plano de fotos', () => {
+    const p = { campos: {}, fotos: [], enviadaEm: '' }
+    expect(temAlteracaoEmAnalise({ situacao: 'em_analise', pendencia: p })).toBe(false)
+    expect(temAlteracaoEmAnalise({ situacao: 'recusado', pendencia: p })).toBe(false)
   })
 })
 

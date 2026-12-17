@@ -16,6 +16,7 @@ import {
   type SituacaoAnuncio,
 } from '~~/shared/models/classificados'
 import {
+  apagarAnuncio,
   atualizarImovelDoAnuncio,
   atualizarSituacao,
   atualizarWhatsappDoAnuncio,
@@ -31,15 +32,16 @@ import { BUCKET_PENDENTES, apagarPendentes, arquivosPendentes, caminhosPendentes
 
 type Client = SupabaseClient
 
-export interface SessaoAnunciante {
-  /**
-   * Ausente = ação da equipe em nome do anunciante (`/gestao`), que não passa pela conferência de e-mail. Só a /gestao
-   * autenticada monta uma sessão assim; `requireAnunciante` sempre devolve `user`.
-   */
-  user?: { email_confirmed_at?: string | null }
+/**
+ * Quem age: o próprio anunciante (`requireAnunciante`, sempre com `user`) ou a equipe em nome dele (`/gestao`), que
+ * não passa pela conferência de e-mail. A dispensa é a marca explícita `emNome: true`, nunca a falta de `user`.
+ * Alternativa descartada (a primeira versão): `user` opcional, com "ausente" querendo dizer "é a equipe". Uma sessão
+ * montada sem `user` por engano pulava a conferência calada; agora o tipo não deixa, e `exigirEmailConfirmado` fecha.
+ */
+export type SessaoAnunciante = {
   tenant: Tenant
   anunciante: Pick<Anunciante, 'id' | 'criadoPor'>
-}
+} & ({ emNome?: false; user: { email_confirmed_at?: string | null } } | { emNome: true; user?: undefined })
 
 const DIA_MS = 24 * 60 * 60 * 1000
 const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: msg })
@@ -53,7 +55,8 @@ const naoEncontrado = () => createError({ statusCode: 404, statusMessage: 'Anún
  * assume a conta, e o cadastro assistido existe justamente para quem não faz isso sozinho.
  */
 function exigirEmailConfirmado(s: SessaoAnunciante): void {
-  if (!s.user || s.user.email_confirmed_at || s.anunciante.criadoPor) return
+  if (s.emNome === true) return
+  if (s.user?.email_confirmed_at || (s.user && s.anunciante.criadoPor)) return
   throw createError({ statusCode: 403, statusMessage: 'Confirme seu e-mail antes de enviar anúncios. Procure o link na sua caixa de entrada.' })
 }
 
@@ -237,7 +240,7 @@ const ACOES: AcaoAnuncio[] = ['tirar_do_ar', 'renovar', 'alugado', 'vendido']
  * sem estar no ar de fato. Quem sai do ar ou encerra grava `saiuDoArEm`: dele conta o
  * prazo de 60 dias para apagar.
  */
-export async function agirNoAnuncio(db: Client, s: SessaoAnunciante, propertyId: string, corpo: unknown): Promise<AnuncioDoAnunciante> {
+export async function agirNoAnuncio(db: Client, s: SessaoAnunciante, propertyId: string, corpo: unknown): Promise<AnuncioDoAnunciante | { apagado: true }> {
   const { tenant, anunciante } = s
   const b = (corpo ?? {}) as { acao?: unknown; peloSite?: unknown }
   if (!ACOES.includes(b.acao as AcaoAnuncio)) throw invalido('Ação inválida.')
@@ -251,16 +254,32 @@ export async function agirNoAnuncio(db: Client, s: SessaoAnunciante, propertyId:
   const now = agora.toISOString()
   const recusar = (por: string) => conflito(`Não é possível ${por} um anúncio ${ROTULO_SITUACAO[situacao]}.`)
 
+  if (acao === 'tirar_do_ar' && situacao === 'em_analise') {
+    // Nunca aprovado: "tirar do ar" é cancelar o envio, e o anúncio é apagado. Alternativa descartada: virar
+    // `fora_do_ar`, que era um beco (não renova, porque nunca foi moderado; não reenvia pela edição) e que o ciclo
+    // depois registrava em `classificados_encerrados` como se tivesse ido ao ar.
+    // Já publicado (voltou à análise depois de derrubado por denúncia): 409. Sair daqui para `fora_do_ar` deixaria o
+    // anúncio renovável sem a moderação rever o que mudou, que é o caminho do H2 da auditoria.
+    if (anuncio.publicadoEm) throw conflito('Este anúncio está em nova análise e não pode sair agora. Aguarde a resposta da moderação.')
+    await descartarPendentes(db, tenant.slug, anuncio)
+    await apagarAnuncio(db, tenant.id, propertyId)
+    return { apagado: true }
+  }
   if (acao === 'tirar_do_ar') {
-    if (situacao !== 'no_ar' && situacao !== 'em_analise') throw recusar('tirar do ar')
+    if (situacao !== 'no_ar') throw recusar('tirar do ar')
     await atualizarImovelDoAnuncio(db, tenant.id, propertyId, { status: 'draft' })
     // A edição pendente acaba aqui: sem isto o anúncio fora do ar voltaria à fila de moderação com ela.
     await atualizarSituacao(db, tenant.id, propertyId, { situacao: 'fora_do_ar', saiuDoArEm: now, pendencia: null })
     await descartarPendentes(db, tenant.slug, anuncio)
   } else if (acao === 'renovar') {
     if (situacao !== 'no_ar' && situacao !== 'fora_do_ar') throw recusar('renovar')
-    // Nunca aprovado: renovar o poria no ar sem passar pela moderação.
-    if (situacao === 'fora_do_ar' && !anuncio.publicadoEm) throw conflito('Este anúncio ainda não foi aprovado e não pode ser renovado.')
+    // Renovar põe no ar sem moderação, então só vale para a versão que a moderação aprovou por último: publicada,
+    // sem remoção por denúncia esperando revisão e com o WhatsApp igual ao conferido. Olhar só `publicadoEm` (como
+    // antes) deixava o anúncio derrubado por golpe voltar com um número novo que ninguém conferiu (H2 da auditoria).
+    if (!anuncio.publicadoEm) throw conflito('Este anúncio ainda não foi aprovado e não pode ser renovado.')
+    if (anuncio.removidoPorAbusoEm || !anuncio.numeroConferido || anuncio.numeroConferido !== anuncio.campos.whatsapp) {
+      throw conflito('Este anúncio precisa passar de novo pela moderação antes de voltar ao ar.')
+    }
     exigirEmailConfirmado(s)
     await exigirVaga(db, s, situacao, 'no_ar')
     await atualizarSituacao(db, tenant.id, propertyId, { situacao: 'no_ar', expiraEm: new Date(agora.getTime() + DIAS_NO_AR * DIA_MS).toISOString(), saiuDoArEm: null })

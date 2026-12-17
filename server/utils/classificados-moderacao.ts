@@ -30,7 +30,7 @@ import {
   resolverDenuncias,
 } from '~~/server/repositories/classificados.repository'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
-import { CHAVES_DO_TITULO, criarAnuncioSemConferirEmail, editarAnuncioDaSessao } from '~~/server/utils/classificados-anuncios'
+import { CHAVES_DO_TITULO, criarAnuncioSemConferirEmail, editarAnuncioDaSessao, type SessaoAnunciante } from '~~/server/utils/classificados-anuncios'
 import { criadoNestaChamada, desfazerUsuarioCriado, emailJaRegistrado, marcoAntesDeCriar } from '~~/server/utils/classificados-conta'
 import { adicionarFotosAnuncio, descartarPendentes, promoverFotos, urlsAssinadas } from '~~/server/utils/classificados-fotos'
 import { emailAnuncioAprovado, emailAnuncioRecusado, emailAssumirConta, type CorpoEmail } from '~~/server/utils/email-templates'
@@ -172,7 +172,7 @@ export async function aprovar(ctx: Ctx, propertyId: string): Promise<Anuncio> {
   const now = agora.toISOString()
   const { whatsapp, ...doImovel } = a.pendencia?.campos ?? {}
   const efetivo = whatsapp ?? a.campos.whatsapp
-  const visto = { numeroConferido: a.numeroConferido, enviadaEm: a.pendencia?.enviadaEm ?? null }
+  const visto = { situacao: a.situacao, numeroConferido: a.numeroConferido, enviadaEm: a.pendencia?.enviadaEm ?? null }
   const mudou = () => conflito('O anúncio mudou durante a aprovação. Confira o número e aprove de novo.')
 
   // 1º passo, antes de qualquer outra escrita: grava o WhatsApp efetivo NA CONDIÇÃO do que o moderador viu. Se o
@@ -403,16 +403,16 @@ export async function criarAnuncioEmNome(ctx: Ctx, anuncianteId: string, corpo: 
   if (!anunciante) throw naoEncontrado('Anunciante não encontrado.')
   return criarAnuncioSemConferirEmail(
     ctx.db as Client,
-    { tenant: ctx.tenant, anunciante: { id: anunciante.id, criadoPor: anunciante.criadoPor } },
+    { emNome: true, tenant: ctx.tenant, anunciante: { id: anunciante.id, criadoPor: anunciante.criadoPor } },
     corpo,
   )
 }
 
-/** Anunciante da URL no tenant do contexto, ou 404; a sessão "em nome" que as funções de anúncio recebem (sem `user`). */
-async function sessaoEmNome(ctx: Ctx, anuncianteId: string) {
+/** Anunciante da URL no tenant do contexto, ou 404; a sessão "em nome" (`emNome: true`) que as funções de anúncio recebem. */
+async function sessaoEmNome(ctx: Ctx, anuncianteId: string): Promise<SessaoAnunciante> {
   const anunciante = await buscarAnunciantePorId(ctx.db as Client, ctx.tenant.id, anuncianteId)
   if (!anunciante) throw naoEncontrado('Anunciante não encontrado.')
-  return { tenant: ctx.tenant, anunciante: { id: anunciante.id, criadoPor: anunciante.criadoPor } }
+  return { emNome: true, tenant: ctx.tenant, anunciante: { id: anunciante.id, criadoPor: anunciante.criadoPor } }
 }
 
 /**

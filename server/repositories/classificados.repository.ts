@@ -400,8 +400,10 @@ export async function atualizarSituacao(
 }
 
 /**
- * Escrita da aprovação, condicionada ao que o moderador viu: número conferido, WhatsApp da lateral e a versão da
- * pendência (`enviadaEm`, que `salvarPendencia` renova a cada edição; `null` = sem pendência). Zero linhas = o
+ * Escrita da aprovação, condicionada ao que o moderador viu: situação, número conferido, WhatsApp da lateral e a
+ * versão da pendência (`enviadaEm`, que `salvarPendencia` renova a cada edição; `null` = sem pendência). A situação
+ * entra porque número e pendência sobrevivem a uma derrubada por denúncia no meio da aprovação: sem ela, o UPDATE
+ * que publica gravava `no_ar` por cima do `recusado` e zerava a marca de abuso (L1 da auditoria). Zero linhas = o
  * anunciante mexeu no meio da aprovação, e quem chama responde 409 em vez de publicar número que ninguém conferiu.
  * Leitura-depois-escrita não fecharia a janela; o filtro no próprio UPDATE a fecha, no banco. `whatsapp` grava o
  * número efetivo na lateral (o da pendência, se houver).
@@ -411,7 +413,7 @@ export async function atualizarAnuncioSe(
   tenantId: string,
   propertyId: string,
   patch: PatchSituacao & { whatsapp?: string },
-  cond: { numeroConferido: string | null; whatsapp: string; enviadaEm: string | null },
+  cond: { situacao: SituacaoAnuncio; numeroConferido: string | null; whatsapp: string; enviadaEm: string | null },
 ): Promise<boolean> {
   const row: Record<string, unknown> = {}
   for (const [campo, coluna] of Object.entries(COLUNA_DO_CAMPO)) {
@@ -420,7 +422,13 @@ export async function atualizarAnuncioSe(
   }
   if (patch.whatsapp !== undefined) row.whatsapp = patch.whatsapp
   if (patch.pendencia === null) row.fotos_pendentes = []
-  let q = client.from('classificados_anuncios').update(row).eq('tenant_id', tenantId).eq('property_id', propertyId).eq('whatsapp', cond.whatsapp)
+  let q = client
+    .from('classificados_anuncios')
+    .update(row)
+    .eq('tenant_id', tenantId)
+    .eq('property_id', propertyId)
+    .eq('situacao', cond.situacao)
+    .eq('whatsapp', cond.whatsapp)
   q = cond.numeroConferido === null ? q.is('numero_conferido', null) : q.eq('numero_conferido', cond.numeroConferido)
   q = cond.enviadaEm === null ? q.is('pendencia', null) : q.eq('pendencia->>enviadaEm', cond.enviadaEm)
   const { data, error } = await q.select('property_id')

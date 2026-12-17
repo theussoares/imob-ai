@@ -74,12 +74,18 @@ async function carregar() {
 }
 onMounted(carregar)
 
+// Espelha a regra do servidor (`agirNoAnuncio`): só volta ao ar sem moderação a versão aprovada por último.
 const podeRenovar = computed(() => {
   const a = anuncio.value
-  return !!a && (a.situacao === 'no_ar' || (a.situacao === 'fora_do_ar' && !!a.publicadoEm))
+  if (!a) return false
+  if (a.situacao === 'no_ar') return true
+  return a.situacao === 'fora_do_ar' && !!a.publicadoEm && !a.removidoPorAbusoEm && a.numeroConferido === a.campos.whatsapp
 })
 const podeEncerrar = computed(() => anuncio.value?.situacao === 'no_ar' || anuncio.value?.situacao === 'fora_do_ar')
-const podeTirarDoAr = computed(() => anuncio.value?.situacao === 'no_ar' || anuncio.value?.situacao === 'em_analise')
+// Em análise e nunca aprovado, "tirar do ar" é cancelar o envio: o servidor apaga o anúncio. O que voltou à análise
+// depois de derrubado por denúncia (já tem `publicadoEm`) espera a moderação, e o botão não aparece.
+const cancelaEnvio = computed(() => anuncio.value?.situacao === 'em_analise' && !anuncio.value.publicadoEm)
+const podeTirarDoAr = computed(() => anuncio.value?.situacao === 'no_ar' || cancelaEnvio.value)
 const encerramentoDoImovel = computed<Acao>(() => (anuncio.value?.campos.purpose === 'aluguel' ? 'alugado' : 'vendido'))
 
 /** Só abre o painel de confirmação; não executa nada. */
@@ -109,7 +115,9 @@ function limparLink() {
 
 const TEXTO_CONFIRMACAO = computed<Record<Acao, { titulo: string; texto: string; botao: string; perigo?: boolean }>>(() => ({
   renovar: { titulo: 'Renovar o anúncio?', texto: 'O anúncio volta ao ar, ou continua nele, por mais 30 dias.', botao: 'Sim, renovar' },
-  tirar_do_ar: { titulo: 'Tirar o anúncio do ar?', texto: `Ele deixa de aparecer no site, e o que você alterou e ainda não salvou no formulário abaixo, ou que espera análise, é descartado. ${anuncio.value?.publicadoEm ? 'Depois você pode renová-lo, enquanto ele não for apagado.' : 'Como ele ainda não foi aprovado, não dá para renová-lo depois: seria preciso criar outro anúncio.'}`, botao: 'Sim, tirar do ar', perigo: true },
+  tirar_do_ar: cancelaEnvio.value
+    ? { titulo: 'Cancelar o envio?', texto: 'O anúncio sai da fila de análise e é apagado, com as fotos enviadas. Para anunciar este imóvel depois, é preciso criar um anúncio novo.', botao: 'Sim, cancelar e apagar', perigo: true }
+    : { titulo: 'Tirar o anúncio do ar?', texto: 'Ele deixa de aparecer no site, e o que você alterou e ainda não salvou no formulário abaixo, ou que espera análise, é descartado. Depois você pode renová-lo, enquanto ele não for apagado (30 dias depois de sair do ar).', botao: 'Sim, tirar do ar', perigo: true },
   alugado: { titulo: 'Marcar como alugado?', texto: 'O anúncio é encerrado e não volta ao ar. Para anunciar de novo, é preciso criar um anúncio novo.', botao: 'Sim, já aluguei', perigo: true },
   vendido: { titulo: 'Marcar como vendido?', texto: 'O anúncio é encerrado e não volta ao ar. Para anunciar de novo, é preciso criar um anúncio novo.', botao: 'Sim, já vendi', perigo: true },
 }))
@@ -124,7 +132,13 @@ async function executar() {
     if (acao === 'alugado' || acao === 'vendido') corpo.peloSite = peloSite.value === 'nd' ? undefined : peloSite.value === 'sim'
     // Só tirar do ar refaz o formulário: o servidor descarta a edição pendente e as fotos dela, e um formulário
     // mantido citaria arquivos que já não existem. Por isso o texto de confirmação avisa antes.
-    aplicar(await anuncianteFetch<AnuncioDoAnunciante>(`/api/classificados/anuncios/${id}/acao`, { method: 'POST', body: corpo }), { manterForm: acao !== 'tirar_do_ar' })
+    const r = await anuncianteFetch<AnuncioDoAnunciante | { apagado: true }>(`/api/classificados/anuncios/${id}/acao`, { method: 'POST', body: corpo })
+    if ('apagado' in r) {
+      // Envio cancelado: o anúncio não existe mais, e ficar nesta tela mostraria "não encontrado".
+      await router.replace({ path: '/anunciar', query: { cancelado: '1' } })
+      return
+    }
+    aplicar(r, { manterForm: acao !== 'tirar_do_ar' })
     avisoAcao.value = { renovar: 'Anúncio renovado.', tirar_do_ar: 'Anúncio fora do ar.', alugado: 'Anúncio encerrado como alugado.', vendido: 'Anúncio encerrado como vendido.' }[acao]
     confirmando.value = null
     limparLink()
@@ -236,7 +250,7 @@ const classeSelo = computed(() => ({ no_ar: 'an-selo-ok', recusado: 'an-selo-err
         <p class="an-item-sub">Código {{ anuncio.code }}</p>
         <p class="an-item-selos">
           <span class="an-selo" :class="classeSelo">{{ ROTULO_SITUACAO_ANUNCIO[anuncio.situacao] }}</span>
-          <span v-if="temAlteracaoEmAnalise(anuncio)" class="an-selo an-selo-aviso">Alteração em análise</span>
+          <span v-if="temAlteracaoEmAnalise(anuncio)" class="an-selo an-selo-aviso">{{ anuncio.situacao === 'fora_do_ar' ? 'Alteração aguarda renovação' : 'Alteração em análise' }}</span>
         </p>
         <p class="an-sub" style="margin: 8px 0 0">{{ explicacaoDaSituacao(anuncio) }}</p>
         <p v-if="prazoNoAr || prazoApagar" class="an-dica">{{ prazoNoAr || prazoApagar }}</p>
@@ -244,7 +258,8 @@ const classeSelo = computed(() => ({ no_ar: 'an-selo-ok', recusado: 'an-selo-err
           <p><b>Motivo:</b> {{ anuncio.motivoRecusa }}</p>
         </div>
         <div v-if="temAlteracaoEmAnalise(anuncio)" class="an-caixa an-caixa-aviso" style="margin: 12px 0 0">
-          <p>Você enviou alterações que estão em análise. Enquanto isso, o site mostra a versão aprovada. O formulário abaixo já mostra o que você enviou.</p>
+          <p v-if="anuncio.situacao === 'fora_do_ar'">Você enviou alterações. Elas entram na análise quando você renovar o anúncio; até lá, vale a versão aprovada. O formulário abaixo já mostra o que você enviou.</p>
+          <p v-else>Você enviou alterações que estão em análise. Enquanto isso, o site mostra a versão aprovada. O formulário abaixo já mostra o que você enviou.</p>
         </div>
       </div>
 
@@ -276,7 +291,7 @@ const classeSelo = computed(() => ({ no_ar: 'an-selo-ok', recusado: 'an-selo-err
         <button v-if="podeEncerrar" type="button" class="an-btn an-btn-contorno" @click="abrirConfirmacao(encerramentoDoImovel)">
           {{ encerramentoDoImovel === 'alugado' ? 'Já aluguei' : 'Já vendi' }}
         </button>
-        <button v-if="podeTirarDoAr" type="button" class="an-btn an-btn-contorno" @click="abrirConfirmacao('tirar_do_ar')">Tirar do ar</button>
+        <button v-if="podeTirarDoAr" type="button" class="an-btn an-btn-contorno" @click="abrirConfirmacao('tirar_do_ar')">{{ cancelaEnvio ? 'Cancelar envio' : 'Tirar do ar' }}</button>
       </div>
 
       <div v-if="avisoSalvo" id="aviso-salvo" class="an-caixa an-caixa-ok" style="margin-top: 16px" role="status" tabindex="-1"><p>{{ avisoSalvo }}</p></div>

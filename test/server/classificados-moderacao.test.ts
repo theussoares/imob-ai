@@ -464,7 +464,7 @@ describe('denúncias', () => {
 
 describe('renovar com edição pendente', () => {
   test('a pendência de um fora_do_ar entra na fila ao renovar: avisa a moderação', async () => {
-    cenario([linha(P1, A, 'fora_do_ar', { publicado_em: '2026-11-01T00:00:00Z', pendencia: pend({ description: 'nova' }) })])
+    cenario([linha(P1, A, 'fora_do_ar', { publicado_em: '2026-11-01T00:00:00Z', numero_conferido: WHATS, pendencia: pend({ description: 'nova' }) })])
     h.param = P1
     h.corpo = { acao: 'renovar' }
     await (await handler('acao'))({})
@@ -472,7 +472,7 @@ describe('renovar com edição pendente', () => {
   })
 
   test('renovar sem pendência não avisa ninguém', async () => {
-    cenario([linha(P1, A, 'fora_do_ar', { publicado_em: '2026-11-01T00:00:00Z' })])
+    cenario([linha(P1, A, 'fora_do_ar', { publicado_em: '2026-11-01T00:00:00Z', numero_conferido: WHATS })])
     h.param = P1
     h.corpo = { acao: 'renovar' }
     await (await handler('acao'))({})
@@ -747,6 +747,34 @@ describe('aprovar não publica número que mudou durante a aprovação', () => {
     await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
     expect(imovel(m, P1).description).toBe('Casa antiga')
     expect(lateral(m, P1).pendencia).not.toBeNull()
+  })
+
+  /**
+   * L1 da auditoria / I1 da revisão: a SEGUNDA escrita (a que publica) não olhava a situação. Entre ela e a leitura
+   * (janela que inclui `promoverFotos`, segundos) outro moderador derrubava o anúncio por denúncia; número e pendência
+   * continuavam batendo, e o UPDATE gravava `no_ar`, zerava a marca de abuso e punha o imóvel `active`.
+   */
+  test('o anúncio é derrubado entre a 1ª e a 2ª escrita: 409, nada vai ao ar e ninguém recebe "aprovado"', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    const from = m.db.from
+    let updates = 0
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anuncios') {
+        const update = c.update
+        c.update = (...a: unknown[]) => {
+          if (++updates === 2) Object.assign(lateral(m, P1), { situacao: 'recusado', removido_por_abuso_em: '2026-12-17T14:59:00Z' })
+          return update(...a)
+        }
+      }
+      return c
+    }
+    h.param = P1
+    await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(lateral(m, P1).situacao).toBe('recusado')
+    expect(lateral(m, P1).removido_por_abuso_em).not.toBeNull()
+    expect(imovel(m, P1).status).toBe('draft')
+    expect(h.emails).toHaveLength(0)
   })
 })
 

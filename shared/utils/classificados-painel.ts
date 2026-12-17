@@ -55,8 +55,13 @@ export function diasAte(iso: string | null, agora: Date = new Date()): number {
   return ms > 0 ? Math.ceil(ms / 86_400_000) : 0
 }
 
-/** Edição aguardando moderação: só `no_ar`/`fora_do_ar` têm pendência, e só importa se mudou alguma coisa. */
-export function temAlteracaoEmAnalise(a: Pick<Anuncio, 'pendencia'>): boolean {
+/**
+ * Edição aguardando moderação de um anúncio que JÁ tem versão aprovada (`no_ar`/`fora_do_ar`), e só se mudou alguma
+ * coisa. Olhar só a pendência não basta: o anúncio em análise também guarda as fotos como plano pendente, e a tela
+ * dizia "o site mostra a versão aprovada" a quem nunca teve uma (B1).
+ */
+export function temAlteracaoEmAnalise(a: Pick<Anuncio, 'pendencia' | 'situacao'>): boolean {
+  if (a.situacao !== 'no_ar' && a.situacao !== 'fora_do_ar') return false
   const p = a.pendencia
   return !!p && (Object.keys(p.campos).length > 0 || p.fotos !== null)
 }

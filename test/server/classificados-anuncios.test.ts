@@ -81,8 +81,8 @@ function linha(id: string, anunciante: string, situacao: string, extra: Record<s
   return {
     anuncio: {
       property_id: id, tenant_id: T, anunciante_id: anunciante, situacao, whatsapp: '5567999999999',
-      pendencia: null, fotos_pendentes: [], motivo_recusa: null, numero_conferido: null, numero_conferido_em: null,
-      publicado_em: '2026-12-01T00:00:00Z', expira_em: null, saiu_do_ar_em: null, recusado_em: null, encerramento: null, pelo_site: null, ...extra,
+      pendencia: null, fotos_pendentes: [], motivo_recusa: null, numero_conferido: '5567999999999', numero_conferido_em: '2026-12-01T00:00:00Z',
+      publicado_em: '2026-12-01T00:00:00Z', expira_em: null, saiu_do_ar_em: null, recusado_em: null, removido_por_abuso_em: null, encerramento: null, pelo_site: null, ...extra,
     },
     prop: {
       id, tenant_id: T, code: `C${id.slice(0, 4)}`, type: 'casa', purpose: 'venda', price: 100000, status: 'active',
@@ -368,6 +368,65 @@ describe('POST /api/classificados/anuncios/[id]/acao', () => {
     await expect(acao('renovar')).rejects.toMatchObject({ statusCode: 409 })
   })
 
+  /**
+   * Ameaça (H2 da auditoria, reproduzida em PoC): o anúncio de golpe derrubado por denúncia vira `recusado` mas guarda
+   * `publicadoEm`. O golpista editava (o WhatsApp novo ia direto para a lateral e o anúncio voltava a `em_analise`),
+   * tirava do ar e renovava: `renovar` só olhava `publicadoEm`, e o anúncio voltava ao ar com um número que ninguém
+   * conferiu, entregue pelo redirect do contato.
+   */
+  test('derrubado por denúncia → edita o WhatsApp → tira do ar → renova: não volta ao ar nem entrega o número novo', async () => {
+    const m = cenario([linha(P1, A, 'recusado', { removido_por_abuso_em: '2026-12-15T00:00:00Z', recusado_em: '2026-12-15T00:00:00Z' }, { status: 'draft' })])
+    h.param = P1
+    h.corpo = { campos: { whatsapp: '(11) 98888-7777', description: 'Agora vai' } }
+    await (await handler('anuncios/[id].put'))({})
+    expect(situacaoDe(m, P1).situacao).toBe('em_analise')
+
+    await expect(acao('tirar_do_ar')).rejects.toMatchObject({ statusCode: 409 })
+    await expect(acao('renovar')).rejects.toMatchObject({ statusCode: 409 })
+
+    expect(situacaoDe(m, P1).situacao).toBe('em_analise')
+    expect(imovelDe(m, P1).status).toBe('draft')
+    const { buscarContatoDoAnuncio } = await import('~~/server/repositories/classificados.repository')
+    expect(await buscarContatoDoAnuncio(m.db, T, imovelDe(m, P1).code as string)).toBeNull()
+  })
+
+  test.each([
+    ['com remoção por denúncia ainda não revista', { removido_por_abuso_em: '2026-12-15T00:00:00Z' }],
+    ['com WhatsApp diferente do conferido', { whatsapp: '5511988887777' }],
+    ['sem número conferido', { numero_conferido: null }],
+  ])('renovar fora_do_ar %s é 409 e o imóvel continua escondido', async (_n, extra) => {
+    const m = cenario([linha(P1, A, 'fora_do_ar', extra, { status: 'draft' })])
+    h.param = P1
+    await expect(acao('renovar')).rejects.toMatchObject({ statusCode: 409 })
+    expect(situacaoDe(m, P1).situacao).toBe('fora_do_ar')
+    expect(imovelDe(m, P1).status).toBe('draft')
+  })
+
+  /**
+   * I4 da revisão: tirar do ar um anúncio que nunca foi aprovado o deixava `fora_do_ar` sem `publicadoEm`, um beco
+   * (não renova, não edita para reenviar) que o ciclo depois registrava em `classificados_encerrados` como se tivesse
+   * ido ao ar. Agora é cancelar o envio: sai da fila e é apagado, sem resumo.
+   */
+  test('tirar_do_ar de anúncio em análise nunca aprovado cancela o envio: apaga o anúncio e os arquivos pendentes', async () => {
+    const f = `${SLUG}/${P1}/p.jpg`
+    const solto = `${SLUG}/${P1}/solto.jpg`
+    const m = cenario([linha(P1, A, 'em_analise', { publicado_em: null, numero_conferido: null, pendencia: { campos: {}, fotos: [{ origem: 'pendente', path: f, pathSm: f }], enviadaEm: 'x' }, fotos_pendentes: [f] }, { status: 'draft' })])
+    for (const c of [f, solto]) await m.db.storage.from('classificados-pendentes').upload(c, Buffer.from([1]))
+    h.param = P1
+    const { deleteProperty } = await import('~~/server/repositories/property.repository')
+    expect(await acao('tirar_do_ar')).toEqual({ apagado: true })
+    expect(deleteProperty).toHaveBeenLastCalledWith(m.db, T, P1)
+    expect(m.noBucket('classificados-pendentes')).toEqual([])
+    expect(m.tabelas.classificados_encerrados ?? []).toHaveLength(0)
+  })
+
+  test('tirar_do_ar de anúncio em reanálise depois de derrubado (já foi publicado) é 409: ele espera a moderação', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', {}, { status: 'draft' })])
+    h.param = P1
+    await expect(acao('tirar_do_ar')).rejects.toMatchObject({ statusCode: 409 })
+    expect(situacaoDe(m, P1).situacao).toBe('em_analise')
+  })
+
   test('renovar e tirar_do_ar fora das situações permitidas são 409', async () => {
     cenario([linha(P1, A, 'em_analise'), linha(P2, A, 'encerrado', { encerramento: 'vendido' }), linha(P3, A, 'recusado')])
     h.param = P1
@@ -448,6 +507,21 @@ describe('POST /api/classificados/anuncios/[id]/acao', () => {
     await expect(acao('tirar_do_ar')).rejects.toMatchObject({ statusCode: 404 })
     expect(situacaoDe(m, PB).situacao).toBe('no_ar')
     expect(imovelDe(m, PB).status).toBe('active')
+  })
+
+  /**
+   * I3 da revisão: "sem `user`" significava "ação da equipe" e pulava a conferência de e-mail. Uma sessão montada sem
+   * `user` por engano (um endpoint novo, um refactor do `requireAnunciante`) passaria calada. Agora a dispensa exige a
+   * marca explícita `emNome: true`, e a ausência dos dois fecha.
+   */
+  test('sessão sem user e sem a marca emNome é 403 no que exige e-mail confirmado (falha fechada)', async () => {
+    const m = cenario([linha(P1, A, 'fora_do_ar', {}, { status: 'draft' })])
+    h.sessao = { tenant, anunciante: { id: A, criadoPor: null } }
+    h.param = P1
+    await expect(acao('renovar')).rejects.toMatchObject({ statusCode: 403 })
+    expect(situacaoDe(m, P1).situacao).toBe('fora_do_ar')
+    h.corpo = { campos: { description: 'x' } }
+    await expect((await handler('anuncios/[id].put'))({})).rejects.toMatchObject({ statusCode: 403 })
   })
 
   test('renovar exige e-mail confirmado; tirar do ar e encerrar não', async () => {
