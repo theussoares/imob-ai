@@ -270,7 +270,7 @@ a seção entra em `privacidade.vue` no mesmo PR da decisão.
 Entrou em 17/12 (spec `docs/superpowers/specs/2026-12-17-consulta-rede-busca-design.md`,
 migration `0076`). Diferente dos documentos das partes acima, este **muda
 `privacidade.vue`**: é serviço externo novo que recebe dado de pessoa, e quem é
-consultado (inquilino, fiador) é cliente da Área do Cliente. A política ganhou a
+consultado (inquilino, comprador, fiador) é cliente da Área do Cliente. A política ganhou a
 Rede Busca em "Com quem compartilhamos" e o prazo em "Por quanto tempo
 guardamos"; `test/server/privacidade-guardrail.test.ts` trava as duas coisas.
 

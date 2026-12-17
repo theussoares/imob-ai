@@ -68,6 +68,16 @@ describe('consulta: mapper e migration 0063', () => {
     expect(COLUNAS_CONSULTA).toMatch(/\bfaturavel\b/)
   })
 
+  test('0076: no máximo UMA reserva em andamento por documento e produto, garantido pelo banco', () => {
+    // A checagem «já em andamento?» e o insert da reserva são idas separadas ao banco: duas abas
+    // que intercalam passam as duas pela checagem e as duas pagam. Só um índice único fecha a
+    // janela — o segundo insert cai em 23505 e vira 409, antes de chamar a Rede Busca.
+    const sql = readFileSync(join(process.cwd(), 'supabase/migrations/0076_gestao_consulta_rede_busca.sql'), 'utf8').replace(/--.*$/gm, '')
+    expect(sql).toMatch(
+      /create unique index if not exists gestao_consultas_reserva_uidx\s+on public\.gestao_consultas \(tenant_id, produto, documento_hmac\)\s+where status = 'em-andamento'/,
+    )
+  })
+
   test('0076: impressão digital e XML cifrado, mas ainda nenhuma coluna com o documento inteiro', () => {
     const sql = readFileSync(join(process.cwd(), 'supabase/migrations/0076_gestao_consulta_rede_busca.sql'), 'utf8').replace(/--.*$/gm, '')
     expect(sql).not.toMatch(/\b(documento|cpf|cnpj)\s+text\b/i)

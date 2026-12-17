@@ -177,6 +177,69 @@ describe('consultar', () => {
     expect(redeBusca.consultar).not.toHaveBeenCalled()
   })
 
+  test('órfã do mesmo documento (reserva com mais de 60 s) é encerrada e a consulta segue', async () => {
+    // O índice único da reserva travaria o documento até o cron; a função que morreu no meio não
+    // pode impedir a próxima consulta. A órfã fica «talvez cobrada» para a conferência.
+    comConta()
+    jaConsultada({ id: 'C-0001' })
+    Object.assign(mem.tabelas.gestao_consultas![0]!, { status: 'em-andamento', quando: '2026-11-17T12:00:00Z', faturavel: null })
+    const c = await consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda', produto: 28 })
+    expect(c.id).toBe('C-0002')
+    expect(mem.tabelas.gestao_consultas![0]).toMatchObject({ status: 'nao-concluida', faturavel: 'indefinido' })
+    expect(redeBusca.consultar).toHaveBeenCalledTimes(1)
+  })
+
+  test('a outra aba termina entre as checagens: ainda assim pergunta «já consultado» antes de pagar', async () => {
+    // Intercalação real: a consulta da outra aba está em andamento quando esta começa e termina
+    // (código 0) logo depois da primeira checagem. Checar «reaproveitável» antes de «em
+    // andamento» deixaria esta passar pelas duas e pagar de novo sem o aviso.
+    comConta()
+    jaConsultada({ id: 'C-0001' })
+    const outra = mem.tabelas.gestao_consultas![0]!
+    Object.assign(outra, { status: 'em-andamento', quando: '2026-11-17T12:04:50Z', faturavel: null })
+    let leituras = 0
+    const db = new Proxy(mem.db as object, {
+      get(alvo, k) {
+        if (k !== 'from') return Reflect.get(alvo, k)
+        return (t: string) => {
+          if (t === 'gestao_consultas' && ++leituras === 2) Object.assign(outra, { status: 'concluida', faturavel: 'sim' })
+          return (alvo as { from: (t: string) => unknown }).from(t)
+        }
+      },
+    })
+    const e = await erro(consultar(ctx('dono', null, db), { documento: CPF, finalidade: 'Venda', produto: 28 }))
+    expect(e?.statusCode).toBe(409)
+    expect(redeBusca.consultar).not.toHaveBeenCalled()
+  })
+
+  test('sem login configurado, documento já consultado: oferece reaproveitar (409), não o 422', async () => {
+    // Reaproveitar não precisa da Rede Busca; pedir para configurar o login antes de mostrar que
+    // já existe consulta deixaria o «usar a consulta de dd/mm» inalcançável pela tela.
+    jaConsultada()
+    const e = await erro(consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda', produto: 28 }))
+    expect(e?.statusCode).toBe(409)
+    expect((e?.data?.consultaExistente as { id: string }).id).toBe('C-0001')
+  })
+
+  test('o 409 de «já consultado» não entrega o resultado de crédito (ver é reaproveitar, com auditoria)', async () => {
+    // Quem só digita o documento não pode ler score e restrições sem deixar rastro: o resultado sai
+    // por `reutilizarConsulta`, que registra quem viu e para quê.
+    comConta()
+    jaConsultada()
+    Object.assign(mem.tabelas.gestao_consultas![0]!, { restricoes: [{ credor: 'Banco X', valor: 100, desde: '2026-01-01' }] })
+    const e = await erro(consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda', produto: 28 }))
+    expect(e?.data?.consultaExistente).toMatchObject({ id: 'C-0001', quem: 'Ana', produto: 28, situacao: null, score: null, restricoes: [] })
+    expect(JSON.stringify(e?.data)).not.toContain('Banco X')
+    expect(mem.tabelas.gestao_eventos).toHaveLength(0)
+  })
+
+  test('sem contrato vindo da tela («Nenhum» = string vazia): consulta normal', async () => {
+    comConta()
+    const c = await consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda', produto: 28, contratoId: '' })
+    expect(c.contratoId ?? null).toBeNull()
+    expect(redeBusca.consultar).toHaveBeenCalledTimes(1)
+  })
+
   test('timeout: linha não concluída com cobrança indefinida, UMA chamada só', async () => {
     comConta()
     redeBusca.consultar.mockResolvedValue({ tipo: 'nao-concluida', motivo: 'timeout' })

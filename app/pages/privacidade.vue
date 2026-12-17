@@ -401,8 +401,8 @@ useHead(() => ({
       -->
       <li>
         <b>Rede Busca:</b> consulta cadastral (análise de crédito) de
-        inquilino ou fiador, quando {{ nome }} a faz antes de fechar uma
-        locação. Recebe o CPF ou CNPJ consultado. No Brasil.
+        inquilino, comprador ou fiador, quando {{ nome }} a faz antes de fechar
+        o negócio. Recebe o CPF ou CNPJ consultado. No Brasil.
       </li>
     </ul>
     <!--

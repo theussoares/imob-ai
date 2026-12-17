@@ -58,6 +58,18 @@ describe('interpretarXml', () => {
     })
   })
 
+  test('a mensagem da Rede Busca perde qualquer CPF/CNPJ antes de sair daqui', () => {
+    // A mensagem vai para `mensagem_retorno`, em claro e sem expurgo (é a conferência da fatura).
+    // Se a Rede Busca repetir o documento nela, o número inteiro ficaria no banco — o que a 0063
+    // proíbe. Sem a documentação não dá para saber se repete; então não se confia.
+    const com = (m: string) => `<retorno><erro><codigo>123</codigo><mensagem>${m}</mensagem></erro></retorno>`
+    for (const doc of ['529.982.247-25', '52998224725', '12.345.678/0001-95', '12345678000195']) {
+      const r = interpretarXml(com(`Documento ${doc} bloqueado`)) as { mensagem: string }
+      expect(r.mensagem).toBe('Documento [documento] bloqueado')
+    }
+    expect((interpretarXml(com('Erro 899 na base')) as { mensagem: string }).mensagem).toBe('Erro 899 na base')
+  })
+
   test('resposta que não é o XML esperado é erro, nunca «concluída» (que seria cobrada na conferência)', () => {
     expect(interpretarXml('<html>502 Bad Gateway</html>')).toMatchObject({ tipo: 'erro' })
     expect(interpretarXml('')).toMatchObject({ tipo: 'erro' })

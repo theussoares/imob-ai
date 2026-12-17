@@ -7,6 +7,7 @@
 drop table if exists public.gestao_rede_busca_conta;
 
 drop index if exists public.gestao_consultas_repeticao_idx;
+drop index if exists public.gestao_consultas_reserva_uidx;
 
 alter table public.gestao_consultas drop constraint if exists gestao_consultas_resultado_check;
 alter table public.gestao_consultas drop constraint if exists gestao_consultas_faturavel_check;

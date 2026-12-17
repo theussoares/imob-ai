@@ -72,6 +72,16 @@ function numero(v: unknown): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/**
+ * A mensagem vai para `mensagem_retorno`, em claro e sem expurgo (é a conferência da
+ * fatura). Sem a documentação não se sabe se a Rede Busca repete o documento nela; se
+ * repetir, o número inteiro ficaria no banco, contra a 0063. Corta CPF e CNPJ, com ou
+ * sem pontuação — número de outro tamanho (o código do erro, por exemplo) passa.
+ */
+function semDocumento(m: string): string {
+  return m.replace(/\b(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{14}|\d{11})\b/g, '[documento]')
+}
+
 export function interpretarXml(xml: string): Exclude<RespostaRedeBusca, { tipo: 'nao-concluida' }> {
   let raiz: { retorno?: { erro?: { codigo?: unknown; mensagem?: unknown }; consulta?: { score?: unknown; restricoes?: { restricao?: unknown[] } | string } } }
   try {
@@ -85,7 +95,7 @@ export function interpretarXml(xml: string): Exclude<RespostaRedeBusca, { tipo: 
     // conferência contar uma consulta paga que talvez não exista.
     return { tipo: 'erro', codigo: CODIGO_RESPOSTA_INVALIDA, mensagem: 'Resposta da Rede Busca em formato inesperado.', xml }
   }
-  const mensagem = texto(raiz.retorno?.erro?.mensagem)
+  const mensagem = semDocumento(texto(raiz.retorno?.erro?.mensagem))
 
   if (codigo === 0) {
     const consulta = raiz.retorno?.consulta

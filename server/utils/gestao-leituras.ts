@@ -28,6 +28,7 @@ import {
 import {
   buscarConsulta,
   buscarReaproveitavel,
+  encerrarOrfasDoDocumento,
   existeEmAndamento,
   finalizarConsulta,
   listarConsultas,
@@ -162,17 +163,21 @@ export async function auditoria(ctx: ContextoGestao, filtro: { quem?: string; de
 const ID_CONTRATO = /^[VL]-\d{4}-\d{4,}$/
 const ID_CONSULTA = /^C-\d{4,}$/
 
+// A tela manda '' quando o contrato é «Nenhum» (valor do <select>). Recusar '' derrubava
+// a consulta sem contrato — o caso mais comum — com um 422 que não dizia o porquê.
+const contratoOpcional = z.preprocess((v) => (v === '' ? null : v), z.string().regex(ID_CONTRATO).nullish())
+
 const corpoConsultaSchema = z.object({
   documento: z.string().min(1).max(30),
   finalidade: z.enum(FINALIDADES),
-  contratoId: z.string().regex(ID_CONTRATO).nullish(),
+  contratoId: contratoOpcional,
   produto: z.union([z.literal(PRODUTOS[0]), z.literal(PRODUTOS[1])]),
   confirmarNova: z.boolean().optional(),
 })
 
 const corpoReutilizarSchema = z.object({
   finalidade: z.enum(FINALIDADES),
-  contratoId: z.string().regex(ID_CONTRATO).nullish(),
+  contratoId: contratoOpcional,
 })
 
 /** Id de rota da consulta conferido (C-NNNN). Fora do formato = 404, igual a «não existe», como `idDeVenda`. */
@@ -225,13 +230,19 @@ function desfecho(r: RespostaRedeBusca) {
  * A ordem importa e cada passo protege um custo:
  *
  * 1. Validar e checar o contrato antes de tudo: nada é gravado para pedido inválido.
- * 2. HMAC e senha decifrada ANTES de reservar a linha: sem a chave do cofre, falha com
- *    503 aqui, e não deixa uma reserva que viraria «talvez cobrada» sem chamada nenhuma.
- * 3. «Já consultado em 6 meses?» é decisão do SERVIDOR (409 com a existente), não só da
- *    tela: duas abas ou um script não pagam duas vezes. `confirmarNova` é o «sim, pagar».
- * 4. Reserva `em-andamento` e trava de 60 s: outra chamada simultânea do mesmo documento
- *    recebe 409 em vez de pagar de novo.
- * 5. Uma chamada, nunca repetida — no timeout a Rede Busca pode ter cobrado.
+ * 2. HMAC antes de tudo que grava: sem a chave do cofre, falha com 503 aqui, e não deixa
+ *    uma reserva que viraria «talvez cobrada» sem chamada nenhuma.
+ * 3. «Em andamento?» ANTES de «já consultado?»: se a outra aba terminar entre as duas
+ *    leituras, esta ainda cai numa delas. Na ordem inversa passava pelas duas e pagava de
+ *    novo sem o aviso.
+ * 4. «Já consultado em 6 meses?» é decisão do SERVIDOR (409), não só da tela: duas abas ou
+ *    um script não pagam duas vezes. `confirmarNova` é o «sim, pagar». O 409 leva só quem,
+ *    quando e qual produto — o resultado sai por `reutilizarConsulta`, que registra quem viu.
+ * 5. Login e senha só depois: reaproveitar não precisa da Rede Busca, e o 422 «configure o
+ *    login» não pode esconder a consulta que já existe.
+ * 6. Órfã do documento encerrada e reserva `em-andamento`, que o índice único da 0076 deixa
+ *    uma só: a outra chamada simultânea recebe 409 em vez de pagar de novo.
+ * 7. Uma chamada, nunca repetida — no timeout a Rede Busca pode ter cobrado.
  *
  * O documento inteiro só existe em memória aqui: ao banco vão máscara e HMAC; o XML,
  * cifrado. `tenant_id` só de `ctx.membro.tenantId`.
@@ -248,21 +259,25 @@ export async function consultar(ctx: ContextoGestao, corpo: unknown): Promise<Co
   if (contratoId) await exigirContratoVisivel(ctx, contratoId)
 
   const documentoHmac = hmacDeDocumento(documento)
-  const conta = await lerConta(ctx.db, tenantId)
-  if (!conta) throw createError({ statusCode: 422, statusMessage: 'Configure o login da Rede Busca em Configurações.' })
-  const senha = decifrar(conta.senhaCifrada, 'consulta')
 
   const agoraReal = new Date()
-  if (!confirmarNova) {
-    const existente = await buscarReaproveitavel(ctx.db, tenantId, { produto, documentoHmac }, agoraReal)
-    if (existente) {
-      throw createError({ statusCode: 409, statusMessage: 'Este documento já foi consultado.', data: { consultaExistente: existente } })
-    }
-  }
   const desde = new Date(agoraReal.getTime() - RESERVA_EXPIRA_MS).toISOString()
   if (await existeEmAndamento(ctx.db, tenantId, { produto, documentoHmac, desdeIso: desde })) {
     throw createError({ statusCode: 409, statusMessage: 'Já existe uma consulta deste documento em andamento.' })
   }
+  if (!confirmarNova) {
+    const existente = await buscarReaproveitavel(ctx.db, tenantId, { produto, documentoHmac }, agoraReal)
+    if (existente) {
+      const semResultado: ConsultaFeita = { ...existente, situacao: null, score: null, restricoes: [] }
+      throw createError({ statusCode: 409, statusMessage: 'Este documento já foi consultado.', data: { consultaExistente: semResultado } })
+    }
+  }
+
+  const conta = await lerConta(ctx.db, tenantId)
+  if (!conta) throw createError({ statusCode: 422, statusMessage: 'Configure o login da Rede Busca em Configurações.' })
+  const senha = decifrar(conta.senhaCifrada, 'consulta')
+
+  await encerrarOrfasDoDocumento(ctx.db, tenantId, { produto, documentoHmac, antesDeIso: desde })
 
   const ultimo = await ultimoIdConsulta(ctx.db, tenantId)
   const id = proximoIdConsulta(ultimo ? [{ id: ultimo } as ConsultaFeita] : [])

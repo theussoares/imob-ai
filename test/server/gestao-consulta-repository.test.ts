@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { fakeSupabase, type RecordedCall } from '../helpers/fake-supabase'
 import {
+  encerrarOrfasDoDocumento,
   buscarReaproveitavel,
   encerrarOrfas,
   existeEmAndamento,
@@ -105,6 +106,21 @@ describe('ciclo da consulta', () => {
     expect(await encerrarOrfas(client, '2026-12-17T11:59:00.000Z')).toBe(1)
     expect(calls.find((x) => x.method === 'update')!.args[0]).toEqual({ status: 'nao-concluida', faturavel: 'indefinido' })
     expect(calls.filter((x) => x.method === 'eq').map((x) => x.args)).toEqual([['status', 'em-andamento']])
+    expect(calls.filter((x) => x.method === 'lt').map((x) => x.args)).toEqual([['quando', '2026-12-17T11:59:00.000Z']])
+  })
+})
+
+describe('órfãs do documento', () => {
+  test('encerrarOrfasDoDocumento: só do tenant, do produto e do documento, reservadas antes do limite', async () => {
+    // Com o índice único da reserva, uma órfã (função morta) travaria o documento até o cron do
+    // dia seguinte. Encerrá-la antes de reservar libera — e só ela: outro documento ou outra
+    // imobiliária não são tocados.
+    const { client, calls } = fakeSupabase({ gestao_consultas: { data: [{ id: 'C-0002' }], error: null } })
+    expect(await encerrarOrfasDoDocumento(client, T, { produto: 28, documentoHmac: HMAC, antesDeIso: '2026-12-17T11:59:00.000Z' })).toBe(1)
+    expect(calls.find((x) => x.method === 'update')!.args[0]).toEqual({ status: 'nao-concluida', faturavel: 'indefinido' })
+    expect(calls.filter((x) => x.method === 'eq').map((x) => x.args)).toEqual([
+      ['tenant_id', T], ['produto', 28], ['documento_hmac', HMAC], ['status', 'em-andamento'],
+    ])
     expect(calls.filter((x) => x.method === 'lt').map((x) => x.args)).toEqual([['quando', '2026-12-17T11:59:00.000Z']])
   })
 })

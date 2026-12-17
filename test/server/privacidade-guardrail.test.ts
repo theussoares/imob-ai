@@ -161,6 +161,8 @@ describe('privacidade: o que a política afirma continua verdade', () => {
     // em que o prazo mudar.
     const fonte = semComentarios(ler(POLITICA))
     expect(fonte, 'Rede Busca fora de "Com quem compartilhamos".').toMatch(/<b>Rede Busca:<\/b>/)
+    // As finalidades incluem venda: o comprador consultado também lê esta frase sobre ele.
+    expect(fonte.match(/<b>Rede Busca:<\/b>[\s\S]*?<\/li>/)?.[0]).toMatch(/comprador/)
     expect(fonte).toContain('{{ CONSULTA_RETENCAO_MESES }}')
     expect(ler(POLITICA)).toMatch(/import \{[^}]*CONSULTA_RETENCAO_MESES[^}]*\} from '~~\/shared\/models\/consulta'/)
     expect(ler('server/utils/consulta-retencao.ts')).toContain('corteDeRetencaoDeConsultas')

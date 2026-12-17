@@ -75,6 +75,16 @@ create index if not exists gestao_consultas_repeticao_idx
   on public.gestao_consultas (tenant_id, produto, documento_hmac)
   where documento_hmac is not null;
 
+-- No máximo uma reserva em andamento por documento e produto. A checagem «já em
+-- andamento?» do servidor e o insert da reserva são idas separadas ao banco: duas abas
+-- que intercalam passavam as duas pela checagem e as duas pagavam. Com o índice, o
+-- segundo insert cai em 23505 e vira 409 antes de chamar a Rede Busca. A órfã (função
+-- morta no meio) é encerrada pelo servidor antes de reservar, senão travaria o
+-- documento até o cron.
+create unique index if not exists gestao_consultas_reserva_uidx
+  on public.gestao_consultas (tenant_id, produto, documento_hmac)
+  where status = 'em-andamento';
+
 -- Credencial da Rede Busca de cada imobiliária: quem paga a consulta é ela, com o
 -- próprio login (a Moradi não tem conta central). Senha cifrada com a chave
 -- `consulta` do cofre, nunca devolvida pela API.

@@ -27,6 +27,12 @@ const erro = ref('')
 const resultado = ref<ConsultaFeita | null>(null)
 /** «Já consultado»: a consulta existente, enquanto a pessoa decide entre usar ou pagar outra. */
 const existente = ref<ConsultaFeita | null>(null)
+// O aviso vale para o documento e o produto em que apareceu. Trocar o campo com ele aberto
+// faria «nova avaliação» pagar pelo documento novo sem checá-lo, e «usar a consulta» mostrar
+// o resultado do anterior — a máscara esconde o miolo, a troca passaria despercebida.
+watch([documento, produto], () => {
+  existente.value = null
+})
 // Trava o botão durante a chamada: um segundo clique seria uma segunda consulta paga.
 const consultando = ref(false)
 
@@ -46,7 +52,7 @@ function mostrar(c: ConsultaFeita) {
 async function consultar(confirmarNova = false) {
   if (consultando.value) return
   consultando.value = true
-  const r = await store.consultar({ documento: documento.value, finalidade: finalidade.value, contratoId: contratoId.value, produto: produto.value, confirmarNova })
+  const r = await store.consultar({ documento: documento.value, finalidade: finalidade.value, contratoId: contratoId.value || null, produto: produto.value, confirmarNova })
   consultando.value = false
   if (r.ok) return mostrar(r.consulta)
   resultado.value = null

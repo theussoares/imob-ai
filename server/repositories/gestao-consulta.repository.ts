@@ -231,6 +231,29 @@ export async function encerrarOrfas(db: SupabaseClient, limiteIso: string): Prom
   return ((data ?? []) as unknown[]).length
 }
 
+/**
+ * Encerra a órfã de UM documento antes de reservar: com o índice único da reserva (0076),
+ * a linha `em-andamento` de uma função que morreu travaria o documento até o cron. Mesmo
+ * desfecho do cron — «não concluída», cobrança a conferir.
+ */
+export async function encerrarOrfasDoDocumento(
+  db: SupabaseClient,
+  tenantId: string,
+  d: { produto: Produto; documentoHmac: string; antesDeIso: string },
+): Promise<number> {
+  const { data, error } = await db
+    .from('gestao_consultas')
+    .update({ status: 'nao-concluida', faturavel: 'indefinido' })
+    .eq('tenant_id', tenantId)
+    .eq('produto', d.produto)
+    .eq('documento_hmac', d.documentoHmac)
+    .eq('status', 'em-andamento')
+    .lt('quando', d.antesDeIso)
+    .select('id')
+  if (error) falha(error, 'encerrar')
+  return ((data ?? []) as unknown[]).length
+}
+
 /** Uma consulta do tenant pelo código (`C-NNNN`). Outra imobiliária = `null`, igual a «não existe». */
 export async function buscarConsulta(db: SupabaseClient, tenantId: string, id: string): Promise<{ consulta: ConsultaFeita; quandoIso: string } | null> {
   const { data, error } = await db.from('gestao_consultas').select(COLUNAS_CONSULTA).eq('tenant_id', tenantId).eq('id', id).maybeSingle()
