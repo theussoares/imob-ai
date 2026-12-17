@@ -35,6 +35,12 @@ export default defineEventHandler(async (event) => {
     'User-agent: *',
     'Allow: /',
     // 'Disallow: /admin',
+    // Classificados: o redirect de contato (302 para o WhatsApp do anunciante) e a denúncia não são conteúdo
+    // para indexar nem para rastrear em massa. Só este prefixo, e não `/api/`: nos demais tenants o Googlebot
+    // renderiza páginas que podem buscar em `/api/*`, e bloquear isso mudaria o que ele enxerga na produção.
+    // Vale para todo host porque o prefixo não existe fora dos classificados (404). O `X-Robots-Tag: noindex`
+    // do próprio redirect cobre o caso de a URL aparecer linkada.
+    'Disallow: /api/classificados/',
     // Content Signals (contentsignals.org): permitir busca e respostas de IA
     // com atribuição; não permitir uso para treinamento de modelos.
     'Content-Signal: search=yes, ai-input=yes, ai-train=no',

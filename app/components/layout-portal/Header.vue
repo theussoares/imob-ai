@@ -92,7 +92,7 @@ function buscar() {
           >
             <AppIcon name="wa" /> {{ item.label }}
           </a>
-          <NuxtLink v-else :to="item.to">{{ item.label }}</NuxtLink>
+          <NuxtLink v-else :to="item.to" :class="{ 'pl-nav-anuncie': item.destaque }">{{ item.label }}</NuxtLink>
         </template>
       </nav>
 
@@ -125,7 +125,7 @@ function buscar() {
       <div class="pl-wrap">
         <template v-for="item in itens" :key="item.label">
           <a v-if="item.externo" :href="item.to" target="_blank" rel="noopener">{{ item.label }}</a>
-          <NuxtLink v-else :to="item.to">{{ item.label }}</NuxtLink>
+          <NuxtLink v-else :to="item.to" :class="{ 'pl-nav-anuncie': item.destaque }">{{ item.label }}</NuxtLink>
         </template>
       </div>
     </nav>
@@ -241,6 +241,25 @@ html[data-layout='portal'] body {
 .pl-nav .pl-nav-wa:hover {
   background: var(--wa-dark, #0a5f2e);
   color: #fff;
+}
+/* "Anuncie grátis": o único elemento em ipê (`--pl-accent`) da tela. Texto café, nunca branco: branco sobre ipê dá 1,9:1.
+   A classe só existe quando o menu traz um item `destaque`, ou seja, no tenant dos classificados. */
+.pl-nav .pl-nav-anuncie,
+.pl-menu a.pl-nav-anuncie {
+  background: var(--pl-accent);
+  color: var(--mi-cafe, #2b2420);
+  font-weight: 700;
+}
+.pl-nav .pl-nav-anuncie:hover,
+.pl-menu a.pl-nav-anuncie:hover {
+  background: color-mix(in srgb, var(--pl-accent) 88%, #fff);
+  color: var(--mi-cafe, #2b2420);
+}
+.pl-menu a.pl-nav-anuncie {
+  padding: 13px 12px;
+  margin-top: 8px;
+  border-radius: var(--pl-r);
+  border-bottom: 0;
 }
 .pl-mini {
   display: none;

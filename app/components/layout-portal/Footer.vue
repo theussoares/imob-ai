@@ -64,7 +64,8 @@ const ano = new Date().getFullYear()
         <ul>
           <li><NuxtLink to="/imoveis/a-venda">Comprar</NuxtLink></li>
           <li><NuxtLink to="/imoveis/para-alugar">Alugar</NuxtLink></li>
-          <li><NuxtLink to="/quero-vender">Anunciar meu imóvel</NuxtLink></li>
+          <li v-if="tenant?.classificados"><NuxtLink to="/anunciar">Anuncie grátis</NuxtLink></li>
+          <li v-else><NuxtLink to="/quero-vender">Anunciar meu imóvel</NuxtLink></li>
         </ul>
       </nav>
 

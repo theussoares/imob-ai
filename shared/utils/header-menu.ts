@@ -7,6 +7,8 @@ export interface ItemDoMenu {
   to: string
   /** WhatsApp: vira `<a target="_blank">` em vez de `<NuxtLink>`. */
   externo?: boolean
+  /** Ação principal do site (classificados): o Header a desenha como botão. */
+  destaque?: boolean
 }
 
 /**
@@ -19,6 +21,9 @@ export interface ItemDoMenu {
  * com o rótulo combinado "Quero vender ou alugar".
  */
 const PRETENSAO = '/quero-vender'
+
+/** Cadastro de anunciante dos classificados. */
+const ANUNCIAR = '/anunciar'
 
 /** Para onde o menu manda de volta: a home É o catálogo neste app. */
 const CATALOGO = '/'
@@ -50,7 +55,7 @@ function mesmaPagina(rota: string | undefined, destino: string): boolean {
  * páginas faz a pessoa procurar o mesmo item duas vezes.
  */
 export function itensDoMenu(
-  tenant: Pick<Tenant, 'portalEnabled' | 'whatsapp'> | null | undefined,
+  tenant: (Pick<Tenant, 'portalEnabled' | 'whatsapp'> & Partial<Pick<Tenant, 'classificados'>>) | null | undefined,
   whatsappHref: string,
   rotaAtual?: string,
 ): ItemDoMenu[] {
@@ -80,7 +85,11 @@ export function itensDoMenu(
    * A logo já leva para a home, mas ela não se lê como "voltar para os
    * imóveis"; e sem este item a barra ficaria só com o WhatsApp solto.
    */
-  if (mesmaPagina(rotaAtual, PRETENSAO)) {
+  if (tenant?.classificados) {
+    // Classificados não tem "quero alugar/vender": a página de pretensão capta lead para corretor, e aqui não há.
+    // Um item só, "Anuncie grátis", no lugar das pretensões (mesma vaga, para nada em volta mudar de posição).
+    if (!mesmaPagina(rotaAtual, ANUNCIAR)) itens.push({ label: 'Anuncie grátis', to: ANUNCIAR, destaque: true })
+  } else if (mesmaPagina(rotaAtual, PRETENSAO)) {
     itens.push({ label: 'Ver imóveis', to: CATALOGO })
   } else {
     itens.push({ label: 'Quero alugar', to: PRETENSAO }, { label: 'Quero vender', to: PRETENSAO })

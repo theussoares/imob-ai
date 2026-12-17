@@ -29,6 +29,7 @@ const requestFetch = useRequestFetch()
 const { whatsappLink, telLink } = useContact()
 const p = props.property
 const aluguel = p.purpose === 'aluguel'
+const classificados = computed(() => tenant.value?.classificados === true)
 const code = computed(() => String(route.params.codigo))
 
 const trilha = trilhaDoImovel(p)
@@ -85,6 +86,7 @@ const cartaoContato = ref<HTMLElement | null>(null)
         <article class="pl-main">
           <header class="pl-cab">
             <div class="pl-selos">
+              <ClassificadosSeloAnuncio v-if="classificados" />
               <span class="pl-selo">{{ aluguel ? 'Para alugar' : 'À venda' }}</span>
               <span class="pl-selo claro">{{ formatPropertyCode(p.code) }}</span>
               <span v-if="p.highStandard" class="pl-selo claro">Alto padrão</span>
@@ -120,12 +122,25 @@ const cartaoContato = ref<HTMLElement | null>(null)
               <AppIcon name="pin" /> Abrir o bairro no Google Maps
             </a>
           </section>
+
+          <ClassificadosDenunciarAnuncio v-if="classificados" :code="p.code" />
         </article>
 
         <aside class="pl-side">
           <div ref="cartaoContato" class="pl-box">
             <p class="pl-box-preco">{{ formatBRL(p.price) }}<small v-if="aluguel"> /mês</small></p>
+            <!-- Classificados: o número do anunciante nunca vai para o HTML. O link leva ao redirect do servidor, que conta o clique. -->
             <a
+              v-if="classificados"
+              class="pl-wa"
+              :href="`/api/classificados/contato/${encodeURIComponent(p.code)}?o=imovel`"
+              target="_blank"
+              rel="nofollow noopener"
+            >
+              <AppIcon name="wa" /> Falar com o dono no WhatsApp
+            </a>
+            <a
+              v-else
               class="pl-wa"
               :href="whatsappLink(p)"
               :data-imovel="p.code"
@@ -135,11 +150,14 @@ const cartaoContato = ref<HTMLElement | null>(null)
             >
               <AppIcon name="wa" /> Tenho interesse
             </a>
-            <a v-if="tenant?.phone" class="pl-tel" :href="telLink()">
+            <a v-if="tenant?.phone && !classificados" class="pl-tel" :href="telLink()">
               <AppIcon name="phone" /> Ligar para a imobiliária
             </a>
-            <hr />
-            <LeadForm :property-code="p.code" source="property_page" :heading-level="2" secondary />
+            <!-- Sem formulário nos classificados: o lead iria para a plataforma, e quem atende é o dono do anúncio. -->
+            <template v-if="!classificados">
+              <hr />
+              <LeadForm :property-code="p.code" source="property_page" :heading-level="2" secondary />
+            </template>
             <p v-if="tenant?.creci" class="pl-creci">CRECI {{ tenant.creci }}</p>
           </div>
         </aside>

@@ -18,6 +18,7 @@ import {
 } from '~~/server/mappers/classificados.mapper'
 import type { PropertyImageFields } from '~~/server/mappers/property.mapper'
 import { createProperty, deleteProperty } from '~~/server/repositories/property.repository'
+import { propertyPath } from '~~/shared/utils/property-url'
 
 /**
  * `classificados_*` (0076). Client sem o tipo `Database`: as tabelas só entram
@@ -475,4 +476,93 @@ export async function listarUrlsDasFotos(client: Client, propertyIds: string[]):
   const { data, error } = await client.from('property_images').select('url, url_sm').in('property_id', propertyIds)
   if (error) throw error
   return ((data ?? []) as { url: string | null; url_sm: string | null }[]).flatMap((r) => [r.url, r.url_sm]).filter((u): u is string => !!u)
+}
+
+/**
+ * O que o redirect de contato precisa de um anúncio NO AR. Tipo à parte, e não o
+ * `Anuncio`: aquele carrega pendência, anunciante e motivo de recusa, que não
+ * podem nem passar perto de um endpoint público. Aqui só entra o necessário para
+ * montar o `wa.me` e a mensagem, e quem chama não devolve nada disto ao navegador
+ * além do `Location`.
+ */
+export interface ContatoDoAnuncio {
+  propertyId: string
+  /** Dígitos com DDI 55. Só sai no `Location` do 302. */
+  whatsapp: string
+  /** Título público do anúncio, o mesmo que a ficha mostra. */
+  titulo: string
+  /** Caminho público da ficha (`/slug/CODIGO`), sem origem. */
+  caminho: string
+}
+
+/**
+ * Anúncio no ar pelo código público, só deste tenant. Em análise, recusado, fora
+ * do ar, de outro tenant e inexistente são o mesmo `null`: quem chama responde
+ * 404 igual para todos, e o endpoint não vira detector de quais códigos existem.
+ */
+export async function buscarContatoDoAnuncio(client: Client, tenantId: string, codigo: string): Promise<ContatoDoAnuncio | null> {
+  const { data: imoveis, error } = await client
+    .from('properties')
+    .select('id, code, type, purpose, neighborhood, bedrooms')
+    .eq('tenant_id', tenantId)
+    .eq('code', codigo)
+    .limit(1)
+  if (error) throw error
+  const imovel = (imoveis ?? [])[0] as
+    | { id: string; code: string; type: CamposAnuncio['type']; purpose: CamposAnuncio['purpose']; neighborhood: string; bedrooms: number }
+    | undefined
+  if (!imovel) return null
+
+  const { data: laterais, error: eLateral } = await client
+    .from('classificados_anuncios')
+    .select('property_id, whatsapp')
+    .eq('tenant_id', tenantId)
+    .eq('property_id', imovel.id)
+    .eq('situacao', 'no_ar')
+    .limit(1)
+  if (eLateral) throw eLateral
+  const lateral = (laterais ?? [])[0] as { whatsapp: string | null } | undefined
+  if (!lateral?.whatsapp) return null
+
+  return {
+    propertyId: imovel.id,
+    whatsapp: lateral.whatsapp,
+    titulo: tituloDoAnuncio(imovel),
+    caminho: propertyPath(imovel),
+  }
+}
+
+/**
+ * Anúncio que NUNCA foi ao ar (`publicado_em` nulo): a página de encerrado
+ * responde 404 para ele, e não 410. O 410 diz "existiu e saiu"; para um anúncio
+ * recusado ou apagado antes de publicar isso seria mentira e entregaria a
+ * existência de um rascunho de terceiro. Sem lateral (imóvel que não é anúncio)
+ * devolve `false`.
+ */
+export async function anuncioNuncaPublicado(client: Client, tenantId: string, propertyId: string): Promise<boolean> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .select('publicado_em')
+    .eq('tenant_id', tenantId)
+    .eq('property_id', propertyId)
+    .limit(1)
+  if (error) throw error
+  const lateral = (data ?? [])[0] as { publicado_em: string | null } | undefined
+  return !!lateral && lateral.publicado_em == null
+}
+
+/**
+ * Denúncia pública. Grava só tenant, anúncio, motivo e texto: nada de IP, visitante
+ * ou qualquer dado de quem denunciou (0076). O limite por IP mora em
+ * `classificados_tentativas`, que guarda só o hash e nunca aponta para a denúncia.
+ */
+export async function registrarDenuncia(
+  client: Client,
+  tenantId: string,
+  d: { propertyId: string; motivo: string; texto: string | null },
+): Promise<void> {
+  const { error } = await client
+    .from('classificados_denuncias')
+    .insert({ tenant_id: tenantId, property_id: d.propertyId, motivo: d.motivo, texto: d.texto })
+  if (error) throw error
 }

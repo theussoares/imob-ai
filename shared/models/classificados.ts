@@ -52,7 +52,7 @@ export const RETENCAO_EVENTOS_DIAS = 180
 export const METAS = { anunciosAtivos: 30, anunciantesSozinhos: 10, cliquesWhatsapp: 100 }
 
 /** Constante única: se a identidade visual trocar o texto, só esta linha muda. */
-export const SELO_ANUNCIO = 'Direto com o proprietário'
+export const SELO_ANUNCIO = 'Direto com o dono'
 
 export interface CamposAnuncio {
   purpose: PropertyPurpose

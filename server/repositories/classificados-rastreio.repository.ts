@@ -126,3 +126,28 @@ export async function contarEventosDoIp(db: Client, tenantId: string, chaveIp: s
   if (error) throw error
   return count ?? 0
 }
+
+/**
+ * Cliques no WhatsApp recentes desta pessoa, base do limite do redirect de contato.
+ *
+ * Conta por `chave_ip` (sem user-agent: trocar o UA não escapa) e só cai no
+ * `visitante` quando não há IP identificável. Como o índice único dedup o mesmo
+ * anúncio no dia, o total é de anúncios DISTINTOS: é exatamente a raspagem de
+ * telefones que o limite quer frear, e reabrir o mesmo contato não consome nada.
+ */
+export async function contarCliquesWhatsapp(
+  db: Client,
+  tenantId: string,
+  quem: { chaveIp: string | null; visitante: string },
+  desdeIso: string,
+): Promise<number> {
+  let q = db
+    .from('classificados_eventos')
+    .select('id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('tipo', 'clique_whatsapp')
+  q = quem.chaveIp ? q.eq('chave_ip', quem.chaveIp) : q.eq('visitante', quem.visitante)
+  const { count, error } = await q.gte('created_at', desdeIso)
+  if (error) throw error
+  return count ?? 0
+}
