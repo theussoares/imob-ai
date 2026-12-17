@@ -145,20 +145,38 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
     <fieldset class="m-0 border-0 p-0">
       <legend class="sr-only">Layout do site</legend>
       <div class="[display:grid] gap-3 sm:grid-cols-3">
-        <label
+        <!-- O link fica fora do <label>: dentro dele, abrir a prévia também marcaria o layout. -->
+        <div
           v-for="l in layoutsOferecidos"
           :key="l"
-          class="flex cursor-pointer flex-col gap-1 rounded-[10px] border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-[var(--brand)]"
+          class="flex flex-col rounded-[10px] border has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-[var(--brand)]"
           :class="layout === l ? 'border-[var(--brand)] bg-[var(--paper-2)] shadow-[inset_0_0_0_1px_var(--brand)]' : 'border-[var(--line-2)]'"
           :data-testid="`cfg-layout-${l}`"
         >
-          <input v-model="layout" type="radio" name="site-layout" class="sr-only" :value="l" />
-          <span class="font-bold">
-            {{ SITE_LAYOUT_LABELS[l] }}
-            <span v-if="layoutSalvo === l" class="ml-1 text-[length:var(--fs-caption)] font-semibold text-[var(--ink-soft)]">(no ar)</span>
-          </span>
-          <span class="text-[length:var(--fs-caption)] text-[var(--ink-soft)]">{{ SITE_LAYOUT_RESUMO[l] }}</span>
-        </label>
+          <label class="flex flex-1 cursor-pointer flex-col gap-1 p-3 pb-2">
+            <input v-model="layout" type="radio" name="site-layout" class="sr-only" :value="l" />
+            <span class="font-bold">
+              {{ SITE_LAYOUT_LABELS[l] }}
+              <span v-if="layoutSalvo === l" class="ml-1 text-[length:var(--fs-caption)] font-semibold text-[var(--ink-soft)]">(no ar)</span>
+            </span>
+            <span class="text-[length:var(--fs-caption)] text-[var(--ink-soft)]">{{ SITE_LAYOUT_RESUMO[l] }}</span>
+          </label>
+          <!--
+            Aba nova com `?layout=`: o site desenha o layout pedido sem gravar nada (ver
+            `layoutDaPrevia`), e a pílula "Prévia" avisa que não está publicado. Mesmo domínio
+            do painel, então abre o site desta imobiliária.
+          -->
+          <a
+            v-if="layoutSalvo !== l"
+            :href="`/?layout=${l}`"
+            target="_blank"
+            rel="noopener"
+            class="mx-3 mb-3 inline-flex min-h-9 items-center self-start rounded-[8px] border border-[var(--line-2)] bg-[var(--paper)] px-3 text-[length:var(--fs-label)] font-semibold text-[var(--ink)] no-underline hover:bg-[var(--paper-2)]"
+            :data-testid="`cfg-layout-previa-${l}`"
+          >
+            Ver prévia<span class="sr-only"> do layout {{ SITE_LAYOUT_LABELS[l] }} (abre em nova aba)</span>
+          </a>
+        </div>
       </div>
     </fieldset>
     <p v-if="erroLayout" role="alert" class="m-0 mt-3 font-semibold text-[var(--danger)]" data-testid="cfg-layout-erro">{{ erroLayout }}</p>
