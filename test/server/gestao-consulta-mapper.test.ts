@@ -77,7 +77,8 @@ describe('consulta: mapper e migration 0063', () => {
     expect(sql).toMatch(/alter table public\.gestao_rede_busca_conta enable row level security/)
     expect(sql).toMatch(/revoke all on public\.gestao_rede_busca_conta from anon, authenticated/)
     for (const s of ['em-andamento', 'concluida', 'sem-dados', 'credencial-invalida', 'erro', 'nao-concluida']) expect(sql).toContain(`'${s}'`)
-    // `concluida` exige resultado; os outros status não têm situação nem score.
-    expect(sql).toMatch(/status = 'concluida'[\s\S]*situacao is not null[\s\S]*score is not null/)
+    // `concluida` exige situação. Score não: nem todo produto devolve pontuação.
+    expect(sql).toMatch(/status = 'concluida' and situacao is not null\)/)
+    expect(sql).not.toMatch(/score is not null/)
   })
 })

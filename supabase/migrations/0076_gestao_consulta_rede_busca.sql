@@ -57,15 +57,16 @@ alter table public.gestao_consultas drop constraint if exists gestao_consultas_f
 alter table public.gestao_consultas add constraint gestao_consultas_faturavel_check
   check (faturavel in ('sim', 'nao', 'indefinido'));
 
--- Consulta concluída tem resultado enquanto não foi expurgada. Sem isto, um bug que
--- gravasse `concluida` sem score apareceria na tela como «sem restrições» por omissão.
+-- Consulta concluída tem situação enquanto não foi expurgada. Sem isto, um bug que
+-- gravasse `concluida` sem situação apareceria na tela como resultado em branco. Score
+-- fica de fora: nem todo produto devolve pontuação.
 alter table public.gestao_consultas drop constraint if exists gestao_consultas_resultado_check;
 alter table public.gestao_consultas add constraint gestao_consultas_resultado_check
   check (
     status <> 'concluida'
     or expurgada_em is not null
     or provedor = 'simulado'
-    or (status = 'concluida' and situacao is not null and score is not null)
+    or (status = 'concluida' and situacao is not null)
   );
 
 -- A busca «já consultado?»: mesmo tenant, produto e documento. Parcial porque a
