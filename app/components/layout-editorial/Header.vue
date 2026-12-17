@@ -297,15 +297,10 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   height: 40px;
   width: auto;
 }
-/* Cabeçalho transparente sobre a foto: um logo escuro (comum) some. Chapa clara
-   discreta atrás dele, só enquanto a barra está transparente; sem detectar a cor
-   do logo por script. Na barra sólida (verde da marca) o logo claro/escuro é
-   problema do cadastro do cliente, como já era. */
-.ed-hd--fixo:not(.ed-hd--solido) .ed-logo img {
-  box-sizing: content-box;
-  padding: 6px 12px;
-  background: rgba(255, 255, 255, 0.9);
-}
+/* Logo escuro no cabeçalho transparente fica quase invisível sobre a foto. Fica
+   assim por decisão: o cliente sobe um logo claro. Alternativa descartada: chapa
+   branca atrás do logo, que virava uma caixa solta sobre a foto. O campo "logo
+   para fundo escuro" fica para a fase 2. */
 .ed-nav {
   display: none;
 }
