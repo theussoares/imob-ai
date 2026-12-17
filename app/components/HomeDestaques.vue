@@ -4,6 +4,7 @@ import { PROPERTY_TYPE_LABELS, temQuartos } from '~~/shared/models/property'
 import { propertyPath } from '~~/shared/utils/property-url'
 import { formatArea } from '~~/shared/utils/property-specs'
 import { cardQualifier, CARD_QUALIFIER_LABELS } from '~~/shared/utils/property-badges'
+import ScrollCarousel from '~/components/ScrollCarousel.vue'
 
 /**
  * Vitrine dos imóveis marcados como destaque, no topo da home.
@@ -21,12 +22,37 @@ import { cardQualifier, CARD_QUALIFIER_LABELS } from '~~/shared/utils/property-b
  * finalidade na mesma tela, e a aba de aluguel ficaria quase sempre vazia —
  * a OLMI tem 3 imóveis para alugar contra 59 à venda.
  */
+const tenant = useTenant()
+/**
+ * As duas seções vêm do payload do tenant (valor efetivo: a plataforma liberou o
+ * recurso). Lidas aqui, e não por prop, porque a faixa aparece em mais de uma
+ * página e todas seguem o mesmo interruptor.
+ */
+const editorial = computed(() => tenant.value?.siteSections?.editorialFeatured === true)
+const tourLigado = computed(() => tenant.value?.siteSections?.hoverTour === true)
+
 const props = withDefaults(
-  defineProps<{ properties: PropertyCard[]; purpose: PropertyPurpose; limite?: number }>(),
+  defineProps<{
+    properties: PropertyCard[]
+    purpose: PropertyPurpose
+    limite?: number
+  }>(),
   { limite: 6 },
 )
 
+/** Mesmo conteúdo, outro contêiner: grade no editorial, carrossel no padrão. */
+const contentor = computed(() =>
+  editorial.value ? { is: 'div', attrs: { class: 'dq-grid' } } : { is: ScrollCarousel, attrs: { label: titulo.value } },
+)
+
 const titulo = computed(() => (props.purpose === 'aluguel' ? 'Destaques para alugar' : 'Destaques à venda'))
+
+/**
+ * Seção "destaques editoriais" (liberada por cliente): cartões grandes em grade,
+ * o primeiro maior, no lugar do carrossel. Mesmos imóveis e o mesmo link real
+ * para a página de cada um — a demo concorrente abria um modal sem URL, que não
+ * vale como link interno nem pode ser compartilhado.
+ */
 
 /**
  * Seção só com dois ou mais. Um card sozinho numa faixa horizontal parece
@@ -34,8 +60,13 @@ const titulo = computed(() => (props.purpose === 'aluguel' ? 'Destaques para alu
  */
 const MINIMO = 2
 
+/** No editorial, cinco: um grande e quatro em volta fecham a grade sem buraco. */
+const LIMITE_EDITORIAL = 5
+
 const itens = computed(() =>
-  props.properties.filter((p) => p.featured && p.purpose === props.purpose).slice(0, props.limite),
+  props.properties
+    .filter((p) => p.featured && p.purpose === props.purpose)
+    .slice(0, editorial.value ? LIMITE_EDITORIAL : props.limite),
 )
 const visivel = computed(() => itens.value.length >= MINIMO)
 
@@ -56,31 +87,96 @@ function rotulo(p: PropertyCard) {
   return q ? CARD_QUALIFIER_LABELS[q] : null
 }
 
-function foto(p: PropertyCard) {
-  const capa = p.images[0]
-  return capa ? capa.urlSm || capa.url : null
+/**
+ * Tour de fotos (seção `hoverTour`): com o mouse parado sobre o cartão, a foto
+ * troca sozinha. Vale SÓ aqui, nos destaques — na grade do catálogo o card tem
+ * carrossel próprio e o tour competiria com ele, além de rodar em dezenas de
+ * cards por tela. Nos destaques cada cartão é um link com uma foto só, então o
+ * tour é a única forma de ver o imóvel sem abrir a página.
+ *
+ * Só com mouse de verdade (`hover: hover` e `pointer: fine`): no celular o
+ * "hover" é emulado no toque, e o tour começaria justamente no toque que abre o
+ * imóvel. E não com movimento reduzido pedido pelo sistema — troca automática de
+ * imagem é o que essa preferência desliga.
+ *
+ * O intervalo existe só enquanto o mouse está em cima (um timer por cartão
+ * rodando em segundo plano gastaria CPU com foto que ninguém olha) e há um único
+ * ativo por vez. Cada troca baixa uma foto só. Limitado a `MAX_FOTOS_TOUR`: o
+ * tour é amostra, e passar 30 fotos de um imóvel cansa antes de convencer.
+ */
+const TOUR_MS = 1400
+const MAX_FOTOS_TOUR = 6
+const emTour = ref<{ id: string; i: number } | null>(null)
+let tourTimer: ReturnType<typeof setInterval> | null = null
+
+function fotosDoTour(p: PropertyCard) {
+  return p.images.slice(0, MAX_FOTOS_TOUR)
+}
+function iniciarTour(p: PropertyCard) {
+  pararTour()
+  if (!tourLigado.value || fotosDoTour(p).length < 2) return
+  if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  emTour.value = { id: p.id, i: 0 }
+  pre(p, 1)
+  tourTimer = setInterval(() => {
+    const t = emTour.value
+    if (!t) return
+    t.i = (t.i + 1) % fotosDoTour(p).length
+    pre(p, t.i + 1)
+  }, TOUR_MS)
+}
+/** Baixa a próxima foto antes da troca: sem isto o cartão pisca em branco a cada passo em rede lenta. */
+function pre(p: PropertyCard, i: number) {
+  const fotos = fotosDoTour(p)
+  const img = fotos[i % fotos.length]
+  if (img) new Image().src = (ehGrande(p) ? img.url : img.urlSm || img.url)
+}
+function ehGrande(p: PropertyCard) {
+  return editorial.value && itens.value[0]?.id === p.id
+}
+function pararTour() {
+  if (tourTimer) clearInterval(tourTimer)
+  tourTimer = null
+  emTour.value = null
+}
+onBeforeUnmount(pararTour)
+
+/** Foto mostrada agora: a do tour se este cartão está em tour, senão a capa. */
+function fotoAtual(p: PropertyCard, grande: boolean) {
+  const t = emTour.value
+  const img = t && t.id === p.id ? fotosDoTour(p)[t.i] : p.images[0]
+  if (!img) return null
+  return grande ? img.url : img.urlSm || img.url
+}
+function posicaoTour(p: PropertyCard) {
+  const t = emTour.value
+  return t && t.id === p.id ? `${t.i + 1}/${fotosDoTour(p).length}` : null
 }
 </script>
 
 <template>
   <section v-if="visivel" class="destaques" aria-labelledby="destaques-titulo">
     <h2 id="destaques-titulo" class="destaques-t">{{ titulo }}</h2>
-    <ScrollCarousel :label="titulo">
+    <component :is="contentor.is" v-bind="contentor.attrs">
       <!--
         Uma foto só, sem o carrossel de fotos do card da grade: carrossel dentro
         de carrossel faz o mesmo arraste significar duas coisas (trocar de foto
         ou trocar de imóvel), e no celular sempre acerta a errada.
       -->
       <NuxtLink
-        v-for="p in itens"
+        v-for="(p, i) in itens"
         :key="p.id"
         class="dq"
+        :class="{ 'dq-maior': editorial && i === 0 }"
         :to="propertyPath(p)"
+        @mouseenter="iniciarTour(p)"
+        @mouseleave="pararTour"
       >
         <div class="dq-ph">
           <img
-            v-if="foto(p)"
-            :src="foto(p)!"
+            v-if="fotoAtual(p, editorial && i === 0)"
+            :src="fotoAtual(p, editorial && i === 0)!"
             :alt="local(p) ? `${PROPERTY_TYPE_LABELS[p.type]} em ${local(p)}` : PROPERTY_TYPE_LABELS[p.type]"
             loading="lazy"
             decoding="async"
@@ -88,6 +184,8 @@ function foto(p: PropertyCard) {
             height="800"
           />
           <AppIcon v-else name="home" />
+          <!-- aria-hidden: o leitor de tela não tem hover, e o contador só informa quem vê o tour. -->
+          <span v-if="posicaoTour(p)" class="dq-tour" aria-hidden="true">Tour · {{ posicaoTour(p) }}</span>
         </div>
         <div class="dq-body">
           <span v-if="rotulo(p)" class="dq-tag">{{ rotulo(p) }}</span>
@@ -98,7 +196,7 @@ function foto(p: PropertyCard) {
           <span v-if="local(p)" class="dq-loc"><AppIcon name="pin" />{{ local(p) }}</span>
         </div>
       </NuxtLink>
-    </ScrollCarousel>
+    </component>
   </section>
 </template>
 
@@ -143,6 +241,7 @@ function foto(p: PropertyCard) {
 /* 4:5, mais alta que a foto da grade (16:11): a diferença de formato é o
    primeiro sinal de que esta faixa não é a lista. */
 .dq-ph {
+  position: relative;
   aspect-ratio: 4 / 5;
   display: grid;
   place-items: center;
@@ -163,6 +262,20 @@ function foto(p: PropertyCard) {
   .dq:hover .dq-ph img {
     transform: scale(1.04);
   }
+}
+
+/* Contador do tour no canto de cima: o texto do cartão fica embaixo, sob o véu. */
+.dq-tour {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(12, 14, 16, 0.62);
+  color: #fff;
+  font-size: var(--fs-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Texto sobre a foto só com véu: foto clara (fachada branca, céu) sem ele
@@ -228,5 +341,33 @@ function foto(p: PropertyCard) {
 :global([data-tema="moderno"] .dq-price) {
   font-weight: 800;
   letter-spacing: -0.03em;
+}
+
+/* ---------- Editorial (seção `editorialFeatured`) ----------
+   Grade de cartões grandes: no desktop o primeiro ocupa duas linhas e meia
+   largura, os outros quatro dividem o resto. No celular, um embaixo do outro —
+   sem o carrossel, nada fica escondido para o lado. */
+.dq-grid {
+  display: grid;
+  gap: 14px;
+}
+.dq-grid .dq {
+  width: auto;
+}
+.dq-grid .dq-ph {
+  aspect-ratio: 4 / 3;
+}
+@media (min-width: 820px) {
+  .dq-grid {
+    grid-template-columns: 2fr 1fr 1fr;
+    grid-auto-rows: 260px;
+  }
+  .dq-grid .dq-maior {
+    grid-row: span 2;
+  }
+  .dq-grid .dq-ph {
+    aspect-ratio: auto;
+    height: 100%;
+  }
 }
 </style>

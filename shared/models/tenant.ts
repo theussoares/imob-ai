@@ -5,6 +5,7 @@ import type { FooterPageOverrides } from '~~/shared/utils/footer-pages'
 import type { AboutPageContent } from '~~/shared/models/about-page'
 import type { AiTone } from '~~/shared/models/ai-tone'
 import type { HeaderStyle, SiteTheme } from '~~/shared/models/site-theme'
+import type { SiteSections } from '~~/shared/models/site-sections'
 
 export type HeroImagePosition = 'left' | 'right' | 'background'
 
@@ -44,6 +45,11 @@ export interface Tenant {
    * produto dos dois — ver `comLinksEfetivos` em `server/utils/tenant.ts`.
    */
   aboutEnabled: boolean
+  /**
+   * Seções opcionais do site que a plataforma liberou (valor efetivo, vem de
+   * `tenant_features`; não é coluna). Ver `shared/models/site-sections.ts`.
+   */
+  siteSections: SiteSections
   city: string | null
   state: string | null
   /** Endereço estruturado, para mostrar no rodapé com mapa e alimentar o schema.org. Tudo opcional. */
