@@ -24,7 +24,8 @@ conferência no navegador também ficou para depois, com mocks.
 - [ ] **Revisão jurídica** dos termos (`app/pages/termos.vue`, aviso no topo do
       arquivo) e das bases legais propostas em `lgpd-site-publico.md` Q1
       ("Classificados"). Em especial: consentimento verbal do cadastro em nome
-      do dono, e se conta de anunciante sem anúncio deve expirar.
+      do dono, e a regra de a conta ir junto com o último anúncio apagado pelo
+      ciclo (abaixo, "A conta sai com o último anúncio").
 - [ ] **Segredos de produção**: `RATE_LIMIT_IP_SALT` definido (sem ele
       `requestIpHash` devolve nulo e o limite de cadastro, denúncia e recuperação
       de senha **não roda**, em silêncio além de um `logWarn`), e `MAIL_FROM` /
@@ -193,8 +194,13 @@ vazia), então não improvise: use os slugs acima ou acrescente aqui.
   inclusive o apagamento. Olhe o log `classificados.ciclo.*` nos primeiros dias.
 - **Teto por execução**: 200 anúncios por tenant (`MAX_ANUNCIOS_POR_TENANT`); o
   excedente sai na execução seguinte.
-- **A conta não expira.** Apagar o anúncio (dia 60) não apaga o cadastro do
-  anunciante. A política diz isso. Decisão em aberto com o jurídico.
+- **A conta sai com o último anúncio.** Quando o ciclo apaga o último anúncio de
+  uma conta (em qualquer situação: não sobrou nenhum), apaga também o usuário do
+  Auth, se ele não tem outro papel na plataforma (`temOutroPapel`), ou só a linha
+  de anunciante, se tem. O e-mail "anúncio apagado" diz isso e leva ao cadastro. A
+  conta que nunca teve anúncio apagado não é tocada (quem acabou de se cadastrar
+  fica). Falha vira `classificados.ciclo.conta_falhou` no log, sem e-mail, e a
+  conta fica até a pessoa excluir. A política diz isso.
 - **Preço é a única edição sem moderação**; o resto de um anúncio no ar volta à
   fila. A política e os termos dizem isso.
 - **O limite por IP depende de `RATE_LIMIT_IP_SALT` e do cabeçalho de IP da

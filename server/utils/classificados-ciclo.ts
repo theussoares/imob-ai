@@ -3,18 +3,22 @@ import { RETENCAO_EVENTOS_DIAS, diaBrasilia, faixaPreco, type Anuncio } from '~~
 import type { Tenant } from '~~/shared/models/tenant'
 import { acoesDoCiclo } from '~~/shared/utils/classificados-ciclo'
 import {
+  apagarAnunciante,
   apagarAnuncio,
   apagarEventosAntes,
   apagarSalAntes,
   apagarTentativasAntes,
   atualizarImovelDoAnuncio,
   atualizarSituacao,
+  contarAnunciosDoAnunciante,
   emailDoAnunciante,
   listarParaCiclo,
   tenantIdsComDadosDeClassificados,
   registrarEncerrado,
   resumirMetricasDoAnuncio,
+  usuarioDoAnunciante,
 } from '~~/server/repositories/classificados.repository'
+import { temOutroPapel } from '~~/server/utils/classificados-conta'
 import { getTenantById } from '~~/server/repositories/tenant.repository'
 import { apagarFotosPublicas, descartarPendentes } from '~~/server/utils/classificados-fotos'
 import { emailAnuncioApagado, emailAnuncioSaiuDoAr, type CorpoEmail } from '~~/server/utils/email-templates'
@@ -210,7 +214,10 @@ async function cicloDoTenant(db: Db, tenant: Tenant, emailAtivo: boolean, agora:
         }
         await apagarAnuncio(db, tenant.id, a.propertyId)
         r.apagados++
-        await avisar(a, (origem) => emailAnuncioApagado({ nomeSite: tenant.name, codigo: a.code, link: `${origem}/anunciar` }))
+        const contaApagada = await apagarContaSeFoiOUltimo(db, tenant, a)
+        await avisar(a, (origem) =>
+          emailAnuncioApagado({ nomeSite: tenant.name, codigo: a.code, link: `${origem}/anunciar${contaApagada ? '/cadastro' : ''}`, contaApagada }),
+        )
       }
     } catch (e) {
       logError('classificados.ciclo.anuncio_falhou', { tenant: tenant.slug, propertyId: a.propertyId, anuncianteId: a.anuncianteId, acao: acao.tipo, reason: errMessage(e) })
@@ -233,6 +240,43 @@ async function cicloDoTenant(db: Db, tenant: Tenant, emailAtivo: boolean, agora:
 }
 
 /**
+ * Apagado o anúncio, a conta vai junto se não sobrou nenhum: nome, e-mail, WhatsApp e login de quem não anuncia
+ * mais não têm por que ficar (a política promete prazo, não "para sempre"). Usuário do Auth só sai se não tiver
+ * outro papel na plataforma (`temOutroPapel`); se tiver, sai só a linha de anunciante. Devolve se a conta saiu, para
+ * o e-mail dizer a verdade.
+ *
+ * O gatilho é apagar o ÚLTIMO anúncio, não "conta sem anúncio": quem acabou de se cadastrar e ainda não anunciou não
+ * é tocado. Alternativa descartada: varrer contas sem anúncio há N dias, que pediria um prazo novo na política e
+ * apagaria quem só está demorando a publicar.
+ *
+ * Corrida: a conta é recontada logo antes do `deleteUser`, mas contar e apagar não são atômicos. Se o anunciante
+ * criar um anúncio nesse intervalo (milissegundos, às 3h da manhã do cron), o cascade leva a lateral dele e o
+ * imóvel fica órfão em rascunho, invisível. Aceito: fechar a janela pediria uma RPC com lock, migration só para isto.
+ *
+ * Falha nunca para o ciclo: vai ao log (só ids) e a conta fica para a próxima vez que um anúncio dela vencer, ou
+ * para a exclusão pela própria pessoa. Ordem igual à de `excluirContaAnunciante`: Auth antes da linha, para uma
+ * falha no Auth não deixar login sem como pedir a exclusão.
+ */
+async function apagarContaSeFoiOUltimo(db: Db, tenant: Tenant, a: Anuncio): Promise<boolean> {
+  try {
+    if ((await contarAnunciosDoAnunciante(db, tenant.id, a.anuncianteId)) > 0) return false
+    const userId = await usuarioDoAnunciante(db, tenant.id, a.anuncianteId)
+    const manterAuth = !userId || (await temOutroPapel(db, tenant.id, userId))
+    if ((await contarAnunciosDoAnunciante(db, tenant.id, a.anuncianteId)) > 0) return false
+    if (!manterAuth) {
+      const { error } = await db.auth.admin.deleteUser(userId!)
+      if (error) throw error
+    }
+    await apagarAnunciante(db, tenant.id, a.anuncianteId)
+    logWarn('classificados.ciclo.conta_apagada', { tenant: tenant.slug, anuncianteId: a.anuncianteId, authApagado: !manterAuth })
+    return true
+  } catch (e) {
+    logError('classificados.ciclo.conta_falhou', { tenant: tenant.slug, anuncianteId: a.anuncianteId, reason: semEmail(errMessage(e), null) })
+    return false
+  }
+}
+
+/**
  * `fora_do_ar`/`encerrado` sem `saiuDoArEm` (e `recusado` sem `recusadoEm`) nunca venceriam. Grava "agora" e deixa
  * o objeto igual ao banco, para `acoesDoCiclo` ver o anúncio como recém-saído do ar.
  */
@@ -252,4 +296,7 @@ async function darDataDeSeguranca(db: Db, tenant: Tenant, anuncios: Anuncio[], a
   }
 }
 
-const semEmail = (msg: string, email: string | null | undefined): string => (email ? msg.split(email).join('[omitido]') : msg)
+// Além do endereço conhecido, qualquer coisa com cara de e-mail: o Auth e o provedor às vezes devolvem o destinatário
+// na mensagem, e no caminho da conta o endereço nem foi lido (não há o que procurar pelo nome).
+const semEmail = (msg: string, email: string | null | undefined): string =>
+  (email ? msg.split(email).join('[omitido]') : msg).replace(/[^\s@<>"'()]+@[^\s@<>"'()]+/g, '[omitido]')

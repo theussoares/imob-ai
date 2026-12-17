@@ -563,9 +563,11 @@ useHead(() => ({
           24 horas.
         </li>
         <li>
-          <b>Cadastro do anunciante</b> (nome, e-mail, WhatsApp e data do aceite): fica enquanto a sua conta existir; o
-          apagamento do anúncio não apaga a conta. Você pode excluí-la a qualquer momento, na área do anunciante, ou
-          pedir a exclusão a {{ nome }}.
+          <b>Cadastro do anunciante</b> (nome, e-mail, WhatsApp e data do aceite): fica enquanto a sua conta existir.
+          Quando a rotina diária apaga o seu último anúncio, apaga também a conta (e o login, se ele não servir a outro
+          acesso), e o e-mail que avisa do apagamento diz isso. Conta que ainda não teve anúncio apagado não é apagada
+          por esse motivo. Você pode excluí-la a qualquer momento, na área do anunciante, ou pedir a exclusão a
+          {{ nome }}.
         </li>
       </template>
       <!--

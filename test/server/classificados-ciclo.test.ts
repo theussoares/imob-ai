@@ -446,6 +446,118 @@ describe('endurecimento do apagamento', () => {
   })
 })
 
+/**
+ * I2 da revisão + decisão do controller: a política promete que o dado do anunciante não fica para sempre, mas o
+ * ciclo apagava só o anúncio, e a conta (nome, e-mail, WhatsApp, login) de quem não anuncia mais ficava indefinidamente.
+ * Agora, quando o ciclo apaga o ÚLTIMO anúncio da conta, apaga a conta também: o usuário do Auth se ele não tem outro
+ * papel na plataforma (senão só a linha de anunciante). Conta recém-criada sem anúncio nenhum não é tocada: o gatilho
+ * é o apagamento de um anúncio, não a falta deles.
+ */
+describe('conta do anunciante some com o último anúncio', () => {
+  const USER = 'user-a'
+  const vencido = (id: string, extra: Record<string, unknown> = {}) => anuncio(id, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31), ...extra })
+
+  /** O banco apaga a lateral em cascata com o imóvel (FK da 0076) e o anunciante com o usuário; o fake não. */
+  function comAuthECascata(m: ReturnType<typeof memoriaSupabase>, deleteErro: unknown = null) {
+    const deleteUser = vi.fn(async (id: string) => {
+      if (deleteErro) return { error: deleteErro }
+      m.tabelas.classificados_anunciantes = m.tabelas.classificados_anunciantes!.filter((x) => x.user_id !== id)
+      return { error: null }
+    })
+    m.db.auth = { admin: { deleteUser } }
+    const from = m.db.from
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'properties') {
+        const del = c.delete
+        c.delete = (...a: unknown[]) => {
+          const r = del(...a)
+          const then = r.then.bind(r)
+          r.then = (ok: any, err: any) =>
+            then((v: any) => {
+              const vivos = new Set(m.tabelas.properties!.map((p) => p.id))
+              m.tabelas.classificados_anuncios = m.tabelas.classificados_anuncios!.filter((x) => vivos.has(x.property_id as string))
+              return v
+            }).then(ok, err)
+          return r
+        }
+      }
+      return c
+    }
+    return deleteUser
+  }
+
+  const linhaDoAnunciante = (extra: Record<string, unknown> = {}) => ({ id: A, tenant_id: T, user_id: USER, nome: NOME, email: EMAIL, whatsapp: ZAP, ...extra })
+
+  test('último anúncio e nenhum outro papel: apaga o usuário do Auth; o e-mail diz que a conta foi apagada', async () => {
+    const m = semear([vencido(P1)], {
+      classificados_anunciantes: [linhaDoAnunciante(), { id: 'b', tenant_id: T, user_id: 'user-b', nome: 'Novo', email: 'b@exemplo.com', whatsapp: ZAP }],
+      tenant_members: [], gestao_members: [], portal_users: [],
+    })
+    const deleteUser = comAuthECascata(m)
+    const envios: Envio[] = []
+    const r = await rodarCicloClassificados(m.db, AGORA, deps(envios))
+    expect(r.apagados).toBe(1)
+    expect(deleteUser).toHaveBeenCalledWith(USER)
+    expect(deleteUser).toHaveBeenCalledTimes(1)
+    // A conta nova, sem anúncio, fica: o gatilho é apagar o último anúncio, não "não ter anúncio".
+    expect(m.tabelas.classificados_anunciantes!.map((x) => x.id)).toEqual(['b'])
+    expect(envios).toHaveLength(1)
+    expect(envios[0]!.para).toBe(EMAIL)
+    expect(envios[0]!.corpo.texto).toContain('conta')
+    expect(envios[0]!.corpo.texto).toContain('https://classificados.exemplo/anunciar/cadastro')
+  })
+
+  test('com outro papel na plataforma: o Auth fica, só a linha de anunciante sai', async () => {
+    const m = semear([vencido(P1)], {
+      classificados_anunciantes: [linhaDoAnunciante()],
+      tenant_members: [], gestao_members: [{ user_id: USER, tenant_id: OUTRO }], portal_users: [],
+    })
+    const deleteUser = comAuthECascata(m)
+    await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(deleteUser).not.toHaveBeenCalled()
+    expect(m.tabelas.classificados_anunciantes).toHaveLength(0)
+  })
+
+  test('outro anúncio da conta continua (em qualquer situação): nada acontece com a conta', async () => {
+    const m = semear([vencido(P1), anuncio(P2, { situacao: 'em_analise', publicado_em: null, expira_em: null })], {
+      classificados_anunciantes: [linhaDoAnunciante()],
+      tenant_members: [], gestao_members: [], portal_users: [],
+    })
+    const deleteUser = comAuthECascata(m)
+    const envios: Envio[] = []
+    await rodarCicloClassificados(m.db, AGORA, deps(envios))
+    expect(deleteUser).not.toHaveBeenCalled()
+    expect(m.tabelas.classificados_anunciantes).toHaveLength(1)
+    expect(envios[0]!.corpo.texto).not.toContain('/anunciar/cadastro')
+  })
+
+  test('deleteUser que falha: o ciclo segue, a linha fica (o login continua valendo) e o log não leva o e-mail', async () => {
+    const erros: unknown[][] = []
+    const g = globalThis as { logError: unknown }
+    const original = g.logError
+    g.logError = (...a: unknown[]) => { erros.push(a) }
+    const m = semear([vencido(P1), vencido(P3)], {
+      classificados_anunciantes: [linhaDoAnunciante()],
+      tenant_members: [], gestao_members: [], portal_users: [],
+    })
+    m.tabelas.classificados_anuncios![1]!.anunciante_id = 'outro-anunciante'
+    comAuthECascata(m, { message: `auth fora para ${EMAIL}` })
+    const envios: Envio[] = []
+    try {
+      const r = await rodarCicloClassificados(m.db, AGORA, deps(envios))
+      expect(r.apagados).toBe(2)
+    } finally {
+      g.logError = original
+    }
+    expect(m.tabelas.classificados_anunciantes).toHaveLength(1)
+    expect(erros.some((e) => String(e[0]).includes('classificados.ciclo.conta_falhou'))).toBe(true)
+    expect(JSON.stringify(erros)).not.toContain(EMAIL)
+    // A conta não foi apagada, então o e-mail não pode dizer que foi.
+    expect(envios.find((e) => e.para === EMAIL)!.corpo.texto).not.toContain('/anunciar/cadastro')
+  })
+})
+
 describe('e-mails', () => {
   test('saiu do ar: dois botões, sem nome nem endereço do anunciante e com o escape de HTML', () => {
     const c = emailAnuncioSaiuDoAr({ nomeSite: 'Site <b>x</b>', codigo: 'CABC123', linkRenovar: 'https://s.exemplo/anunciar/1?acao=renovar', linkEncerrar: 'https://s.exemplo/anunciar/1?acao=encerrar' })

@@ -872,23 +872,25 @@ export function emailAnuncioSaiuDoAr(d: { nomeSite: string; codigo: string; link
   return { assunto: `${d.nomeSite} · seu anúncio ${d.codigo} saiu do ar`, html, texto }
 }
 
-/** Anúncio apagado ao fim do prazo (fotos incluídas). Só o código: o resto já não existe. */
-export function emailAnuncioApagado(d: { nomeSite: string; codigo: string; link: string }): CorpoEmail {
+/**
+ * Anúncio apagado ao fim do prazo (fotos incluídas). Só o código: o resto já não existe. `contaApagada`: era o último
+ * anúncio e a conta saiu junto (ciclo), então o link leva ao cadastro e o texto diz isso; dizer "entre e anuncie de
+ * novo" a quem não tem mais login seria um beco.
+ */
+export function emailAnuncioApagado(d: { nomeSite: string; codigo: string; link: string; contaApagada?: boolean }): CorpoEmail {
   const site = esc(d.nomeSite)
+  const conta = d.contaApagada
+    ? 'Era o seu último anúncio, então a sua conta de anunciante também foi apagada, com nome, e-mail e WhatsApp. Para anunciar de novo, é preciso fazer um novo cadastro:'
+    : 'Se o imóvel continua disponível, é só anunciar de novo:'
   const html = moldura(
     [
       `<p style="margin:0 0 14px">O anúncio <b>${esc(d.codigo)}</b> do <b>${site}</b> foi apagado, com as fotos, ao fim do prazo.</p>`,
-      '<p style="margin:0">Se o imóvel continua disponível, é só anunciar de novo:</p>',
-      botao(d.link, 'Fazer um novo anúncio'),
+      `<p style="margin:0">${conta}</p>`,
+      botao(d.link, d.contaApagada ? 'Fazer um novo cadastro' : 'Fazer um novo anúncio'),
     ].join(''),
     `Você recebeu este e-mail porque anunciou no ${site}.`,
   )
-  const texto = [
-    `O anúncio ${d.codigo} do ${d.nomeSite} foi apagado, com as fotos, ao fim do prazo.`,
-    '',
-    'Se o imóvel continua disponível, é só anunciar de novo:',
-    d.link,
-  ].join('\n')
+  const texto = [`O anúncio ${d.codigo} do ${d.nomeSite} foi apagado, com as fotos, ao fim do prazo.`, '', conta, d.link].join('\n')
   return { assunto: `${d.nomeSite} · anúncio ${d.codigo} apagado`, html, texto }
 }
 

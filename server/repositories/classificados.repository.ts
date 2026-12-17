@@ -487,6 +487,29 @@ export async function aceitarTermos(client: Client, tenantId: string, anunciante
   if (error) throw error
 }
 
+/** Anúncios da conta em QUALQUER situação: zero = o ciclo acabou de apagar o último, e a conta vai junto. */
+export async function contarAnunciosDoAnunciante(client: Client, tenantId: string, anuncianteId: string): Promise<number> {
+  const { count, error } = await client
+    .from('classificados_anuncios')
+    .select('property_id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('anunciante_id', anuncianteId)
+  if (error) throw error
+  return count ?? 0
+}
+
+/** Usuário do Auth por trás do anunciante, para o ciclo apagar a conta. Só o id: nada mais sai daqui. */
+export async function usuarioDoAnunciante(client: Client, tenantId: string, anuncianteId: string): Promise<string | null> {
+  const { data, error } = await client
+    .from('classificados_anunciantes')
+    .select('user_id')
+    .eq('tenant_id', tenantId)
+    .eq('id', anuncianteId)
+    .maybeSingle()
+  if (error) throw error
+  return (data as { user_id: string | null } | null)?.user_id ?? null
+}
+
 /** Remove só a linha do anunciante (o papel). Imóveis e fotos são de quem chama, antes. */
 export async function apagarAnunciante(client: Client, tenantId: string, anuncianteId: string): Promise<void> {
   const { error } = await client.from('classificados_anunciantes').delete().eq('tenant_id', tenantId).eq('id', anuncianteId)
