@@ -63,7 +63,16 @@ revoke all on public.classificados_config from anon, authenticated;
 -- 3. Anunciantes
 --
 -- `user_id` aponta para o Auth: apagar a conta apaga o anunciante e, em cascata,
--- os anúncios (direito de exclusão da LGPD sem rotina manual). `criado_por` e
+-- só as linhas de extensão (`classificados_anunciantes` e `classificados_anuncios`).
+-- O cascade NÃO alcança o `properties` (a FK aponta no sentido contrário), as
+-- fotos públicas em `property-images` nem os arquivos de `classificados-pendentes`:
+-- a descrição, as fotos e os campos do dono ficam, e se o anúncio estava no ar
+-- seguem públicos. A exclusão de verdade (LGPD) é feita por
+-- `DELETE /api/classificados/conta`, que apaga imóvel, fotos e pendentes
+-- explicitamente antes de remover o usuário do Auth. Alternativa descartada:
+-- trigger no banco, que não alcança o Storage. Custo: apagar o usuário direto no
+-- painel do Supabase deixa o imóvel órfão e público; o caminho é o endpoint.
+-- `criado_por` e
 -- `consentimento_verbal_em` cobrem o cadastro assistido, em que a equipe cadastra
 -- quem não sabe fazer sozinho: quem registrou e quando o dono consentiu de
 -- viva voz, já que ele não clicou no aceite dos termos. Sem FK em `criado_por`:
@@ -93,8 +102,9 @@ revoke all on public.classificados_anunciantes from anon, authenticated;
 -- 4. Anúncios (extensão de properties)
 --
 -- `property_id` é a chave: um anúncio por imóvel, e apagar o imóvel leva a
--- extensão junto. `anunciante_id` com cascade: sem dono, o anúncio não tem a quem
--- responder nem quem renovar.
+-- extensão junto (o inverso não vale: apagar a extensão deixa o imóvel).
+-- `anunciante_id` com cascade só limpa a extensão, sem dono ela não tem a quem
+-- responder nem quem renovar; o imóvel é apagado pelo endpoint de exclusão de conta.
 --
 -- `whatsapp` mora aqui, não em `properties`: nunca sai em payload público, só no
 -- redirect de contato. `pendencia` guarda a edição que espera moderação enquanto
