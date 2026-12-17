@@ -290,7 +290,10 @@ de ameaça: o atacante agora pode ser um usuário logado legítimo.
   dá acesso à fila.
 - **Coleta em massa de telefones.** O WhatsApp não está no HTML, no JSON da
   página nem no sitemap. O endpoint do clique devolve um número por vez, com
-  limite de frequência por visitante (código do dia) e por anúncio.
+  limite de frequência por visitante (código do dia). Por anúncio não há
+  bloqueio: na implementação o teto por anúncio virou só alerta em log
+  (`classificados.contato.pico`), porque bloquear deixava qualquer um derrubar
+  o "Falar no WhatsApp" do anúncio de outra pessoa com dois IPs.
 - **Payload público com coluna interna (invariante 3).** As colunas da tabela
   lateral entram em `INTERNAL_PROPERTY_COLUMNS`/`INTERNAL_MODEL_KEYS` do
   `public-payload-guardrail.test.ts`, e a leitura pública lista colunas

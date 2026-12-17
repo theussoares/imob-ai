@@ -224,9 +224,10 @@ vazia), então não improvise: use os slugs acima ou acrescente aqui.
 - **O limite por IP depende de `RATE_LIMIT_IP_SALT` e do cabeçalho de IP da
   plataforma.** Sem IP identificável, o limite de cadastro, denúncia e
   recuperação de senha não roda (só um `logWarn`), e os eventos ficam sem
-  `chave_ip`. O IP sai de `x-forwarded-for`, que só é confiável porque a Vercel o
-  reescreve; fora dela (outro proxy, acesso direto) ele é falsificável e o limite
-  some.
+  `chave_ip`. O IP sai de `x-vercel-forwarded-for` (depois `x-real-ip` e
+  `x-forwarded-for`, nesta ordem — `server/utils/request-ip.ts`), que só é
+  confiável porque a Vercel o reescreve; fora dela (outro proxy, acesso direto)
+  ele é falsificável e o limite some.
 - **Raspagem do WhatsApp freada só por IP (auditoria L4, parcial).** O limite é de
   20 anúncios distintos por IP a cada 10 minutos, sem teto diário por IP e sem
   agrupar IPv6 em /56: quem tem muitos IPs ou um bloco IPv6 coleta mais. Por
