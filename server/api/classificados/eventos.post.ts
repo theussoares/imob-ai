@@ -4,6 +4,7 @@ import { dominioDeReferencia, filtrosDeBusca, origemValida } from '~~/shared/uti
 import { visitanteDoDia } from '~~/server/utils/classificados-visitante'
 import {
   APARICOES_MAX,
+  contarEventosDoIp,
   idsDeAnunciosNoAr,
   registrarEvento,
   somarAparicoes,
@@ -11,6 +12,9 @@ import {
 
 /** O corpo legítimo tem poucas centenas de bytes (60 códigos de 7 caracteres são ~600). */
 const CORPO_MAX_BYTES = 4096
+/** Por IP e tenant, em 10 min. Uso normal fica longe (uma visita por página, aparições em lote). */
+const LIMITE_EVENTOS = 120
+const JANELA_MS = 10 * 60 * 1000
 const CAMINHO_MAX = 200
 const SEM_VISITA = /^\/(anunciar|gestao)/
 const CODIGO = /^[A-Z0-9]{7}$/
@@ -51,9 +55,13 @@ export default defineEventHandler(async (event) => {
   const tenant = useTenantContext(event)
   try {
     if (Number(getHeader(event, 'content-length') ?? 0) > CORPO_MAX_BYTES) return
-    if (!(await classificadosAtivo(tenant.id))) return
+    // A flag vem do tenant em contexto (resolvido do banco e cacheado 60 s com ele): sem ida extra por requisição.
+    if (!tenant.classificados) return
 
-    const corpo = await readBody<Corpo>(event)
+    // Corpo cru, conferido pelo tamanho real: `content-length` falta em requisição chunked.
+    const bruto = await readRawBody(event, 'utf8')
+    if (!bruto || Buffer.byteLength(bruto) > CORPO_MAX_BYTES) return
+    const corpo = JSON.parse(bruto) as Corpo
     const tipo = corpo?.tipo
     if (typeof tipo !== 'string' || !(EVENTOS as readonly string[]).includes(tipo)) return
     if (!DO_NAVEGADOR.includes(tipo as TipoEvento)) return
@@ -61,7 +69,16 @@ export default defineEventHandler(async (event) => {
     const db = serviceSupabase() as unknown as SupabaseClient
     const v = await visitanteDoDia(event, db)
     if (!v) return
-    const { visitante, dia } = v
+    const { visitante, dia, chaveIp } = v
+
+    // Limite por IP (sem user-agent: trocá-lo não escapa). Silencioso, 204 como sempre, para não ser sonda.
+    // Sem IP identificável o limite não roda; identificar errado seria pior (ver `clientIpFrom`).
+    if (chaveIp) {
+      const recentes = await contarEventosDoIp(db, tenant.id, chaveIp, new Date(Date.now() - JANELA_MS).toISOString())
+      if (recentes >= LIMITE_EVENTOS) return
+    } else {
+      logWarn('classificados.rastreio.sem_ip', { tenant: tenant.slug })
+    }
 
     switch (tipo as TipoEvento) {
       case 'visita': {
@@ -73,6 +90,7 @@ export default defineEventHandler(async (event) => {
           tipo: 'visita',
           dia,
           visitante,
+          chaveIp,
           caminho,
           origem: origemValida(corpo.origem),
           referencia: referencia?.slice(0, 100) ?? null,
@@ -86,6 +104,7 @@ export default defineEventHandler(async (event) => {
           tipo: resultados === 0 ? 'busca_sem_resultado' : 'busca',
           dia,
           visitante,
+          chaveIp,
           filtros: filtrosDeBusca(corpo.filtros),
           resultados,
         })
@@ -93,17 +112,20 @@ export default defineEventHandler(async (event) => {
       }
       case 'aparicao': {
         const ids = await idsDeAnunciosNoAr(db, tenant.id, codigosValidos(corpo.codigos))
+        if (!ids.length) return
         await somarAparicoes(db, tenant.id, dia, ids)
+        // Uma linha por requisição: é o que o limite por IP conta, e os 60 contadores já foram somados na rpc.
+        await registrarEvento(db, tenant.id, { tipo: 'aparicao', dia, visitante, chaveIp })
         return
       }
       case 'abertura': {
         const [propertyId] = await idsDeAnunciosNoAr(db, tenant.id, codigosValidos([corpo.codigo]))
         if (!propertyId) return
-        await registrarEvento(db, tenant.id, { tipo: 'abertura', dia, visitante, propertyId })
+        await registrarEvento(db, tenant.id, { tipo: 'abertura', dia, visitante, chaveIp, propertyId })
         return
       }
       default:
-        await registrarEvento(db, tenant.id, { tipo: tipo as TipoEvento, dia, visitante })
+        await registrarEvento(db, tenant.id, { tipo: tipo as TipoEvento, dia, visitante, chaveIp })
     }
   } catch (e) {
     // Sem corpo, IP nem user-agent no log: só o tenant e o motivo.

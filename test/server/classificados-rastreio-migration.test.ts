@@ -44,6 +44,12 @@ describe('migration 0077_classificados_rastreio', () => {
     expect(c).toContain("where tipo in ('abertura', 'clique_whatsapp')")
   })
 
+  test('chave_ip existe, com índice por tenant e tempo para o limite por IP', () => {
+    const c = comandos.find((x) => x.startsWith('create table if not exists public.classificados_eventos '))!
+    expect(c).toMatch(/\bchave_ip text\b/)
+    expect(comandos.some((x) => x.includes('create index if not exists classificados_eventos_tenant_chave_ip_idx') && x.includes('(tenant_id, chave_ip, created_at)'))).toBe(true)
+  })
+
   test('a rpc é security definer, com search_path fixo, restrita ao tenant e fechada a anon/authenticated', () => {
     const f = comandos.find((x) => x.includes('create or replace function public.classificados_somar_aparicoes'))!
     expect(f).toContain('security definer')

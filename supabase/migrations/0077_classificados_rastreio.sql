@@ -54,6 +54,14 @@ revoke all on public.classificados_sal from anon, authenticated;
 -- ---------------------------------------------------------------------------
 -- 2. Eventos brutos
 --
+-- `chave_ip` é um SEGUNDO hash, sha256(sal do dia : IP), sem o user-agent, só
+-- para o limite de eventos por IP. O `visitante` leva o user-agent e um abusador
+-- troca o user-agent a cada requisição para ganhar um visitante novo e escapar
+-- de qualquer limite (e da deduplicação); sem o user-agent a chave dele não muda.
+-- Usa o MESMO sal diário: gira junto com o visitante e, apagado o sal, não se
+-- refaz. Nunca o IP puro. Alternativa descartada: guardar o IP, que é dado
+-- pessoal sem necessidade.
+--
 -- `property_id` com set null: apagar o imóvel (dia 60) não pode apagar o
 -- histórico de funil nem ser bloqueado por ele. `filtros` já vem reduzido ao
 -- conjunto fechado de filtros; `caminho` é só o path, sem query string.
@@ -65,6 +73,7 @@ create table if not exists public.classificados_eventos (
   dia date not null,
   property_id uuid references public.properties(id) on delete set null,
   visitante text,
+  chave_ip text,
   origem text,
   referencia text,
   filtros jsonb,
@@ -85,6 +94,9 @@ create index if not exists classificados_eventos_tenant_dia_idx
 -- Funil por visitante no dia.
 create index if not exists classificados_eventos_tenant_visitante_dia_idx
   on public.classificados_eventos (tenant_id, visitante, dia);
+-- Limite por IP do endpoint de eventos: conta as linhas da chave nos últimos minutos.
+create index if not exists classificados_eventos_tenant_chave_ip_idx
+  on public.classificados_eventos (tenant_id, chave_ip, created_at);
 -- Deduplicação atômica (ver topo).
 create unique index if not exists classificados_eventos_dedup_idx
   on public.classificados_eventos (tenant_id, tipo, property_id, visitante, dia)

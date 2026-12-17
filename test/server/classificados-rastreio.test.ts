@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { memoriaSupabase } from '../helpers/memoria-supabase'
+import { limparCacheDoSal } from '~~/server/utils/classificados-visitante'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
@@ -63,12 +64,12 @@ beforeEach(() => {
   h.status = 0
   h.agora = null
   vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
-  vi.stubGlobal('readBody', async () => h.corpo)
+  vi.stubGlobal('readRawBody', async () => (h.corpo === null ? undefined : typeof h.corpo === 'string' ? h.corpo : JSON.stringify(h.corpo)))
   vi.stubGlobal('getHeader', (_e: unknown, n: string) => h.headers[n.toLowerCase()])
-  vi.stubGlobal('useTenantContext', () => tenant)
+  vi.stubGlobal('useTenantContext', () => ({ ...tenant, classificados: h.ativo }))
   vi.stubGlobal('serviceSupabase', () => h.db)
-  vi.stubGlobal('classificadosAtivo', async () => h.ativo)
   vi.stubGlobal('setResponseStatus', (_e: unknown, s: number) => { h.status = s })
+  limparCacheDoSal()
   banco()
 })
 
@@ -166,10 +167,71 @@ describe('POST /api/classificados/eventos', () => {
     expect(eventos()).toHaveLength(0)
   })
 
-  test('corpo gigante: 204 sem ler nem gravar', async () => {
+  test('corpo gigante, mesmo sem content-length (chunked): 204 sem gravar', async () => {
+    await evento({ tipo: 'visita', caminho: '/', origem: 'x'.repeat(5000) })
     h.headers['content-length'] = '999999'
     await evento({ tipo: 'visita', caminho: '/' })
     expect(eventos()).toHaveLength(0)
+  })
+
+  describe('limite por IP', () => {
+    const semear = async (n: number, extra: Record<string, unknown> = {}) => {
+      const v = await visitante(new Date())
+      m.tabelas.classificados_eventos = Array.from({ length: n }, () => ({
+        tenant_id: T, tipo: 'visita', chave_ip: v!.chaveIp, created_at: new Date().toISOString(), ...extra,
+      }))
+    }
+
+    test('com 119 na janela o 120º entra; com 120 o 121º não é gravado', async () => {
+      await semear(119)
+      await evento({ tipo: 'visita', caminho: '/a' })
+      expect(eventos()).toHaveLength(120)
+      await semear(120)
+      await evento({ tipo: 'visita', caminho: '/b' })
+      expect(eventos()).toHaveLength(120)
+    })
+
+    test('trocar o user-agent não escapa do limite', async () => {
+      await semear(120)
+      h.headers['user-agent'] = 'Mozilla/5.0 (X11; Linux) Firefox/130 outro'
+      await evento({ tipo: 'visita', caminho: '/a' })
+      expect(eventos()).toHaveLength(120)
+    })
+
+    test('evento antigo (fora da janela) não conta; outro IP não é afetado', async () => {
+      await semear(120, { created_at: new Date(Date.now() - 11 * 60 * 1000).toISOString() })
+      await evento({ tipo: 'visita', caminho: '/a' })
+      expect(eventos()).toHaveLength(121)
+      await semear(120)
+      h.headers['x-forwarded-for'] = '198.51.100.9'
+      await evento({ tipo: 'visita', caminho: '/a' })
+      expect(eventos()).toHaveLength(121)
+    })
+
+    test('a chave_ip gravada não é nem contém o IP, e muda com o sal do dia', async () => {
+      await evento({ tipo: 'visita', caminho: '/' })
+      const chave = eventos()[0]!.chave_ip as string
+      expect(chave).toMatch(/^[0-9a-f]{64}$/)
+      expect(chave).not.toContain(IP)
+      expect(chave).not.toBe(eventos()[0]!.visitante)
+    })
+
+    test('aparicao grava uma linha por requisição, para o limite contar', async () => {
+      comAnuncios(anuncio(1), anuncio(2))
+      await evento({ tipo: 'aparicao', codigos: ['CAAA001', 'CAAA002'] })
+      expect(eventos().filter((e) => e.tipo === 'aparicao')).toHaveLength(1)
+    })
+
+    test('sem IP identificável o limite não roda e o evento é gravado', async () => {
+      delete h.headers['x-forwarded-for']
+      await evento({ tipo: 'visita', caminho: '/' })
+      expect(eventos()[0]).toMatchObject({ chave_ip: null })
+    })
+  })
+
+  test('a flag vem do tenant em contexto, sem ler tenant_features', async () => {
+    await evento({ tipo: 'visita', caminho: '/' })
+    expect(m.consultas.some((c) => c.table === 'tenant_features')).toBe(false)
   })
 
   test('visita grava tenant do contexto, dia, origem válida e só o host da referência', async () => {

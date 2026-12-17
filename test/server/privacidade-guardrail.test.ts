@@ -266,9 +266,9 @@ describe('privacidade: o que a política afirma continua verdade', () => {
       leads: ['ip_hash', 'lead_type', 'message', 'name', 'phone', 'property_id', 'source', 'tenant_id'].sort(),
       // "Quando você clica para conversar pelo WhatsApp" na política.
       whatsapp_clicks: ['broker_id', 'destination', 'ip_hash', 'origin', 'property_id', 'tenant_id'].sort(),
-      // Rastreamento próprio dos classificados (0077): visitante é hash com sal do dia, sem IP. A política
+      // Rastreamento próprio dos classificados (0077): visitante e chave_ip são hashes com sal do dia, sem IP. A política
       // ainda não o descreve: a seção "Neste site" é reescrita na tarefa 15 do plano dos classificados.
-      classificados_eventos: ['caminho', 'dia', 'filtros', 'origem', 'property_id', 'referencia', 'resultados', 'tenant_id', 'tipo', 'visitante'].sort(),
+      classificados_eventos: ['caminho', 'chave_ip', 'dia', 'filtros', 'origem', 'property_id', 'referencia', 'resultados', 'tenant_id', 'tipo', 'visitante'].sort(),
     })
   })
 })

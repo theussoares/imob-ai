@@ -16,6 +16,8 @@ export interface NovoEvento {
   tipo: TipoEvento
   dia: string
   visitante: string | null
+  /** Hash sem user-agent, só para o limite por IP. */
+  chaveIp?: string | null
   /** Já validado contra o tenant (e só anúncio no ar) por quem chama. */
   propertyId?: string
   origem?: string | null
@@ -69,6 +71,7 @@ export async function registrarEvento(db: Client, tenantId: string, e: NovoEvent
     dia: e.dia,
     property_id: e.propertyId ?? null,
     visitante: e.visitante,
+    chave_ip: e.chaveIp ?? null,
     origem,
     referencia: e.referencia ?? null,
     filtros: e.filtros ?? null,
@@ -110,4 +113,16 @@ export async function idsDeAnunciosNoAr(db: Client, tenantId: string, codigos: s
     .in('property_id', ids)
   if (eAnuncios) throw eAnuncios
   return ((anuncios ?? []) as { property_id: string }[]).map((a) => a.property_id)
+}
+
+/** Eventos recentes desta chave de IP neste tenant: base do limite do endpoint de eventos. */
+export async function contarEventosDoIp(db: Client, tenantId: string, chaveIp: string, desdeIso: string): Promise<number> {
+  const { count, error } = await db
+    .from('classificados_eventos')
+    .select('id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('chave_ip', chaveIp)
+    .gte('created_at', desdeIso)
+  if (error) throw error
+  return count ?? 0
 }
