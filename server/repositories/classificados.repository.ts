@@ -1,0 +1,382 @@
+import { randomInt } from 'node:crypto'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import {
+  contaParaLimite,
+  tituloDoAnuncio,
+  type Anunciante,
+  type Anuncio,
+  type CamposAnuncio,
+  type PendenciaAnuncio,
+  type SituacaoAnuncio,
+} from '~~/shared/models/classificados'
+import {
+  toAnunciante,
+  toAnuncio,
+  type AnuncianteRow,
+  type AnuncioPropertyRow,
+  type AnuncioRow,
+} from '~~/server/mappers/classificados.mapper'
+import type { PropertyImageFields } from '~~/server/mappers/property.mapper'
+import { createProperty, deleteProperty } from '~~/server/repositories/property.repository'
+
+/**
+ * `classificados_*` (0076). Client sem o tipo `Database`: as tabelas só entram
+ * em `database.types.ts` depois de a migration ser aplicada.
+ *
+ * Toda query leva `tenant_id` no where: o client é a service_role, que ignora
+ * RLS (CLAUDE.md, invariante 2). Colunas sempre listadas, sem `select('*')`: a
+ * linha tem o WhatsApp do anunciante, que nunca sai em payload público.
+ *
+ * O que age em nome do anunciante filtra também por `anunciante_id`, e a recusa
+ * é 404 (ou null), não 403: 403 confirmaria que o id de outra pessoa existe.
+ */
+type Client = SupabaseClient
+/** O repository de imóveis é tipado com `Database`; o client é o mesmo, só sem o tipo das tabelas novas. */
+type ClientTipado = Parameters<typeof deleteProperty>[0]
+const SITUACOES: SituacaoAnuncio[] = ['em_analise', 'recusado', 'no_ar', 'fora_do_ar', 'encerrado']
+
+const ANUNCIANTE_COLUNAS = 'id, tenant_id, user_id, nome, email, whatsapp, termos_aceitos_em, criado_por, consentimento_verbal_em'
+const ANUNCIO_COLUNAS =
+  'property_id, tenant_id, anunciante_id, situacao, whatsapp, pendencia, motivo_recusa, numero_conferido, numero_conferido_em, publicado_em, expira_em, saiu_do_ar_em, recusado_em, encerramento, pelo_site'
+const PROPERTY_COLUNAS = 'id, code, type, purpose, price, neighborhood, bedrooms, bathrooms, parking, area, description'
+const IMAGEM_COLUNAS = 'id, property_id, url, url_sm, alt, position, is_cover'
+
+const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+const TENTATIVAS_CODIGO = 5
+/** Teto de ids por `.in()`: a lista vai na querystring, e a fila pode crescer. */
+const LOTE = 100
+
+/**
+ * Código público do anúncio: 'C' + 6 caracteres sem I, L, O, 0 e 1 (ditado por
+ * telefone não pode confundir). `randomInt` e não Math.random: o código aparece
+ * na URL e um gerador previsível permitiria enumerar anúncios ainda em análise.
+ */
+export function gerarCodigoAnuncio(): string {
+  let c = 'C'
+  for (let i = 0; i < 6; i++) c += ALFABETO[randomInt(ALFABETO.length)]
+  return c
+}
+
+export async function buscarAnunciantePorUsuario(
+  client: Client,
+  tenantId: string,
+  userId: string,
+): Promise<Anunciante | null> {
+  const { data, error } = await client
+    .from('classificados_anunciantes')
+    .select(ANUNCIANTE_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('user_id', userId)
+    .maybeSingle()
+  if (error) throw error
+  return data ? toAnunciante(data as AnuncianteRow) : null
+}
+
+export async function criarAnunciante(
+  client: Client,
+  tenantId: string,
+  input: {
+    userId: string
+    nome: string
+    email: string
+    whatsapp: string
+    termosAceitosEm: string | null
+    criadoPor: string | null
+    consentimentoVerbalEm: string | null
+  },
+): Promise<Anunciante> {
+  const { data, error } = await client
+    .from('classificados_anunciantes')
+    .insert({
+      tenant_id: tenantId,
+      user_id: input.userId,
+      nome: input.nome,
+      email: input.email,
+      whatsapp: input.whatsapp,
+      termos_aceitos_em: input.termosAceitosEm,
+      criado_por: input.criadoPor,
+      consentimento_verbal_em: input.consentimentoVerbalEm,
+    })
+    .select(ANUNCIANTE_COLUNAS)
+    .single()
+  if (error) throw error
+  return toAnunciante(data as AnuncianteRow)
+}
+
+/**
+ * Junta as linhas laterais com o imóvel e as fotos. Três leituras em vez de um
+ * embed: a lateral aponta para `properties` e este fica filtrado por tenant
+ * também, então linha cujo imóvel não é do tenant (dado inconsistente) some em
+ * vez de vazar. `property_images` não tem `tenant_id`; os ids que entram aqui
+ * já saíram de uma leitura escopada.
+ */
+async function hidratar(client: Client, tenantId: string, linhas: AnuncioRow[]): Promise<Anuncio[]> {
+  if (!linhas.length) return []
+  const ids = linhas.map((l) => l.property_id)
+  const props = new Map<string, AnuncioPropertyRow>()
+  const imagens = new Map<string, PropertyImageFields[]>()
+  for (let i = 0; i < ids.length; i += LOTE) {
+    const lote = ids.slice(i, i + LOTE)
+    const { data: ps, error: e1 } = await client
+      .from('properties')
+      .select(PROPERTY_COLUNAS)
+      .eq('tenant_id', tenantId)
+      .in('id', lote)
+    if (e1) throw e1
+    for (const p of (ps ?? []) as AnuncioPropertyRow[]) props.set(p.id, p)
+    const { data: is, error: e2 } = await client.from('property_images').select(IMAGEM_COLUNAS).in('property_id', lote)
+    if (e2) throw e2
+    for (const im of (is ?? []) as (PropertyImageFields & { property_id: string })[]) {
+      const lista = imagens.get(im.property_id) ?? []
+      lista.push(im)
+      imagens.set(im.property_id, lista)
+    }
+  }
+  return linhas.flatMap((l) => {
+    const p = props.get(l.property_id)
+    return p ? [toAnuncio(l, p, imagens.get(l.property_id) ?? [])] : []
+  })
+}
+
+export async function listarAnunciosDoAnunciante(client: Client, tenantId: string, anuncianteId: string): Promise<Anuncio[]> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .select(ANUNCIO_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('anunciante_id', anuncianteId)
+    .order('created_at', { ascending: false })
+  if (error) throw error
+  return hidratar(client, tenantId, (data ?? []) as AnuncioRow[])
+}
+
+/** Filtra por tenant, anunciante E id: o anúncio de outro anunciante é indistinguível de um que não existe. */
+export async function buscarAnuncioDoAnunciante(
+  client: Client,
+  tenantId: string,
+  anuncianteId: string,
+  propertyId: string,
+): Promise<Anuncio | null> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .select(ANUNCIO_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('anunciante_id', anuncianteId)
+    .eq('property_id', propertyId)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  return (await hidratar(client, tenantId, [data as AnuncioRow]))[0] ?? null
+}
+
+/** Sem filtro de anunciante: só para a moderação, que age sobre o anúncio de qualquer um do tenant. */
+export async function buscarAnuncio(client: Client, tenantId: string, propertyId: string): Promise<Anuncio | null> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .select(ANUNCIO_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .eq('property_id', propertyId)
+    .maybeSingle()
+  if (error) throw error
+  if (!data) return null
+  return (await hidratar(client, tenantId, [data as AnuncioRow]))[0] ?? null
+}
+
+/**
+ * Conta `em_analise` junto com `no_ar` (`contaParaLimite`). Contar só o que está
+ * no ar deixaria enfileirar anúncios para furar o limite de 3. A lista de
+ * situações sai da função de domínio, e não de uma cópia aqui, para as duas não
+ * divergirem.
+ */
+export async function contarAnunciosNoLimite(client: Client, tenantId: string, anuncianteId: string): Promise<number> {
+  const situacoes = SITUACOES.filter(contaParaLimite)
+  const { count, error } = await client
+    .from('classificados_anuncios')
+    .select('property_id', { count: 'exact', head: true })
+    .eq('tenant_id', tenantId)
+    .eq('anunciante_id', anuncianteId)
+    .in('situacao', situacoes)
+  if (error) throw error
+  return count ?? 0
+}
+
+/**
+ * Cria o imóvel (rascunho: só vai ao ar depois da moderação) e a lateral em
+ * `em_analise`. A escrita em `properties` é do repository de imóveis. Cidade e
+ * UF vêm do tenant, não do anunciante: o site é de uma praça só.
+ *
+ * Não há transação entre as duas escritas (PostgREST). Se a lateral falha, o
+ * imóvel é apagado, senão sobraria um rascunho sem dono que ninguém enxerga. O
+ * custo é um delete a mais num caminho raro; a alternativa, uma RPC, viraria
+ * migration só para isto.
+ */
+export async function criarAnuncio(
+  client: Client,
+  tenantId: string,
+  anuncianteId: string,
+  campos: CamposAnuncio,
+): Promise<Anuncio> {
+  const { data: tenant, error: erroTenant } = await client
+    .from('tenants')
+    .select('city, state')
+    .eq('id', tenantId)
+    .maybeSingle()
+  if (erroTenant) throw erroTenant
+
+  const propertyId = await criarImovelDoAnuncio(client, tenantId, campos, {
+    city: (tenant as { city: string | null } | null)?.city ?? null,
+    state: (tenant as { state: string | null } | null)?.state ?? null,
+  })
+
+  const { error } = await client.from('classificados_anuncios').insert({
+    property_id: propertyId,
+    tenant_id: tenantId,
+    anunciante_id: anuncianteId,
+    situacao: 'em_analise',
+    whatsapp: campos.whatsapp,
+  })
+  if (error) {
+    await deleteProperty(client as ClientTipado, tenantId, propertyId).catch((e) =>
+      logError('classificados.imovel_orfao', { tenantId, propertyId, reason: errMessage(e) }),
+    )
+    throw error
+  }
+  return (await buscarAnuncioDoAnunciante(client, tenantId, anuncianteId, propertyId))!
+}
+
+/** O código é aleatório e curto: em colisão (409 do repository de imóveis) sorteia outro, em vez de falhar o cadastro. */
+async function criarImovelDoAnuncio(
+  client: Client,
+  tenantId: string,
+  c: CamposAnuncio,
+  local: { city: string | null; state: string | null },
+): Promise<string> {
+  for (let tentativa = 1; ; tentativa++) {
+    try {
+      const imovel = await createProperty(client as ClientTipado, tenantId, {
+        code: gerarCodigoAnuncio(),
+        title: tituloDoAnuncio(c),
+        type: c.type,
+        purpose: c.purpose,
+        price: c.price,
+        neighborhood: c.neighborhood,
+        city: local.city,
+        state: local.state,
+        bedrooms: c.bedrooms,
+        bathrooms: c.bathrooms,
+        parking: c.parking,
+        area: c.area,
+        description: c.description,
+        status: 'draft',
+      })
+      return imovel.id
+    } catch (e) {
+      if ((e as { statusCode?: number }).statusCode !== 409 || tentativa >= TENTATIVAS_CODIGO) throw e
+    }
+  }
+}
+
+/**
+ * Guarda a edição que espera moderação; o público segue vendo a versão aprovada.
+ * Filtra por tenant, anunciante e imóvel: zero linhas é 404, não 403, para não
+ * confirmar que o anúncio de outro anunciante existe. `fotos_pendentes` guarda
+ * os caminhos no bucket privado para o cron conseguir apagá-los ao expirar.
+ */
+export async function salvarPendencia(
+  client: Client,
+  tenantId: string,
+  anuncianteId: string,
+  propertyId: string,
+  p: PendenciaAnuncio,
+): Promise<Anuncio> {
+  const caminhos = (p.fotos ?? []).flatMap((f) => (f.origem === 'pendente' ? [f.path, f.pathSm] : []))
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .update({ pendencia: p, fotos_pendentes: caminhos })
+    .eq('tenant_id', tenantId)
+    .eq('anunciante_id', anuncianteId)
+    .eq('property_id', propertyId)
+    .select('property_id')
+  if (error) throw error
+  if (!(data ?? []).length) throw createError({ statusCode: 404, statusMessage: 'Anúncio não encontrado.' })
+  return (await buscarAnuncioDoAnunciante(client, tenantId, anuncianteId, propertyId))!
+}
+
+type PatchSituacao = Partial<
+  Pick<
+    Anuncio,
+    | 'situacao' | 'motivoRecusa' | 'numeroConferido' | 'numeroConferidoEm' | 'publicadoEm' | 'expiraEm'
+    | 'saiuDoArEm' | 'recusadoEm' | 'encerramento' | 'peloSite' | 'pendencia'
+  >
+>
+
+const COLUNA_DO_CAMPO: Record<keyof PatchSituacao, string> = {
+  situacao: 'situacao',
+  motivoRecusa: 'motivo_recusa',
+  numeroConferido: 'numero_conferido',
+  numeroConferidoEm: 'numero_conferido_em',
+  publicadoEm: 'publicado_em',
+  expiraEm: 'expira_em',
+  saiuDoArEm: 'saiu_do_ar_em',
+  recusadoEm: 'recusado_em',
+  encerramento: 'encerramento',
+  peloSite: 'pelo_site',
+  pendencia: 'pendencia',
+}
+
+/**
+ * Para moderação e cron, que agem pelo tenant e não por um anunciante. Só grava
+ * as chaves presentes: `undefined` é "não mexe", `null` é "zera". Zerar a
+ * pendência zera também `fotos_pendentes`, para não sobrar lista de arquivos de
+ * uma edição que já não existe (apagar os arquivos é de quem chama).
+ */
+export async function atualizarSituacao(
+  client: Client,
+  tenantId: string,
+  propertyId: string,
+  patch: PatchSituacao,
+): Promise<void> {
+  const row: Record<string, unknown> = {}
+  for (const [campo, coluna] of Object.entries(COLUNA_DO_CAMPO)) {
+    const v = patch[campo as keyof PatchSituacao]
+    if (v !== undefined) row[coluna] = v
+  }
+  if (patch.pendencia === null) row.fotos_pendentes = []
+  if (!Object.keys(row).length) return
+  const { error } = await client
+    .from('classificados_anuncios')
+    .update(row)
+    .eq('tenant_id', tenantId)
+    .eq('property_id', propertyId)
+  if (error) throw error
+}
+
+/** Anúncios que esperam o moderador: os novos e os no ar com edição pendente. Mais antigo primeiro. */
+export async function listarFila(client: Client, tenantId: string): Promise<Anuncio[]> {
+  const base = () => client.from('classificados_anuncios').select(ANUNCIO_COLUNAS).eq('tenant_id', tenantId)
+  const [novos, editados] = await Promise.all([
+    base().eq('situacao', 'em_analise'),
+    base().eq('situacao', 'no_ar').not('pendencia', 'is', null),
+  ])
+  if (novos.error) throw novos.error
+  if (editados.error) throw editados.error
+  const linhas = [...(novos.data ?? []), ...(editados.data ?? [])] as (AnuncioRow & { created_at?: string })[]
+  const anuncios = await hidratar(client, tenantId, linhas)
+  const ordem = new Map(linhas.map((l) => [l.property_id, l.created_at ?? '']))
+  return anuncios.sort((a, b) => (ordem.get(a.propertyId) ?? '').localeCompare(ordem.get(b.propertyId) ?? ''))
+}
+
+/** O que o cron de prazos percorre: no ar (expira), fora do ar e recusado (apagam). Em análise e encerrado ficam de fora. */
+export async function listarParaCiclo(client: Client, tenantId: string): Promise<Anuncio[]> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .select(ANUNCIO_COLUNAS)
+    .eq('tenant_id', tenantId)
+    .in('situacao', ['no_ar', 'fora_do_ar', 'recusado'])
+  if (error) throw error
+  return hidratar(client, tenantId, (data ?? []) as AnuncioRow[])
+}
+
+/** Apaga o imóvel; a lateral sai em cascata (FK da 0076). Fotos no Storage são de quem chama. */
+export async function apagarAnuncio(client: Client, tenantId: string, propertyId: string): Promise<void> {
+  await deleteProperty(client as ClientTipado, tenantId, propertyId)
+}
