@@ -50,7 +50,7 @@ export const DEFAULT_SITE_LAYOUT: SiteLayout = 'vitrine'
 export const SITE_LAYOUT_PRONTO: Record<SiteLayout, boolean> = {
   vitrine: true,
   editorial: false,
-  portal: false,
+  portal: true,
 }
 
 /**
