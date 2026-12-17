@@ -58,7 +58,7 @@ async function enviar(campos: CamposAnuncio) {
       const criado = await anuncianteFetch<AnuncioDoAnunciante>('/api/classificados/anuncios', { method: 'POST', body: { campos } })
       criadoId.value = criado.propertyId
     }
-    if (fotos.value.length) fotos.value = await enviarFotosLocais(criadoId.value, fotos.value)
+    if (fotos.value.length) fotos.value = await enviarFotosLocais(criadoId.value, fotos.value, undefined, (parcial) => { fotos.value = parcial })
     if (repetindo || fotos.value.length) {
       await anuncianteFetch(`/api/classificados/anuncios/${criadoId.value}`, {
         method: 'PUT',

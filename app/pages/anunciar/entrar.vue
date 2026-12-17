@@ -32,7 +32,8 @@ async function falhou(msg: string) {
 }
 
 onMounted(async () => {
-  if (user.value === null) await init()
+  // Sempre: é o `init` que registra o ouvinte de sessão, mesmo quando o estado já veio preenchido.
+  await init()
   if (user.value && !erro.value) await navigateTo(voltaSegura(route.query.volta))
 })
 

@@ -11,7 +11,6 @@ import { credencialDaUrl, linkRecusadoNaUrl } from '~~/shared/utils/auth-credenc
  * `verifyOtp`. Links antigos (`code` e tokens no fragmento) já chegam prontos e são consumidos ao abrir, como na
  * Área do Cliente: o Supabase os gerou assim e não há como adiar.
  */
-const rastreio = useClassificadosRastreio()
 const conta = useAnuncianteConta()
 
 const estado = ref<'verificando' | 'confirmar' | 'confirmando' | 'pronto' | 'invalido'>('verificando')
@@ -28,7 +27,6 @@ async function concluir() {
   // O e-mail agora está confirmado: a conta guardada na navegação (se houver) está velha.
   conta.value = null
   await useAnuncianteAuth().init()
-  rastreio.cadastro('inicio')
   estado.value = 'pronto'
 }
 

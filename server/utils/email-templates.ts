@@ -1025,3 +1025,33 @@ export function emailAnuncioRecusado(d: { nomeSite: string; codigo: string; moti
   const texto = [fraseTexto, '', `Motivo: ${d.motivo}`, '', 'Você pode corrigir e enviar de novo:', d.link].join('\n')
   return { assunto: `${d.nomeSite} · anúncio ${d.codigo} não aprovado`, html, texto }
 }
+
+/**
+ * Recuperação de senha de anunciante. Texto próprio, e não o `emailRecuperacaoSenha`: aquele fala em "Área do
+ * Cliente", e quem anuncia nunca ouviu esse nome. Diz o que acontece se a pessoa não pediu, para ninguém concluir
+ * que a conta foi invadida.
+ */
+export function emailRecuperacaoSenhaAnunciante(d: { nomeSite: string; link: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Recebemos um pedido para redefinir a senha da sua conta de anunciante no <b>${site}</b>.</p>`,
+      '<p style="margin:0">Para criar uma nova senha:</p>',
+      botao(d.link, 'Criar nova senha'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'O link vale uma vez só e por pouco tempo. Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    'Se você não pediu isso, ignore este e-mail: sua senha atual continua valendo.',
+  )
+  const texto = [
+    `Recebemos um pedido para redefinir a senha da sua conta de anunciante no ${d.nomeSite}.`,
+    '',
+    'Para criar uma nova senha:',
+    d.link,
+    '',
+    'O link vale uma vez só e por pouco tempo.',
+    'Se você não pediu isso, ignore este e-mail: sua senha atual continua valendo.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · redefinir a senha de anunciante`, html, texto }
+}

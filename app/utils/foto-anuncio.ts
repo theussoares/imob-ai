@@ -1,5 +1,5 @@
 import type { AnuncioDoAnunciante, FotoPlanejada } from '~~/shared/models/classificados'
-import { IMAGE_SIZE_LG, IMAGE_SIZE_SM, resizeForUpload } from '~/utils/image'
+import { IMAGE_SIZE_LG, IMAGE_SIZE_SM, resizeForUpload } from './image'
 
 /**
  * Foto de anúncio na tela do anunciante, em três estados:
@@ -71,7 +71,12 @@ const envioDoAnunciante: EnvioDeFotos = (propertyId, fotos) =>
  * `enviar` troca só a rota: a /gestao sobe pela rota do moderador (`.../anunciantes/[id]/anuncios/[propertyId]/fotos`),
  * e copiar o lote, o limite por requisição e a troca do `blob:` só para mudar a URL faria as duas divergirem.
  */
-export async function enviarFotosLocais(propertyId: string, itens: FotoItem[], enviar: EnvioDeFotos = envioDoAnunciante): Promise<FotoItem[]> {
+export async function enviarFotosLocais(
+  propertyId: string,
+  itens: FotoItem[],
+  enviar: EnvioDeFotos = envioDoAnunciante,
+  onLote?: (parcial: FotoItem[]) => void,
+): Promise<FotoItem[]> {
   const saida = [...itens]
   const indices = itens.flatMap((f, i) => (f.estado === 'local' ? [i] : []))
   for (let i = 0; i < indices.length; i += FOTOS_POR_REQUISICAO) {
@@ -87,6 +92,10 @@ export async function enviarFotosLocais(propertyId: string, itens: FotoItem[], e
       if (antiga.url.startsWith('blob:')) URL.revokeObjectURL(antiga.url)
       saida[idx] = { chave: antiga.chave, estado: 'pendente', path: enviada.path, pathSm: enviada.pathSm, url: enviada.url }
     })
+    // A cada lote, e não só no fim: o que já está no bucket privado precisa chegar à tela mesmo que o lote seguinte
+    // caia. Devolver a lista só no `return` perdia o progresso no `throw`, e a nova tentativa subia tudo de novo,
+    // deixando os arquivos do 1o lote órfãos num bucket que ninguém lista.
+    onLote?.([...saida])
   }
   return saida
 }

@@ -99,6 +99,7 @@ const marcasX = computed(() => {
 
 <style>
 .an-graf {
+  position: relative; /* âncora da tabela só para leitor de tela (`.an-sr` é absoluta) */
   margin: 0;
 }
 .an-graf-svg {

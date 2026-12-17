@@ -3,6 +3,8 @@ import type { Anunciante } from '~~/shared/models/classificados'
 import { isSessionExpiredError } from '~~/shared/utils/session-error'
 
 let _client: SupabaseClient | null = null
+/** Um listener só por página: `useAnuncianteAuth()` é chamado em vários componentes, e cada `init` empilharia outro. */
+let _ouvindo = false
 
 /**
  * Client Supabase do ANUNCIANTE, cópia de `getPortalSupabase` com chave própria.
@@ -49,15 +51,14 @@ export function useAnuncianteConta() {
 export function useAnuncianteAuth() {
   const user = useAnuncianteUser()
   const conta = useAnuncianteConta()
-  let ouvindo = false
 
   async function init() {
     if (!import.meta.client) return
     const sb = await getAnuncianteSupabase()
     const { data } = await sb.auth.getSession()
     user.value = data.session?.user ?? null
-    if (!ouvindo) {
-      ouvindo = true
+    if (!_ouvindo) {
+      _ouvindo = true
       sb.auth.onAuthStateChange((_evento, sessao) => {
         user.value = sessao?.user ?? null
         if (!sessao) conta.value = null
@@ -94,6 +95,8 @@ export function useAnuncianteAuth() {
 
 /** `$fetch` para `/api/classificados/*` com o token do anunciante. Sessão vencida (401) limpa o login local. */
 export async function anuncianteFetch<T>(url: string, opts: Record<string, unknown> = {}): Promise<T> {
+  // O Bearer só vai para a nossa API. Uma URL absoluta (ou `//host`) levaria o token da sessão a outro servidor.
+  if (!/^\/api\/(?!\/)/.test(url)) throw new Error('anuncianteFetch só aceita caminhos relativos de /api/.')
   const { accessToken, signOut } = useAnuncianteAuth()
   const token = await accessToken()
   const headers = { ...((opts.headers as Record<string, string>) || {}) }

@@ -6,9 +6,8 @@ import { credencialDaUrl, linkRecusadoNaUrl, MINIMO_DA_SENHA, validarNovaSenha, 
  * Duas telas na mesma rota, porque é um endereço só: o e-mail de "você já tem conta" leva aqui pedindo o link, e o
  * link de recuperação volta aqui trazendo o token.
  *
- * O pedido usa `resetPasswordForEmail` no navegador porque não existe endpoint de recuperação dos classificados
- * (o da Área do Cliente só atende `portal_users`). Custo conhecido: o e-mail sai pelo remetente global do projeto
- * Supabase, sem o nome do site. Um endpoint próprio, como o do portal, resolve e fica como melhoria.
+ * O pedido vai ao servidor (`/api/classificados/recuperar-senha`), que manda o e-mail com o nome do site. O link volta aqui
+ * com `token_hash`; os formatos antigos (`code`, tokens no fragmento) seguem aceitos.
  *
  * A resposta é a MESMA com ou sem conta: dizer "e-mail não encontrado" faria desta tela um verificador de contas.
  *
@@ -79,13 +78,11 @@ async function pedir() {
   }
   enviando.value = true
   try {
-    const sb = await getAnuncianteSupabase()
-    const { error } = await sb.auth.resetPasswordForEmail(digitado, { redirectTo: `${window.location.origin}/anunciar/recuperar-senha` })
-    // Só erro de rede/limite chega aqui; "e-mail inexistente" o Supabase não diferencia na resposta.
-    if (error) throw error
+    // Sempre 202, exista a conta ou não; só rede, limite (429) ou servidor chegam ao catch.
+    await $fetch('/api/classificados/recuperar-senha', { method: 'POST', body: { email: digitado } })
     enviado.value = true
-  } catch {
-    erroGeral.value = 'Não foi possível enviar agora. Tente de novo em instantes.'
+  } catch (e) {
+    erroGeral.value = mensagemDoErro(e, 'Não foi possível enviar agora. Tente de novo em instantes.')
   } finally {
     enviando.value = false
   }

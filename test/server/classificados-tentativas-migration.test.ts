@@ -22,8 +22,8 @@ describe('migration 0078_classificados_tentativas', () => {
     expect(semComentario).not.toMatch(/\bgrant\b/i)
   })
 
-  test('ação restrita a cadastro e denuncia, tenant com cascade e índice do limite', () => {
-    expect(sql).toMatch(/acao in \('cadastro', 'denuncia'\)/)
+  test('ação restrita a cadastro, denuncia e recuperacao, tenant com cascade e índice do limite', () => {
+    expect(sql).toMatch(/acao in \('cadastro', 'denuncia', 'recuperacao'\)/)
     expect(sql).toMatch(/tenant_id uuid not null references public\.tenants\(id\) on delete cascade/)
     expect(comandos.some((c) => c.includes('create index if not exists classificados_tentativas_limite_idx') && c.includes('(tenant_id, acao, ip_hash, created_at)'))).toBe(true)
   })

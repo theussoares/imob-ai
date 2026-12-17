@@ -49,8 +49,10 @@ const acaoDoLink = ref<'renovar' | 'encerrar' | null>(acaoDoEmail(route.query.ac
 const acaoIndisponivel = ref(false)
 const painelAcao = ref<HTMLElement | null>(null)
 
-function aplicar(a: AnuncioDoAnunciante) {
+function aplicar(a: AnuncioDoAnunciante, opcoes: { manterForm?: boolean } = {}) {
   anuncio.value = a
+  // Renovar não pode apagar o que a pessoa digitou e ainda não salvou: o formulário continua com o estado dele.
+  if (opcoes.manterForm) return
   fotos.value = fotosIniciais(a)
   assinaturaInicial.value = assinaturaDasFotos(fotos.value)
   versao.value++
@@ -105,12 +107,12 @@ function limparLink() {
   if (route.query.acao) router.replace({ query: { ...route.query, acao: undefined } })
 }
 
-const TEXTO_CONFIRMACAO: Record<Acao, { titulo: string; texto: string; botao: string; perigo?: boolean }> = {
+const TEXTO_CONFIRMACAO = computed<Record<Acao, { titulo: string; texto: string; botao: string; perigo?: boolean }>>(() => ({
   renovar: { titulo: 'Renovar o anúncio?', texto: 'O anúncio volta ao ar, ou continua nele, por mais 30 dias.', botao: 'Sim, renovar' },
-  tirar_do_ar: { titulo: 'Tirar o anúncio do ar?', texto: 'Ele deixa de aparecer no site e as alterações que esperam análise são descartadas. Depois você pode renová-lo, enquanto ele não for apagado.', botao: 'Sim, tirar do ar', perigo: true },
+  tirar_do_ar: { titulo: 'Tirar o anúncio do ar?', texto: `Ele deixa de aparecer no site, e o que você alterou e ainda não salvou no formulário abaixo, ou que espera análise, é descartado. ${anuncio.value?.publicadoEm ? 'Depois você pode renová-lo, enquanto ele não for apagado.' : 'Como ele ainda não foi aprovado, não dá para renová-lo depois: seria preciso criar outro anúncio.'}`, botao: 'Sim, tirar do ar', perigo: true },
   alugado: { titulo: 'Marcar como alugado?', texto: 'O anúncio é encerrado e não volta ao ar. Para anunciar de novo, é preciso criar um anúncio novo.', botao: 'Sim, já aluguei', perigo: true },
   vendido: { titulo: 'Marcar como vendido?', texto: 'O anúncio é encerrado e não volta ao ar. Para anunciar de novo, é preciso criar um anúncio novo.', botao: 'Sim, já vendi', perigo: true },
-}
+}))
 
 async function executar() {
   const acao = confirmando.value
@@ -120,7 +122,9 @@ async function executar() {
   try {
     const corpo: Record<string, unknown> = { acao }
     if (acao === 'alugado' || acao === 'vendido') corpo.peloSite = peloSite.value === 'nd' ? undefined : peloSite.value === 'sim'
-    aplicar(await anuncianteFetch<AnuncioDoAnunciante>(`/api/classificados/anuncios/${id}/acao`, { method: 'POST', body: corpo }))
+    // Só tirar do ar refaz o formulário: o servidor descarta a edição pendente e as fotos dela, e um formulário
+    // mantido citaria arquivos que já não existem. Por isso o texto de confirmação avisa antes.
+    aplicar(await anuncianteFetch<AnuncioDoAnunciante>(`/api/classificados/anuncios/${id}/acao`, { method: 'POST', body: corpo }), { manterForm: acao !== 'tirar_do_ar' })
     avisoAcao.value = { renovar: 'Anúncio renovado.', tirar_do_ar: 'Anúncio fora do ar.', alugado: 'Anúncio encerrado como alugado.', vendido: 'Anúncio encerrado como vendido.' }[acao]
     confirmando.value = null
     limparLink()
@@ -172,15 +176,16 @@ async function salvar(novos: CamposAnuncio) {
     const corpo: Record<string, unknown> = {}
     if (Object.keys(diff).length) corpo.campos = diff
     if (mudouFotos || fotos.value.some((f) => f.estado === 'local')) {
-      fotos.value = await enviarFotosLocais(id, fotos.value)
+      fotos.value = await enviarFotosLocais(id, fotos.value, undefined, (parcial) => { fotos.value = parcial })
       corpo.fotos = planoDeFotos(fotos.value)
     }
     aplicar(await anuncianteFetch<AnuncioDoAnunciante>(`/api/classificados/anuncios/${id}`, { method: 'PUT', body: corpo }))
     const soPreco = noArOuFora.value && Object.keys(diff).length === 1 && 'price' in diff && !corpo.fotos
+    const noArAgora = anuncio.value?.situacao === 'no_ar'
     avisoSalvo.value = !noArOuFora.value
       ? 'Alterações salvas.'
       : soPreco
-        ? 'Preço atualizado. Já aparece no site.'
+        ? noArAgora ? 'Preço atualizado. Já aparece no site.' : 'Preço atualizado. Aparece no site quando o anúncio voltar ao ar.'
         : 'price' in diff
           ? 'Preço atualizado no site. As demais alterações ficam em análise e entram no ar quando forem aprovadas.'
           : 'Alterações enviadas. Ficam em análise e entram no ar quando forem aprovadas.'

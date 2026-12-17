@@ -1,6 +1,6 @@
 -- Classificados: tentativas de cadastro e denúncia, para o limite por IP.
 --
--- Problema: o cadastro e a denúncia são formulários públicos sem login e precisam
+-- Problema: o cadastro, a recuperação de senha e a denúncia são formulários públicos sem login e precisam
 -- de limite de 3 por IP a cada 10 min. `assertSubmitRateLimit` conta LINHAS no
 -- banco, e aqui não havia linha para contar: o caminho "e-mail já registrado" do
 -- cadastro não grava nada, e a denúncia não guarda IP de propósito (0076).
@@ -25,7 +25,7 @@ create table if not exists public.classificados_tentativas (
   acao text not null,
   ip_hash text not null,
   created_at timestamptz not null default now(),
-  constraint classificados_tentativas_acao_check check (acao in ('cadastro', 'denuncia'))
+  constraint classificados_tentativas_acao_check check (acao in ('cadastro', 'denuncia', 'recuperacao'))
 );
 
 -- O limite filtra por tenant + ação + IP e olha a janela recente.

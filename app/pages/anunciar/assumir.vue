@@ -151,7 +151,7 @@ const titulo = computed(() => (tela.value === 'invalido' ? 'Este link não vale 
 
       <label class="an-check" for="aceite">
         <input id="aceite" v-model="aceite" type="checkbox" :aria-invalid="erroCampo?.campo === 'aceite' ? 'true' : undefined" :aria-describedby="erroCampo?.campo === 'aceite' ? 'erro-aceite' : undefined">
-        <span>Li e aceito a <NuxtLink to="/privacidade" target="_blank" class="an-link">política de privacidade</NuxtLink> e confirmo que sou o proprietário do imóvel anunciado.</span>
+        <span>Li e aceito a <NuxtLink to="/privacidade" target="_blank" class="an-link">política de privacidade</NuxtLink> e os <NuxtLink to="/termos" target="_blank" class="an-link">termos de uso</NuxtLink> e confirmo que sou o proprietário do imóvel anunciado.</span>
       </label>
       <p v-if="erroCampo?.campo === 'aceite'" id="erro-aceite" class="an-erro-campo">{{ erroCampo.texto }}</p>
 
@@ -161,7 +161,7 @@ const titulo = computed(() => (tela.value === 'invalido' ? 'Este link não vale 
     </form>
 
     <div v-else class="an-card">
-      <p class="an-sub">Este link já foi usado ou passou do prazo. Se você já criou a senha, é só entrar. Se não, peça um link novo para quem criou o seu acesso.</p>
+      <p class="an-sub">Este link já foi usado ou passou do prazo. Se você já definiu a senha (por exemplo, antes de recarregar a página), <NuxtLink to="/anunciar/entrar" class="an-link">entre por aqui</NuxtLink>. Se não, peça um link novo para quem criou o seu acesso.</p>
       <div class="an-acoes">
         <NuxtLink to="/anunciar/entrar" class="an-btn">Entrar</NuxtLink>
         <NuxtLink to="/anunciar/recuperar-senha" class="an-btn an-btn-contorno">Esqueci a senha</NuxtLink>

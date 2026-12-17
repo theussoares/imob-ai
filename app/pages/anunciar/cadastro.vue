@@ -107,7 +107,7 @@ async function enviar() {
 
       <label class="an-check" for="aceite">
         <input id="aceite" v-model="form.aceite" type="checkbox" :aria-invalid="erros.aceite ? 'true' : undefined" :aria-describedby="erros.aceite ? 'erro-aceite' : undefined">
-        <span>Li e aceito a <NuxtLink to="/privacidade" target="_blank" class="an-link">política de privacidade</NuxtLink> e confirmo que sou o proprietário, ou tenho autorização dele, para anunciar o imóvel.</span>
+        <span>Li e aceito a <NuxtLink to="/privacidade" target="_blank" class="an-link">política de privacidade</NuxtLink> e os <NuxtLink to="/termos" target="_blank" class="an-link">termos de uso</NuxtLink> e confirmo que sou o proprietário, ou tenho autorização dele, para anunciar o imóvel.</span>
       </label>
       <p v-if="erros.aceite" id="erro-aceite" class="an-erro-campo">{{ erros.aceite }}</p>
 
