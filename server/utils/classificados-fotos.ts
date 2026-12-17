@@ -297,11 +297,16 @@ export async function promoverFotos(db: Client, tenantId: string, slug: string, 
   await apagarPendentes(db, plano.flatMap((f) => (f.origem === 'pendente' ? [f.path, f.pathSm] : [])))
 }
 
-/** Pendentes já no bucket (só as versões grandes) que o plano da pendência ainda não cita. */
-async function pendentesSoltas(db: Client, slug: string, propertyId: string, noPlano: Set<string>): Promise<number> {
-  const { data, error } = await db.storage.from(BUCKET_PENDENTES).list(`${slug}/${propertyId}`, { limit: 100 })
-  if (error) throw error
-  return (data ?? []).filter((o: { name: string; id: string | null }) => o.id && !o.name.includes('@sm.') && !noPlano.has(`${slug}/${propertyId}/${o.name}`)).length
+/** Teto da lista `manter`: as 15 fotos da tela, cada uma com a versão grande e a pequena, e folga. */
+const MANTER_MAX = FOTOS_ANUNCIO_MAX * 4
+
+/** `manter` do corpo: caminhos pendentes que a tela ainda mostra. Ausente = cliente antigo, que não apaga nada. */
+function lerManter(raw: unknown): Set<string> | null {
+  if (raw === undefined) return null
+  if (!Array.isArray(raw) || raw.length > MANTER_MAX || raw.some((c) => typeof c !== 'string' || c.length > 300)) {
+    throw invalido('Lista de fotos mantidas inválida.')
+  }
+  return new Set(raw as string[])
 }
 
 /**
@@ -309,10 +314,20 @@ async function pendentesSoltas(db: Client, slug: string, propertyId: string, noP
  * tenant E anunciante ANTES de qualquer escrita no storage; outro anunciante (ou
  * outro tenant) é 404, não 403.
  *
- * Teto de 15: fotos do plano da edição pendente (ou as do ar, se não há edição) +
- * pendentes já enviadas e soltas + as novas. Estourar recusa o envio inteiro.
- * Sem contar as soltas, dava para passar do teto em envios de 4, porque o plano só
- * é salvo depois.
+ * Teto de 15 sobre o que está SOLTO no bucket (enviado, mas fora do plano salvo)
+ * mais as novas. Sem contar as soltas, dava para subir sem fim em envios de 4,
+ * porque o plano só é salvo depois. O teto do anúncio inteiro fica no PUT, que
+ * recebe o plano (`lerFotosPlanejadas`).
+ *
+ * Alternativa descartada: somar também as fotos do plano salvo (ou as do ar). A
+ * tela sobe as fotos novas ANTES de salvar o plano, então a foto que o dono tirou
+ * ainda contava: anúncio com 15 não conseguia trocar nenhuma (revisão de 17/12).
+ *
+ * `manter` são os pendentes que a tela ainda mostra. Solta fora dele é de envio
+ * abandonado (aba fechada, PUT que caiu) e é apagada aqui; antes ela ficava no
+ * bucket, contando no teto, sem a tela ter como tirá-la. Custo: duas abas editando
+ * o mesmo anúncio ao mesmo tempo apagam as fotos ainda não salvas uma da outra, e
+ * o salvamento da outra recusa o plano; aceito, é raro e não perde o que está no ar.
  */
 export async function adicionarFotosAnuncio(
   db: Client,
@@ -330,11 +345,14 @@ export async function adicionarFotosAnuncio(
   const pronto = prepararFotos((corpo as { fotos?: unknown } | null)?.fotos)
   if (!pronto.ok) throw invalido(pronto.erro)
 
-  const plano = anuncio.pendencia?.fotos ?? null
-  const base = plano ? plano.length : anuncio.fotos.length
-  const citadas = new Set((plano ?? []).flatMap((f) => (f.origem === 'pendente' ? [f.path] : [])))
-  const total = base + (await pendentesSoltas(db, tenant.slug, propertyId, citadas)) + pronto.fotos.length
-  if (total > FOTOS_ANUNCIO_MAX) {
+  const manter = lerManter((corpo as { manter?: unknown } | null)?.manter)
+
+  const citadas = new Set((anuncio.pendencia?.fotos ?? []).flatMap((f) => (f.origem === 'pendente' ? [f.path, f.pathSm] : [])))
+  const soltas = (await arquivosPendentes(db, tenant.slug, propertyId)).filter((c) => !citadas.has(c))
+  const largadas = manter ? soltas.filter((c) => !manter.has(c)) : []
+  await apagarPendentes(db, largadas)
+  const ficam = soltas.filter((c) => !largadas.includes(c) && !c.includes('@sm.')).length
+  if (ficam + pronto.fotos.length > FOTOS_ANUNCIO_MAX) {
     throw invalido(`Um anúncio aceita até ${FOTOS_ANUNCIO_MAX} fotos. Remova alguma antes de enviar mais.`)
   }
 

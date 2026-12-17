@@ -60,11 +60,22 @@ function dataUrl(b: Blob): Promise<string> {
  */
 const FOTOS_POR_REQUISICAO = 2
 
-type EnvioDeFotos = (propertyId: string, corpo: { url: string; urlSm: string }[]) => Promise<{ fotos: { path: string; pathSm: string; url: string }[] }>
+/**
+ * `manter`: caminhos das fotos `pendente` que a tela ainda mostra. O servidor apaga as soltas fora dela (envio
+ * abandonado) antes de aplicar o teto; sem a lista, o lote 2 apagaria o que o lote 1 acabou de subir.
+ */
+export type EnvioDeFotos = (
+  propertyId: string,
+  corpo: { url: string; urlSm: string }[],
+  manter: string[],
+) => Promise<{ fotos: { path: string; pathSm: string; url: string }[] }>
 
 /** Envio do anunciante: rota da sessão dele. */
-const envioDoAnunciante: EnvioDeFotos = (propertyId, fotos) =>
-  anuncianteFetch(`/api/classificados/anuncios/${propertyId}/fotos`, { method: 'POST', body: { fotos } })
+const envioDoAnunciante: EnvioDeFotos = (propertyId, fotos, manter) =>
+  anuncianteFetch(`/api/classificados/anuncios/${propertyId}/fotos`, { method: 'POST', body: { fotos, manter } })
+
+const pendentesDe = (itens: FotoItem[]): string[] =>
+  itens.flatMap((f) => (f.estado === 'pendente' ? [f.path!, f.pathSm!] : []))
 
 /**
  * Sobe as fotos `local` de `itens` e devolve a lista com elas já `pendente`; as demais passam intactas, na mesma ordem.
@@ -84,7 +95,7 @@ export async function enviarFotosLocais(
     const corpo = await Promise.all(
       lote.map(async (idx) => ({ url: await dataUrl(itens[idx]!.lg!), urlSm: await dataUrl(itens[idx]!.sm!) })),
     )
-    const r = await enviar(propertyId, corpo)
+    const r = await enviar(propertyId, corpo, pendentesDe(saida))
     lote.forEach((idx, k) => {
       const enviada = r.fotos[k]
       if (!enviada) throw new Error('O envio da foto não foi confirmado.')

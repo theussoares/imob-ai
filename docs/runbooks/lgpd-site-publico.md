@@ -47,7 +47,7 @@ Verificado no código e no banco em 25/09.
 | Classificados: limite de tentativas | hash do IP com `RATE_LIMIT_IP_SALT` (sal fixo, não o diário) e a ação (cadastro, denúncia, recuperação) | `classificados_tentativas` | até 48 horas: o cron diário apaga as de mais de 24 horas |
 | Classificados: denúncia | motivo (lista fechada), texto livre até 500 caracteres, anúncio. Sem IP, visitante nem contato de quem denuncia (o limite de denúncias guarda à parte o hash do IP, na linha "limite de tentativas") | `classificados_denuncias` | apagada com o anúncio (cascade) |
 | Classificados: sessão do anunciante | token de sessão | `localStorage` (`imob-anunciante-auth`); **não é cookie** | até o anunciante sair ou limpar o navegador |
-| Classificados: e-mails (Resend, EUA) | confirmação de cadastro, recuperação de senha, convite para assumir a conta, anúncio aprovado/recusado (com motivo), saiu do ar aos 30 dias, apagado; à equipe, aviso de fila (tipo e link) | e-mail enviado pela Resend, remetente do tenant | caixa de entrada de quem recebe |
+| Classificados: e-mails (Resend, EUA) | confirmação de cadastro, conclusão de cadastro (recadastro de e-mail ainda não confirmado: link que confirma e pede a senha), recuperação de senha, convite para assumir a conta, anúncio aprovado/recusado (com motivo), saiu do ar aos 30 dias, apagado; à equipe, aviso de fila (tipo e link) | e-mail enviado pela Resend, remetente do tenant | caixa de entrada de quem recebe |
 | Processamento de toda requisição | IP, user-agent, URL | funções da Vercel, região `gru1` (São Paulo) desde 25/09; antes `iad1` (EUA) | logs de runtime da Vercel, retenção curta do plano |
 
 **O que o site público NÃO faz** — e é o que sustenta a decisão sobre banner

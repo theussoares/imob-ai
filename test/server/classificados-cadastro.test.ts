@@ -68,20 +68,24 @@ function cenarioAuth(extra: Record<string, Record<string, unknown>[]> = {}) {
  * `generateLink` como o GoTrue: para e-mail novo, cria e devolve o usuário com `created_at` de agora; para e-mail
  * existente e NÃO confirmado, devolve sucesso com o usuário DELE (`criadoEm` antigo).
  */
-function comAuth(m: ReturnType<typeof cenarioAuth>, o: { userId?: string; criadoEm?: string | null; erro?: unknown; deleteErro?: unknown } = {}) {
-  const generateLink = vi.fn(async (_p: unknown) =>
+function comAuth(
+  m: ReturnType<typeof cenarioAuth>,
+  o: { userId?: string; criadoEm?: string | null; erro?: unknown; deleteErro?: unknown; confirmadoEm?: string | null } = {},
+) {
+  const generateLink = vi.fn(async (p: { type: string }) =>
     o.erro
       ? { data: { user: null, properties: null }, error: o.erro }
       : {
           data: {
             user: { id: o.userId ?? 'novo-user', created_at: o.criadoEm === undefined ? new Date().toISOString() : o.criadoEm },
-            properties: { hashed_token: 'tok123', verification_type: 'signup' },
+            properties: { hashed_token: 'tok123', verification_type: p.type },
           },
           error: null,
         })
   const deleteUser = vi.fn(async (_id: string) => ({ error: o.deleteErro ?? null }))
-  m.db.auth = { admin: { generateLink, deleteUser } }
-  return { generateLink, deleteUser }
+  const getUserById = vi.fn(async (id: string) => ({ data: { user: { id, email_confirmed_at: o.confirmadoEm ?? null } }, error: null }))
+  m.db.auth = { admin: { generateLink, deleteUser, getUserById } }
+  return { generateLink, deleteUser, getUserById }
 }
 
 function falharInsertDoAnunciante(m: ReturnType<typeof cenarioAuth>, erro: { code?: string; message: string }) {
@@ -252,16 +256,45 @@ describe('POST /api/classificados/cadastro', () => {
       expect(h.emails[0]!.texto).not.toContain('tok123')
     })
 
-    test('cadastro em dobro antes de confirmar: nada inserido nem apagado, e o dono do e-mail recebe de novo o link de confirmação', async () => {
+    // A senha do segundo formulário não vale para a conta que já existia: o link de signup confirmava a conta com a
+    // senha antiga (a pessoa não entrava) ou, se o Auth trocasse, com a senha de quem digitou o e-mail alheio.
+    test('cadastro em dobro antes de confirmar: nem chama o signup; o dono do e-mail recebe link para confirmar e criar a senha', async () => {
       const m = cenarioAuth({ classificados_anunciantes: [{ ...linhaAnunciante, id: 'an1', user_id: 'u-primeiro' }] })
       const a = comAuth(m, { userId: 'u-primeiro', criadoEm: ANTIGO })
       h.corpo = { ...VALIDO, nome: 'Outro Nome', whatsapp: '(11) 98888-7777' }
       expect(await (await cadastro())({})).toEqual({ ok: true })
+      expect(a.generateLink).toHaveBeenCalledTimes(1)
+      expect(a.generateLink.mock.calls[0]![0]).toMatchObject({ type: 'recovery', email: 'maria@exemplo.com' })
+      expect(a.generateLink.mock.calls[0]![0]).not.toHaveProperty('password')
+      expect(a.getUserById).toHaveBeenCalledWith('u-primeiro')
       expect(m.tabelas.classificados_anunciantes).toHaveLength(1)
       expect(m.tabelas.classificados_anunciantes![0]).toMatchObject({ nome: 'Maria Souza', whatsapp: '5567999999999' })
       expect(a.deleteUser).not.toHaveBeenCalled()
       expect(h.emails).toHaveLength(1)
-      expect(h.emails[0]!.texto).toContain('/anunciar/confirmar?token_hash=tok123')
+      expect(h.emails[0]!.para).toBe('maria@exemplo.com')
+      expect(h.emails[0]!.texto).toContain('/anunciar/recuperar-senha?token_hash=tok123&type=recovery')
+    })
+
+    test('cadastro de quem já é anunciante confirmado: "você já tem conta", sem link nem chamada de signup', async () => {
+      const m = cenarioAuth({ classificados_anunciantes: [{ ...linhaAnunciante, id: 'an1', user_id: 'u-primeiro' }] })
+      const a = comAuth(m, { userId: 'u-primeiro', criadoEm: ANTIGO, confirmadoEm: ANTIGO })
+      h.corpo = VALIDO
+      expect(await (await cadastro())({})).toEqual({ ok: true })
+      expect(a.generateLink).not.toHaveBeenCalled()
+      expect(h.emails).toHaveLength(1)
+      expect(h.emails[0]!.texto).toContain('/anunciar/entrar')
+      expect(h.emails[0]!.texto).not.toContain('tok123')
+    })
+
+    test('anunciante gravado por chamada concorrente (o Auth devolve usuário antigo): "você já tem conta", sem o link gerado', async () => {
+      const m = cenarioAuth()
+      const a = comAuth(m, { userId: 'u-concorrente', criadoEm: ANTIGO })
+      h.corpo = VALIDO
+      expect(await (await cadastro())({})).toEqual({ ok: true })
+      expect(a.generateLink.mock.calls[0]![0]).toMatchObject({ type: 'signup' })
+      expect(m.tabelas.classificados_anunciantes).toHaveLength(0)
+      expect(h.emails).toHaveLength(1)
+      expect(h.emails[0]!.texto).not.toContain('tok123')
     })
 
     test('proprietário cadastrado pela equipe (convite pendente): nem chama o Auth, que invalidaria o convite; o MESMO 202', async () => {
@@ -296,7 +329,8 @@ describe('POST /api/classificados/cadastro', () => {
 
     test('usuário recém-criado que, por corrida, já é anunciante deste tenant ou tem outro papel: não é apagado', async () => {
       for (const extra of [
-        { classificados_anunciantes: [{ ...linhaAnunciante, id: 'an-corrida', user_id: 'novo-user' }] },
+        // E-mail diferente: a linha aparece DEPOIS da busca por e-mail (corrida), não antes, quando nem chegaria ao signup.
+        { classificados_anunciantes: [{ ...linhaAnunciante, id: 'an-corrida', user_id: 'novo-user', email: 'gravado-na-corrida@exemplo.com' }] },
         { gestao_members: [{ user_id: 'novo-user', tenant_id: OUTRO_T }] },
       ]) {
         const m = cenarioAuth(extra)

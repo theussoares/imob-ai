@@ -100,8 +100,18 @@ async function recursosLigados(
  * (0072). Uma consulta para todas as seções.
  */
 export async function secoesDoSiteLiberadas(tenantId: string): Promise<SiteSections> {
-  const lidos = await recursosLigados(tenantId, SITE_SECTIONS.map((s) => SITE_SECTION_FEATURE[s]))
-  return Object.fromEntries(SITE_SECTIONS.map((s) => [s, lidos[SITE_SECTION_FEATURE[s]] === true])) as SiteSections
+  return (await recursosDoSite(tenantId)).siteSections
+}
+
+/**
+ * O que a resolução de tenant precisa de `tenant_features` sem interruptor do cliente: as seções do site e a flag
+ * dos classificados, numa leitura só. Ler cada uma por conta própria punha mais uma ida ao banco em toda resolução
+ * com cache frio, inclusive nos tenants que nunca vão ter classificados.
+ */
+export async function recursosDoSite(tenantId: string): Promise<{ siteSections: SiteSections; classificados: boolean }> {
+  const lidos = await recursosLigados(tenantId, [...SITE_SECTIONS.map((s) => SITE_SECTION_FEATURE[s]), 'classificados'])
+  const siteSections = Object.fromEntries(SITE_SECTIONS.map((s) => [s, lidos[SITE_SECTION_FEATURE[s]] === true])) as SiteSections
+  return { siteSections, classificados: lidos.classificados === true }
 }
 
 /** A Área do Cliente está valendo para esta imobiliária? */

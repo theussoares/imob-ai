@@ -252,6 +252,21 @@ describe('PUT /api/classificados/anuncios/[id]', () => {
     expect(m.noBucket('classificados-pendentes')).toEqual([a])
   })
 
+  // Ameaça: upload que subiu e nunca entrou num plano (aba fechada, PUT que caiu). Só o plano anterior era limpo, e
+  // o órfão ficava no bucket para sempre, contando no teto de 15 sem a tela ter como tirá-lo.
+  test('salvar um plano apaga também o arquivo solto que nenhum plano citava (no ar e em análise)', async () => {
+    for (const situacao of ['no_ar', 'em_analise'] as const) {
+      const fica = `${SLUG}/${P1}/fica.jpg`
+      const orfao = `${SLUG}/${P1}/orfao.jpg`
+      const m = cenario([linha(P1, A, situacao)])
+      for (const c of [fica, orfao]) await m.db.storage.from('classificados-pendentes').upload(c, Buffer.from([1]))
+      h.param = P1
+      h.corpo = { fotos: [{ origem: 'pendente', path: fica, pathSm: fica }] }
+      await (await handler('anuncios/[id].put'))({})
+      expect(m.noBucket('classificados-pendentes')).toEqual([fica])
+    }
+  })
+
   test('pendência em anúncio fora_do_ar não avisa a moderação (a fila só lista no_ar)', async () => {
     const m = cenario([linha(P1, A, 'fora_do_ar')])
     h.param = P1

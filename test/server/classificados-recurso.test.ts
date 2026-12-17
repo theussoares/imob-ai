@@ -56,6 +56,23 @@ describe('classificados no payload público do tenant', () => {
     expect((await comLinksEfetivos(base))?.classificados).toBe(false)
   })
 
+  // Custo: a flag lida à parte era mais uma ida ao Postgres em toda resolução de tenant com cache frio, inclusive
+  // nos tenants que nunca vão ter classificados.
+  test('seções do site e classificados saem da MESMA leitura de tenant_features', async () => {
+    let leituras = 0
+    Object.assign(globalThis, {
+      serviceSupabase: () => {
+        const c = fakeSupabase({ tenant_features: { data: [ligado, { feature: 'tour_fotos', enabled: true, grace_until: null }], error: null } }).client
+        const from = c.from.bind(c)
+        return { ...c, from: (t: string) => { if (t === 'tenant_features') leituras++; return from(t) } }
+      },
+    })
+    const t = await comLinksEfetivos(base)
+    expect(leituras).toBe(1)
+    expect(t?.classificados).toBe(true)
+    expect(t?.siteSections).toEqual({ editorialFeatured: false, hoverTour: true })
+  })
+
   test('falha de leitura fecha: false, não quebra a resolução', async () => {
     Object.assign(globalThis, {
       serviceSupabase: () => fakeSupabase({ tenant_features: { data: null, error: { message: 'x' } } }).client,

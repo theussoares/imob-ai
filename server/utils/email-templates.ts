@@ -814,6 +814,36 @@ export function emailConfirmarCadastroAnunciante(d: DadosClassificados): CorpoEm
 }
 
 /**
+ * Segundo cadastro de quem ainda não confirmou o primeiro. O link é de recuperação, não
+ * de signup: abrir confirma o e-mail e pede a senha ali, porque a do formulário não vale
+ * para uma conta que já existia (ver `cadastro.post.ts`).
+ */
+export function emailConcluirCadastroAnunciante(d: DadosClassificados): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Você já tinha começado um cadastro de anunciante no <b>${site}</b> com este e-mail.</p>`,
+      '<p style="margin:0">Para confirmar o endereço e criar a senha que vai usar para entrar:</p>',
+      botao(d.link, 'Confirmar e criar senha'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'O link vale uma vez só e por pouco tempo. Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    'Se não foi você, ignore este e-mail: sem a confirmação, nada é publicado.',
+  )
+  const texto = [
+    `Você já tinha começado um cadastro de anunciante no ${d.nomeSite} com este e-mail.`,
+    '',
+    'Para confirmar o endereço e criar a senha que vai usar para entrar, abra:',
+    d.link,
+    '',
+    'O link vale uma vez só e por pouco tempo.',
+    'Se não foi você, ignore este e-mail: sem a confirmação, nada é publicado.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · conclua seu cadastro`, html, texto }
+}
+
+/**
  * Conta criada em nome do proprietário pela equipe (cadastro assistido): o link é o
  * convite de uso único do Auth, e abrir a tela é o momento do aceite dos termos.
  */

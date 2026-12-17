@@ -91,33 +91,71 @@ describe('guardarPendentes', () => {
 })
 
 describe('limite de 15 fotos por anúncio', () => {
-  const doze = Array.from({ length: 12 }, (_, i) => imagem(P, `img-${i}`, i))
+  const quinze = Array.from({ length: 15 }, (_, i) => imagem(P, `img-${i}`, i))
+  const enviar = (m: ReturnType<typeof cenario>, fotos: unknown[], manter?: string[]) =>
+    adicionarFotosAnuncio(m.db, { id: T, slug: SLUG }, A, P, manter === undefined ? { fotos } : { fotos, manter })
+  /** Três envios de 4, como a tela faz: cada lote diz o que os anteriores já subiram. */
+  async function dozeSoltas(m: ReturnType<typeof cenario>): Promise<string[]> {
+    const manter: string[] = []
+    for (let lote = 0; lote < 3; lote++) {
+      const r = await enviar(m, [entrada(lote * 4), entrada(lote * 4 + 1), entrada(lote * 4 + 2), entrada(lote * 4 + 3)], [...manter])
+      for (const f of r.fotos) manter.push(f.path, f.pathSm)
+    }
+    return manter
+  }
 
-  test('12 no ar + 3 novas cabem; a 16ª não', async () => {
-    const m = cenario(doze)
-    await expect(adicionarFotosAnuncio(m.db, { id: T, slug: SLUG }, A, P, { fotos: [entrada(1), entrada(2), entrada(3)] })).resolves.toBeDefined()
-    await expect(adicionarFotosAnuncio(m.db, { id: T, slug: SLUG }, A, P, { fotos: [entrada(4)] })).rejects.toMatchObject({
+  // A tela sobe a foto nova ANTES de salvar o plano que tira a velha. Contar as do ar fazia 15 + 1 > 15, e o anúncio
+  // cheio não trocava nenhuma foto (revisão de 17/12). O teto do conjunto é do PUT.
+  test('anúncio com 15 fotos no ar consegue subir a que vai substituir uma delas', async () => {
+    const m = cenario(quinze)
+    await expect(enviar(m, [entrada(1)], [])).resolves.toBeDefined()
+  })
+
+  test('soltas que a tela mantém + novas acima de 15: recusado, e nada novo sobe', async () => {
+    const m = cenario()
+    const manter = await dozeSoltas(m)
+    await expect(enviar(m, [entrada(50), entrada(51), entrada(52), entrada(53)], manter)).rejects.toMatchObject({
       statusCode: 400, statusMessage: expect.stringContaining('15'),
     })
-    expect(m.noBucket(BUCKET_PENDENTES)).toHaveLength(6)
+    expect(m.noBucket(BUCKET_PENDENTES)).toHaveLength(24)
   })
 
-  test('envio que estoura o teto não sobe nenhuma das fotos', async () => {
-    const m = cenario(doze)
-    await expect(adicionarFotosAnuncio(m.db, { id: T, slug: SLUG }, A, P, { fotos: [entrada(1), entrada(2), entrada(3), entrada(4)] })).rejects.toMatchObject({ statusCode: 400 })
-    expect(m.noBucket(BUCKET_PENDENTES)).toEqual([])
+  // Ameaça: aba fechada ou PUT que caiu depois do upload. As fotos ficavam no bucket fora de qualquer plano,
+  // contando no teto, e a tela (que já não as mostra) não tinha como tirá-las.
+  test('solta que a tela não mantém é de envio abandonado: é apagada e deixa de contar', async () => {
+    const m = cenario()
+    const abandonadas = await dozeSoltas(m)
+    const r = await enviar(m, [entrada(50), entrada(51), entrada(52), entrada(53)], [])
+    const noBucket = m.noBucket(BUCKET_PENDENTES)
+    expect(noBucket).toHaveLength(8)
+    for (const c of abandonadas) expect(noBucket).not.toContain(c)
+    for (const f of r.fotos) expect(noBucket).toContain(f.path)
   })
 
-  test('foto que o plano da pendência já tirou não conta contra o teto', async () => {
-    const plano = Array.from({ length: 5 }, (_, i) => ({ origem: 'atual', id: `img-${i}` }))
-    const m = cenario(doze, { pendencia: { campos: {}, fotos: plano, enviadaEm: '2026-12-01T00:00:00Z' } })
-    await expect(adicionarFotosAnuncio(m.db, { id: T, slug: SLUG }, A, P, { fotos: [entrada(1), entrada(2), entrada(3), entrada(4)] })).resolves.toBeDefined()
+  test('pendente citada pelo plano salvo não conta nem é apagada, mesmo fora de manter', async () => {
+    const m = cenario()
+    const r = await enviar(m, [entrada(1), entrada(2), entrada(3), entrada(4)], [])
+    m.tabelas.classificados_anuncios![0]!.pendencia = {
+      campos: {}, fotos: r.fotos.map((f) => ({ origem: 'pendente', path: f.path, pathSm: f.pathSm })), enviadaEm: '2026-12-01T00:00:00Z',
+    }
+    await enviar(m, [entrada(5), entrada(6), entrada(7), entrada(8)], [])
+    expect(m.noBucket(BUCKET_PENDENTES)).toHaveLength(16)
   })
 
-  test('pendentes já enviadas e ainda fora do plano contam', async () => {
-    const m = cenario(doze)
-    await adicionarFotosAnuncio(m.db, { id: T, slug: SLUG }, A, P, { fotos: [entrada(1), entrada(2), entrada(3)] })
-    await expect(adicionarFotosAnuncio(m.db, { id: T, slug: SLUG }, A, P, { fotos: [entrada(9)] })).rejects.toMatchObject({ statusCode: 400 })
+  test('cliente sem `manter` (versão anterior da tela, durante o deploy) não apaga nada', async () => {
+    const m = cenario()
+    await dozeSoltas(m)
+    await expect(enviar(m, [entrada(50), entrada(51), entrada(52), entrada(53)])).rejects.toMatchObject({ statusCode: 400 })
+    expect(m.noBucket(BUCKET_PENDENTES)).toHaveLength(24)
+  })
+
+  test('`manter` que não é lista de textos: 400, sem apagar nem subir', async () => {
+    const m = cenario()
+    await enviar(m, [entrada(1)], [])
+    for (const manter of ['x', [1], Array.from({ length: 61 }, () => 'a')]) {
+      await expect(adicionarFotosAnuncio(m.db, { id: T, slug: SLUG }, A, P, { fotos: [entrada(2)], manter })).rejects.toMatchObject({ statusCode: 400 })
+    }
+    expect(m.noBucket(BUCKET_PENDENTES)).toHaveLength(2)
   })
 })
 

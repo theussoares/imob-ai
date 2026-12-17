@@ -173,17 +173,16 @@ export async function editarAnuncioDaSessao(db: Client, s: SessaoAnunciante, pro
   if (b.campos === undefined && b.fotos === undefined) throw invalido('Nada para alterar.')
   const recebidos = lerCampos(b.campos ?? {}, { parcial: true, finalidadeAtual: anuncio.campos.purpose })
   let plano: FotoPlanejada[] | undefined
+  let noBucket: string[] = []
   if (b.fotos !== undefined) {
     plano = lerFotosPlanejadas(b.fotos)
-    conferirPlanoDeFotos(plano, {
-      slug: tenant.slug,
-      propertyId,
-      fotosAtuais: anuncio.fotos,
-      arquivosNoBucket: new Set(await arquivosPendentes(db, tenant.slug, propertyId)),
-    })
+    noBucket = await arquivosPendentes(db, tenant.slug, propertyId)
+    conferirPlanoDeFotos(plano, { slug: tenant.slug, propertyId, fotosAtuais: anuncio.fotos, arquivosNoBucket: new Set(noBucket) })
   }
   const now = new Date().toISOString()
-  const antes = caminhosPendentes(anuncio)
+  // Plano salvo é a verdade sobre o que fica no bucket: entra na limpeza tanto o que o plano anterior citava quanto o
+  // que subiu e nunca entrou num plano (envio abandonado). Só o plano anterior deixava esses arquivos para sempre.
+  const antes = [...caminhosPendentes(anuncio), ...noBucket]
   const doPlano = new Set((plano ?? []).flatMap((f) => (f.origem === 'pendente' ? [f.path, f.pathSm] : [])))
 
   if (anuncio.situacao === 'em_analise' || anuncio.situacao === 'recusado') {

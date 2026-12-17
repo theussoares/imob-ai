@@ -92,7 +92,7 @@ async function enviar(campos: CamposAnuncio) {
     if (!criadoId.value) {
       criadoId.value = (await api.post<AnuncioDoAnunciante>(base, { campos })).propertyId
     }
-    if (fotos.value.length) fotos.value = await enviarFotosLocais(criadoId.value, fotos.value, (id, corpo) => api.post(urlFotos(id), { fotos: corpo }), (parcial) => { fotos.value = parcial })
+    if (fotos.value.length) fotos.value = await enviarFotosLocais(criadoId.value, fotos.value, (id, corpo, manter) => api.post(urlFotos(id), { fotos: corpo, manter }), (parcial) => { fotos.value = parcial })
     if (repetindo || fotos.value.length) {
       await api.put(`${base}/${criadoId.value}`, { ...(repetindo ? { campos } : {}), ...(fotos.value.length ? { fotos: planoDeFotos(fotos.value) } : {}) })
     }

@@ -489,12 +489,14 @@ useHead(() => ({
         <template v-if="tenant?.classificados">
           No site de classificados, o Resend envia também a confirmação de cadastro, o aviso de que já existe conta e o
           aviso de senha fraca (estes dois, quando o e-mail digitado no cadastro já tem conta ou a senha é considerada
-          fraca), a recuperação de senha, o convite para assumir a conta, o aviso de anúncio aprovado, o de anúncio
+          fraca), o pedido para concluir o cadastro (quando o e-mail digitado já começou um cadastro que não foi
+          confirmado), a recuperação de senha, o convite para assumir a conta, o aviso de anúncio aprovado, o de anúncio
           recusado (com o motivo escrito pela equipe, ou um texto padrão quando a retirada vem de uma denúncia), o de anúncio que saiu do ar depois de {{ DIAS_NO_AR }} dias e o
           de anúncio apagado, e, à equipe, os avisos de anúncio, edição ou denúncia na fila, só com o tipo e um link.
           Como o cadastro e o pedido de nova senha são formulários abertos, o endereço de e-mail digitado pode não ser de
           quem o digitou: o e-mail chega ao dono do endereço, que fica sabendo do pedido. A confirmação de cadastro traz um
-          link que confirma o e-mail, e a recuperação de senha, um link para criar uma senha nova; quem recebeu sem ter
+          link que confirma o e-mail, o pedido para concluir o cadastro, um link que confirma o e-mail e pede a senha, e a
+          recuperação de senha, um link para criar uma senha nova; quem recebeu sem ter
           pedido deve ignorá-los: sem o clique o e-mail não é confirmado, nada é publicado e a senha não muda. Recebe o
           endereço de e-mail de quem vai receber e o código do anúncio.
         </template>

@@ -36,4 +36,18 @@ describe('enviarFotosLocais', () => {
     expect(corpos).toEqual([2, 1])
     expect(atual.every((f) => f.estado === 'pendente')).toBe(true)
   })
+
+  // O servidor apaga a solta fora de `manter` (envio abandonado). Se cada lote não citasse o que os anteriores
+  // subiram, o lote 2 apagaria o lote 1 da mesma gravação, e o plano salvo depois apontaria para arquivo sumido.
+  test('cada lote manda em `manter` as pendentes da tela, inclusive as que os lotes anteriores acabaram de subir', async () => {
+    const ja: FotoItem = { chave: 'p0', estado: 'pendente', path: 'pa', pathSm: 'pa-sm', url: 'u' }
+    const vistos: string[][] = []
+    let n = 0
+    await enviarFotosLocais('id', [ja, local(1), local(2), local(3)], async (_i, corpo, manter) => {
+      vistos.push(manter)
+      n++
+      return { fotos: corpo.map((_, k) => ({ path: `p${n}-${k}`, pathSm: `s${n}-${k}`, url: 'u' })) }
+    })
+    expect(vistos).toEqual([['pa', 'pa-sm'], ['pa', 'pa-sm', 'p1-0', 's1-0', 'p1-1', 's1-1']])
+  })
 })

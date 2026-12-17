@@ -1,10 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { buscarAnunciantePorEmail, buscarAnunciantePorUsuario, criarAnunciante } from '~~/server/repositories/classificados.repository'
+import { buscarAnunciantePorEmail, criarAnunciante, usuarioDoAnunciante } from '~~/server/repositories/classificados.repository'
 import { normalizarWhatsapp } from '~~/shared/models/classificados'
 import { FORMATO_EMAIL } from '~~/shared/utils/portal-entrada'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
 import { criadoNestaChamada, desfazerUsuarioCriado, emailJaRegistrado, marcoAntesDeCriar } from '~~/server/utils/classificados-conta'
-import { emailConfirmarCadastroAnunciante, emailContaJaExiste, emailSenhaFraca, type CorpoEmail } from '~~/server/utils/email-templates'
+import { emailConcluirCadastroAnunciante, emailConfirmarCadastroAnunciante, emailContaJaExiste, emailSenhaFraca, type CorpoEmail } from '~~/server/utils/email-templates'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { enviarEmail } from '~~/server/utils/mailer'
 import { portalOrigin } from '~~/server/utils/portal-origin'
@@ -129,6 +129,34 @@ export default defineEventHandler(async (event) => {
     return aceito()
   }
 
+  // Anunciante deste tenant que se cadastrou sozinho e tenta de novo (não achou a confirmação, esqueceu que já tinha
+  // conta). O signup do Auth não serve aqui: para e-mail não confirmado ele devolve o usuário antigo, e a senha que a
+  // pessoa acabou de digitar não vale depois de confirmar (ela não entra e não entende por quê). E, se o GoTrue
+  // trocasse a senha, seria pior: quem digita o e-mail de outra pessoa definiria a senha que o dono confirmaria sem
+  // saber. O link de recuperação resolve os dois: ao ser aberto confirma o e-mail, e a senha é escolhida por quem
+  // tem a caixa de entrada. Conta já confirmada, ou ilegível, recebe o "você já tem conta" de sempre.
+  if (doTenant) {
+    try {
+      const userId = await usuarioDoAnunciante(cru, tenant.id, doTenant.id)
+      const { data: lido } = userId ? await db.auth.admin.getUserById(userId) : { data: null }
+      const pendente = lido?.user && !lido.user.email_confirmed_at
+      if (pendente) {
+        const destinoSenha = `${origem}/anunciar/recuperar-senha`
+        const { data, error } = await db.auth.admin.generateLink({ type: 'recovery', email, options: { redirectTo: destinoSenha } })
+        const link = error ? null : linkDeAcesso(destinoSenha, data?.properties)
+        if (link) {
+          await enviar(email, emailConcluirCadastroAnunciante({ nomeSite: tenant.name, link }))
+          return aceito()
+        }
+        logError('classificados.cadastro.link_conclusao_falhou', { tenant: tenant.slug, reason: error?.message })
+      }
+    } catch (e) {
+      logWarn('classificados.cadastro.conclusao_ilegivel', { tenant: tenant.slug, reason: errMessage(e) })
+    }
+    await contaJaExiste()
+    return aceito()
+  }
+
   const marco = marcoAntesDeCriar()
   const { data, error } = await db.auth.admin.generateLink({ type: 'signup', email, password: senha, options: { redirectTo: destino } })
 
@@ -153,13 +181,11 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível concluir o cadastro. Tente novamente.' })
   }
 
-  // Usuário que JÁ existia (não confirmado): nunca recebe linha, nome, WhatsApp nem aceite daqui, e nunca é apagado.
-  // Se ele é anunciante deste tenant que se cadastrou sozinho e não achou o e-mail, o link que acabou de ser gerado é
-  // a confirmação dele, e vai para o endereço dele (não para quem digitou). Qualquer outro caso é "você já tem conta".
+  // Usuário que JÁ existia (não confirmado, de outro papel, ou anunciante gravado por uma chamada concorrente depois
+  // da busca acima): nunca recebe linha, nome, WhatsApp nem aceite daqui, nunca é apagado, e o link que o Auth acabou
+  // de gerar não sai daqui. O anunciante deste tenant que tenta de novo já foi tratado acima, com link de senha.
   if (!criadoNestaChamada(user, marco)) {
-    const meu = await buscarAnunciantePorUsuario(cru, tenant.id, user.id).catch(() => null)
-    if (meu && !meu.criadoPor && link) await enviar(email, emailConfirmarCadastroAnunciante({ nomeSite: tenant.name, link }))
-    else await contaJaExiste()
+    await contaJaExiste()
     return aceito()
   }
 

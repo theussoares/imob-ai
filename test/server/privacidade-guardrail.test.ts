@@ -398,6 +398,7 @@ describe('privacidade: site de classificados', () => {
     const FRASES: Record<string, string> = {
       emailConfirmarCadastroAnunciante: 'confirmação de cadastro',
       emailContaJaExiste: 'aviso de que já existe conta',
+      emailConcluirCadastroAnunciante: 'pedido para concluir o cadastro',
       emailSenhaFraca: 'aviso de senha fraca',
       emailRecuperacaoSenhaAnunciante: 'recuperação de senha',
       emailAssumirConta: 'convite para assumir a conta',
