@@ -210,7 +210,11 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   outline: 3px solid #fff;
   outline-offset: 3px;
 }
-[data-layout='editorial'] .ed-ph {
+/* `:where` no prefixo (especificidade 0,1,0): `position: relative` é só o
+   padrão do contêiner de foto. Com 0,2,0 ele empatava com o
+   `.ed-capa-foto { position: absolute }` da capa e, vindo depois, vencia: o
+   contêiner ficava com altura 0 e a foto da capa sumia. */
+:where([data-layout='editorial']) .ed-ph {
   position: relative;
   overflow: hidden;
   background: linear-gradient(135deg, var(--brand), color-mix(in srgb, var(--brand) 55%, var(--accent)));
@@ -292,6 +296,15 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
 .ed-logo img {
   height: 40px;
   width: auto;
+}
+/* Cabeçalho transparente sobre a foto: um logo escuro (comum) some. Chapa clara
+   discreta atrás dele, só enquanto a barra está transparente; sem detectar a cor
+   do logo por script. Na barra sólida (verde da marca) o logo claro/escuro é
+   problema do cadastro do cliente, como já era. */
+.ed-hd--fixo:not(.ed-hd--solido) .ed-logo img {
+  box-sizing: content-box;
+  padding: 6px 12px;
+  background: rgba(255, 255, 255, 0.9);
 }
 .ed-nav {
   display: none;

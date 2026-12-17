@@ -300,7 +300,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
   color: #fff;
   background: var(--brand);
 }
-.ed-capa-foto {
+.ed-ph.ed-capa-foto {
   position: absolute;
   inset: 0;
 }
@@ -523,7 +523,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
   color: #fff;
   text-decoration: none;
 }
-.ed-col-foto {
+.ed-ph.ed-col-foto {
   position: absolute;
   inset: 0;
 }
