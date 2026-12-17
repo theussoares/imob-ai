@@ -28,7 +28,7 @@ const tenant = useTenant()
  * recurso). Lidas aqui, e não por prop, porque a faixa aparece em mais de uma
  * página e todas seguem o mesmo interruptor.
  */
-const editorial = computed(() => tenant.value?.siteSections?.editorialFeatured === true)
+const secaoEditorial = computed(() => tenant.value?.siteSections?.editorialFeatured === true)
 const tourLigado = computed(() => tenant.value?.siteSections?.hoverTour === true)
 
 const props = withDefaults(
@@ -40,6 +40,14 @@ const props = withDefaults(
   { limite: 6 },
 )
 
+/**
+ * Grade editorial só com cinco ou mais destaques. O cartão grande ocupa duas
+ * linhas e a grade `2fr 1fr 1fr` só fecha sem buraco com exatamente cinco; com
+ * 2 a 4 sobrariam células vazias ao lado do cartão grande. Quem tem menos
+ * continua no carrossel de sempre, mesmo com a seção ligada.
+ */
+const editorial = computed(() => secaoEditorial.value && destaquesDaFinalidade.value.length >= LIMITE_EDITORIAL)
+
 /** Mesmo conteúdo, outro contêiner: grade no editorial, carrossel no padrão. */
 const contentor = computed(() =>
   editorial.value ? { is: 'div', attrs: { class: 'dq-grid' } } : { is: ScrollCarousel, attrs: { label: titulo.value } },
@@ -48,26 +56,23 @@ const contentor = computed(() =>
 const titulo = computed(() => (props.purpose === 'aluguel' ? 'Destaques para alugar' : 'Destaques à venda'))
 
 /**
- * Seção "destaques editoriais" (liberada por cliente): cartões grandes em grade,
- * o primeiro maior, no lugar do carrossel. Mesmos imóveis e o mesmo link real
- * para a página de cada um — a demo concorrente abria um modal sem URL, que não
- * vale como link interno nem pode ser compartilhado.
- */
-
-/**
  * Seção só com dois ou mais. Um card sozinho numa faixa horizontal parece
  * sobra de layout, não seleção, e o imóvel já está na grade logo abaixo.
  */
 const MINIMO = 2
 
-/** No editorial, cinco: um grande e quatro em volta fecham a grade sem buraco. */
+/**
+ * Seção "destaques editoriais" (liberada por cliente): cartões grandes em grade,
+ * o primeiro maior, no lugar do carrossel. Mesmos imóveis e o mesmo link real
+ * para a página de cada um — a demo concorrente abria um modal sem URL, que não
+ * vale como link interno nem pode ser compartilhado.
+ *
+ * Cinco: um grande e quatro em volta fecham a grade sem buraco.
+ */
 const LIMITE_EDITORIAL = 5
 
-const itens = computed(() =>
-  props.properties
-    .filter((p) => p.featured && p.purpose === props.purpose)
-    .slice(0, editorial.value ? LIMITE_EDITORIAL : props.limite),
-)
+const destaquesDaFinalidade = computed(() => props.properties.filter((p) => p.featured && p.purpose === props.purpose))
+const itens = computed(() => destaquesDaFinalidade.value.slice(0, editorial.value ? LIMITE_EDITORIAL : props.limite))
 const visivel = computed(() => itens.value.length >= MINIMO)
 
 function tituloCard(p: PropertyCard) {

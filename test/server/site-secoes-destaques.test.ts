@@ -79,4 +79,11 @@ describe('o tour vale só nos destaques', () => {
     // O timer não pode sobreviver ao componente.
     expect(f).toContain('onBeforeUnmount(pararTour)')
   })
+
+  test('a grade editorial só vale com cinco destaques ou mais', () => {
+    // O cartão grande ocupa duas linhas: com 2 a 4 destaques a grade 2fr 1fr 1fr
+    // deixava células vazias ao lado dele. Abaixo de cinco, volta o carrossel.
+    const f = fonte('app', 'components', 'HomeDestaques.vue')
+    expect(f).toContain('destaquesDaFinalidade.value.length >= LIMITE_EDITORIAL')
+  })
 })
