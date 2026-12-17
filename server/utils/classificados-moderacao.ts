@@ -31,7 +31,7 @@ import {
   usuarioDoAnunciante,
 } from '~~/server/repositories/classificados.repository'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
-import { CHAVES_DO_TITULO, criarAnuncioSemConferirEmail, editarAnuncioDaSessao, type SessaoAnunciante } from '~~/server/utils/classificados-anuncios'
+import { CHAVES_DO_TITULO, confirmarNoArOuEsconder, criarAnuncioSemConferirEmail, editarAnuncioDaSessao, type SessaoAnunciante } from '~~/server/utils/classificados-anuncios'
 import { criadoNestaChamada, desfazerUsuarioCriado, emailJaRegistrado, marcoAntesDeCriar } from '~~/server/utils/classificados-conta'
 import { adicionarFotosAnuncio, descartarPendentes, promoverFotos, urlsAssinadas } from '~~/server/utils/classificados-fotos'
 import { emailAnuncioAprovado, emailAnuncioRecusado, emailAssumirConta, type CorpoEmail } from '~~/server/utils/email-templates'
@@ -206,6 +206,8 @@ export async function aprovar(ctx: Ctx, propertyId: string): Promise<Anuncio> {
   )
   if (!publicou) throw mudou()
   await atualizarImovelDoAnuncio(db, tenant.id, propertyId, { status: 'active' })
+  // Retirada por denúncia entre a publicação e o `active`: o imóvel volta a `draft` e ninguém recebe "aprovado".
+  if (!(await confirmarNoArOuEsconder(db, tenant.id, propertyId))) throw mudou()
 
   const aprovado = await anuncioDoTenant(ctx, propertyId)
   await avisarAnunciante(ctx, aprovado, (origem) =>
@@ -294,6 +296,11 @@ export async function resolverDenuncia(ctx: Ctx, denunciaId: string, corpo: unkn
     await atualizarSituacao(db, tenant.id, a.propertyId, {
       situacao: 'recusado', recusadoEm: agora, removidoPorAbusoEm: agora, motivoRecusa: MOTIVO_REMOVIDO_POR_DENUNCIA, pendencia: null,
     })
+    // De novo, de propósito: um renovar/aprovar que conferiu a situação antes do `recusado` pode ter gravado `active`
+    // entre o `draft` acima e a situação, e a releitura dele (`confirmarNoArOuEsconder`) ainda viu `no_ar`. Este
+    // segundo `draft` vem depois do `recusado`, então nenhuma intercalação termina com o imóvel público. O primeiro
+    // fica: é o que esconde o anúncio já, se a escrita da situação falhar.
+    await atualizarImovelDoAnuncio(db, tenant.id, a.propertyId, { status: 'draft' })
     await descartarPendentes(db, tenant.slug, a)
     await avisarAnunciante(ctx, a, (origem) =>
       emailAnuncioRecusado({ nomeSite: tenant.name, codigo: a.code, motivo: MOTIVO_REMOVIDO_POR_DENUNCIA, link: `${origem}/anunciar/${a.propertyId}` }),

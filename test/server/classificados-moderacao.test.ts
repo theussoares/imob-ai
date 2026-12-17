@@ -861,6 +861,99 @@ describe('aprovar não publica número que mudou durante a aprovação', () => {
   })
 })
 
+/**
+ * M-N1 da auditoria de 17/12: `renovar` lia o anúncio, conferia, e gravava `no_ar` sem condição. Um golpista que
+ * dispara renovações em laço (renovar um `no_ar` é permitido e só estende o prazo) tinha alguma intercalada com a
+ * retirada por denúncia: a situação voltava a `no_ar`, o imóvel a `active`, a denúncia saía da fila resolvida e o
+ * contato voltava a entregar o número. Na outra ordem sobrava `recusado` com o imóvel `active`, e descrição e fotos
+ * voltavam ao site (a listagem pública só olha `properties.status`). A mesma janela existia entre a escrita que
+ * publica no `aprovar` e o `active` dele.
+ */
+describe('corrida entre renovar/aprovar e a retirada por denúncia', () => {
+  const RETIRADA = { situacao: 'recusado', removido_por_abuso_em: '2026-12-17T14:59:00Z', recusado_em: '2026-12-17T14:59:00Z' }
+
+  /** Roda `efeito` logo antes da n-ésima escrita (que satisfaz `filtro`) em `tabela`, simulando quem chegou no meio. */
+  function antesDaEscrita(m: ReturnType<typeof cenario>, tabela: string, filtro: (patch: Record<string, unknown>) => boolean, efeito: () => void) {
+    const from = m.db.from
+    let feito = false
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === tabela) {
+        const update = c.update
+        c.update = (patch: Record<string, unknown>) => {
+          if (!feito && filtro(patch)) { feito = true; efeito() }
+          return update(patch)
+        }
+      }
+      return c
+    }
+  }
+  const renovar = async () => {
+    h.param = P1
+    h.corpo = { acao: 'renovar' }
+    return (await handler('acao'))({})
+  }
+
+  test('retirada entre a leitura e a escrita do renovar: 409, segue recusado, imóvel escondido e contato fechado', async () => {
+    const m = cenario([linha(P1, A, 'no_ar', { publicado_em: '2026-11-01T00:00:00Z', numero_conferido: WHATS })])
+    antesDaEscrita(m, 'classificados_anuncios', () => true, () => {
+      Object.assign(lateral(m, P1), RETIRADA)
+      imovel(m, P1).status = 'draft'
+    })
+
+    await expect(renovar()).rejects.toMatchObject({ statusCode: 409 })
+
+    expect(lateral(m, P1)).toMatchObject({ situacao: 'recusado', removido_por_abuso_em: RETIRADA.removido_por_abuso_em })
+    expect(imovel(m, P1).status).toBe('draft')
+    const { buscarContatoDoAnuncio } = await import('~~/server/repositories/classificados.repository')
+    expect(await buscarContatoDoAnuncio(m.db, T, imovel(m, P1).code as string)).toBeNull()
+  })
+
+  test('retirada entre a escrita do renovar e o imóvel active: o renovar devolve o imóvel a draft (409)', async () => {
+    const m = cenario([linha(P1, A, 'fora_do_ar', { publicado_em: '2026-11-01T00:00:00Z', numero_conferido: WHATS }, { status: 'draft' })])
+    antesDaEscrita(m, 'properties', (p) => p.status === 'active', () => {
+      Object.assign(lateral(m, P1), RETIRADA)
+    })
+
+    await expect(renovar()).rejects.toMatchObject({ statusCode: 409 })
+
+    expect(lateral(m, P1).situacao).toBe('recusado')
+    expect(imovel(m, P1).status).toBe('draft')
+  })
+
+  test('retirada entre a escrita que publica e o imóvel active do aprovar: imóvel volta a draft, 409 e ninguém recebe "aprovado"', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    antesDaEscrita(m, 'properties', (p) => p.status === 'active', () => {
+      Object.assign(lateral(m, P1), RETIRADA)
+    })
+    h.param = P1
+
+    await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+
+    expect(lateral(m, P1).situacao).toBe('recusado')
+    expect(imovel(m, P1).status).toBe('draft')
+    expect(h.emails).toHaveLength(0)
+  })
+
+  test('o active de um renovar que conferiu antes cai entre o draft e o recusado da retirada: a retirada termina escondendo', async () => {
+    // A intercalação que o renovar sozinho não vê: ele relê a situação ainda `no_ar` (a retirada só escondeu o
+    // imóvel) e o `recusado` chega depois. Quem fecha é a retirada, escondendo o imóvel de novo depois da situação.
+    const m = cenario([linha(P1, A, 'no_ar', { publicado_em: '2026-11-01T00:00:00Z', numero_conferido: WHATS })], {
+      classificados_denuncias: [{ id: D1, tenant_id: T, property_id: P1, motivo: 'golpe', texto: 'x', resolvida_em: null, created_at: '2026-12-16T00:00:00Z' }],
+    })
+    antesDaEscrita(m, 'classificados_anuncios', (p) => p.situacao === 'recusado', () => {
+      imovel(m, P1).status = 'active'
+    })
+    h.param = D1
+    h.corpo = { desfecho: 'tirar_do_ar' }
+
+    await (await handler('resolver'))({})
+
+    expect(lateral(m, P1).situacao).toBe('recusado')
+    expect(imovel(m, P1).status).toBe('draft')
+  })
+})
+
 describe('moderador sobe fotos e edita em nome do anunciante', () => {
   const jpeg = (n = 0) => `data:image/jpeg;base64,${Buffer.from([0xff, 0xd8, 0xff, 0xe0, n, 1, 2, 3]).toString('base64')}`
 

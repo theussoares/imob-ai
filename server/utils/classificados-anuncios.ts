@@ -23,7 +23,9 @@ import {
   buscarAnuncioDoAnunciante,
   contarAnunciosNoLimite,
   criarAnuncio,
+  lerSituacao,
   listarAnunciosDoAnunciante,
+  renovarAnuncioSe,
   salvarPendencia,
 } from '~~/server/repositories/classificados.repository'
 import { avisarModeracao } from '~~/server/utils/classificados-aviso'
@@ -230,6 +232,23 @@ export async function editarAnuncioDaSessao(db: Client, s: SessaoAnunciante, pro
   return reler(db, s, propertyId)
 }
 
+const MUDOU_NA_RENOVACAO = 'O anúncio mudou enquanto era renovado. Atualize a página e confira a situação dele.'
+
+/**
+ * Reconferência depois de pôr o imóvel `active` (renovar e aprovar): se a situação já não é `no_ar`, uma retirada por
+ * denúncia chegou entre a escrita condicional e o `active`, e o imóvel volta a `draft`. A escrita condicional sozinha
+ * não basta: ela barra quem leu antes da retirada, mas o `active` que vem depois dela é outro UPDATE, em outra
+ * tabela, e sobrava `recusado` com o imóvel público (M-N1 da auditoria de 17/12). Alternativa descartada: uma RPC que
+ * grave o `active` exigindo a lateral `no_ar` na mesma transação, que fecharia no banco mas pede migration nova. A
+ * intercalação que esta releitura não vê (o `recusado` chega depois dela) quem fecha é a retirada, que esconde o
+ * imóvel de novo depois de gravar a situação (`resolverDenuncia`).
+ */
+export async function confirmarNoArOuEsconder(db: Client, tenantId: string, propertyId: string): Promise<boolean> {
+  if ((await lerSituacao(db, tenantId, propertyId)) === 'no_ar') return true
+  await atualizarImovelDoAnuncio(db, tenantId, propertyId, { status: 'draft' })
+  return false
+}
+
 export type AcaoAnuncio = 'tirar_do_ar' | 'renovar' | 'alugado' | 'vendido'
 const ACOES: AcaoAnuncio[] = ['tirar_do_ar', 'renovar', 'alugado', 'vendido']
 
@@ -282,8 +301,14 @@ export async function agirNoAnuncio(db: Client, s: SessaoAnunciante, propertyId:
     }
     exigirEmailConfirmado(s)
     await exigirVaga(db, s, situacao, 'no_ar')
-    await atualizarSituacao(db, tenant.id, propertyId, { situacao: 'no_ar', expiraEm: new Date(agora.getTime() + DIAS_NO_AR * DIA_MS).toISOString(), saiuDoArEm: null })
+    const renovou = await renovarAnuncioSe(
+      db, tenant.id, anunciante.id, propertyId,
+      { expiraEm: new Date(agora.getTime() + DIAS_NO_AR * DIA_MS).toISOString(), saiuDoArEm: null },
+      { situacao, numeroConferido: anuncio.numeroConferido, whatsapp: anuncio.campos.whatsapp },
+    )
+    if (!renovou) throw conflito(MUDOU_NA_RENOVACAO)
     await atualizarImovelDoAnuncio(db, tenant.id, propertyId, { status: 'active' })
+    if (!(await confirmarNoArOuEsconder(db, tenant.id, propertyId))) throw conflito(MUDOU_NA_RENOVACAO)
     // Uma edição que esperava no fora_do_ar (ali não era avisada: não está na fila) passa a esperar no ar. Sem este
     // aviso o item entraria na fila sem ninguém saber, e o público continuaria vendo a versão antiga até alguém abri-la.
     if (anuncio.pendencia) await avisarModeracao(tenant, 'edicao', propertyId)

@@ -436,6 +436,48 @@ export async function atualizarAnuncioSe(
   return (data ?? []).length > 0
 }
 
+/**
+ * Escrita do `renovar`, condicionada às mesmas regras que ele confere na leitura: a situação lida, publicado, sem
+ * remoção por denúncia e com o WhatsApp igual ao conferido. Conferir só na leitura deixava uma renovação disparada em
+ * laço gravar `no_ar` por cima do `recusado` de uma retirada por denúncia que chegou no meio (M-N1 da auditoria de
+ * 17/12). Zero linhas = algo mudou desde a leitura, e quem chama responde 409 sem tocar no imóvel.
+ */
+export async function renovarAnuncioSe(
+  client: Client,
+  tenantId: string,
+  anuncianteId: string,
+  propertyId: string,
+  patch: Pick<PatchSituacao, 'expiraEm' | 'saiuDoArEm'>,
+  cond: { situacao: SituacaoAnuncio; numeroConferido: string; whatsapp: string },
+): Promise<boolean> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .update({ situacao: 'no_ar', expira_em: patch.expiraEm, saiu_do_ar_em: patch.saiuDoArEm })
+    .eq('tenant_id', tenantId)
+    .eq('anunciante_id', anuncianteId)
+    .eq('property_id', propertyId)
+    .eq('situacao', cond.situacao)
+    .eq('numero_conferido', cond.numeroConferido)
+    .eq('whatsapp', cond.whatsapp)
+    .is('removido_por_abuso_em', null)
+    .not('publicado_em', 'is', null)
+    .select('property_id')
+  if (error) throw error
+  return (data ?? []).length > 0
+}
+
+/** Só a situação, para a reconferência depois de pôr o imóvel `active` (ver `confirmarNoArOuEsconder`). */
+export async function lerSituacao(client: Client, tenantId: string, propertyId: string): Promise<SituacaoAnuncio | null> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .select('situacao')
+    .eq('tenant_id', tenantId)
+    .eq('property_id', propertyId)
+    .maybeSingle()
+  if (error) throw error
+  return ((data as { situacao?: SituacaoAnuncio } | null)?.situacao) ?? null
+}
+
 /** Anúncios que esperam o moderador: os novos e os no ar com edição pendente. Mais antigo primeiro. */
 export async function listarFila(client: Client, tenantId: string): Promise<Anuncio[]> {
   // `created_at` só aqui: é o que ordena a fila, e a coluna não é pública nem entra no modelo.
