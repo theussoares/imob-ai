@@ -4,7 +4,7 @@ import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { neighborhoodMapsEmbedSrc, neighborhoodMapsLink } from '~~/shared/utils/address'
 import { formatPropertyCode, propertySpecs } from '~~/shared/utils/property-specs'
 import { similarProperties } from '~~/shared/utils/similar-properties'
-import { allCategories, categoryLabel, categorySlug } from '~~/shared/utils/category'
+import { trilhaDoImovel } from '~~/shared/utils/property-trilha'
 import { corSobre } from '~~/shared/utils/editorial-vitrine'
 
 /**
@@ -37,8 +37,7 @@ const p = props.property
 const isRent = p.purpose === 'aluguel'
 
 // O head (title, canônico, JSON-LD, og) é da página; aqui só a trilha visível.
-const pretensao = allCategories().find((c) => c.type === null && c.purpose === p.purpose)!
-const crumbMeio = { label: categoryLabel(pretensao), href: `/imoveis/${categorySlug(pretensao)}` }
+const crumbMeio = trilhaDoImovel(p)
 const locality = [p.neighborhood, p.city].filter(Boolean).join(', ')
 
 /**
