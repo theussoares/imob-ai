@@ -69,6 +69,9 @@ if (ativo) {
       { redirectCode: 301, replace: true },
     );
   }
+  // Aqui, e não no componente da ficha: são três desenhos (um por layout) e um
+  // SEO só. Ver o composable.
+  useImovelAtivoSeo(ativo);
 }
 </script>
 
