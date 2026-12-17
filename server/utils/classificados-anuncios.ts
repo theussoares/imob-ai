@@ -228,8 +228,14 @@ export async function editarAnuncioDaSessao(db: Client, s: SessaoAnunciante, pro
   if (mudouPendencia) {
     if (temPendencia) await salvarPendencia(db, tenant.id, anunciante.id, propertyId, { campos, fotos, enviadaEm: now })
     else await atualizarSituacao(db, tenant.id, propertyId, { pendencia: null })
-    await apagarPendentes(db, antes.filter((c) => !doPlano.has(c) || !temPendencia))
-    if (temPendencia && !anuncio.pendencia) await avisarModeracao(tenant, 'edicao', propertyId)
+    // O que se mantém sai do plano FINAL (`fotos`), não do enviado: editar só texto não traz `plano`, e o plano
+    // salvo continua citando os arquivos. Apagá-los deixaria a pendência apontando para o vazio e a aprovação
+    // quebraria ao baixar. Sem pendência nenhuma, nada se mantém.
+    const mantem = new Set(temPendencia ? (fotos ?? []).flatMap((f) => (f.origem === 'pendente' ? [f.path, f.pathSm] : [])) : [])
+    await apagarPendentes(db, antes.filter((c) => !mantem.has(c)))
+    // Só `no_ar` entra na fila de moderação: a pendência de um `fora_do_ar` espera a renovação, e avisar agora
+    // mandaria o moderador abrir uma fila onde o item não aparece.
+    if (temPendencia && !anuncio.pendencia && anuncio.situacao === 'no_ar') await avisarModeracao(tenant, 'edicao', propertyId)
   }
   return reler(db, s, propertyId)
 }

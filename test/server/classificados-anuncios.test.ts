@@ -228,6 +228,39 @@ describe('PUT /api/classificados/anuncios/[id]', () => {
     expect(m.noBucket('classificados-pendentes')).toEqual([`${SLUG}/${P1}/nova.jpg`])
   })
 
+  test('editar só texto num anúncio com plano de fotos pendente NÃO apaga as fotos do plano', async () => {
+    const a = `${SLUG}/${P1}/a.jpg`
+    const b = `${SLUG}/${P1}/b.jpg`
+    const plano = [{ origem: 'pendente', path: a, pathSm: a }, { origem: 'pendente', path: b, pathSm: b }]
+    const m = cenario([linha(P1, A, 'no_ar', { pendencia: { campos: {}, fotos: plano, enviadaEm: 'x' }, fotos_pendentes: [a, b] })])
+    for (const c of [a, b]) await m.db.storage.from('classificados-pendentes').upload(c, Buffer.from([1]))
+    h.param = P1
+    h.corpo = { campos: { description: 'Texto novo' } }
+    await (await handler('anuncios/[id].put'))({})
+    expect(m.noBucket('classificados-pendentes')).toEqual([a, b])
+    expect((situacaoDe(m, P1).pendencia as any).fotos).toEqual(plano)
+  })
+
+  test('novo plano que tira uma foto pendente apaga exatamente esse arquivo', async () => {
+    const a = `${SLUG}/${P1}/a.jpg`
+    const b = `${SLUG}/${P1}/b.jpg`
+    const m = cenario([linha(P1, A, 'no_ar', { pendencia: { campos: {}, fotos: [{ origem: 'pendente', path: a, pathSm: a }, { origem: 'pendente', path: b, pathSm: b }], enviadaEm: 'x' }, fotos_pendentes: [a, b] })])
+    for (const c of [a, b]) await m.db.storage.from('classificados-pendentes').upload(c, Buffer.from([1]))
+    h.param = P1
+    h.corpo = { fotos: [{ origem: 'pendente', path: a, pathSm: a }] }
+    await (await handler('anuncios/[id].put'))({})
+    expect(m.noBucket('classificados-pendentes')).toEqual([a])
+  })
+
+  test('pendência em anúncio fora_do_ar não avisa a moderação (a fila só lista no_ar)', async () => {
+    const m = cenario([linha(P1, A, 'fora_do_ar')])
+    h.param = P1
+    h.corpo = { campos: { description: 'Texto novo' } }
+    await (await handler('anuncios/[id].put'))({})
+    expect((situacaoDe(m, P1).pendencia as any).campos.description).toBe('Texto novo')
+    expect(h.avisos).toHaveLength(0)
+  })
+
   test('plano que cita foto pendente de OUTRO anúncio, ou foto atual que não é deste anúncio, é 400', async () => {
     cenario([linha(P1, A, 'no_ar')])
     h.param = P1
