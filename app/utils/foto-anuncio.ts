@@ -60,8 +60,18 @@ function dataUrl(b: Blob): Promise<string> {
  */
 const FOTOS_POR_REQUISICAO = 2
 
-/** Sobe as fotos `local` de `itens` e devolve a lista com elas já `pendente`; as demais passam intactas, na mesma ordem. */
-export async function enviarFotosLocais(propertyId: string, itens: FotoItem[]): Promise<FotoItem[]> {
+type EnvioDeFotos = (propertyId: string, corpo: { url: string; urlSm: string }[]) => Promise<{ fotos: { path: string; pathSm: string; url: string }[] }>
+
+/** Envio do anunciante: rota da sessão dele. */
+const envioDoAnunciante: EnvioDeFotos = (propertyId, fotos) =>
+  anuncianteFetch(`/api/classificados/anuncios/${propertyId}/fotos`, { method: 'POST', body: { fotos } })
+
+/**
+ * Sobe as fotos `local` de `itens` e devolve a lista com elas já `pendente`; as demais passam intactas, na mesma ordem.
+ * `enviar` troca só a rota: a /gestao sobe pela rota do moderador (`.../anunciantes/[id]/anuncios/[propertyId]/fotos`),
+ * e copiar o lote, o limite por requisição e a troca do `blob:` só para mudar a URL faria as duas divergirem.
+ */
+export async function enviarFotosLocais(propertyId: string, itens: FotoItem[], enviar: EnvioDeFotos = envioDoAnunciante): Promise<FotoItem[]> {
   const saida = [...itens]
   const indices = itens.flatMap((f, i) => (f.estado === 'local' ? [i] : []))
   for (let i = 0; i < indices.length; i += FOTOS_POR_REQUISICAO) {
@@ -69,10 +79,7 @@ export async function enviarFotosLocais(propertyId: string, itens: FotoItem[]): 
     const corpo = await Promise.all(
       lote.map(async (idx) => ({ url: await dataUrl(itens[idx]!.lg!), urlSm: await dataUrl(itens[idx]!.sm!) })),
     )
-    const r = await anuncianteFetch<{ fotos: { path: string; pathSm: string; url: string }[] }>(
-      `/api/classificados/anuncios/${propertyId}/fotos`,
-      { method: 'POST', body: { fotos: corpo } },
-    )
+    const r = await enviar(propertyId, corpo)
     lote.forEach((idx, k) => {
       const enviada = r.fotos[k]
       if (!enviada) throw new Error('O envio da foto não foi confirmado.')

@@ -478,10 +478,10 @@ describe('avisarModeracao', () => {
 
   test('o e-mail leva tipo, referência do anúncio e link da moderação, e nenhum dado do anunciante', async () => {
     const { emailNovoNaFila } = await import('~~/server/utils/email-templates')
-    const c = emailNovoNaFila({ nomeSite: 'Classificados', tipo: 'edicao', propertyId: P1, link: 'https://x.exemplo/gestao/classificados/moderacao' })
+    const c = emailNovoNaFila({ nomeSite: 'Classificados', tipo: 'edicao', propertyId: P1, link: 'https://x.exemplo/gestao/classificados/fila' })
     expect(c.assunto).toContain('edição')
     expect(c.texto).toContain(P1)
-    expect(c.texto).toContain('https://x.exemplo/gestao/classificados/moderacao')
+    expect(c.texto).toContain('https://x.exemplo/gestao/classificados/fila')
     expect(c.html).toContain(P1)
   })
 

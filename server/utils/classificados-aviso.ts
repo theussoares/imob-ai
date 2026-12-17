@@ -12,7 +12,7 @@ import { portalOrigin } from '~~/server/utils/portal-origin'
 const TETO_MS = 4000
 
 /** Tela da fila na /gestao do tenant de classificados. */
-const CAMINHO_MODERACAO = '/gestao/classificados/moderacao'
+const CAMINHO_MODERACAO = '/gestao/classificados/fila'
 
 /**
  * Avisa quem modera que entrou algo na fila: anúncio novo, edição de anúncio no ar
