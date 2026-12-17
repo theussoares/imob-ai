@@ -120,7 +120,10 @@ export async function descartarPendentes(db: Client, slug: string, a: Anuncio): 
   } catch (e) {
     logWarn('classificados.fotos.listar_pendentes', { tenant: slug, propertyId: a.propertyId, reason: errMessage(e) })
   }
-  await apagarPendentes(db, [...caminhosPendentes(a), ...soltos])
+  // O plano vem do JSON guardado: só apaga o que está na pasta deste anúncio (defesa em profundidade; o delete
+  // do Storage não conhece tenant nem dono).
+  const prefixo = `${slug}/${a.propertyId}/`
+  await apagarPendentes(db, [...caminhosPendentes(a), ...soltos].filter((c) => c.startsWith(prefixo) && !c.includes('..')))
 }
 
 /**

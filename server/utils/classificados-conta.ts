@@ -4,7 +4,7 @@ import {
   apagarAnunciante,
   listarArquivosDosAnuncios,
 } from '~~/server/repositories/classificados.repository'
-import { BUCKET_PENDENTES, apagarFotosPublicas, apagarPendentes } from '~~/server/utils/classificados-fotos'
+import { apagarFotosPublicas, apagarPendentes, arquivosPendentes } from '~~/server/utils/classificados-fotos'
 
 type Client = SupabaseClient
 
@@ -73,9 +73,7 @@ export async function excluirContaAnunciante(
     // Também o que subiu e ainda não entrou na lista (envio sem salvar a edição).
     const prefixo = `${tenant.slug}/${a.propertyId}`
     try {
-      const { data, error } = await db.storage.from(BUCKET_PENDENTES).list(prefixo, { limit: 100 })
-      if (error) throw error
-      for (const o of (data ?? []) as { name: string; id: string | null }[]) if (o.id) pendentes.push(`${prefixo}/${o.name}`)
+      pendentes.push(...(await arquivosPendentes(db, tenant.slug, a.propertyId)))
     } catch (e) {
       logWarn('classificados.conta.listar_pendentes', { tenant: tenant.slug, propertyId: a.propertyId, reason: errMessage(e) })
     }

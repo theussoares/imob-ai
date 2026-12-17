@@ -54,10 +54,11 @@ function semear(itens: ReturnType<typeof anuncio>[], extra: Record<string, Recor
   })
 }
 
+type Tenant = typeof tenant
 type Envio = { para: string; corpo: { assunto: string; html: string; texto: string } }
-function deps(envios: Envio[], opcoes: { falharEnvio?: boolean; tenants?: unknown[] } = {}) {
+function deps(envios: Envio[], opcoes: { falharEnvio?: boolean; tenants?: unknown[]; semRecurso?: boolean } = {}) {
   return {
-    tenants: async () => (opcoes.tenants ?? [tenant]) as never,
+    tenants: async () => ((opcoes.tenants ?? [tenant]) as Tenant[]).map((t) => ({ tenant: t, emailAtivo: !opcoes.semRecurso })),
     origem: async () => 'https://classificados.exemplo',
     remetente: async () => ({ nome: 'Classificados', endereco: 'oi@exemplo.com', replyTo: null }),
     enviar: async (para: string, corpo: Envio['corpo']) => {
@@ -203,13 +204,19 @@ describe('ciclo de 30/60 dias', () => {
 
   test('falha no e-mail grita no log sem o endereço e não impede o resto do ciclo', async () => {
     const erros: unknown[][] = []
-    ;(globalThis as { logError: unknown }).logError = (...a: unknown[]) => { erros.push(a) }
+    const g = globalThis as { logError: unknown }
+    const original = g.logError
+    g.logError = (...a: unknown[]) => { erros.push(a) }
     const m = semear([
       anuncio(P1),
       anuncio(P2, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31) }),
     ], { classificados_sal: [{ dia: '2026-12-16', sal: 'x' }] })
-    const r = await rodarCicloClassificados(m.db, AGORA, deps([], { falharEnvio: true }))
-    ;(globalThis as { logError: unknown }).logError = () => {}
+    let r: Awaited<ReturnType<typeof rodarCicloClassificados>>
+    try {
+      r = await rodarCicloClassificados(m.db, AGORA, deps([], { falharEnvio: true }))
+    } finally {
+      g.logError = original
+    }
 
     expect(r).toMatchObject({ tiradosDoAr: 1, apagados: 1, salApagado: 1 })
     // A lateral sai em cascata no banco (FK da 0076), o que o fake não simula: o imóvel apagado é o sinal.
@@ -297,6 +304,93 @@ describe('retenção de dados de rastreio', () => {
     })
     await rodarCicloClassificados(m.db, AGORA, deps([]))
     expect(m.tabelas.classificados_tentativas!.map((t) => t.ip_hash)).toEqual(['h2'])
+  })
+})
+
+describe('retenção não depende do recurso comercial (LGPD)', () => {
+  test('tenant com o recurso desligado: vencido sai do ar, sem e-mail', async () => {
+    const m = semear([anuncio(P1)])
+    const envios: Envio[] = []
+    const r = await rodarCicloClassificados(m.db, AGORA, deps(envios, { semRecurso: true }))
+    expect(r.tiradosDoAr).toBe(1)
+    expect(m.tabelas.classificados_anuncios![0]!.situacao).toBe('fora_do_ar')
+    expect(m.tabelas.properties![0]!.status).toBe('draft')
+    expect(envios).toHaveLength(0)
+  })
+
+  test('tenant com o recurso desligado: fora do ar há 30 dias é apagado com as fotos, sem e-mail', async () => {
+    const m = semear(
+      [anuncio(P1, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31) })],
+      { property_images: [{ id: 'f1', property_id: P1, url: `https://storage.exemplo/property-images/${SLUG}/f1.jpg`, url_sm: null, alt: null, position: 0, is_cover: true }] },
+    )
+    await sobe(m, 'property-images', `${SLUG}/f1.jpg`)
+    const envios: Envio[] = []
+    const r = await rodarCicloClassificados(m.db, AGORA, deps(envios, { semRecurso: true }))
+    expect(r.apagados).toBe(1)
+    expect(m.tabelas.properties).toHaveLength(0)
+    expect(m.noBucket('property-images')).toEqual([])
+    expect(envios).toHaveLength(0)
+  })
+
+  test('tenant com o recurso desligado: eventos de 180 dias e tentativas de 24 h saem', async () => {
+    const m = semear([], {
+      classificados_eventos: [{ tenant_id: T, tipo: 'visita', dia: '2026-06-01' }, { tenant_id: T, tipo: 'visita', dia: '2026-12-01' }],
+      classificados_tentativas: [{ tenant_id: T, acao: 'cadastro', ip_hash: 'h1', created_at: new Date(AGORA.getTime() - 25 * 3_600_000).toISOString() }],
+    })
+    const r = await rodarCicloClassificados(m.db, AGORA, deps([], { semRecurso: true }))
+    expect(r.eventosApagados).toBe(1)
+    expect(m.tabelas.classificados_tentativas).toHaveLength(0)
+  })
+
+  test('os tenants a varrer incluem quem tem dados mesmo sem o recurso (leitura real)', async () => {
+    const { tenantsParaOCiclo } = await import('~~/server/utils/classificados-ciclo')
+    const m = semear([anuncio(P1, {}, OUTRO)], {
+      classificados_eventos: [{ tenant_id: 't-eventos', tipo: 'visita', dia: '2026-01-01' }],
+      classificados_tentativas: [{ tenant_id: 't-tent', acao: 'cadastro', ip_hash: 'h', created_at: dias(-3) }],
+    })
+    const ids = await tenantsParaOCiclo(m.db, AGORA)
+    expect(ids.sort()).toEqual([OUTRO, 't-eventos', 't-tent'].sort())
+  })
+})
+
+describe('endurecimento do apagamento', () => {
+  test('falha ao ler o e-mail do anunciante não impede apagar; e-mail pulado e log sem dado pessoal', async () => {
+    const erros: unknown[][] = []
+    const g = globalThis as { logError: unknown }
+    const original = g.logError
+    g.logError = (...a: unknown[]) => { erros.push(a) }
+    const m = semear([anuncio(P1, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31) })])
+    const orig = m.db.from
+    m.db.from = (t: string) => {
+      if (t === 'classificados_anunciantes') throw new Error(`falha lendo ${EMAIL}`)
+      return orig(t)
+    }
+    const envios: Envio[] = []
+    try {
+      const r = await rodarCicloClassificados(m.db, AGORA, deps(envios))
+      expect(r.apagados).toBe(1)
+    } finally {
+      g.logError = original
+    }
+    expect(m.tabelas.properties).toHaveLength(0)
+    expect(envios).toHaveLength(0)
+    expect(erros.length).toBeGreaterThan(0)
+  })
+
+  test('encerrado_em é gravado só com o dia (00:00 de Brasília), sem a hora do apagamento', async () => {
+    const m = semear([anuncio(P1, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31) })])
+    await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(m.tabelas.classificados_encerrados![0]!.encerrado_em).toBe('2026-12-17T03:00:00.000Z')
+  })
+
+  test('caminho estranho no plano da pendência não é apagado (só a pasta do próprio anúncio)', async () => {
+    const alheio = `${SLUG}/${P2}/dele.jpg`
+    const pend = { campos: {}, fotos: [{ origem: 'pendente', path: alheio, pathSm: `${SLUG}/${P1}/../${P2}/dele.jpg` }, { origem: 'pendente', path: `${SLUG}/${P1}/meu.jpg`, pathSm: `${SLUG}/${P1}/meu.jpg` }], enviadaEm: dias(-1) }
+    const m = semear([anuncio(P1, { pendencia: pend })])
+    await sobe(m, BUCKET_PENDENTES, alheio)
+    await sobe(m, BUCKET_PENDENTES, `${SLUG}/${P1}/meu.jpg`)
+    await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(m.noBucket(BUCKET_PENDENTES)).toEqual([alheio])
   })
 })
 

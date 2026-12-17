@@ -11,6 +11,7 @@ import {
   atualizarSituacao,
   emailDoAnunciante,
   listarParaCiclo,
+  tenantIdsComDadosDeClassificados,
   registrarEncerrado,
   resumirMetricasDoAnuncio,
 } from '~~/server/repositories/classificados.repository'
@@ -34,17 +35,29 @@ type Db = SupabaseClient
 export const MAX_ANUNCIOS_POR_TENANT = 200
 
 export interface DepsCiclo {
-  /** Imobiliárias com o recurso ligado. Falha lança: "nenhuma" e "não consegui ler" são coisas diferentes. */
-  tenants: (db: Db) => Promise<Tenant[]>
+  /**
+   * Imobiliárias a varrer: TODAS as que têm dado de classificados, com `emailAtivo` dizendo se o recurso está
+   * valendo (só ele libera e-mail). Falha lança: "nenhuma" e "não consegui ler" são coisas diferentes.
+   */
+  tenants: (db: Db, agora: Date) => Promise<{ tenant: Tenant; emailAtivo: boolean }[]>
   origem: (db: Db, tenant: Tenant) => Promise<string>
   remetente: (tenant: Tenant) => Promise<Remetente>
   enviar: (para: string, corpo: CorpoEmail, remetente: Remetente) => Promise<{ enviado: boolean }>
 }
 
 export const DEPS_CICLO_REAIS: DepsCiclo = {
-  tenants: async (db) => {
-    const achados = await Promise.all((await tenantIdsComClassificados()).map((id) => getTenantById(db, id)))
-    return achados.filter((t): t is Tenant => !!t)
+  tenants: async (db, agora) => {
+    const ids = new Set(await tenantsParaOCiclo(db, agora))
+    // Falha ao ler a flag = sem e-mail, mas a retenção segue: não mandar aviso é seguro, deixar de apagar não é.
+    let ligados = new Set<string>()
+    try {
+      ligados = new Set(await tenantIdsComClassificados())
+    } catch (e) {
+      logError('classificados.ciclo.recurso_ilegivel', { reason: errMessage(e) })
+    }
+    for (const id of ligados) ids.add(id)
+    const achados = await Promise.all([...ids].map((id) => getTenantById(db, id)))
+    return achados.filter((t): t is Tenant => !!t).map((tenant) => ({ tenant, emailAtivo: ligados.has(tenant.id) }))
   },
   origem: portalOrigin,
   remetente: async (t) => ({ nome: t.name, endereco: await remetenteDoTenant(t), replyTo: t.email }),
@@ -60,6 +73,15 @@ export interface ResultadoCiclo {
 
 const DIA_MS = 86_400_000
 
+/** Quem tem dado a tratar (anúncios, eventos e tentativas vencidos), liga o recurso ou não. */
+export function tenantsParaOCiclo(db: Db, agora: Date): Promise<string[]> {
+  return tenantIdsComDadosDeClassificados(
+    db,
+    diaBrasilia(new Date(agora.getTime() - RETENCAO_EVENTOS_DIAS * DIA_MS)),
+    new Date(agora.getTime() - DIA_MS).toISOString(),
+  )
+}
+
 /**
  * Ciclo diário dos anúncios (30 dias no ar, mais 30 fora do ar) e a retenção do rastreio. Pega carona no único
  * cron do projeto (`server/api/cron/leads-parados.get.ts`).
@@ -74,17 +96,19 @@ const DIA_MS = 86_400_000
  *   (id sorteado): aceito, é uma linha anônima a mais numa estatística, não dado de pessoa.
  * - **Data de segurança.** Anúncio fora do ar, encerrado ou recusado SEM a data que o prazo usa ganha "agora" na
  *   primeira vez que é visto, e é apagado 30 dias depois. Sem isto ficaria para sempre, com o dado do anunciante.
- * - **Só tenants com o recurso ligado.** Todas as queries levam `tenant_id`; a exceção é o sal diário, que não
- *   tem tenant. Desligar o recurso pausa também a retenção daquele tenant: limite conhecido, a limpeza volta
- *   quando religar.
+ * - **Todo tenant com dado, com o recurso ligado ou não.** Prazo, apagamento e retenção são dever de quem guarda o
+ *   dado (LGPD) e a promessa da política de privacidade; não podem parar porque a flag comercial foi desligada ou a
+ *   carência acabou, senão anúncio vencido (com e-mail e WhatsApp) e hash de IP ficariam para sempre. Só o ENVIO
+ *   de e-mail depende do recurso. Alternativa descartada: varrer só `tenant_features` ligado, que era o desenho
+ *   anterior. Todas as queries levam `tenant_id`; a exceção é o sal diário, que não tem tenant.
  */
 export async function rodarCicloClassificados(db: Db, agora: Date, deps: DepsCiclo = DEPS_CICLO_REAIS): Promise<ResultadoCiclo> {
   const r: ResultadoCiclo = { tiradosDoAr: 0, apagados: 0, salApagado: 0, eventosApagados: 0 }
-  const tenants = await deps.tenants(db)
+  const tenants = await deps.tenants(db, agora)
 
-  for (const tenant of tenants) {
+  for (const { tenant, emailAtivo } of tenants) {
     try {
-      const feito = await cicloDoTenant(db, tenant, agora, deps)
+      const feito = await cicloDoTenant(db, tenant, emailAtivo, agora, deps)
       r.tiradosDoAr += feito.tiradosDoAr
       r.apagados += feito.apagados
       r.eventosApagados += feito.eventosApagados
@@ -104,7 +128,7 @@ export async function rodarCicloClassificados(db: Db, agora: Date, deps: DepsCic
   return r
 }
 
-async function cicloDoTenant(db: Db, tenant: Tenant, agora: Date, deps: DepsCiclo): Promise<ResultadoCiclo> {
+async function cicloDoTenant(db: Db, tenant: Tenant, emailAtivo: boolean, agora: Date, deps: DepsCiclo): Promise<ResultadoCiclo> {
   const r: ResultadoCiclo = { tiradosDoAr: 0, apagados: 0, salApagado: 0, eventosApagados: 0 }
   const agoraIso = agora.toISOString()
 
@@ -122,6 +146,9 @@ async function cicloDoTenant(db: Db, tenant: Tenant, agora: Date, deps: DepsCicl
     return emails.get(a.anuncianteId) ?? null
   }
   const avisar = async (a: Anuncio, corpo: (origem: string) => CorpoEmail) => {
+    // Sem o recurso, o prazo e o apagamento valem do mesmo jeito (o dado é nosso para guardar ou apagar), mas ninguém é
+    // contatado em nome de um serviço que a imobiliária não tem ligado.
+    if (!emailAtivo) return
     try {
       const para = await enderecoDe(a)
       if (!para) return
@@ -165,14 +192,22 @@ async function cicloDoTenant(db: Db, tenant: Tenant, agora: Date, deps: DepsCicl
             encerramento: a.encerramento ?? 'expirou',
             peloSite: a.peloSite,
             ...m,
-            encerradoEm: agoraIso,
+            // Só o dia (00:00 de Brasília): a hora exata em que o anúncio sumiu aproximaria o resumo da pessoa.
+            encerradoEm: new Date(`${diaBrasilia(agora)}T00:00:00-03:00`).toISOString(),
           })
         }
         await apagarFotosPublicas(db, tenant.slug, [a.propertyId], { propertyId: a.propertyId })
         await descartarPendentes(db, tenant.slug, a)
-        // O e-mail do anunciante é lido ANTES: a linha dele não some com o anúncio, mas a leitura fica ao lado do
-        // resto do que depende do anúncio existir.
-        await enderecoDe(a)
+        // E-mail lido ANTES de apagar, mas sem poder bloquear: o apagamento é a obrigação, o aviso é cortesia.
+        // Falhou: marca "sem endereço" e o aviso é pulado.
+        if (emailAtivo) {
+          try {
+            await enderecoDe(a)
+          } catch (e) {
+            emails.set(a.anuncianteId, null)
+            logError('classificados.ciclo.email_ilegivel', { tenant: tenant.slug, propertyId: a.propertyId, anuncianteId: a.anuncianteId, reason: semEmail(errMessage(e), null) })
+          }
+        }
         await apagarAnuncio(db, tenant.id, a.propertyId)
         r.apagados++
         await avisar(a, (origem) => emailAnuncioApagado({ nomeSite: tenant.name, codigo: a.code, link: `${origem}/anunciar` }))

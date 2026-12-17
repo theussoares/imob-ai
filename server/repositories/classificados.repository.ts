@@ -618,7 +618,10 @@ export async function resumirMetricasDoAnuncio(
 
 /**
  * Resumo anônimo do anúncio que acabou (0077). O `id` é sorteado aqui e NÃO o do imóvel: com o id do imóvel
- * a linha continuaria ligável ao anúncio (e ao anunciante) por quem tivesse um backup. Nenhum campo livre.
+ * a linha continuaria ligável ao anúncio (e ao anunciante) por quem tivesse um backup. Sem nome, contato, código,
+ * título, descrição nem endereço. ⚠️ `bairro` é texto digitado pelo proprietário (não vem de lista fechada); fica
+ * porque a estatística por bairro é o motivo da tabela, e o risco é baixo (um bairro, sem rua nem número).
+ * `encerradoEm` é só o dia, para a linha não registrar a hora em que o anúncio sumiu.
  */
 export interface ResumoEncerrado {
   tipo: string
@@ -674,4 +677,24 @@ export async function apagarEventosAntes(client: Client, tenantId: string, dia: 
 export async function apagarTentativasAntes(client: Client, tenantId: string, antesDe: string): Promise<void> {
   const { error } = await client.from('classificados_tentativas').delete().eq('tenant_id', tenantId).lt('created_at', antesDe)
   if (error) throw error
+}
+
+/**
+ * Tenants que têm dado de classificados a tratar, com ou sem o recurso comercial ligado: a retenção (LGPD) é dever
+ * de quem guarda o dado, não depende do contrato. Três leituras limitadas (1000 linhas cada): anúncios, e só os
+ * eventos e tentativas JÁ vencidos (são os que o expurgo apaga). O limite não esconde tenant a longo prazo: o
+ * expurgo remove o que foi lido e o resto aparece nas execuções seguintes. Única leitura sem `tenant_id` no where,
+ * porque a pergunta é justamente "quais tenants".
+ */
+export async function tenantIdsComDadosDeClassificados(client: Client, eventosAntesDoDia: string, tentativasAntesDe: string): Promise<string[]> {
+  const ids = new Set<string>()
+  const ler = async (r: PromiseLike<{ data: unknown; error: unknown }>) => {
+    const { data, error } = await r
+    if (error) throw error
+    for (const l of (data ?? []) as { tenant_id: string }[]) ids.add(l.tenant_id)
+  }
+  await ler(client.from('classificados_anuncios').select('tenant_id').limit(1000))
+  await ler(client.from('classificados_eventos').select('tenant_id').lt('dia', eventosAntesDoDia).limit(1000))
+  await ler(client.from('classificados_tentativas').select('tenant_id').lt('created_at', tentativasAntesDe).limit(1000))
+  return [...ids]
 }
