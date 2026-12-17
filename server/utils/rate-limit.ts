@@ -19,7 +19,7 @@ type Client = SupabaseClient<Database>
 export async function assertSubmitRateLimit(
   client: Client,
   opts: {
-    table: 'leads' | 'portal_document_access' | 'gestao_eventos' | 'classificados_anunciantes' | 'classificados_denuncias'
+    table: 'leads' | 'portal_document_access' | 'gestao_eventos' | 'classificados_tentativas'
     tenantId: string
     /** Coluna que identifica quem enviou (ex.: telefone). */
     column: string
@@ -40,9 +40,13 @@ export async function assertSubmitRateLimit(
   const max = opts.max ?? 3
   const since = new Date(Date.now() - windowMs).toISOString()
 
-  // Sem o tipo `Database`: as tabelas `classificados_*` só entram nele depois de a 0076 ser aplicada.
-  let q = (client as unknown as SupabaseClient)
-    .from(opts.table)
+  // Sem o tipo `Database` só para `classificados_*`: entram nele depois de a migration ser aplicada. As demais
+  // tabelas seguem tipadas, para um nome ou coluna errado continuar quebrando o typecheck.
+  const origem =
+    opts.table === 'classificados_tentativas'
+      ? (client as unknown as SupabaseClient).from(opts.table)
+      : (client.from(opts.table) as unknown as ReturnType<SupabaseClient['from']>)
+  let q = origem
     .select('id', { count: 'exact', head: true })
     .eq('tenant_id', opts.tenantId)
     .eq(opts.column, opts.value)

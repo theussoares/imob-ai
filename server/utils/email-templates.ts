@@ -869,3 +869,28 @@ export function emailContaJaExiste(d: { nomeSite: string; urlEntrar: string; url
   ].join('\n')
   return { assunto: `${d.nomeSite} · você já tem conta`, html, texto }
 }
+
+/**
+ * Cadastro recusado pelo Auth por senha fraca. A resposta HTTP do cadastro é a mesma de
+ * qualquer outro caso (anti-enumeração); quem fica sabendo do motivo é o dono do e-mail.
+ */
+export function emailSenhaFraca(d: { nomeSite: string; urlCadastro: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Não conseguimos criar sua conta de anunciante no <b>${site}</b> porque a senha é fraca demais.</p>`,
+      '<p style="margin:0">Tente de novo com uma senha mais forte (mais longa e menos comum):</p>',
+      botao(d.urlCadastro, 'Tentar de novo'),
+    ].join(''),
+    'Se não foi você, ignore este e-mail: nenhuma conta foi criada.',
+  )
+  const texto = [
+    `Não conseguimos criar sua conta de anunciante no ${d.nomeSite} porque a senha é fraca demais.`,
+    '',
+    'Tente de novo com uma senha mais forte (mais longa e menos comum):',
+    d.urlCadastro,
+    '',
+    'Se não foi você, ignore este e-mail: nenhuma conta foi criada.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · não criamos sua conta`, html, texto }
+}

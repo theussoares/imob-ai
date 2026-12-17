@@ -20,7 +20,10 @@ const h = vi.hoisted(() => ({
   auth: null as unknown,
   corpo: null as unknown,
   emails: [] as { para: string; assunto: string; texto: string }[],
+  ip: 'hash-ip' as string | null,
 }))
+
+vi.mock('~~/server/utils/request-ip-hash', () => ({ requestIpHash: () => h.ip }))
 
 vi.mock('~~/server/utils/portal-origin', () => ({ portalOrigin: async () => 'https://classificados.exemplo' }))
 vi.mock('~~/server/utils/mail-sender', () => ({ remetenteDoTenant: async () => 'no-reply@exemplo' }))
@@ -40,6 +43,7 @@ let exigido: string[]
 
 beforeEach(() => {
   h.emails = []
+  h.ip = 'hash-ip'
   exigido = []
   vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
   vi.stubGlobal('readBody', async () => h.corpo)
@@ -100,6 +104,58 @@ describe('POST /api/classificados/cadastro', () => {
     await expect((await cadastro())({})).rejects.toMatchObject({ statusCode: 500 })
     expect(deleteUser).toHaveBeenCalledWith('novo-user')
     expect(h.emails).toHaveLength(0)
+  })
+
+  test('senha que o Auth recusa por fraca: o MESMO 202, e o dono do e-mail recebe o motivo', async () => {
+    const f = fakeSupabaseWithAuth({})
+    ;(f.client.auth.admin as any).generateLink = async () => ({ data: { user: null, properties: null }, error: { code: 'weak_password', message: 'Password is known to be weak' } })
+    h.db = f.client
+    h.corpo = VALIDO
+    expect(await (await cadastro())({})).toEqual({ ok: true })
+    expect(f.calls.some((c) => c.table === 'classificados_anunciantes')).toBe(false)
+    expect(h.emails).toHaveLength(1)
+    expect(h.emails[0]!.texto).toContain('senha é fraca demais')
+  })
+
+  describe.each([['e-mail novo', []], ['e-mail já registrado', [{ id: 'u-x', email: 'maria@exemplo.com' }]]])('limite por IP (%s)', (_n, users) => {
+    test('a 4a tentativa válida do mesmo IP é 429, sem criar nem enviar nada', async () => {
+      const f = fakeSupabaseWithAuth({ users, results: { classificados_tentativas: { data: null, error: null, count: 3 } } })
+      h.db = f.client
+      h.corpo = VALIDO
+      await expect((await cadastro())({})).rejects.toMatchObject({ statusCode: 429 })
+      expect(f.authCalls).toEqual([])
+      expect(h.emails).toHaveLength(0)
+      const filtros = f.calls.filter((c) => c.table === 'classificados_tentativas' && c.method === 'eq').map((c) => c.args)
+      expect(filtros).toContainEqual(['tenant_id', T])
+      expect(filtros).toContainEqual(['ip_hash', 'hash-ip'])
+      expect(filtros).toContainEqual(['acao', 'cadastro'])
+    })
+
+    test('abaixo do limite grava a tentativa (só tenant, ação e hash) e segue', async () => {
+      const f = fakeSupabaseWithAuth({ users, results: { classificados_anunciantes: { data: linhaAnunciante, error: null } } })
+      h.db = f.client
+      h.corpo = VALIDO
+      expect(await (await cadastro())({})).toEqual({ ok: true })
+      const ins = f.calls.find((c) => c.table === 'classificados_tentativas' && c.method === 'insert')!.args[0]
+      expect(ins).toEqual({ tenant_id: T, acao: 'cadastro', ip_hash: 'hash-ip' })
+    })
+  })
+
+  test('corpo inválido não gasta tentativa', async () => {
+    const f = fakeSupabaseWithAuth({})
+    h.db = f.client
+    h.corpo = { ...VALIDO, whatsapp: '1' }
+    await expect((await cadastro())({})).rejects.toMatchObject({ statusCode: 400 })
+    expect(f.calls.some((c) => c.table === 'classificados_tentativas')).toBe(false)
+  })
+
+  test('sem IP identificável o limite não roda e o cadastro segue', async () => {
+    const f = fakeSupabaseWithAuth({ results: { classificados_anunciantes: { data: linhaAnunciante, error: null } } })
+    h.db = f.client
+    h.ip = null
+    h.corpo = VALIDO
+    expect(await (await cadastro())({})).toEqual({ ok: true })
+    expect(f.calls.some((c) => c.table === 'classificados_tentativas')).toBe(false)
   })
 
   test.each([
@@ -225,6 +281,19 @@ describe('DELETE /api/classificados/conta', () => {
     expect(r).toEqual({ ok: true })
     expect(deleteUser).not.toHaveBeenCalled()
     expect(m.tabelas.classificados_anunciantes!.map((a) => a.id)).toEqual(['an2'])
+    expect(m.tabelas.properties!.map((p) => p.id)).toEqual(['p-outro'])
+  })
+
+  test('também é anunciante em OUTRO tenant: MANTÉM o usuário do Auth', async () => {
+    const m = cenario({ classificados_anunciantes: [
+      { id: 'an1', tenant_id: T, user_id: 'u1' },
+      { id: 'an2', tenant_id: T, user_id: 'u2' },
+      { id: 'an-fora', tenant_id: OUTRO_T, user_id: 'u1' },
+    ] })
+    const r = await usar(m)
+    expect(r).toEqual({ ok: true })
+    expect(deleteUser).not.toHaveBeenCalled()
+    expect(m.tabelas.classificados_anunciantes!.map((a) => a.id).sort()).toEqual(['an-fora', 'an2'])
     expect(m.tabelas.properties!.map((p) => p.id)).toEqual(['p-outro'])
   })
 

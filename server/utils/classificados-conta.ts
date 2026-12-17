@@ -22,7 +22,17 @@ type Client = SupabaseClient
  *
  * Erro de leitura LANÇA: na dúvida, não se apaga conta nenhuma.
  */
-async function temOutroPapel(db: Client, userId: string): Promise<boolean> {
+async function temOutroPapel(db: Client, tenantId: string, userId: string): Promise<boolean> {
+  // O mesmo usuário pode ser anunciante de outro tenant (índice único é por tenant + usuário): apagar o Auth
+  // levaria, em cascata, a linha e os anúncios de lá, e deixaria imóveis e fotos órfãos.
+  const { data: outros, error: e0 } = await db
+    .from('classificados_anunciantes')
+    .select('user_id')
+    .eq('user_id', userId)
+    .neq('tenant_id', tenantId)
+    .limit(1)
+  if (e0) throw e0
+  if (outros?.length) return true
   for (const tabela of ['tenant_members', 'gestao_members', 'portal_users']) {
     const { data, error } = await db.from(tabela).select('user_id').eq('user_id', userId).limit(1)
     if (error) throw error
@@ -54,7 +64,7 @@ export async function excluirContaAnunciante(
   userId: string,
   anuncianteId: string,
 ): Promise<{ authApagado: boolean }> {
-  const manterAuth = await temOutroPapel(db, userId)
+  const manterAuth = await temOutroPapel(db, tenant.id, userId)
 
   const anuncios = await listarArquivosDosAnuncios(db, tenant.id, anuncianteId)
 

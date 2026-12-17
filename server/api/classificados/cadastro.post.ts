@@ -2,11 +2,12 @@ import { criarAnunciante } from '~~/server/repositories/classificados.repository
 import { normalizarWhatsapp } from '~~/shared/models/classificados'
 import { FORMATO_EMAIL } from '~~/shared/utils/portal-entrada'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
-import { emailConfirmarCadastroAnunciante, emailContaJaExiste, type CorpoEmail } from '~~/server/utils/email-templates'
+import { emailConfirmarCadastroAnunciante, emailContaJaExiste, emailSenhaFraca, type CorpoEmail } from '~~/server/utils/email-templates'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { enviarEmail } from '~~/server/utils/mailer'
 import { portalOrigin } from '~~/server/utils/portal-origin'
-import { assertMaxLength } from '~~/server/utils/rate-limit'
+import { requestIpHash } from '~~/server/utils/request-ip-hash'
+import { assertMaxLength, assertSubmitRateLimit } from '~~/server/utils/rate-limit'
 
 const SENHA_MIN = 8
 // O bcrypt do GoTrue corta em 72 bytes: acima disso senhas diferentes valeriam a mesma.
@@ -35,8 +36,14 @@ function jaRegistrado(e: { code?: string; message?: string }): boolean {
  * O tenant vem do host; `tenantId` no corpo é ignorado. Termos aceitos = agora: quem
  * preenche o formulário marcou o aceite (400 sem ele).
  *
- * Sem trava por IP neste commit: ver o relatório da tarefa (não há coluna para
- * contar tentativas sem gravar IP, e o caminho de e-mail existente não grava linha).
+ * Limite de 3 por IP a cada 10 min, contado em `classificados_tentativas` (0078) e
+ * aplicado a TODO corpo válido, e-mail novo ou existente: o caminho existente não grava
+ * linha de anunciante, e sem a tentativa gravada ele seria uma máquina de mandar e-mail.
+ * Sem IP identificável (`requestIpHash` nulo) o limite não roda, como nos outros
+ * formulários públicos.
+ *
+ * Senha que o Auth ainda considere fraca também responde 202: um 400 só no caminho do
+ * e-mail novo diria a quem testa endereços quais já têm conta. O motivo vai por e-mail.
  */
 export default defineEventHandler(async (event) => {
   const tenant = useTenantContext(event)
@@ -56,6 +63,25 @@ export default defineEventHandler(async (event) => {
   if (body?.aceiteTermos !== true) throw invalido('É preciso aceitar os termos.')
 
   const db = serviceSupabase()
+
+  const ipHash = requestIpHash(event)
+  if (ipHash) {
+    await assertSubmitRateLimit(db, {
+      table: 'classificados_tentativas',
+      tenantId: tenant.id,
+      column: 'ip_hash',
+      value: ipHash,
+      where: { acao: 'cadastro' },
+      message: 'Muitas tentativas de cadastro. Tente novamente em alguns minutos.',
+    })
+    const { error: eTentativa } = await (db as unknown as import('@supabase/supabase-js').SupabaseClient)
+      .from('classificados_tentativas')
+      .insert({ tenant_id: tenant.id, acao: 'cadastro', ip_hash: ipHash })
+    if (eTentativa) logWarn('classificados.cadastro.tentativa_nao_gravada', { tenant: tenant.slug, reason: eTentativa.message })
+  } else {
+    logWarn('classificados.cadastro.sem_ip', { tenant: tenant.slug })
+  }
+
   const origem = await portalOrigin(db, tenant)
   const destino = `${origem}/anunciar/confirmar`
 
@@ -84,7 +110,11 @@ export default defineEventHandler(async (event) => {
     }
     // Sem e-mail no log. Outros erros (senha fraca, falha do Auth) não dependem de o e-mail existir.
     logError('classificados.cadastro.auth_falhou', { tenant: tenant.slug, code: (error as { code?: string }).code, reason: error.message })
-    if ((error as { code?: string }).code === 'weak_password') throw invalido('Senha fraca demais. Use uma mais longa e menos comum.')
+    if ((error as { code?: string }).code === 'weak_password') {
+      await enviar(email, emailSenhaFraca({ nomeSite: tenant.name, urlCadastro: `${origem}/anunciar/cadastro` }))
+      setResponseStatus(event, 202)
+      return { ok: true }
+    }
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível concluir o cadastro. Tente novamente.' })
   }
 
