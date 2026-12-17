@@ -1,4 +1,5 @@
 import { recursoAtivo } from '~~/shared/utils/portal-access'
+import { SITE_SECTIONS, SITE_SECTION_FEATURE, type SiteSectionFeature, type SiteSections } from '~~/shared/models/site-sections'
 
 /**
  * Recursos opcionais, pela chave gravada em `tenant_features.feature`.
@@ -7,7 +8,9 @@ import { recursoAtivo } from '~~/shared/utils/portal-access'
  * (`FooterPageFeature`): uma tradução no meio faria quem lê o código procurar
  * uma linha que não existe com aquele nome.
  */
-export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias'
+export type RecursoOpcional =
+  | 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias'
+  | SiteSectionFeature
 
 /**
  * Este recurso está valendo para esta imobiliária?
@@ -39,29 +42,58 @@ export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | '
  * tratamento de erro, que foi exatamente o defeito descrito acima.
  */
 async function recursoLigado(tenantId: string, feature: RecursoOpcional): Promise<boolean> {
+  return (await recursosLigados(tenantId, [feature]))[feature] === true
+}
+
+/**
+ * Vários recursos numa leitura só, com o MESMO tratamento de erro de
+ * `recursoLigado` (falha fechado e ruidosa). Existe para a resolução de tenant,
+ * o caminho mais quente do site: uma ida ao banco por seção, em cache frio,
+ * somaria latência à toa para a mesma tabela.
+ */
+async function recursosLigados(
+  tenantId: string,
+  features: readonly RecursoOpcional[],
+): Promise<Partial<Record<RecursoOpcional, boolean>>> {
+  const fechado = Object.fromEntries(features.map((f) => [f, false])) as Record<RecursoOpcional, boolean>
+  if (features.length === 0) return fechado
   try {
     const { data, error } = await serviceSupabase()
       .from('tenant_features')
-      .select('enabled, grace_until')
+      .select('feature, enabled, grace_until')
       .eq('tenant_id', tenantId)
-      .eq('feature', feature)
-      .maybeSingle()
+      .in('feature', [...features])
 
     if (error) {
-      logError('entitlement.leitura_falhou', { tenant: tenantId, feature, reason: error.message })
-      return false
+      logError('entitlement.leitura_falhou', { tenant: tenantId, feature: features.join(','), reason: error.message })
+      return fechado
     }
 
     // A MESMA função que o portal usa. A régua de carência não pode ter duas
     // implementações que discordam — já errou por um dia neste repositório.
-    return recursoAtivo(data ? { enabled: data.enabled, graceUntil: data.grace_until } : null)
+    const linhas = new Map((data ?? []).map((r) => [r.feature, r]))
+    return Object.fromEntries(
+      features.map((f) => {
+        const r = linhas.get(f)
+        return [f, recursoAtivo(r ? { enabled: r.enabled, graceUntil: r.grace_until } : null)]
+      }),
+    )
   } catch (e) {
     // `serviceSupabase()` lança quando a chave não está configurada. Sem este
     // catch, uma variável de ambiente ausente derrubaria a resolução de tenant
     // — ou seja, o site inteiro — em vez de esconder um item de menu.
-    logError('entitlement.leitura_falhou', { tenant: tenantId, feature, reason: errMessage(e) })
-    return false
+    logError('entitlement.leitura_falhou', { tenant: tenantId, feature: features.join(','), reason: errMessage(e) })
+    return fechado
   }
+}
+
+/**
+ * Quais seções opcionais do site a plataforma liberou para esta imobiliária
+ * (0072). Uma consulta para todas as seções.
+ */
+export async function secoesDoSiteLiberadas(tenantId: string): Promise<SiteSections> {
+  const lidos = await recursosLigados(tenantId, SITE_SECTIONS.map((s) => SITE_SECTION_FEATURE[s]))
+  return Object.fromEntries(SITE_SECTIONS.map((s) => [s, lidos[SITE_SECTION_FEATURE[s]] === true])) as SiteSections
 }
 
 /** A Área do Cliente está valendo para esta imobiliária? */

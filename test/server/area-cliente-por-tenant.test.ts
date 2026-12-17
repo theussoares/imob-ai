@@ -210,7 +210,10 @@ describe('a falha de leitura não vira estado nem silêncio', () => {
     // ninguém ver". Aqui o risco espelha: o recurso escondido há semanas.
     const f = fonte('server', 'utils', 'entitlement.ts')
     expect(f).toContain('logError(')
-    expect(f).toContain('return false')
+    // Falha FECHADO: o mapa `fechado` tem todo recurso pedido em false (a leitura passou a aceitar
+    // vários recursos numa consulta só, então já não é um `return false` solto).
+    expect(f).toContain('return fechado')
+    expect(f).toContain('features.map((f) => [f, false])')
     // O erro do PostgREST não pode ser descartado no destructuring.
     expect(f).toContain('if (error)')
     // E `serviceSupabase()` lança sem chave: sem catch, derrubaria o site todo.

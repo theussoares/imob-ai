@@ -6,6 +6,7 @@ import { sanitizeFooterPageOverrides } from '~~/shared/utils/footer-pages'
 import { sanitizeAboutContent } from '~~/shared/utils/about-content'
 import { sanitizeSeoPages } from '~~/shared/utils/seo-pages'
 import { sanitizeGoogleBusinessUrl, sanitizeOpeningHours } from '~~/shared/utils/opening-hours'
+import { SITE_SECTIONS_OFF } from '~~/shared/utils/site-sections'
 
 type TenantRow = Database['public']['Tables']['tenants']['Row']
 type TenantUpdate = Database['public']['Tables']['tenants']['Update']
@@ -65,6 +66,8 @@ export function toTenantModel(row: TenantPublicRow): Tenant {
     creci: row.creci,
     portalEnabled: row.portal_enabled ?? false,
     aboutEnabled: row.about_enabled ?? false,
+    // Preenchido na resolução de tenant (`comLinksEfetivos`): não é coluna.
+    siteSections: SITE_SECTIONS_OFF,
     city: row.city,
     state: row.state,
     addressStreet: row.address_street,
