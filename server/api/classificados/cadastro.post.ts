@@ -1,7 +1,9 @@
-import { criarAnunciante } from '~~/server/repositories/classificados.repository'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { buscarAnunciantePorEmail, buscarAnunciantePorUsuario, criarAnunciante } from '~~/server/repositories/classificados.repository'
 import { normalizarWhatsapp } from '~~/shared/models/classificados'
 import { FORMATO_EMAIL } from '~~/shared/utils/portal-entrada'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
+import { criadoNestaChamada, desfazerUsuarioCriado, emailJaRegistrado, marcoAntesDeCriar } from '~~/server/utils/classificados-conta'
 import { emailConfirmarCadastroAnunciante, emailContaJaExiste, emailSenhaFraca, type CorpoEmail } from '~~/server/utils/email-templates'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { enviarEmail } from '~~/server/utils/mailer'
@@ -14,11 +16,6 @@ const SENHA_MIN = 8
 const SENHA_MAX = 72
 
 const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: msg })
-
-/** O GoTrue recusa signup de e-mail existente com `email_exists`; a mensagem é o plano B de versões antigas. */
-function jaRegistrado(e: { code?: string; message?: string }): boolean {
-  return e.code === 'email_exists' || e.code === 'user_already_exists' || /already.*registered/i.test(e.message ?? '')
-}
 
 /**
  * Cadastro público de anunciante.
@@ -44,6 +41,13 @@ function jaRegistrado(e: { code?: string; message?: string }): boolean {
  *
  * Senha que o Auth ainda considere fraca também responde 202: um 400 só no caminho do
  * e-mail novo diria a quem testa endereços quais já têm conta. O motivo vai por e-mail.
+ *
+ * ⚠️ Usuário que esta chamada NÃO criou nunca é tocado (`criadoNestaChamada`): o GoTrue
+ * devolve sucesso, com o id DELE, para e-mail existente e não confirmado. O rollback
+ * antigo apagava esse id sem olhar e um POST anônimo derrubava a conta do proprietário
+ * cadastrado pela equipe, levando junto os anúncios (o imóvel público ficava órfão). O
+ * rollback que sobrou, para o usuário criado agora, passa por `desfazerUsuarioCriado`, o
+ * mesmo do cadastro em nome, com as guardas de 23505, anunciante do tenant e outro papel.
  */
 export default defineEventHandler(async (event) => {
   const tenant = useTenantContext(event)
@@ -63,6 +67,7 @@ export default defineEventHandler(async (event) => {
   if (body?.aceiteTermos !== true) throw invalido('É preciso aceitar os termos.')
 
   const db = serviceSupabase()
+  const cru = db as unknown as SupabaseClient
 
   const ipHash = requestIpHash(event)
   if (ipHash) {
@@ -100,33 +105,63 @@ export default defineEventHandler(async (event) => {
     }
   }
 
+    const contaJaExiste = () =>
+    enviar(email, emailContaJaExiste({ nomeSite: tenant.name, urlEntrar: `${origem}/anunciar/entrar`, urlRecuperar: `${origem}/anunciar/recuperar-senha` }))
+  const aceito = () => {
+    setResponseStatus(event, 202)
+    return { ok: true }
+  }
+
+  // Proprietário cadastrado pela equipe, com convite pendente: o signup abaixo trocaria o token do usuário e mataria
+  // o link de "assumir conta" que ele ainda não abriu. Nem chega ao Auth.
+  const doTenant = await buscarAnunciantePorEmail(cru, tenant.id, email).catch(() => null)
+  if (doTenant?.criadoPor) {
+    await contaJaExiste()
+    return aceito()
+  }
+
+  const marco = marcoAntesDeCriar()
   const { data, error } = await db.auth.admin.generateLink({ type: 'signup', email, password: senha, options: { redirectTo: destino } })
 
   if (error) {
-    if (jaRegistrado(error)) {
-      await enviar(email, emailContaJaExiste({ nomeSite: tenant.name, urlEntrar: `${origem}/anunciar/entrar`, urlRecuperar: `${origem}/anunciar/recuperar-senha` }))
-      setResponseStatus(event, 202)
-      return { ok: true }
+    if (emailJaRegistrado(error)) {
+      await contaJaExiste()
+      return aceito()
     }
     // Sem e-mail no log. Outros erros (senha fraca, falha do Auth) não dependem de o e-mail existir.
     logError('classificados.cadastro.auth_falhou', { tenant: tenant.slug, code: (error as { code?: string }).code, reason: error.message })
     if ((error as { code?: string }).code === 'weak_password') {
       await enviar(email, emailSenhaFraca({ nomeSite: tenant.name, urlCadastro: `${origem}/anunciar/cadastro` }))
-      setResponseStatus(event, 202)
-      return { ok: true }
+      return aceito()
     }
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível concluir o cadastro. Tente novamente.' })
   }
 
   const user = data?.user
   const link = linkDeAcesso(destino, data?.properties)
-  if (!user || !link) {
+  if (!user) {
     logError('classificados.cadastro.link_ausente', { tenant: tenant.slug })
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível concluir o cadastro. Tente novamente.' })
   }
 
+  // Usuário que JÁ existia (não confirmado): nunca recebe linha, nome, WhatsApp nem aceite daqui, e nunca é apagado.
+  // Se ele é anunciante deste tenant que se cadastrou sozinho e não achou o e-mail, o link que acabou de ser gerado é
+  // a confirmação dele, e vai para o endereço dele (não para quem digitou). Qualquer outro caso é "você já tem conta".
+  if (!criadoNestaChamada(user, marco)) {
+    const meu = await buscarAnunciantePorUsuario(cru, tenant.id, user.id).catch(() => null)
+    if (meu && !meu.criadoPor && link) await enviar(email, emailConfirmarCadastroAnunciante({ nomeSite: tenant.name, link }))
+    else await contaJaExiste()
+    return aceito()
+  }
+
+  if (!link) {
+    logError('classificados.cadastro.link_ausente', { tenant: tenant.slug })
+    await desfazerUsuarioCriado(cru, tenant, user.id, null, 'classificados.cadastro')
+    throw createError({ statusCode: 500, statusMessage: 'Não foi possível concluir o cadastro. Tente novamente.' })
+  }
+
   try {
-    await criarAnunciante(db, tenant.id, {
+    await criarAnunciante(cru, tenant.id, {
       userId: user.id,
       nome,
       email,
@@ -136,14 +171,17 @@ export default defineEventHandler(async (event) => {
       consentimentoVerbalEm: null,
     })
   } catch (e) {
-    // Sem a linha o usuário do Auth ficaria preso: e-mail "já registrado" e nenhuma conta de anunciante.
-    logError('classificados.cadastro.anunciante_falhou', { tenant: tenant.slug, reason: errMessage(e) })
-    const { error: e2 } = await db.auth.admin.deleteUser(user.id)
-    if (e2) logError('classificados.cadastro.desfazer_falhou', { tenant: tenant.slug, reason: e2.message })
+    // 23505 = outra chamada com o mesmo e-mail gravou a linha antes (cadastro em dobro, rajada). A conta é dela; a
+    // resposta é a mesma de qualquer e-mail existente, para não virar sinal observável de fora.
+    if ((e as { code?: string }).code === '23505') {
+      await contaJaExiste()
+      return aceito()
+    }
+    logError('classificados.cadastro.anunciante_falhou', { tenant: tenant.slug, code: (e as { code?: string }).code })
+    await desfazerUsuarioCriado(cru, tenant, user.id, e, 'classificados.cadastro')
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível concluir o cadastro. Tente novamente.' })
   }
 
   await enviar(email, emailConfirmarCadastroAnunciante({ nomeSite: tenant.name, link }))
-  setResponseStatus(event, 202)
-  return { ok: true }
+  return aceito()
 })

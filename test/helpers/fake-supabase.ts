@@ -81,6 +81,8 @@ export interface FakeAuthUser {
   id: string
   email: string
   email_confirmed_at?: string | null
+  /** Só o usuário que o `generateLink` acabou de criar ganha: é o que distingue conta nova de conta preexistente. */
+  created_at?: string
 }
 
 /**
@@ -147,7 +149,7 @@ export function fakeSupabaseWithAuth(opts: {
         if (existing) {
           return { data: { user: null, properties: null }, error: { message: 'User already registered' } }
         }
-        const user: FakeAuthUser = { id: 'novo-user', email: params.email, email_confirmed_at: null }
+        const user: FakeAuthUser = { id: 'novo-user', email: params.email, email_confirmed_at: null, created_at: new Date().toISOString() }
         users.push(user)
         return {
           data: {

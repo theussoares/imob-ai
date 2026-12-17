@@ -31,7 +31,7 @@ import {
 } from '~~/server/repositories/classificados.repository'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
 import { CHAVES_DO_TITULO, criarAnuncioSemConferirEmail, editarAnuncioDaSessao } from '~~/server/utils/classificados-anuncios'
-import { temOutroPapel } from '~~/server/utils/classificados-conta'
+import { criadoNestaChamada, desfazerUsuarioCriado, emailJaRegistrado, marcoAntesDeCriar } from '~~/server/utils/classificados-conta'
 import { adicionarFotosAnuncio, descartarPendentes, promoverFotos, urlsAssinadas } from '~~/server/utils/classificados-fotos'
 import { emailAnuncioAprovado, emailAnuncioRecusado, emailAssumirConta, type CorpoEmail } from '~~/server/utils/email-templates'
 import { exigirClassificados } from '~~/server/utils/entitlement'
@@ -302,11 +302,6 @@ export async function resolverDenuncia(ctx: Ctx, denunciaId: string, corpo: unkn
   return { ok: true }
 }
 
-/** O GoTrue recusa convite de e-mail existente com `email_exists`; a mensagem é o plano B de versões antigas. */
-function jaRegistrado(e: { code?: string; message?: string }): boolean {
-  return e.code === 'email_exists' || e.code === 'user_already_exists' || /already.*registered/i.test(e.message ?? '')
-}
-
 /**
  * Cadastro de anunciante em nome do proprietário (atendimento assistido).
  *
@@ -321,10 +316,12 @@ function jaRegistrado(e: { code?: string; message?: string }): boolean {
  * para usuário NÃO confirmado (convite de gestão pendente, cliente da Área do Cliente, convite anterior) o GoTrue
  * devolve sucesso com o id DELE, então `created_at` de antes desta chamada também é 409. Sem (3) o rollback abaixo
  * apagaria a conta alheia (e, em cascata, o anunciante e os anúncios do primeiro convite), ou, se o insert passasse,
- * a conta ganharia papel de anunciante sem o dono saber. O rollback só apaga usuário criado por esta chamada E sem
- * outro papel (`temOutroPapel`, que na dúvida lança e não apaga). O 409 diz que o e-mail já tem conta: quem chama é a
- * equipe autenticada, que precisa saber para orientar o proprietário (o cadastro público responde igual, para não
- * virar verificador de contas).
+ * a conta ganharia papel de anunciante sem o dono saber. O rollback (`desfazerUsuarioCriado`, o mesmo do cadastro
+ * público) só apaga usuário criado por esta chamada, sem 23505, sem anunciante deste tenant (o proprietário que se
+ * cadastrou pelo site segundos antes cai na janela de 10 s) e sem outro papel; na dúvida, não apaga.
+ *
+ * O 409 diz que o e-mail já tem conta: quem chama é a equipe autenticada, que precisa saber para orientar o
+ * proprietário (o cadastro público responde 202 igual para tudo, para não virar verificador de contas).
  *
  * O link NUNCA volta na resposta: com ele, a equipe poderia assumir a conta no lugar do dono. Se o e-mail falha,
  * `emailEnviado: false` e é preciso pedir outro. Nada aqui registra o e-mail em log.
@@ -345,34 +342,21 @@ export async function criarAnuncianteEmNome(ctx: Ctx, corpo: unknown): Promise<{
 
   const origem = await portalOrigin(db as ReturnType<typeof serviceSupabase>, tenant)
   const destino = `${origem}/anunciar/assumir`
-  // Folga para o relógio do GoTrue (outro servidor) andar à frente ou atrás deste: sem ela um usuário que ESTA chamada
-  // criou pareceria antigo. Um usuário de verdade antigo tem horas ou dias, bem além dos 10 s.
-  const antesDaChamada = Date.now() - 10_000
+  const marco = marcoAntesDeCriar()
   const { data, error } = await db.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo: destino } })
   if (error) {
-    if (jaRegistrado(error)) throw conflito('Já existe uma conta com este e-mail.')
+    if (emailJaRegistrado(error)) throw conflito('Já existe uma conta com este e-mail.')
     logError('classificados.moderacao.convite_falhou', { tenant: tenant.slug, code: (error as { code?: string }).code })
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível criar a conta. Tente novamente.' })
   }
   const userId = data?.user?.id
-  const criadoAgora = !!data?.user?.created_at && Date.parse(data.user.created_at) >= antesDaChamada
   const link = linkDeAcesso(destino, data?.properties)
 
-  if (userId && !criadoAgora) throw conflito('Já existe uma conta com este e-mail.')
+  if (userId && !criadoNestaChamada(data?.user, marco)) throw conflito('Já existe uma conta com este e-mail.')
 
-  const desfazerUsuario = async () => {
-    if (!userId) return
-    try {
-      if (await temOutroPapel(db, tenant.id, userId)) return
-    } catch {
-      return // na dúvida não se apaga conta nenhuma
-    }
-    const { error: e2 } = await db.auth.admin.deleteUser(userId)
-    if (e2) logError('classificados.moderacao.desfazer_usuario_falhou', { tenant: tenant.slug })
-  }
   if (!userId || !link) {
     logError('classificados.moderacao.convite_sem_link', { tenant: tenant.slug })
-    await desfazerUsuario()
+    if (userId) await desfazerUsuarioCriado(db, tenant, userId, null, 'classificados.moderacao')
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível criar a conta. Tente novamente.' })
   }
 
@@ -390,7 +374,7 @@ export async function criarAnuncianteEmNome(ctx: Ctx, corpo: unknown): Promise<{
   } catch (e) {
     // Sem a linha o usuário ficaria preso: e-mail "já registrado" e nenhuma conta de anunciante.
     logError('classificados.moderacao.anunciante_falhou', { tenant: tenant.slug, code: (e as { code?: string }).code })
-    await desfazerUsuario()
+    await desfazerUsuarioCriado(db, tenant, userId, e, 'classificados.moderacao')
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível criar a conta. Tente novamente.' })
   }
 

@@ -2,11 +2,75 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   apagarAnuncio,
   apagarAnunciante,
+  buscarAnunciantePorUsuario,
   listarArquivosDosAnuncios,
 } from '~~/server/repositories/classificados.repository'
 import { apagarFotosPublicas, apagarPendentes, arquivosPendentes } from '~~/server/utils/classificados-fotos'
 
 type Client = SupabaseClient
+
+/** O GoTrue recusa signup/convite de e-mail CONFIRMADO com `email_exists`; a mensagem é o plano B de versões antigas. */
+export function emailJaRegistrado(e: { code?: string; message?: string }): boolean {
+  return e.code === 'email_exists' || e.code === 'user_already_exists' || /already.*registered/i.test(e.message ?? '')
+}
+
+/**
+ * Folga para o relógio do GoTrue (outro servidor) andar à frente ou atrás deste: sem ela um usuário que a chamada
+ * acabou de criar pareceria antigo. Um usuário antigo de verdade tem horas ou dias, bem além dos 10 s.
+ */
+const FOLGA_RELOGIO_MS = 10_000
+
+/** Marco tirado ANTES de `generateLink`: usuário com `created_at` anterior a ele já existia. */
+export const marcoAntesDeCriar = (): number => Date.now() - FOLGA_RELOGIO_MS
+
+/**
+ * O usuário que `generateLink` devolveu nasceu nesta chamada? Para e-mail existente e NÃO confirmado (cadastro
+ * anterior sem clique no link, convite pendente da equipe, cliente da Área do Cliente que nunca ativou) o GoTrue não
+ * recusa: devolve sucesso com o id DELE. Sem esta pergunta, o rollback de quem chama apagaria a conta alheia e, se o
+ * insert passasse, a conta ganharia papel de anunciante com nome e WhatsApp de quem digitou. Sem `created_at` a
+ * resposta é "não": na dúvida, o usuário é tratado como de outra pessoa.
+ */
+export function criadoNestaChamada(user: { created_at?: string | null } | null | undefined, marco: number): boolean {
+  const t = user?.created_at ? Date.parse(user.created_at) : NaN
+  return Number.isFinite(t) && t >= marco
+}
+
+/**
+ * Desfaz o usuário do Auth que a chamada acabou de criar quando a linha do anunciante não foi gravada; sem isto ele
+ * ficaria preso ("e-mail já registrado" e nenhuma conta de anunciante). Usado pelo cadastro público e pelo cadastro
+ * em nome, que tinham cada um a sua versão, e a do cadastro público não tinha guarda nenhuma.
+ *
+ * NÃO apaga, e devolve `false`, quando:
+ *  - o insert falhou por duplicidade (23505): a linha (tenant, usuário) existe, logo outra chamada (um segundo
+ *    cadastro em paralelo, a equipe cadastrando o mesmo e-mail) chegou antes. A janela de 10 s de
+ *    `criadoNestaChamada` não distingue as duas, e apagar levaria, em cascata, a linha e os anúncios de lá;
+ *  - existe anunciante DESTE tenant para o usuário, mesmo sem 23505 (o erro pode ter sido outro com a linha já
+ *    gravada por quem correu junto). `temOutroPapel` não olha o próprio tenant, de propósito;
+ *  - o usuário tem outro papel na plataforma (`temOutroPapel`);
+ *  - qualquer uma dessas leituras falha: na dúvida não se apaga conta nenhuma.
+ * O log leva só o slug e o rótulo de quem chamou, nunca o e-mail.
+ */
+export async function desfazerUsuarioCriado(
+  db: Client,
+  tenant: { id: string; slug: string },
+  userId: string,
+  erroDoInsert: unknown,
+  rotulo: string,
+): Promise<boolean> {
+  if ((erroDoInsert as { code?: string } | null)?.code === '23505') return false
+  try {
+    if (await buscarAnunciantePorUsuario(db, tenant.id, userId)) return false
+    if (await temOutroPapel(db, tenant.id, userId)) return false
+  } catch {
+    return false
+  }
+  const { error } = await db.auth.admin.deleteUser(userId)
+  if (error) {
+    logError(`${rotulo}.desfazer_usuario_falhou`, { tenant: tenant.slug })
+    return false
+  }
+  return true
+}
 
 /**
  * O usuário do Auth tem outro papel na plataforma? O pool de Auth é um só (painel,

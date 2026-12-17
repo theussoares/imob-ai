@@ -638,6 +638,30 @@ describe('convite em nome: nunca apaga nem reaproveita usuário que este fluxo n
     expect(m.tabelas.classificados_anunciantes).toHaveLength(1)
   })
 
+  /**
+   * Ameaça (M1 da revisão / L6 da auditoria): o proprietário se cadastra pelo site e, menos de 10 s depois, a equipe
+   * cadastra o mesmo e-mail. O convite devolve o usuário recém-criado, que parece "meu" pela janela de 10 s; o insert
+   * bate no índice único e o rollback antigo apagava a conta que o proprietário acabou de criar. `temOutroPapel` não
+   * olha o próprio tenant, então a guarda é o 23505 e a busca do anunciante deste tenant.
+   */
+  test.each([
+    ['23505 no insert', { code: '23505', message: 'duplicate key' }],
+    ['outro erro, com a linha deste tenant já gravada por quem correu junto', { message: 'timeout' }],
+  ])('usuário recém-criado que já é anunciante deste tenant (%s): não é apagado', async (_n, erro) => {
+    const m = cenario([], { classificados_anunciantes: [anunciante(A, { user_id: 'user-existente', email: 'outro@exemplo.com' })] })
+    const a = auth(m)
+    const from = m.db.from
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anunciantes') c.insert = () => ({ select: () => ({ single: async () => ({ data: null, error: erro }) }) })
+      return c
+    }
+    h.corpo = CORPO
+    await expect((await handler('anunciantes'))({})).rejects.toBeTruthy()
+    expect(a.deleteUser).not.toHaveBeenCalled()
+    expect(m.tabelas.classificados_anunciantes).toHaveLength(1)
+  })
+
   test('usuário recém-criado que, por corrida, já tem outro papel (temOutroPapel) não é apagado no rollback', async () => {
     const m = cenario([], { gestao_members: [{ user_id: 'user-existente', tenant_id: T2 }] })
     const a = auth(m)
