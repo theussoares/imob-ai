@@ -182,49 +182,90 @@ describe('GET /api/classificados/contato/[codigo]', () => {
   })
 
   /**
-   * L4 da auditoria: o limite era só por IP, e a spec pede também por anúncio. Com vários IPs (proxies, prefixos /64
-   * de uma VPS) o mesmo número saía sem freio, e o clique de cada IP novo inflava a métrica do anúncio. O teto por
-   * anúncio conta visitantes DISTINTOS (o índice único já deduplica o mesmo visitante no dia), então quem reabre o
-   * contato não gasta nada, e o clique que leva 429 sai da métrica.
+   * L4 da auditoria pedia um freio por anúncio, além do por IP. A primeira versão era um teto com 429 contado em
+   * linhas de visitante, e virou arma (N1 da re-revisão / B-N1 da auditoria de 17/12): de 2 IPs, trocando o
+   * user-agent, um concorrente enchia o teto do anúncio de outro e todo visitante legítimo levava 429, renovando a
+   * rajada a cada 10 min. Decisão: o teto por anúncio não bloqueia ninguém. Ele conta IPs DISTINTOS e só avisa
+   * (`classificados.contato.pico`, uma vez por janela, sem dado pessoal); quem freia é o limite por IP.
    */
-  describe('teto por anúncio', () => {
-    const outrosVisitantes = (n: number, dia: string, criadoEm = agora()) =>
+  describe('pico de contatos num anúncio: alerta, nunca bloqueio', () => {
+    let avisos: unknown[][]
+    beforeEach(async () => {
+      avisos = []
+      vi.stubGlobal('logWarn', (...a: unknown[]) => { avisos.push(a) })
+      const { esquecerPicos } = await import('~~/server/utils/classificados-pico')
+      esquecerPicos()
+    })
+    const picos = () => avisos.filter((a) => a[0] === 'classificados.contato.pico')
+    const deIpsDistintos = (n: number, dia: string, criadoEm = agora()) =>
       Array.from({ length: n }, (_, i) => ({
         tenant_id: T, tipo: 'clique_whatsapp', chave_ip: `ip${i}`, visitante: `outro${i}`, property_id: 'p1', dia, created_at: criadoEm,
       }))
 
-    test('com 30 visitantes distintos no mesmo anúncio em 10 min, o próximo (de IP novo) é 429 e o clique dele sai da métrica', async () => {
+    test('passou de 30 IPs distintos em 10 min: o visitante novo recebe o contato, o clique conta e sai um alerta só com código e contagem', async () => {
       const v = await visitanteDoDia({} as any, m.db)
-      banco({ classificados_eventos: outrosVisitantes(30, v!.dia) })
+      banco({ classificados_eventos: deIpsDistintos(30, v!.dia) })
       h.params.codigo = 'CABCD23'
-      await expect((await contato())({})).rejects.toMatchObject({ statusCode: 429 })
-      expect(h.redirect).toBeNull()
-      expect(eventos().filter((e) => e.tipo === 'clique_whatsapp' && e.visitante === v!.visitante)).toHaveLength(0)
+
+      await (await contato())({})
+
+      expect(h.redirect?.codigo).toBe(302)
+      expect(eventos().filter((e) => e.tipo === 'clique_whatsapp' && e.visitante === v!.visitante)).toHaveLength(1)
+      expect(picos()).toHaveLength(1)
+      expect(picos()[0]![1]).toEqual({ tenant: 'classificados', codigo: 'CABCD23', ips: 31 })
+      const json = JSON.stringify(picos())
+      for (const pessoal of [IP, v!.chaveIp, v!.visitante, FONE]) expect(json).not.toContain(pessoal)
     })
 
-    test('29 no anúncio: o 30º visitante ainda recebe o contato; cliques antigos não contam', async () => {
+    test('o alerta sai uma vez por janela, não a cada clique', async () => {
       const v = await visitanteDoDia({} as any, m.db)
-      const velho = new Date(Date.now() - 11 * 60 * 1000).toISOString()
-      banco({ classificados_eventos: [...outrosVisitantes(29, v!.dia), ...outrosVisitantes(40, v!.dia, velho).map((e, i) => ({ ...e, visitante: `velho${i}` }))] })
+      banco({ classificados_eventos: deIpsDistintos(30, v!.dia) })
+      h.params.codigo = 'CABCD23'
+      await (await contato())({})
+      h.headers['x-forwarded-for'] = '198.51.100.9'
+      h.ipHash = 'hash-outro-ip'
+      await (await contato())({})
+
+      expect(h.redirect?.codigo).toBe(302)
+      expect(picos()).toHaveLength(1)
+    })
+
+    test('um IP trocando de user-agent pesa uma vez: 20 visitantes do mesmo IP + 10 outros não passam de 30', async () => {
+      const v = await visitanteDoDia({} as any, m.db)
+      const mesmoIp = Array.from({ length: 20 }, (_, i) => ({
+        tenant_id: T, tipo: 'clique_whatsapp', chave_ip: 'ip-do-concorrente', visitante: `ua${i}`, property_id: 'p1', dia: v!.dia, created_at: agora(),
+      }))
+      banco({ classificados_eventos: [...mesmoIp, ...deIpsDistintos(10, v!.dia)] })
+      h.params.codigo = 'CABCD23'
+
+      await (await contato())({})
+
+      expect(h.redirect?.codigo).toBe(302)
+      expect(picos()).toHaveLength(0)
+    })
+
+    test('cliques fora da janela não contam para o pico', async () => {
+      const v = await visitanteDoDia({} as any, m.db)
+      banco({ classificados_eventos: deIpsDistintos(40, v!.dia, new Date(Date.now() - 11 * 60 * 1000).toISOString()) })
       h.params.codigo = 'CABCD23'
       await (await contato())({})
       expect(h.redirect?.codigo).toBe(302)
+      expect(picos()).toHaveLength(0)
     })
 
-    test('quem já clicou hoje reabre o contato mesmo com o anúncio no teto (não é clique novo)', async () => {
+    test('falha na contagem do pico não fecha o contato (o freio é o limite por IP, que continua falhando fechado)', async () => {
       const v = await visitanteDoDia({} as any, m.db)
-      const meu = { tenant_id: T, tipo: 'clique_whatsapp', chave_ip: v!.chaveIp, visitante: v!.visitante, property_id: 'p1', dia: v!.dia, created_at: agora() }
-      banco({ classificados_eventos: [...outrosVisitantes(30, v!.dia), meu] })
-      // O índice único parcial do banco (0077): o mesmo visitante, anúncio e dia é 23505, que o fake não conhece.
+      banco({ classificados_eventos: deIpsDistintos(30, v!.dia) })
       const from = m.db.from
       m.db.from = (t: string) => {
         const c = from(t)
         if (t === 'classificados_eventos') {
-          const ins = c.insert
-          c.insert = (x: any) =>
-            eventos().some((e) => e.tipo === x.tipo && e.visitante === x.visitante && e.property_id === x.property_id && e.dia === x.dia)
-              ? Promise.resolve({ data: null, error: { code: '23505', message: 'duplicate key' } })
-              : ins(x)
+          const select = c.select
+          // A contagem do pico é a única leitura que pede `chave_ip` como coluna.
+          c.select = (cols?: string, o?: unknown) => {
+            if (cols === 'chave_ip, visitante') c.then = (ok: (r: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'timeout' } }).then(ok)
+            return select(cols, o)
+          }
         }
         return c
       }

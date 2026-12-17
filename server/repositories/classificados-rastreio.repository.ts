@@ -172,19 +172,25 @@ export async function contarCliquesWhatsapp(
 }
 
 /**
- * Cliques no WhatsApp recentes de UM anúncio, base do teto por anúncio do redirect de contato. Como o índice único
- * deduplica visitante, anúncio e dia, o total é de pessoas distintas que levaram o número, não de reaberturas.
+ * IPs distintos que levaram o número de UM anúncio desde `desdeIso`, base do alerta de pico do redirect de contato.
+ * Conta `chave_ip`, não linhas: cada linha é um visitante (IP + user-agent), e contar linhas deixava um único IP
+ * trocando de user-agent pesar até 20 (N1 da re-revisão de 17/12). Sem `chave_ip` (sem IP identificável) a linha
+ * pesa pelo visitante, como no limite por IP. O PostgREST não faz `count(distinct)`: as linhas vêm só com as duas
+ * colunas e a distinção é feita aqui; `MAX_LINHAS` segura a leitura, e acima dele o alerta já disparou de qualquer jeito.
  */
-export async function contarCliquesDoAnuncio(db: Client, tenantId: string, propertyId: string, desdeIso: string): Promise<number> {
-  const { count, error } = await db
+const MAX_LINHAS_PICO = 1000
+export async function contarIpsDoAnuncio(db: Client, tenantId: string, propertyId: string, desdeIso: string): Promise<number> {
+  const { data, error } = await db
     .from('classificados_eventos')
-    .select('id', { count: 'exact', head: true })
+    .select('chave_ip, visitante')
     .eq('tenant_id', tenantId)
     .eq('tipo', 'clique_whatsapp')
     .eq('property_id', propertyId)
     .gte('created_at', desdeIso)
+    .limit(MAX_LINHAS_PICO)
   if (error) throw error
-  return count ?? 0
+  const linhas = (data ?? []) as { chave_ip: string | null; visitante: string }[]
+  return new Set(linhas.map((l) => l.chave_ip ?? `v:${l.visitante}`)).size
 }
 
 /**

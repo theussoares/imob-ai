@@ -114,7 +114,7 @@ export default defineEventHandler(async (event) => {
     }
   }
 
-    const contaJaExiste = () =>
+  const contaJaExiste = () =>
     enviar(email, emailContaJaExiste({ nomeSite: tenant.name, urlEntrar: `${origem}/anunciar/entrar`, urlRecuperar: `${origem}/anunciar/recuperar-senha` }))
   const aceito = () => {
     setResponseStatus(event, 202)

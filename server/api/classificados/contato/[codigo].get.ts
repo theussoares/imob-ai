@@ -1,18 +1,21 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { buscarContatoDoAnuncio } from '~~/server/repositories/classificados.repository'
-import { contarCliquesDoAnuncio, contarCliquesWhatsapp, desfazerCliqueWhatsapp, registrarEvento } from '~~/server/repositories/classificados-rastreio.repository'
+import { contarCliquesWhatsapp, contarIpsDoAnuncio, desfazerCliqueWhatsapp, registrarEvento } from '~~/server/repositories/classificados-rastreio.repository'
+import { alertarPicoUmaVez } from '~~/server/utils/classificados-pico'
 import { visitanteDoDia } from '~~/server/utils/classificados-visitante'
 import { portalOrigin } from '~~/server/utils/portal-origin'
 
 /** Anúncios distintos por pessoa (IP) a cada 10 min: uso humano fica longe, raspar telefone em lote não. */
 const LIMITE_CLIQUES = 20
 /**
- * Pessoas distintas que levam o número de UM anúncio a cada 10 min. Freia o raspador que troca de IP (proxies,
- * prefixos /64 de uma VPS), que o limite por IP não vê, e segura a inflação da métrica de cliques do anúncio. Um
- * anúncio de dono numa cidade não chega perto de 30 contatos novos em 10 min; se chegar, quem passou do teto espera
- * minutos, e quem já clicou hoje reabre sem gastar nada (o índice único não grava de novo).
+ * IPs distintos que levam o número de UM anúncio a cada 10 min antes de sair o alerta `classificados.contato.pico`.
+ * É alerta, não bloqueio: a primeira versão respondia 429 a todo mundo acima do teto, e de 2 IPs, trocando o
+ * user-agent, um concorrente fechava o WhatsApp do anúncio de outro indefinidamente (N1 da re-revisão / B-N1 da
+ * auditoria de 17/12). Quem freia a raspagem é o limite por IP; o pico só avisa quem lê o log que um anúncio está
+ * sendo coletado por muitos IPs (proxies, prefixos /64), para a equipe olhar. Um anúncio de dono numa cidade não
+ * chega perto de 30 IPs em 10 min.
  */
-const LIMITE_POR_ANUNCIO = 30
+const PICO_POR_ANUNCIO = 30
 const JANELA_MS = 10 * 60 * 1000
 const CODIGO = /^[A-Za-z0-9]{7}$/
 /** Onde o botão estava. Lista fechada: o valor vai para o banco e para o painel. */
@@ -38,8 +41,9 @@ const naoEncontrado = () => createError({ statusCode: 404, statusMessage: 'Anún
  * gravados (`chave_ip`, sem user-agent). Alternativa descartada: contar só por
  * visitante, que trocar o user-agent zera. Custo da escolhida: quem divide IP
  * (rede móvel com CGNAT) divide também o limite; 20 anúncios distintos em 10 min
- * ainda é muito mais do que alguém abre de verdade. E um teto por anúncio
- * (`LIMITE_POR_ANUNCIO`), que a spec pede ao lado do por visitante.
+ * ainda é muito mais do que alguém abre de verdade. Por anúncio, só alerta
+ * (`PICO_POR_ANUNCIO`): um teto que bloqueia vira negação de serviço contra o
+ * anúncio do concorrente.
  *
  * A mensagem do WhatsApp é montada aqui, do título e do endereço PÚBLICOS do
  * anúncio, e vai codificada. Nada vem da query string além da origem do clique.
@@ -78,7 +82,6 @@ export default defineEventHandler(async (event) => {
   // raspagem; com o banco degradado ela não pode sumir (o inverso do formulário de lead, que é anti-flood).
   let gravou: boolean
   let total: number
-  let doAnuncio = 0
   try {
     gravou = await registrarEvento(db, tenant.id, {
       tipo: 'clique_whatsapp',
@@ -90,15 +93,11 @@ export default defineEventHandler(async (event) => {
     })
     // Sem IP identificável o limite cai para o visitante (hash do UA): fraco, mas identificar errado seria pior.
     total = await contarCliquesWhatsapp(db, tenant.id, { chaveIp: v.chaveIp, visitante: v.visitante }, new Date(Date.now() - JANELA_MS).toISOString())
-    // Só para clique NOVO: quem já levou este número hoje (23505) não é pessoa nova, e barrá-lo esconderia um contato legítimo.
-    if (gravou) doAnuncio = await contarCliquesDoAnuncio(db, tenant.id, anuncio.propertyId, new Date(Date.now() - JANELA_MS).toISOString())
   } catch (e) {
     logWarn('classificados.contato.limite_falhou', { tenant: tenant.slug, propertyId: anuncio.propertyId, reason: errMessage(e) })
     throw createError({ statusCode: 503, statusMessage: 'Não foi possível abrir o contato agora. Tente novamente.' })
   }
-  const porAnuncio = doAnuncio > LIMITE_POR_ANUNCIO
-  if (porAnuncio) logWarn('classificados.contato.limite_anuncio', { tenant: tenant.slug, propertyId: anuncio.propertyId })
-  if (total > LIMITE_CLIQUES || porAnuncio) {
+  if (total > LIMITE_CLIQUES) {
     // O clique que levou 429 não é clique de verdade: sai da métrica de cliques (meta do painel). Só desfaz a
     // linha que ESTA requisição criou; repetição do mesmo anúncio no dia (23505) já era um clique contado antes.
     if (gravou) {
@@ -107,6 +106,20 @@ export default defineEventHandler(async (event) => {
       )
     }
     throw createError({ statusCode: 429, statusMessage: 'Muitos contatos em pouco tempo. Tente novamente em alguns minutos.' })
+  }
+
+  // Só para clique NOVO (quem reabre no mesmo dia não é IP novo). Falha aqui NÃO fecha o contato, ao contrário do
+  // limite acima: é um alerta, e um alerta que falha não pode esconder o número de quem pediu.
+  if (gravou) {
+    try {
+      const ips = await contarIpsDoAnuncio(db, tenant.id, anuncio.propertyId, new Date(Date.now() - JANELA_MS).toISOString())
+      if (ips > PICO_POR_ANUNCIO && alertarPicoUmaVez(`${tenant.id}:${anuncio.propertyId}`, Date.now(), JANELA_MS)) {
+        // Só o código público e a contagem: nem IP, nem hash, nem visitante.
+        logWarn('classificados.contato.pico', { tenant: tenant.slug, codigo: codigo.toUpperCase(), ips })
+      }
+    } catch (e) {
+      logWarn('classificados.contato.pico_falhou', { tenant: tenant.slug, reason: errMessage(e) })
+    }
   }
 
   // `portalOrigin` lê do banco (nunca do Host) e já loga se não houver endereço público; sem ele a mensagem sai sem o link.

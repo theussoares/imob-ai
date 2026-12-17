@@ -48,7 +48,9 @@ export function criadoNestaChamada(user: { created_at?: string | null } | null |
  *    gravada por quem correu junto). `temOutroPapel` não olha o próprio tenant, de propósito;
  *  - o usuário tem outro papel na plataforma (`temOutroPapel`);
  *  - qualquer uma dessas leituras falha: na dúvida não se apaga conta nenhuma.
- * O log leva só o slug e o rótulo de quem chamou, nunca o e-mail.
+ * Cada "não apaga" vira `<rótulo>.desfazer_usuario_mantido` com o motivo e o id do usuário: o usuário mantido pode
+ * ficar sem linha de anunciante, sem conseguir se recadastrar nem recuperar a senha, e sem o log o suporte não teria
+ * por onde achá-lo (N3 da re-revisão de 17/12). Nunca o e-mail, nem a mensagem do erro de leitura, que pode citá-lo.
  */
 export async function desfazerUsuarioCriado(
   db: Client,
@@ -57,12 +59,16 @@ export async function desfazerUsuarioCriado(
   erroDoInsert: unknown,
   rotulo: string,
 ): Promise<boolean> {
-  if ((erroDoInsert as { code?: string } | null)?.code === '23505') return false
-  try {
-    if (await buscarAnunciantePorUsuario(db, tenant.id, userId)) return false
-    if (await temOutroPapel(db, tenant.id, userId)) return false
-  } catch {
+  const manter = (motivo: 'duplicidade' | 'anunciante_do_tenant' | 'outro_papel' | 'leitura_falhou') => {
+    logWarn(`${rotulo}.desfazer_usuario_mantido`, { tenant: tenant.slug, userId, motivo })
     return false
+  }
+  if ((erroDoInsert as { code?: string } | null)?.code === '23505') return manter('duplicidade')
+  try {
+    if (await buscarAnunciantePorUsuario(db, tenant.id, userId)) return manter('anunciante_do_tenant')
+    if (await temOutroPapel(db, tenant.id, userId)) return manter('outro_papel')
+  } catch {
+    return manter('leitura_falhou')
   }
   const { error } = await db.auth.admin.deleteUser(userId)
   if (error) {

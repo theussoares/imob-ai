@@ -157,8 +157,10 @@ useHead(() => ({
         Ao clicar em “Falar no WhatsApp”, registramos que houve um clique naquele anúncio e em qual botão, com o código
         do visitante do dia (explicado abaixo). Não guardamos o seu nome nem o seu número, e o IP não é gravado em claro:
         só a versão embaralhada usada contra abuso, explicada abaixo. O número do anunciante nunca vai para o registro.
-        Há um limite de anúncios por pessoa a cada 10 minutos, e um teto de cliques por anúncio no mesmo intervalo, para
-        impedir a coleta em massa de telefones, e robôs e prévias de link não recebem o número.
+        Há um limite de anúncios por pessoa a cada 10 minutos, para impedir a coleta em massa de telefones, e robôs e
+        prévias de link não recebem o número. Quando um mesmo anúncio recebe cliques de muitas conexões diferentes no
+        mesmo intervalo, fica um registro de alerta, só com o código do anúncio e a quantidade, para a equipe verificar
+        se há coleta; ninguém deixa de receber o contato por isso.
       </p>
 
       <h3>Quando você denuncia um anúncio</h3>

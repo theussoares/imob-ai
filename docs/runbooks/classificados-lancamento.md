@@ -224,7 +224,28 @@ vazia), então não improvise: use os slugs acima ou acrescente aqui.
 - **O limite por IP depende de `RATE_LIMIT_IP_SALT` e do cabeçalho de IP da
   plataforma.** Sem IP identificável, o limite de cadastro, denúncia e
   recuperação de senha não roda (só um `logWarn`), e os eventos ficam sem
-  `chave_ip`.
+  `chave_ip`. O IP sai de `x-forwarded-for`, que só é confiável porque a Vercel o
+  reescreve; fora dela (outro proxy, acesso direto) ele é falsificável e o limite
+  some.
+- **Raspagem do WhatsApp freada só por IP (auditoria L4, parcial).** O limite é de
+  20 anúncios distintos por IP a cada 10 minutos, sem teto diário por IP e sem
+  agrupar IPv6 em /56: quem tem muitos IPs ou um bloco IPv6 coleta mais. Por
+  anúncio não há bloqueio, de propósito (um teto com 429 deixava um concorrente
+  fechar o WhatsApp do anúncio de outro): passou de 30 IPs distintos em 10
+  minutos, sai `classificados.contato.pico` no log, uma vez por janela e por
+  instância, só com o código do anúncio e a contagem. Ao ver o alerta, conferir
+  os cliques do anúncio no painel e decidir com o anunciante.
+- **Cadastro em dobro em menos de 10 segundos fica sem link válido (re-revisão
+  N2).** A segunda chamada troca o token da primeira e recebe "você já tem conta",
+  sem link. A pessoa recupera pelo "Esqueci a senha".
+- **Janela de 10 segundos e troca de token de convite pendente (re-revisão N6,
+  auditoria B-N2).** Um usuário não confirmado criado por outro fluxo nos 10
+  segundos anteriores passa por "criado nesta chamada" num cadastro público com o
+  mesmo e-mail (o fluxo da equipe leva 409/500 e refaz). E qualquer cadastro
+  público, ou convite do `/admin` que responde 409 por "cadastro pendente", chama
+  o Auth para um e-mail não confirmado de outro tenant ou produto e invalida o
+  link de convite que a pessoa tem na caixa. Nada é apagado nem vinculado; o
+  custo é reenviar o convite (nos classificados, "Reenviar convite" na fila).
 
 ## Depois do lançamento
 
