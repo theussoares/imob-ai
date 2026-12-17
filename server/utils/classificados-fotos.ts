@@ -1,0 +1,267 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { FOTOS_ANUNCIO_MAX, type FotoPlanejada } from '~~/shared/models/classificados'
+import { buscarAnuncioDoAnunciante } from '~~/server/repositories/classificados.repository'
+import { deletePropertyImage, insertPropertyImages, updatePropertyImageOrder } from '~~/server/repositories/property.repository'
+import {
+  BUCKET_FOTOS_IMOVEL,
+  prepararFotos,
+  tipoPelosBytes,
+  type FotoDecodificada,
+  type FotoPronta,
+  type TipoFoto,
+} from '~~/server/utils/gestao-fotos'
+
+/**
+ * Fotos de anúncio de classificados. Enquanto o anúncio espera moderação (ou a
+ * edição de um anúncio no ar espera), a foto vive no bucket PRIVADO
+ * `classificados-pendentes` (migration 0076), sem URL pública: foto de gente que
+ * ainda ninguém conferiu não pode ser servida pelo domínio do Storage. Quem vê é
+ * o dono do anúncio e o moderador, por URL assinada de poucos minutos.
+ *
+ * Alternativa descartada: subir direto no `property-images` e esconder pela
+ * situação do anúncio. A URL pública não consulta situação nenhuma: quem tivesse
+ * o link (ou adivinhasse o caminho) veria foto recusada. O custo da escolha é a
+ * cópia na aprovação (`promoverFotos`).
+ */
+
+type Client = SupabaseClient
+
+export const BUCKET_PENDENTES = 'classificados-pendentes'
+const EXTENSAO: Record<TipoFoto, string> = { 'image/webp': 'webp', 'image/jpeg': 'jpg' }
+
+export interface FotoGuardada {
+  path: string
+  pathSm: string
+}
+
+/**
+ * Sobe lg e sm em `<slug>/<propertyId>/<ts>-<rand>[@sm].<ext>`. Sem versão pequena,
+ * `pathSm` aponta para o mesmo arquivo (o plano exige os dois caminhos) e a
+ * promoção entende isso. Se um upload falha, apaga o que já subiu deste lote:
+ * sem isso o arquivo ficaria órfão num bucket que ninguém lista.
+ */
+export async function guardarPendentes(db: Client, slug: string, propertyId: string, fotos: FotoPronta[]): Promise<FotoGuardada[]> {
+  const bucket = db.storage.from(BUCKET_PENDENTES)
+  const subidos: string[] = []
+  const subir = async (caminho: string, f: FotoDecodificada) => {
+    const { error } = await bucket.upload(caminho, f.bytes, { cacheControl: '3600', upsert: false, contentType: f.tipo })
+    if (error) throw error
+    subidos.push(caminho)
+  }
+  const saida: FotoGuardada[] = []
+  try {
+    for (const foto of fotos) {
+      const base = `${slug}/${propertyId}/${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const path = `${base}.${EXTENSAO[foto.lg.tipo]}`
+      await subir(path, foto.lg)
+      let pathSm = path
+      if (foto.sm) {
+        pathSm = `${base}@sm.${EXTENSAO[foto.sm.tipo]}`
+        await subir(pathSm, foto.sm)
+      }
+      saida.push({ path, pathSm })
+    }
+  } catch (e) {
+    await apagarPendentes(db, subidos)
+    throw e
+  }
+  return saida
+}
+
+/**
+ * URLs de leitura do bucket privado, curtas de propósito (5 min): o link assinado
+ * vale para quem o tiver, então só chega ao dono do anúncio e ao moderador, nunca
+ * a um payload público.
+ */
+export async function urlsAssinadas(db: Client, paths: string[], segundos = 300): Promise<Record<string, string>> {
+  const saida: Record<string, string> = {}
+  const bucket = db.storage.from(BUCKET_PENDENTES)
+  for (const p of [...new Set(paths)]) {
+    const { data, error } = await bucket.createSignedUrl(p, segundos)
+    if (error || !data?.signedUrl) throw error ?? new Error('URL assinada indisponível.')
+    saida[p] = data.signedUrl
+  }
+  return saida
+}
+
+/** Apaga do bucket privado. Falha vira log (sem dado pessoal): o arquivo sobrando não é público. */
+export async function apagarPendentes(db: Client, paths: string[]): Promise<void> {
+  const lista = [...new Set(paths)]
+  if (!lista.length) return
+  try {
+    const { error } = await db.storage.from(BUCKET_PENDENTES).remove(lista)
+    if (error) throw error
+  } catch (e) {
+    logWarn('classificados.fotos.apagar_pendentes', { quantidade: lista.length, reason: errMessage(e) })
+  }
+}
+
+/** Caminho no `property-images` a partir da URL pública, ou null se a foto não é do bucket (URL externa). */
+function caminhoPublico(url: string, slug: string): string | null {
+  const marca = `/${BUCKET_FOTOS_IMOVEL}/`
+  const i = url.indexOf(marca)
+  if (i < 0) return null
+  const caminho = decodeURIComponent(url.slice(i + marca.length).split('?')[0]!)
+  // Só apaga o que está sob a pasta do tenant: a URL vem do banco, mas o delete não deve confiar nela.
+  return caminho.startsWith(`${slug}/`) && !caminho.includes('..') ? caminho : null
+}
+
+const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: msg })
+
+/**
+ * Aprovação: a versão aprovada passa a ser o `plano` (o primeiro é a capa).
+ *
+ * Ordem pensada para não perder foto se algo falhar no meio: (1) baixa as
+ * pendentes, (2) sobe no público, (3) grava as linhas novas e reordena as que
+ * ficam, (4) remove as linhas que saíram, e SÓ ENTÃO (5) apaga os arquivos
+ * públicos antigos e (6) os originais privados. Até o passo 4 tudo o que existia
+ * continua de pé; depois dele, falha de apagar arquivo só deixa lixo (logado) e
+ * não tira foto do ar. Alternativa descartada: apagar primeiro e subir depois,
+ * que numa falha de upload deixaria o anúncio sem foto.
+ *
+ * Cada caminho pendente tem de estar sob `<slug>/<propertyId>/` e cada foto
+ * `atual` tem de ser deste imóvel: o plano é dado do anunciante, não confiável.
+ */
+export async function promoverFotos(db: Client, tenantId: string, slug: string, propertyId: string, plano: FotoPlanejada[]): Promise<void> {
+  if (plano.length > FOTOS_ANUNCIO_MAX) throw invalido(`Um anúncio aceita até ${FOTOS_ANUNCIO_MAX} fotos.`)
+
+  // Confere o tenant ANTES de qualquer leitura/escrita: `property_images` não tem tenant_id.
+  const { data: imovel, error: e0 } = await db.from('properties').select('id').eq('tenant_id', tenantId).eq('id', propertyId).maybeSingle()
+  if (e0) throw e0
+  if (!imovel) throw createError({ statusCode: 404, statusMessage: 'Anúncio não encontrado.' })
+
+  const { data: linhas, error: e1 } = await db.from('property_images').select('id, url, url_sm').eq('property_id', propertyId)
+  if (e1) throw e1
+  const atuais = new Map((linhas ?? []).map((l: { id: string; url: string; url_sm: string | null }) => [l.id, l]))
+
+  const prefixo = `${slug}/${propertyId}/`
+  const vistos = new Set<string>()
+  for (const f of plano) {
+    const chave = f.origem === 'atual' ? `a:${f.id}` : `p:${f.path}`
+    if (vistos.has(chave)) throw invalido('Foto repetida no anúncio.')
+    vistos.add(chave)
+    if (f.origem === 'atual') {
+      if (!atuais.has(f.id)) throw invalido('Foto inválida para este anúncio.')
+    } else {
+      for (const p of [f.path, f.pathSm]) {
+        if (typeof p !== 'string' || !p.startsWith(prefixo) || p.includes('..')) throw invalido('Foto inválida para este anúncio.')
+      }
+    }
+  }
+
+  // (1) baixa tudo antes de gravar qualquer coisa
+  const privado = db.storage.from(BUCKET_PENDENTES)
+  const baixar = async (caminho: string): Promise<FotoDecodificada> => {
+    const { data, error } = await privado.download(caminho)
+    if (error || !data) throw error ?? new Error('Foto pendente não encontrada.')
+    const bytes = Buffer.from(await data.arrayBuffer())
+    const tipo = tipoPelosBytes(bytes)
+    if (!tipo) throw new Error('Foto pendente não é uma imagem válida.')
+    return { bytes, tipo }
+  }
+  const baixadas = new Map<number, { lg: FotoDecodificada; sm: FotoDecodificada | null }>()
+  for (const [i, f] of plano.entries()) {
+    if (f.origem !== 'pendente') continue
+    baixadas.set(i, { lg: await baixar(f.path), sm: f.pathSm === f.path ? null : await baixar(f.pathSm) })
+  }
+
+  // (2) sobe no público; falha desfaz só o que este passo subiu
+  const publico = db.storage.from(BUCKET_FOTOS_IMOVEL)
+  const subidos: string[] = []
+  const novas = new Map<number, { url: string; urlSm: string | null }>()
+  try {
+    for (const [i, b] of baixadas) {
+      const base = `${slug}/${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const subir = async (caminho: string, f: FotoDecodificada) => {
+        const { error } = await publico.upload(caminho, f.bytes, { cacheControl: '31536000', upsert: false, contentType: f.tipo })
+        if (error) throw error
+        subidos.push(caminho)
+        return publico.getPublicUrl(caminho).data.publicUrl
+      }
+      const url = await subir(`${base}.${EXTENSAO[b.lg.tipo]}`, b.lg)
+      const urlSm = b.sm ? await subir(`${base}@sm.${EXTENSAO[b.sm.tipo]}`, b.sm) : null
+      novas.set(i, { url, urlSm })
+    }
+  } catch (e) {
+    await publico.remove(subidos).catch(() => undefined)
+    throw e
+  }
+
+  // (3) linhas novas + reordenação das que ficam
+  try {
+    await insertPropertyImages(
+      db, tenantId, propertyId,
+      [...novas].map(([i, n]) => ({ url: n.url, urlSm: n.urlSm, alt: null, position: i, isCover: i === 0 })),
+    )
+  } catch (e) {
+    await publico.remove(subidos).catch(() => undefined)
+    throw e
+  }
+  const ficam = plano.flatMap((f, i) => (f.origem === 'atual' ? [{ id: f.id, position: i, isCover: i === 0 }] : []))
+  await updatePropertyImageOrder(db, tenantId, propertyId, ficam)
+
+  // (4) linhas que saíram do plano
+  const idsNoPlano = new Set(ficam.map((f) => f.id))
+  const removidas = [...atuais.values()].filter((l) => !idsNoPlano.has(l.id))
+  for (const l of removidas) await deletePropertyImage(db, tenantId, propertyId, l.id)
+
+  // (5) e (6): só lixo se falhar, nunca foto perdida
+  const antigos = removidas.flatMap((l) => [l.url, l.url_sm]).flatMap((u) => (u ? [caminhoPublico(u, slug)] : [])).filter((c): c is string => !!c)
+  if (antigos.length) {
+    try {
+      const { error } = await publico.remove(antigos)
+      if (error) throw error
+    } catch (e) {
+      logWarn('classificados.fotos.apagar_antigas', { tenant: slug, propertyId, quantidade: antigos.length, reason: errMessage(e) })
+    }
+  }
+  await apagarPendentes(db, plano.flatMap((f) => (f.origem === 'pendente' ? [f.path, f.pathSm] : [])))
+}
+
+/** Pendentes já no bucket (só as versões grandes) que o plano da pendência ainda não cita. */
+async function pendentesSoltas(db: Client, slug: string, propertyId: string, noPlano: Set<string>): Promise<number> {
+  const { data, error } = await db.storage.from(BUCKET_PENDENTES).list(`${slug}/${propertyId}`, { limit: 100 })
+  if (error) throw error
+  return (data ?? []).filter((o: { name: string; id: string | null }) => o.id && !o.name.includes('@sm.') && !noPlano.has(`${slug}/${propertyId}/${o.name}`)).length
+}
+
+/**
+ * `POST /api/classificados/anuncios/[id]/fotos`. O anúncio é conferido por
+ * tenant E anunciante ANTES de qualquer escrita no storage; outro anunciante (ou
+ * outro tenant) é 404, não 403.
+ *
+ * Teto de 15: fotos do plano da edição pendente (ou as do ar, se não há edição) +
+ * pendentes já enviadas e soltas + as novas. Estourar recusa o envio inteiro.
+ * Sem contar as soltas, dava para passar do teto em envios de 4, porque o plano só
+ * é salvo depois.
+ */
+export async function adicionarFotosAnuncio(
+  db: Client,
+  tenant: { id: string; slug: string },
+  anuncianteId: string,
+  propertyId: string,
+  corpo: unknown,
+): Promise<{ fotos: { path: string; pathSm: string; url: string }[] }> {
+  const anuncio = await buscarAnuncioDoAnunciante(db, tenant.id, anuncianteId, propertyId)
+  if (!anuncio) throw createError({ statusCode: 404, statusMessage: 'Anúncio não encontrado.' })
+
+  const pronto = prepararFotos((corpo as { fotos?: unknown } | null)?.fotos)
+  if (!pronto.ok) throw invalido(pronto.erro)
+
+  const plano = anuncio.pendencia?.fotos ?? null
+  const base = plano ? plano.length : anuncio.fotos.length
+  const citadas = new Set((plano ?? []).flatMap((f) => (f.origem === 'pendente' ? [f.path] : [])))
+  const total = base + (await pendentesSoltas(db, tenant.slug, propertyId, citadas)) + pronto.fotos.length
+  if (total > FOTOS_ANUNCIO_MAX) {
+    throw invalido(`Um anúncio aceita até ${FOTOS_ANUNCIO_MAX} fotos. Remova alguma antes de enviar mais.`)
+  }
+
+  const guardadas = await guardarPendentes(db, tenant.slug, propertyId, pronto.fotos)
+  try {
+    const urls = await urlsAssinadas(db, guardadas.map((g) => g.path))
+    return { fotos: guardadas.map((g) => ({ ...g, url: urls[g.path]! })) }
+  } catch (e) {
+    await apagarPendentes(db, guardadas.flatMap((g) => [g.path, g.pathSm]))
+    throw e
+  }
+}

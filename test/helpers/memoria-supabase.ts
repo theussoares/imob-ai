@@ -47,7 +47,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
     let op: ConsultaGravada['op'] = 'select'
     let colunas: string[] | null = null
     let patch: Row = {}
-    let novo: Row | null = null
+    let novo: Row | Row[] | null = null
     let conflito: { colunas: string[]; ignorar: boolean } | null = null
     let ordenar: string | null = null
     let crescente = false
@@ -62,7 +62,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         colunas = !c || c.trim() === '*' ? null : c.split(',').map((x) => x.trim())
         return chain
       },
-      insert(v: Row) { op = 'insert'; novo = v; return chain },
+      insert(v: Row | Row[]) { op = 'insert'; novo = v; return chain },
       // Como o PostgREST com `ignoreDuplicates`: linha que já existe pela chave do `onConflict` não volta no select.
       upsert(v: Row, o: { onConflict?: string; ignoreDuplicates?: boolean } = {}) {
         op = 'upsert'; novo = v
@@ -106,9 +106,10 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         // `criado_em` só onde a 0067 tem esse default: nas outras tabelas a coluna não existe, e testes conferem o
         // conjunto exato de colunas gravadas (ex.: `gestao_eventos` em portal-acoes.test.ts).
         const criadoEm = TABELAS_COM_CRIADO_EM.includes(table) ? { criado_em: agora } : {}
-        const linha = { id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...criadoEm, ...novo }
-        tabelas[table]!.push(linha)
-        data = [linha]
+        // Insert em lote (array), como o PostgREST: `insertPropertyImages` grava várias fotos de uma vez.
+        const linhasNovas = (Array.isArray(novo) ? novo : [novo]).map((n) => ({ id: randomUUID(), created_at: agora, updated_at: agora, quando: agora, ...criadoEm, ...n }))
+        tabelas[table]!.push(...linhasNovas)
+        data = linhasNovas
       } else {
         const alvo = tabelas[table]!.filter((r) => preds.every((p) => p(r)))
         if (op === 'update') { for (const r of alvo) Object.assign(r, patch); data = alvo }
@@ -132,6 +133,11 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
   }
 
   const objetos = new Map<string, Blob>()
+  /**
+   * Bucket de quem entrou por `upload`. `objetos` segue chaveado só pelo caminho (testes antigos escrevem direto
+   * nele); este mapa deixa o teste de classificados afirmar "no privado e NÃO no público".
+   */
+  const bucketDe = new Map<string, string>()
   const eventosStorage: { op: string; caminho: string; extra?: unknown; opcoes?: unknown }[] = []
   const storage = {
     from(bucket: string) {
@@ -139,6 +145,16 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
         async createSignedUploadUrl(caminho: string, opcoes?: unknown) {
           eventosStorage.push({ op: 'upload-url', caminho, extra: bucket, opcoes })
           return { data: { signedUrl: `https://storage.exemplo/${bucket}/${caminho}?up`, token: 'tok', path: caminho }, error: null }
+        },
+        async upload(caminho: string, corpo: Buffer | Uint8Array | Blob, opcoes?: { upsert?: boolean }) {
+          eventosStorage.push({ op: 'upload', caminho, extra: bucket, opcoes })
+          if (objetos.has(caminho) && opcoes?.upsert !== true) return { data: null, error: { message: 'The resource already exists' } }
+          objetos.set(caminho, corpo instanceof Blob ? corpo : new Blob([corpo as BlobPart]))
+          bucketDe.set(caminho, bucket)
+          return { data: { path: caminho }, error: null }
+        },
+        getPublicUrl(caminho: string) {
+          return { data: { publicUrl: `https://storage.exemplo/${bucket}/${caminho}` } }
         },
         async download(caminho: string) {
           const b = objetos.get(caminho)
@@ -160,7 +176,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
           return { data: [...nomes.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(de, de + (opcoes.limit ?? 100)), error: null }
         },
         async remove(caminhos: string[]) {
-          for (const c of caminhos) objetos.delete(c)
+          for (const c of caminhos) { objetos.delete(c); bucketDe.delete(c) }
           eventosStorage.push({ op: 'remove', caminho: caminhos.join(',') })
           return { data: null, error: null }
         },
@@ -212,5 +228,7 @@ export function memoriaSupabase(inicial: Record<string, Row[]> = {}) {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const db: any = { from, storage, rpc }
-  return { db, tabelas, consultas, objetos, eventosStorage }
+  /** Caminhos que subiram por `upload` e continuam no bucket. */
+  const noBucket = (bucket: string) => [...bucketDe].filter(([c, b]) => b === bucket && objetos.has(c)).map(([c]) => c).sort()
+  return { db, tabelas, consultas, objetos, eventosStorage, noBucket }
 }
