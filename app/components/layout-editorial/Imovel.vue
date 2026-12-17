@@ -4,6 +4,7 @@ import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { neighborhoodMapsEmbedSrc, neighborhoodMapsLink } from '~~/shared/utils/address'
 import { formatPropertyCode, propertySpecs } from '~~/shared/utils/property-specs'
 import { similarProperties } from '~~/shared/utils/similar-properties'
+import { allCategories, categoryLabel, categorySlug } from '~~/shared/utils/category'
 import { corSobre } from '~~/shared/utils/editorial-vitrine'
 
 /**
@@ -35,7 +36,10 @@ const code = computed(() => String(route.params.codigo))
 const p = props.property
 const isRent = p.purpose === 'aluguel'
 
-const { crumbMeio, locality } = useEditorialImovelSeo(p)
+// O head (title, canônico, JSON-LD, og) é da página; aqui só a trilha visível.
+const pretensao = allCategories().find((c) => c.type === null && c.purpose === p.purpose)!
+const crumbMeio = { label: categoryLabel(pretensao), href: `/imoveis/${categorySlug(pretensao)}` }
+const locality = [p.neighborhood, p.city].filter(Boolean).join(', ')
 
 /**
  * Semelhantes: mesma chave, mesma fonte e mesmo `getCachedData` do `ImovelAtivo`
