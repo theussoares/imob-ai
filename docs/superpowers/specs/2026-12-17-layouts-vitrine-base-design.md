@@ -31,7 +31,11 @@ conflito em cada arquivo.
 - Seletor "Layout do site" nas Configurações do painel de gestão
   (`/gestao/config`, permissão `admin`), que só aparece com mais de um layout
   pronto. Nasceu em `/admin/site` e saiu de lá em 17/12: o /admin está sendo
-  descontinuado.
+  descontinuado. Cada layout tem "Ver prévia": abre o site em aba nova com
+  `?layout=`, sem gravar nada.
+- Prévia em produção: `?layout=` passa a valer também em produção, mas só para
+  layout pronto (`layoutDaPrevia`), com pílula "Prévia · não publicado" e
+  `noindex`. Fora de produção continua aceitando qualquer layout válido.
 
 ## Fora do escopo, por decisão
 
@@ -68,6 +72,7 @@ cliente.
 | Migration 0075 | 0073 | 0073 e 0074 estão na branch `claude/olmi-imoveis-seo-ui-4xohfo`. |
 | Validação aceita só layout pronto | Aceitar qualquer válido | O site cairia na Vitrine e o cliente acharia que salvou e não funcionou. |
 | Seletor em `/gestao/config`, endpoint `PUT /api/gestao/site-layout` | Manter em `/admin/site`; campo a mais em `configuracoes.put` | O /admin está sendo descontinuado. E as configurações do gestão vivem em `gestao_settings`: no mesmo salvamento, um CNPJ inválido barraria a troca de layout. |
+| Prévia por `?layout=` público em produção, só layout pronto | Token assinado; iframe dentro do painel | O conteúdo é o mesmo já público, então não há o que proteger; token seria infraestrutura sem ameaça. O iframe espremeria o site no painel e esconderia justamente o celular e a navegação entre páginas. |
 
 ## Ordem de deploy
 
