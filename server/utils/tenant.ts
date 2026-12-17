@@ -1,7 +1,7 @@
 import type { H3Event } from 'h3'
 import type { Tenant } from '~~/shared/models/tenant'
 import { getTenantByDomain, getTenantBySlug } from '~~/server/repositories/tenant.repository'
-import { areaClienteAtiva, quemSomosAtiva, secoesDoSiteLiberadas } from '~~/server/utils/entitlement'
+import { areaClienteAtiva, classificadosAtivo, quemSomosAtiva, secoesDoSiteLiberadas } from '~~/server/utils/entitlement'
 
 declare module 'h3' {
   interface H3EventContext {
@@ -165,7 +165,7 @@ export async function resolveTenantForHost(hostname: string): Promise<Tenant | n
  * A coluna crua NÃO é alterada: quando o recurso voltar, a escolha dela volta
  * junto. Por isso `tenant.put.ts` recusa gravar o campo sem entitlement.
  */
-async function comLinksEfetivos(tenant: Tenant | null): Promise<Tenant | null> {
+export async function comLinksEfetivos(tenant: Tenant | null): Promise<Tenant | null> {
   if (!tenant) return tenant
 
   // Curto-circuito por flag: quem não ligou o link não paga a consulta dele. É
@@ -173,15 +173,17 @@ async function comLinksEfetivos(tenant: Tenant | null): Promise<Tenant | null> {
   //
   // As duas consultas vão juntas quando os dois estão ligados. Sequenciar seria
   // somar duas idas ao banco no caminho mais quente do site.
-  const [portalEnabled, aboutEnabled, siteSections] = await Promise.all([
+  const [portalEnabled, aboutEnabled, siteSections, classificados] = await Promise.all([
     tenant.portalEnabled ? areaClienteAtiva(tenant.id) : Promise.resolve(false),
     tenant.aboutEnabled ? quemSomosAtiva(tenant.id) : Promise.resolve(false),
     // Sem interruptor do cliente, então não há flag para curto-circuitar: uma
     // consulta por resolução de host com cache frio, que cobre as duas seções.
     secoesDoSiteLiberadas(tenant.id),
+    // Boolean no payload, não dado interno: o site precisa saber para não carregar Vercel Analytics aqui.
+    classificadosAtivo(tenant.id),
   ])
 
-  return { ...tenant, portalEnabled, aboutEnabled, siteSections }
+  return { ...tenant, portalEnabled, aboutEnabled, siteSections, classificados }
 }
 
 /**

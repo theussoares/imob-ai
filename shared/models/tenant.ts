@@ -57,6 +57,12 @@ export interface Tenant {
    * `tenant_features`; não é coluna). Ver `shared/models/site-sections.ts`.
    */
   siteSections: SiteSections
+  /**
+   * Este tenant é o site de classificados (valor efetivo de `tenant_features`, não coluna). Quando true, o
+   * cliente não carrega Vercel Analytics nem Speed Insights e não instrumenta `wa.me`: a decisão de privacidade
+   * do spec é não ter terceiro nem rastreio no navegador do anunciante e do visitante.
+   */
+  classificados: boolean
   city: string | null
   state: string | null
   /** Endereço estruturado, para mostrar no rodapé com mapa e alimentar o schema.org. Tudo opcional. */

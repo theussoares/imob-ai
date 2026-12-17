@@ -1,0 +1,80 @@
+import { afterEach, describe, expect, test } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fakeSupabase } from '../helpers/fake-supabase'
+import { classificadosAtivo, exigirClassificados } from '~~/server/utils/entitlement'
+import { comLinksEfetivos } from '~~/server/utils/tenant'
+import type { Tenant } from '~~/shared/models/tenant'
+
+/**
+ * `classificados` é flag por imobiliária, como `vistorias`. A ameaça é dupla: o
+ * recurso aparecer num tenant que não o contratou (a flag vale no servidor, não
+ * só no menu), e o Vercel Analytics/Speed Insights continuarem carregando no
+ * tenant dos classificados — a decisão de privacidade do spec é não ter
+ * terceiro ali.
+ */
+
+const raiz = resolve(__dirname, '..', '..')
+const fonte = (...p: string[]) => readFileSync(resolve(raiz, ...p), 'utf8')
+
+function comBanco(linhas: unknown[]) {
+  Object.assign(globalThis, {
+    serviceSupabase: () => fakeSupabase({ tenant_features: { data: linhas, error: null } }).client,
+  })
+}
+afterEach(() => Reflect.deleteProperty(globalThis, 'serviceSupabase'))
+
+const ligado = { feature: 'classificados', enabled: true, grace_until: null }
+
+describe('exigirClassificados', () => {
+  test('recurso desligado responde 404, como a rota que não existe', async () => {
+    comBanco([])
+    expect(await classificadosAtivo('t1')).toBe(false)
+    await expect(exigirClassificados('t1')).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  test('enabled=false também é desligado', async () => {
+    comBanco([{ ...ligado, enabled: false }])
+    await expect(exigirClassificados('t1')).rejects.toMatchObject({ statusCode: 404 })
+  })
+
+  test('recurso ligado resolve', async () => {
+    comBanco([ligado])
+    expect(await classificadosAtivo('t1')).toBe(true)
+    await expect(exigirClassificados('t1')).resolves.toBeUndefined()
+  })
+})
+
+describe('classificados no payload público do tenant', () => {
+  const base = { id: 't1', portalEnabled: false, aboutEnabled: false } as unknown as Tenant
+
+  test('só vem true com o recurso ligado', async () => {
+    comBanco([ligado])
+    expect((await comLinksEfetivos(base))?.classificados).toBe(true)
+    comBanco([])
+    expect((await comLinksEfetivos(base))?.classificados).toBe(false)
+  })
+
+  test('falha de leitura fecha: false, não quebra a resolução', async () => {
+    Object.assign(globalThis, {
+      serviceSupabase: () => fakeSupabase({ tenant_features: { data: null, error: { message: 'x' } } }).client,
+    })
+    expect((await comLinksEfetivos(base))?.classificados).toBe(false)
+  })
+
+  test('o mapper nasce false: o valor efetivo é preenchido na resolução', () => {
+    expect(fonte('server', 'mappers', 'tenant.mapper.ts')).toMatch(/classificados: false/)
+  })
+})
+
+describe('observabilidade no tenant dos classificados', () => {
+  const plugin = fonte('app', 'plugins', 'observabilidade.client.ts')
+
+  test('sai antes de injetar Analytics e Speed Insights', () => {
+    const saida = plugin.indexOf('classificados')
+    expect(saida, 'o plugin não olha a flag').toBeGreaterThan(-1)
+    expect(saida).toBeLessThan(plugin.indexOf('injectAnalytics({'))
+    expect(saida).toBeLessThan(plugin.indexOf('injectSpeedInsights({'))
+    expect(saida).toBeLessThan(plugin.indexOf("addEventListener("))
+  })
+})

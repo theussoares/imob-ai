@@ -9,7 +9,7 @@ import { SITE_SECTIONS, SITE_SECTION_FEATURE, type SiteSectionFeature, type Site
  * uma linha que não existe com aquele nome.
  */
 export type RecursoOpcional =
-  | 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias'
+  | 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias' | 'classificados'
   | SiteSectionFeature
 
 /**
@@ -173,4 +173,23 @@ export function gestaoAtiva(tenantId: string): Promise<boolean> {
  */
 export function vistoriasAtiva(tenantId: string): Promise<boolean> {
   return recursoLigado(tenantId, 'vistorias')
+}
+
+/**
+ * O site de classificados (anúncios de proprietário, sem imobiliária) está valendo para este tenant? Flag
+ * própria (0076) porque o classificado é um tenant especial da plataforma: ligar só nele evita que qualquer
+ * imobiliária ganhe, no payload, o comportamento de "sem Vercel Analytics, WhatsApp pelo redirect".
+ */
+export function classificadosAtivo(tenantId: string): Promise<boolean> {
+  return recursoLigado(tenantId, 'classificados')
+}
+
+/**
+ * Recusa a rota de classificados de quem não tem o recurso. 404, como a rota que não existe: a flag vale no
+ * servidor e não só no menu, senão um membro de outra imobiliária chamaria a API direto.
+ */
+export async function exigirClassificados(tenantId: string): Promise<void> {
+  if (!(await classificadosAtivo(tenantId))) {
+    throw createError({ statusCode: 404, statusMessage: 'Classificados não está ativo para esta imobiliária.' })
+  }
 }
