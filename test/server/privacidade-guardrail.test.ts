@@ -386,6 +386,38 @@ describe('privacidade: site de classificados', () => {
     )
   })
 
+  test('cada modelo de e-mail dos classificados tem a sua frase na política', () => {
+    // Por modelo, e não por arquivo: o mapa por arquivo deixava um modelo novo dentro de um arquivo já listado passar
+    // calado (o cadastro manda três e-mails, dois deles ao endereço digitado num formulário público, que pode não ser
+    // de quem digitou, e a política listava um). Fechado: modelo novo cai aqui.
+    const exportados = new Set([...ler('server/utils/email-templates.ts').matchAll(/export function (email\w+)/g)].map((m) => m[1]!))
+    const chamados = new Set<string>()
+    for (const f of [...ESCOPOS.flatMap((d) => arquivos(d)), ...utilsDoRecurso]) {
+      for (const m of semComentarios(ler(f)).matchAll(/\b(email[A-Z]\w*)\b/g)) if (exportados.has(m[1]!)) chamados.add(m[1]!)
+    }
+    const FRASES: Record<string, string> = {
+      emailConfirmarCadastroAnunciante: 'confirmação de cadastro',
+      emailContaJaExiste: 'aviso de que já existe conta',
+      emailSenhaFraca: 'aviso de senha fraca',
+      emailRecuperacaoSenhaAnunciante: 'recuperação de senha',
+      emailAssumirConta: 'convite para assumir a conta',
+      emailAnuncioAprovado: 'aviso de anúncio aprovado',
+      emailAnuncioRecusado: 'o de anúncio recusado',
+      emailAnuncioSaiuDoAr: 'saiu do ar depois de',
+      emailAnuncioApagado: 'o de anúncio apagado',
+      emailNovoNaFila: 'avisos de anúncio, edição ou denúncia na fila',
+    }
+    expect(
+      [...chamados].sort(),
+      `Modelo de e-mail novo nos classificados. Acrescente uma frase em "Com quem compartilhamos" (Resend) de ${POLITICA} e ` +
+        `só então a entrada aqui.`,
+    ).toEqual(Object.keys(FRASES).sort())
+    for (const [modelo, frase] of Object.entries(FRASES)) {
+      expect(dosClassificados, `${modelo} aponta para "${frase}", que não está nos blocos dos classificados de ${POLITICA}.`).toContain(frase)
+    }
+    expect(dosClassificados, 'Dois dos e-mails vão ao endereço digitado num formulário público: a política deve avisar que pode não ser de quem digitou.').toContain('pode não ser de quem o digitou')
+  })
+
   test('para as outras imobiliárias a política não ganha texto, e a medição da Vercel só some nos classificados', () => {
     for (const trecho of [ANUNCIAR, EM_NOME, MODERACAO, DENUNCIA, VISITAS, ABUSO, EMAILS]) {
       expect(dosOutros, `"${trecho}" está fora do bloco dos classificados: vazaria para as outras imobiliárias.`).not.toContain(trecho)
