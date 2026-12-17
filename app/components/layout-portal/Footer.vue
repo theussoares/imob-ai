@@ -76,6 +76,8 @@ const ano = new Date().getFullYear()
           <li v-for="p in paginas" :key="p.path">
             <NuxtLink :to="p.path">{{ p.label }}</NuxtLink>
           </li>
+          <!-- Termos só existem no tenant dos classificados (a página dá 404 nos demais). -->
+          <li v-if="tenant?.classificados"><NuxtLink to="/termos">Termos de uso</NuxtLink></li>
           <li v-for="l in extras" :key="l.href + l.label">
             <NuxtLink v-if="interno(l.href)" :to="l.href">{{ l.label }}</NuxtLink>
             <a v-else :href="l.href" target="_blank" rel="noopener">{{ l.label }}</a>

@@ -41,6 +41,13 @@ Verificado no código e no banco em 25/09.
 | Status de entrega do aviso de vistoria (aceito pelo servidor de destino ou devolvido) | id da mensagem na Resend, cliente destinatário (id, não o e-mail), data e, na devolução, o tipo de falha | webhook da Resend (`server/api/webhooks/email.post.ts`), assinado; gravado em `gestao_vistoria_eventos` (Supabase, São Paulo) | o mesmo da vistoria: 5 anos depois do encerramento da locação, salvo guarda suspensa |
 | Sessão, tema e atividades vistas da Área do Cliente | token de sessão, preferência de tema, ids de atividades já vistas | `localStorage` do navegador (`imob-portal-auth`, `gestao_tema`, `portal_atividades_vistas`); **não é cookie** | até o cliente limpar o navegador |
 | Estatísticas de visita | URL visitada (sem query exceto `utm_*`), país, navegador, dispositivo; visitante identificado por hash do request que **zera todo dia** | Vercel Web Analytics e Speed Insights | conforme a Vercel |
+| **Classificados** (só no tenant com `classificados`; migrations 0076, 0077, 0078): conta e anúncio | nome, e-mail, WhatsApp, data do aceite dos termos; no cadastro em nome do dono, `criado_por` e `consentimento_verbal_em`; campos do anúncio e fotos (privadas, bucket `classificados-pendentes`, enquanto pendentes) | `classificados_anunciantes`, `classificados_anuncios`, `properties` e Storage (Supabase, São Paulo) | anúncio: 30 dias no ar + 30 fora, apagado no dia 60 (recusado: 30 dias após a recusa); conta: enquanto existir, exclusão em `conta.delete` |
+| Classificados: WhatsApp do anúncio | número do anunciante, entregue só num 302 de `GET /api/classificados/contato/[codigo]`, nunca no HTML, JSON ou sitemap; o clique vira evento `clique_whatsapp` | `classificados_eventos` | 180 dias (`RETENCAO_EVENTOS_DIAS`) |
+| Classificados: rastreamento próprio, sem cookie | `visitante` = sha256(sal do dia : IP : user-agent); `chave_ip` = sha256(sal do dia : IP), sem o user-agent, só para o limite por IP; tipo, dia, anúncio, `origem` (slug de `?origem=`), host de quem indicou, filtros (lista fechada), resultados, caminho sem query. IP e user-agent nunca gravados | `classificados_eventos`, `classificados_sal` (sal por dia, sem tenant) | eventos: 180 dias; sal: apagado no dia seguinte pelo cron, e sem ele nenhum dos dois hashes se refaz. Contagem diária (`classificados_aparicoes`) e resumo `classificados_encerrados` (tipo, finalidade, bairro, faixa de preço, dias no ar, encerramento, pelo_site, contagens, dia sem hora) não têm dado pessoal nem prazo |
+| Classificados: limite de tentativas | hash do IP com `RATE_LIMIT_IP_SALT` (sal fixo, não o diário) e a ação (cadastro, denúncia, recuperação) | `classificados_tentativas` | 24 horas, apagado pelo cron diário |
+| Classificados: denúncia | motivo (lista fechada), texto livre até 500 caracteres, anúncio. Sem IP, visitante nem contato de quem denuncia | `classificados_denuncias` | apagada com o anúncio (cascade) |
+| Classificados: sessão do anunciante | token de sessão | `localStorage` (`imob-anunciante-auth`); **não é cookie** | até o anunciante sair ou limpar o navegador |
+| Classificados: e-mails (Resend, EUA) | confirmação de cadastro, recuperação de senha, convite para assumir a conta, anúncio aprovado/recusado (com motivo), saiu do ar aos 30 dias, apagado; à equipe, aviso de fila (tipo e link) | e-mail enviado pela Resend, remetente do tenant | caixa de entrada de quem recebe |
 | Processamento de toda requisição | IP, user-agent, URL | funções da Vercel, região `gru1` (São Paulo) desde 25/09; antes `iad1` (EUA) | logs de runtime da Vercel, retenção curta do plano |
 
 **O que o site público NÃO faz** — e é o que sustenta a decisão sobre banner
@@ -81,6 +88,9 @@ partida dele, não o ponto final.
 | Guarda além de `PORTAL_RETENCAO_ANOS` por disputa (suspensão do expurgo por locação) | **art. 7º, VI** | Exercício regular de direitos em processo judicial, administrativo ou arbitral. Só com processo ou notificação, com motivo, data e autor no histórico, e só pela permissão jurídica; retirada a suspensão, vale o prazo normal. **Conferir com o jurídico antes de usar a primeira vez** |
 | Registro de quem fez o quê na Área do Cliente (`gestao_eventos`, sem IP) | **art. 7º, IX** | Legítimo interesse em saber quem acessou documento com dado pessoal. Sem IP, dado mínimo; não entra no expurgo |
 | Estatísticas de visita | **art. 7º, IX** | O Guia de Cookies da ANPD admite legítimo interesse para medição de audiência. Aqui nem há cookie |
+| Classificados: conta, anúncio e e-mails do anunciante | **art. 7º, V** | Serviço pedido pelo titular e termos de uso. **Proposta de engenharia, pede revisão jurídica** junto dos termos |
+| Classificados: cadastro em nome do dono | **art. 7º, I** | Consentimento verbal dado à equipe, com data (`consentimento_verbal_em`) e quem criou (`criado_por`); o aceite dos termos vem quando ele assume a conta. **Pede revisão jurídica**: consentimento verbal é difícil de provar; avaliar registro escrito (mensagem de WhatsApp guardada) |
+| Classificados: rastreamento sem cookie, clique no WhatsApp, limite contra abuso e denúncia | **art. 7º, IX** | Mesma lógica do clique e da estatística do site: finalidade concreta (provar metas, proteger os telefones contra raspagem, manter anúncio correto), dado mínimo e pseudônimo com sal diário. Ver a ressalva do sal em "Classificados" abaixo. **Pede revisão jurídica** |
 
 **Posição:** confirmadas. **Risco residual:** baixo. **Ação:** o art. 10, §2º
 exige transparência para o legítimo interesse, e a política agora descreve os
@@ -289,6 +299,11 @@ existem para isso:
   sobre o visitante ou endpoint da Área do Cliente que recebe dado do cliente
   sem trecho na política, e diz qual seção rever.
 
+No tenant dos classificados o teste vigia também `server/api/classificados` e
+`server/api/gestao/classificados`: endpoint que lê corpo, código que deriva dado
+do IP e e-mail enviado precisam estar ligados a um trecho dos blocos
+`v-if="tenant?.classificados"` da política.
+
 O teste não vê tudo. Mudar a região das funções da Vercel, trocar de
 fornecedor por configuração ou mudar um prazo de retenção não quebra nada, e
 também pede revisão da tabela "O que o site público trata" e da questão
@@ -316,3 +331,22 @@ documento externo.
 - Marco Civil art. 5º, VIII (definição de registro de acesso) — [Jusbrasil](https://www.jusbrasil.com.br/topicos/27363883/inciso-viii-do-artigo-5-da-lei-n-12965-de-23-de-abril-de-2014)
 - Res. CD/ANPD 2/2022, critérios de alto risco (art. 4º) — [Migalhas](https://www.migalhas.com.br/depeso/362499/resolucao-cd-anpd-2-22-analise-baseada-em-risco-e-alcance-da-norma)
 - Vercel Web Analytics, privacidade (sem cookies, hash diário) — [Vercel](https://vercel.com/docs/analytics/privacy-policy)
+
+## Classificados: o que a política afirma e a ressalva honesta
+
+Spec: `docs/superpowers/specs/2026-12-16-classificados-design.md`. Lançamento:
+`docs/runbooks/classificados-lancamento.md`.
+
+- **O hash não é anonimização.** `visitante` e `chave_ip` são pseudônimos: com o
+  banco e o sal do dia, quem conhece um IP refaz o hash. A garantia é o
+  **apagamento do sal** pelo cron, não a matemática; por isso a política diz isso
+  em claro. Se o cron do dia parar, o sal de ontem fica vivo e os dois dias se
+  ligam. Conferir `classificados_sal` (deve ter a linha de hoje, no máximo a de
+  ontem até o cron rodar).
+- **O cadastro do anunciante não expira.** O apagamento do anúncio no dia 60 não
+  apaga a conta (nome, e-mail, WhatsApp). A política diz isso; decidir com o
+  jurídico se uma conta sem anúncio por N meses deve ser apagada.
+- **Vercel Analytics e Speed Insights ficam desligados** neste tenant
+  (`app/plugins/observabilidade.client.ts` sai antes de injetar), e a política
+  esconde a menção à medição da Vercel só nele. Os scripts continuam na CSP
+  (`va.vercel-scripts.com`) porque a CSP é global.
