@@ -106,6 +106,22 @@ function caminhoPublico(url: string, slug: string): string | null {
   return caminho.startsWith(`${slug}/`) && !caminho.includes('..') ? caminho : null
 }
 
+/**
+ * Remove arquivos do bucket e registra a falha, que o supabase-js devolve em `{ error }` em vez de lançar:
+ * um `.catch` sozinho a engoliria, e justamente o arquivo público órfão é o que importa saber que sobrou.
+ */
+async function removerLogando(db: Client, bucket: string, paths: string[], evento: string, detalhe: Record<string, unknown>): Promise<void> {
+  if (!paths.length) return
+  try {
+    const { error } = await db.storage.from(bucket).remove(paths)
+    if (error) throw error
+  } catch (e) {
+    logWarn(evento, { ...detalhe, quantidade: paths.length, reason: errMessage(e) })
+  }
+}
+
+type LinhaImagem = { id: string; url: string; url_sm: string | null; alt: string | null; position: number; is_cover: boolean }
+
 const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: msg })
 
 /**
@@ -130,9 +146,9 @@ export async function promoverFotos(db: Client, tenantId: string, slug: string, 
   if (e0) throw e0
   if (!imovel) throw createError({ statusCode: 404, statusMessage: 'Anúncio não encontrado.' })
 
-  const { data: linhas, error: e1 } = await db.from('property_images').select('id, url, url_sm').eq('property_id', propertyId)
+  const { data: linhas, error: e1 } = await db.from('property_images').select('id, url, url_sm, alt, position, is_cover').eq('property_id', propertyId)
   if (e1) throw e1
-  const atuais = new Map((linhas ?? []).map((l: { id: string; url: string; url_sm: string | null }) => [l.id, l]))
+  const atuais = new Map((linhas ?? []).map((l: LinhaImagem) => [l.id, l]))
 
   const prefixo = `${slug}/${propertyId}/`
   const vistos = new Set<string>()
@@ -183,27 +199,49 @@ export async function promoverFotos(db: Client, tenantId: string, slug: string, 
       novas.set(i, { url, urlSm })
     }
   } catch (e) {
-    await publico.remove(subidos).catch(() => undefined)
+    await removerLogando(db, BUCKET_FOTOS_IMOVEL, subidos, 'classificados.fotos.compensacao', { tenant: slug, propertyId, etapa: 'upload' })
     throw e
   }
 
-  // (3) linhas novas + reordenação das que ficam
+  // (3) a (4) mexem em linhas e não têm transação: se qualquer passo falha, desfaz o que já fez (linhas novas,
+  // posição/capa das que ficam, linhas já apagadas) e tira os arquivos novos do público. A aprovação que falha
+  // deixa o imóvel como estava e a nova tentativa começa limpa, em vez de duplicar fotos.
+  const ficam = plano.flatMap((f, i) => (f.origem === 'atual' ? [{ id: f.id, position: i, isCover: i === 0 }] : []))
+  const idsNoPlano = new Set(ficam.map((f) => f.id))
+  const removidas = [...atuais.values()].filter((l) => !idsNoPlano.has(l.id))
+  const urlsNovas = [...novas.values()].map((n) => n.url)
+  const apagadas: LinhaImagem[] = []
   try {
     await insertPropertyImages(
       db, tenantId, propertyId,
       [...novas].map(([i, n]) => ({ url: n.url, urlSm: n.urlSm, alt: null, position: i, isCover: i === 0 })),
     )
+    await updatePropertyImageOrder(db, tenantId, propertyId, ficam)
+    for (const l of removidas) {
+      await deletePropertyImage(db, tenantId, propertyId, l.id)
+      apagadas.push(l)
+    }
   } catch (e) {
-    await publico.remove(subidos).catch(() => undefined)
+    const passo = async (etapa: string, f: () => PromiseLike<{ error: unknown } | void> | void) => {
+      try {
+        const r = await f()
+        if (r && r.error) throw r.error
+      } catch (e2) {
+        logWarn('classificados.fotos.compensacao', { tenant: slug, propertyId, etapa, reason: errMessage(e2) })
+      }
+    }
+    if (urlsNovas.length) await passo('linhas_novas', () => db.from('property_images').delete().eq('property_id', propertyId).in('url', urlsNovas))
+    if (apagadas.length) {
+      await passo('linhas_apagadas', () =>
+        db.from('property_images').insert(apagadas.map((l) => ({ id: l.id, property_id: propertyId, url: l.url, url_sm: l.url_sm, alt: l.alt, position: l.position, is_cover: l.is_cover }))),
+      )
+    }
+    await passo('ordem', () =>
+      updatePropertyImageOrder(db, tenantId, propertyId, ficam.map((f) => ({ id: f.id, position: atuais.get(f.id)!.position, isCover: atuais.get(f.id)!.is_cover }))),
+    )
+    await removerLogando(db, BUCKET_FOTOS_IMOVEL, subidos, 'classificados.fotos.compensacao', { tenant: slug, propertyId, etapa: 'arquivos_novos' })
     throw e
   }
-  const ficam = plano.flatMap((f, i) => (f.origem === 'atual' ? [{ id: f.id, position: i, isCover: i === 0 }] : []))
-  await updatePropertyImageOrder(db, tenantId, propertyId, ficam)
-
-  // (4) linhas que saíram do plano
-  const idsNoPlano = new Set(ficam.map((f) => f.id))
-  const removidas = [...atuais.values()].filter((l) => !idsNoPlano.has(l.id))
-  for (const l of removidas) await deletePropertyImage(db, tenantId, propertyId, l.id)
 
   // (5) e (6): só lixo se falhar, nunca foto perdida
   const antigos = removidas.flatMap((l) => [l.url, l.url_sm]).flatMap((u) => (u ? [caminhoPublico(u, slug)] : [])).filter((c): c is string => !!c)

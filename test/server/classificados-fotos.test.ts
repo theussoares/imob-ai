@@ -8,11 +8,12 @@ vi.mock('~~/server/repositories/property.repository', async () => {
     createProperty: vi.fn(),
     deleteProperty: vi.fn(),
     insertPropertyImages: real.insertPropertyImages,
-    updatePropertyImageOrder: real.updatePropertyImageOrder,
-    deletePropertyImage: real.deletePropertyImage,
+    updatePropertyImageOrder: vi.fn(real.updatePropertyImageOrder),
+    deletePropertyImage: vi.fn(real.deletePropertyImage),
   }
 })
 
+const repoImoveis = await import('~~/server/repositories/property.repository')
 const { BUCKET_PENDENTES, guardarPendentes, urlsAssinadas, promoverFotos, apagarPendentes, adicionarFotosAnuncio } =
   await import('~~/server/utils/classificados-fotos')
 
@@ -195,6 +196,43 @@ describe('promoverFotos', () => {
     m.db.storage.from = (b: string) => ({ ...original(b), remove: async (c: string[]) => (b === BUCKET_PENDENTES ? { data: null, error: { message: 'x' } } : original(b).remove(c)) })
     await expect(promoverFotos(m.db, T, SLUG, P, [{ origem: 'pendente', path: p1.path, pathSm: p1.pathSm }, { origem: 'atual', id: 'I2' }])).resolves.toBeUndefined()
     expect(imagens(m)).toHaveLength(2)
+  })
+
+  test('reordenar falha depois do insert: o imóvel fica exatamente como antes e a nova tentativa não duplica', async () => {
+    const { m, p1 } = await comPendente()
+    const plano = [{ origem: 'pendente' as const, path: p1.path, pathSm: p1.pathSm }, { origem: 'atual' as const, id: 'I2' }]
+    const antes = JSON.stringify(imagens(m))
+    vi.mocked(repoImoveis.updatePropertyImageOrder).mockRejectedValueOnce(new Error('reordenar falhou'))
+    await expect(promoverFotos(m.db, T, SLUG, P, plano)).rejects.toThrow('reordenar falhou')
+    expect(JSON.stringify(imagens(m))).toBe(antes)
+    expect(m.noBucket('property-images')).toEqual([])
+    expect(m.noBucket(BUCKET_PENDENTES)).toHaveLength(2)
+    await promoverFotos(m.db, T, SLUG, P, plano)
+    expect(imagens(m)).toHaveLength(2)
+    expect(m.noBucket('property-images')).toHaveLength(2)
+  })
+
+  test('apagar linha removida falha: linhas voltam ao que eram e os arquivos novos saem do público', async () => {
+    const { m, p1 } = await comPendente()
+    const antes = JSON.stringify(imagens(m))
+    vi.mocked(repoImoveis.deletePropertyImage).mockRejectedValueOnce(new Error('apagar falhou'))
+    await expect(promoverFotos(m.db, T, SLUG, P, [{ origem: 'pendente', path: p1.path, pathSm: p1.pathSm }, { origem: 'atual', id: 'I2' }])).rejects.toThrow('apagar falhou')
+    expect(JSON.stringify(imagens(m))).toBe(antes)
+    expect(m.noBucket('property-images')).toEqual([])
+    expect(m.objetos.has(`${SLUG}/I1.jpg`)).toBe(true)
+  })
+
+  test('limpeza que falha também é registrada, e o erro original é o que sobe', async () => {
+    const { m, p1 } = await comPendente()
+    const avisos: unknown[][] = []
+    const antigo = (globalThis as Record<string, unknown>).logWarn
+    ;(globalThis as Record<string, unknown>).logWarn = (...a: unknown[]) => avisos.push(a)
+    const original = m.db.storage.from
+    m.db.storage.from = (b: string) => ({ ...original(b), remove: async () => ({ data: null, error: { message: 'x' } }) })
+    vi.mocked(repoImoveis.updatePropertyImageOrder).mockRejectedValueOnce(new Error('reordenar falhou'))
+    await expect(promoverFotos(m.db, T, SLUG, P, [{ origem: 'pendente', path: p1.path, pathSm: p1.pathSm }, { origem: 'atual', id: 'I2' }])).rejects.toThrow('reordenar falhou')
+    ;(globalThis as Record<string, unknown>).logWarn = antigo
+    expect(avisos.some((a) => a[0] === 'classificados.fotos.compensacao')).toBe(true)
   })
 
   test('caminho pendente de outro anúncio é recusado e nada muda', async () => {
