@@ -44,8 +44,8 @@ Verificado no código e no banco em 25/09.
 | **Classificados** (só no tenant com `classificados`; migrations 0076, 0077, 0078): conta e anúncio | nome, e-mail, WhatsApp, data do aceite dos termos; no cadastro em nome do dono, `criado_por` e `consentimento_verbal_em`; campos do anúncio e fotos (privadas, bucket `classificados-pendentes`, enquanto pendentes) | `classificados_anunciantes`, `classificados_anuncios`, `properties` e Storage (Supabase, São Paulo) | anúncio: 30 dias no ar + 30 fora, apagado no dia 60 (recusado: 30 dias após a recusa); conta: enquanto existir, exclusão em `conta.delete` |
 | Classificados: WhatsApp do anúncio | número do anunciante, entregue só num 302 de `GET /api/classificados/contato/[codigo]`, nunca no HTML, JSON ou sitemap; o clique vira evento `clique_whatsapp` | `classificados_eventos` | 180 dias (`RETENCAO_EVENTOS_DIAS`) |
 | Classificados: rastreamento próprio, sem cookie | `visitante` = sha256(sal do dia : IP : user-agent); `chave_ip` = sha256(sal do dia : IP), sem o user-agent, só para o limite por IP; tipo, dia, anúncio, `origem` (slug de `?origem=`), host de quem indicou, filtros (lista fechada), resultados, caminho sem query. IP e user-agent nunca gravados | `classificados_eventos`, `classificados_sal` (sal por dia, sem tenant) | eventos: 180 dias; sal: apagado no dia seguinte pelo cron, e sem ele nenhum dos dois hashes se refaz. Contagem diária (`classificados_aparicoes`) e resumo `classificados_encerrados` (tipo, finalidade, bairro, faixa de preço, dias no ar, encerramento, pelo_site, contagens, dia sem hora) não têm dado pessoal nem prazo |
-| Classificados: limite de tentativas | hash do IP com `RATE_LIMIT_IP_SALT` (sal fixo, não o diário) e a ação (cadastro, denúncia, recuperação) | `classificados_tentativas` | 24 horas, apagado pelo cron diário |
-| Classificados: denúncia | motivo (lista fechada), texto livre até 500 caracteres, anúncio. Sem IP, visitante nem contato de quem denuncia | `classificados_denuncias` | apagada com o anúncio (cascade) |
+| Classificados: limite de tentativas | hash do IP com `RATE_LIMIT_IP_SALT` (sal fixo, não o diário) e a ação (cadastro, denúncia, recuperação) | `classificados_tentativas` | até 48 horas: o cron diário apaga as de mais de 24 horas |
+| Classificados: denúncia | motivo (lista fechada), texto livre até 500 caracteres, anúncio. Sem IP, visitante nem contato de quem denuncia (o limite de denúncias guarda à parte o hash do IP, na linha "limite de tentativas") | `classificados_denuncias` | apagada com o anúncio (cascade) |
 | Classificados: sessão do anunciante | token de sessão | `localStorage` (`imob-anunciante-auth`); **não é cookie** | até o anunciante sair ou limpar o navegador |
 | Classificados: e-mails (Resend, EUA) | confirmação de cadastro, recuperação de senha, convite para assumir a conta, anúncio aprovado/recusado (com motivo), saiu do ar aos 30 dias, apagado; à equipe, aviso de fila (tipo e link) | e-mail enviado pela Resend, remetente do tenant | caixa de entrada de quem recebe |
 | Processamento de toda requisição | IP, user-agent, URL | funções da Vercel, região `gru1` (São Paulo) desde 25/09; antes `iad1` (EUA) | logs de runtime da Vercel, retenção curta do plano |
@@ -343,9 +343,11 @@ Spec: `docs/superpowers/specs/2026-12-16-classificados-design.md`. Lançamento:
   em claro. Se o cron do dia parar, o sal de ontem fica vivo e os dois dias se
   ligam. Conferir `classificados_sal` (deve ter a linha de hoje, no máximo a de
   ontem até o cron rodar).
-- **O cadastro do anunciante não expira.** O apagamento do anúncio no dia 60 não
-  apaga a conta (nome, e-mail, WhatsApp). A política diz isso; decidir com o
-  jurídico se uma conta sem anúncio por N meses deve ser apagada.
+- **A conta do anunciante sai com o último anúncio.** Quando o ciclo diário apaga
+  o último anúncio de uma conta, apaga também o cadastro (nome, e-mail, WhatsApp)
+  e o login, se ele não serve a outro papel. Conta recém-criada e ainda sem
+  anúncio apagado não expira; decidir com o jurídico se uma conta que nunca
+  anunciou deve ter prazo.
 - **Vercel Analytics e Speed Insights ficam desligados** neste tenant
   (`app/plugins/observabilidade.client.ts` sai antes de injetar), e a política
   esconde a menção à medição da Vercel só nele. Os scripts continuam na CSP

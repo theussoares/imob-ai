@@ -281,7 +281,7 @@ describe('privacidade: o que a política afirma continua verdade', () => {
       // "Quando você denuncia um anúncio": SEM coluna de quem denuncia, de propósito (0076). Coluna nova aqui que
       // identifique o denunciante (IP, visitante, contato) falsifica a frase "não guardamos dado de quem denuncia".
       classificados_denuncias: ['motivo', 'property_id', 'tenant_id', 'texto'].sort(),
-      // "Proteção contra abuso": só o hash do IP e a ação, apagados em 24 h pelo cron.
+      // "Proteção contra abuso": só o hash do IP e a ação; o cron diário apaga os de mais de 24 h (até 48 h no total).
       tentativas_cadastro: ['acao', 'ip_hash', 'tenant_id'].sort(),
       tentativas_denuncia: ['acao', 'ip_hash', 'tenant_id'].sort(),
       tentativas_recuperacao: ['acao', 'ip_hash', 'tenant_id'].sort(),
@@ -439,7 +439,7 @@ describe('privacidade: site de classificados', () => {
     }
     expect(dosClassificados, 'Prazo dos classificados escrito à mão: use a constante.').not.toMatch(/\b(30|60|180) dias\b/)
     const ciclo = semComentarios(ler('server/utils/classificados-ciclo.ts'))
-    // O que a política promete apagar: eventos em 180 dias, sal no dia seguinte, tentativas em 24 h.
+    // O que a política promete apagar: eventos em cerca de 180 dias, sal no dia seguinte, tentativas em até 48 h (o cron diário apaga as de mais de 24 h).
     expect(ciclo).toMatch(/apagarEventosAntes\([\s\S]{0,120}RETENCAO_EVENTOS_DIAS/)
     expect(ciclo).toMatch(/apagarSalAntes\(db, diaBrasilia\(agora\)\)/)
     expect(ciclo).toMatch(/apagarTentativasAntes\(db, tenant\.id, new Date\(agora\.getTime\(\) - DIA_MS\)/)

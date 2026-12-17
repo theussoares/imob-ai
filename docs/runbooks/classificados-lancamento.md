@@ -203,6 +203,24 @@ vazia), então não improvise: use os slugs acima ou acrescente aqui.
   conta fica até a pessoa excluir. A política diz isso.
 - **Preço é a única edição sem moderação**; o resto de um anúncio no ar volta à
   fila. A política e os termos dizem isso.
+- **Tempo de resposta do cadastro revela se o e-mail já tem conta (auditoria L2).**
+  O corpo do 202 é igual, mas o e-mail novo passa pela criação no Auth e o
+  existente não; medindo o tempo, dá para saber se um e-mail tem conta em qualquer
+  produto da plataforma. Limitado a 3 tentativas por IP a cada 10 minutos. Correção
+  quando valer: responder 202 antes do trabalho (`event.waitUntil`).
+- **Métricas infláveis por qualquer visitante (auditoria L3).** Aparições,
+  aberturas (trocando o user-agent) e etapas do cadastro aceitam evento de qualquer
+  um, até o limite de 120 por IP a cada 10 minutos. Falseia o "Desempenho" do
+  anunciante, as metas do painel e o resumo dos encerrados; não vaza dado. Antes de
+  vender destaque com base nesses números: gravar antes de contar, deduplicar
+  aparição por visitante, anúncio e dia e exigir sessão nos eventos de funil.
+- **Limite de 3 anúncios contornável para inundar a fila de e-mails (auditoria
+  L5).** Criar e cancelar o envio (o anúncio nunca publicado é apagado na hora e
+  libera a vaga) repete o aviso de fila a todos os membros, sem limite de
+  frequência por anunciante. As fotos pendentes saem junto com o cancelamento, e
+  anúncio nunca publicado não vai mais para `fora_do_ar`, então o bucket privado
+  não cresce por esse caminho. Correção quando aparecer abuso: limite por
+  anunciante na criação, gravando antes de contar.
 - **O limite por IP depende de `RATE_LIMIT_IP_SALT` e do cabeçalho de IP da
   plataforma.** Sem IP identificável, o limite de cadastro, denúncia e
   recuperação de senha não roda (só um `logWarn`), e os eventos ficam sem
@@ -212,7 +230,10 @@ vazia), então não improvise: use os slugs acima ou acrescente aqui.
 
 - Em 24 horas: `select count(*) from classificados_eventos where tenant_id = (...)`
   cresce; `classificados_sal` tem no máximo duas linhas (hoje e, até as 09h, ontem);
-  `classificados_tentativas` não guarda linha com mais de 24 horas.
+  `classificados_tentativas` não guarda linha com mais de 48 horas (o cron das 09h
+  apaga as de mais de 24 horas, então logo antes dele pode haver linha de quase 48).
+  A conferência é `select max(now() - created_at) from classificados_tentativas;`,
+  que deve dar menos de 48 horas.
 - Conferir no painel do `/gestao` as metas contando a partir de `lancado_em`.
 - Revisar a política e os termos a cada mudança de dado coletado: o guardrail
   (`test/server/privacidade-guardrail.test.ts`) cai e diz qual seção rever.

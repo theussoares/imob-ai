@@ -62,20 +62,22 @@ revoke all on public.classificados_config from anon, authenticated;
 -- ---------------------------------------------------------------------------
 -- 3. Anunciantes
 --
--- `user_id` aponta para o Auth: apagar a conta apaga o anunciante e, em cascata,
--- só as linhas de extensão (`classificados_anunciantes` e `classificados_anuncios`).
--- O cascade NÃO alcança o `properties` (a FK aponta no sentido contrário), as
--- fotos públicas em `property-images` nem os arquivos de `classificados-pendentes`:
--- a descrição, as fotos e os campos do dono ficam, e se o anúncio estava no ar
--- seguem públicos. A exclusão de verdade (LGPD) é feita por
--- `DELETE /api/classificados/conta`, que apaga imóvel, fotos e pendentes
--- explicitamente antes de remover o usuário do Auth. Alternativa descartada:
--- trigger no banco, que não alcança o Storage. Custo: apagar o usuário direto no
--- painel do Supabase deixa o imóvel órfão e público; o caminho é o endpoint.
--- `criado_por` e
--- `consentimento_verbal_em` cobrem o cadastro assistido, em que a equipe cadastra
--- quem não sabe fazer sozinho: quem registrou e quando o dono consentiu de
--- viva voz, já que ele não clicou no aceite dos termos. Sem FK em `criado_por`:
+-- `user_id` aponta para o Auth com cascade: apagar o usuário apaga a linha do
+-- anunciante, e esta (pela FK `anunciante_id` da seção 4) apaga as laterais
+-- `classificados_anuncios` dele. Nada além disso: o cascade NÃO alcança o
+-- `properties` (a FK da lateral aponta para ele, não o contrário), as fotos
+-- públicas em `property-images` nem os arquivos de `classificados-pendentes`.
+-- O imóvel fica com descrição, fotos e bairro, e se estava ativo continua
+-- público, agora sem lateral que diga de quem é. A exclusão de verdade (LGPD) é
+-- feita pela aplicação (`DELETE /api/classificados/conta` e o ciclo diário), que
+-- apaga imóvel, fotos e pendentes explicitamente antes de remover o usuário do
+-- Auth. Alternativa descartada: trigger no banco, que não alcança o Storage.
+-- Custo: apagar o usuário direto no painel do Supabase deixa o imóvel órfão e
+-- público; o caminho é o endpoint.
+--
+-- `criado_por` e `consentimento_verbal_em` cobrem o cadastro assistido, em que
+-- a equipe cadastra quem não sabe fazer sozinho: quem registrou e quando o dono
+-- consentiu de viva voz, já que ele não clicou no aceite dos termos. Sem FK em `criado_por`:
 -- sair o usuário da equipe não pode apagar nem bloquear o registro de quem foi
 -- cadastrado por ele.
 -- ---------------------------------------------------------------------------

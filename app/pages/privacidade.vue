@@ -114,8 +114,8 @@ useHead(() => ({
       <p>
         No cadastro de anunciante, na denúncia de anúncio e no pedido de nova senha, o limite de tentativas por pessoa
         usa o mesmo tipo de código: guardamos só a versão embaralhada do IP, com a ação e a hora, e nenhum nome, e-mail,
-        telefone ou texto. As tentativas de cadastro, de denúncia e de recuperação de senha são apagadas em 24 horas
-        pela rotina diária.
+        telefone ou texto. As tentativas de cadastro, de denúncia e de recuperação de senha são apagadas em até 48 horas:
+        a rotina roda uma vez por dia e apaga as que já passaram de 24 horas.
       </p>
 
       <h3>Quando você anuncia um imóvel</h3>
@@ -148,21 +148,25 @@ useHead(() => ({
         Todo anúncio novo, e toda edição de um anúncio no ar (menos o preço, que vale na hora), é conferido à mão pela equipe antes de aparecer, e a
         equipe confere também o número de WhatsApp informado. Para isso ela vê, atrás de login, os dados do anunciante e
         as fotos ainda não publicadas. Se o anúncio é recusado, o motivo escrito pela equipe vai ao anunciante por e-mail.
+        Quando o anúncio é retirado por causa de uma denúncia, o motivo é um texto padrão, que não diz quem denunciou nem
+        o que foi escrito na denúncia.
       </p>
 
       <h3>Quando você pede o WhatsApp de um anúncio</h3>
       <p>
         Ao clicar em “Falar no WhatsApp”, registramos que houve um clique naquele anúncio e em qual botão, com o código
-        do visitante do dia (explicado abaixo). Não guardamos o seu nome, o seu número nem o IP. O número do anunciante
-        nunca vai para o registro. Há um limite de anúncios por pessoa a cada 10 minutos para impedir a coleta em massa
-        de telefones, e robôs e prévias de link não recebem o número.
+        do visitante do dia (explicado abaixo). Não guardamos o seu nome nem o seu número, e o IP não é gravado em claro:
+        só a versão embaralhada usada contra abuso, explicada abaixo. O número do anunciante nunca vai para o registro.
+        Há um limite de anúncios por pessoa a cada 10 minutos, e um teto de cliques por anúncio no mesmo intervalo, para
+        impedir a coleta em massa de telefones, e robôs e prévias de link não recebem o número.
       </p>
 
       <h3>Quando você denuncia um anúncio</h3>
       <p>
         Ao denunciar, guardamos o motivo, escolhido numa lista, o texto opcional (até 500 caracteres) e qual é o anúncio.
-        Não guardamos dado de quem denuncia: nem nome, e-mail, IP ou código de visitante. Peça para não escrever dado
-        pessoal no texto. A equipe recebe um aviso por e-mail, sem o conteúdo, e a denúncia é apagada junto com o
+        Não guardamos dado de quem denuncia junto da denúncia: nem nome, e-mail ou código de visitante, nem o IP em claro.
+        Para limitar denúncias em massa, guardamos à parte só a versão embaralhada do IP, com a ação e a hora, apagada em
+        até 48 horas. Peça para não escrever dado pessoal no texto. A equipe recebe um aviso por e-mail, sem o conteúdo, e a denúncia é apagada junto com o
         anúncio.
       </p>
 
@@ -180,10 +184,12 @@ useHead(() => ({
       <p>
         Junto de cada evento guardamos uma segunda versão embaralhada, só do IP e com o mesmo sal do dia, usada para
         limitar abuso, como quem tenta abrir centenas de anúncios para coletar telefones. Apagado o sal, ela também não
-        se refaz. De cada evento guardamos ainda: o tipo (visita, busca, anúncio aberto, clique no WhatsApp, etapas do
-        cadastro), o dia, o anúncio, a marca curta de campanha do link (a parte “origem” do endereço, quando existe), só o
+        se refaz. De cada evento guardamos ainda: o tipo (visita, busca, anúncios que apareceram numa lista, anúncio
+        aberto, clique no WhatsApp, etapas do cadastro), o dia, o anúncio, a marca curta de campanha do link (a parte “origem” do endereço, quando existe), só o
         endereço do site que indicou você, os filtros da busca (de uma lista fechada), o número de resultados e o caminho
-        da página, sem o que vem depois do “?”. As páginas de anunciar e do painel não entram na contagem de visitas.
+        da página, sem o que vem depois do “?”. No evento de lista não vai quais anúncios apareceram: cada um só soma um
+        num contador do dia, sem código de visitante. As páginas de anunciar e do painel não entram na contagem de
+        visitas.
       </p>
     </template>
 
@@ -482,10 +488,12 @@ useHead(() => ({
           No site de classificados, o Resend envia também a confirmação de cadastro, o aviso de que já existe conta e o
           aviso de senha fraca (estes dois, quando o e-mail digitado no cadastro já tem conta ou a senha é considerada
           fraca), a recuperação de senha, o convite para assumir a conta, o aviso de anúncio aprovado, o de anúncio
-          recusado (com o motivo escrito pela equipe), o de anúncio que saiu do ar depois de {{ DIAS_NO_AR }} dias e o
+          recusado (com o motivo escrito pela equipe, ou um texto padrão quando a retirada vem de uma denúncia), o de anúncio que saiu do ar depois de {{ DIAS_NO_AR }} dias e o
           de anúncio apagado, e, à equipe, os avisos de anúncio, edição ou denúncia na fila, só com o tipo e um link.
           Como o cadastro e o pedido de nova senha são formulários abertos, o endereço de e-mail digitado pode não ser de
-          quem o digitou: o aviso chega ao dono do endereço, que fica sabendo, sem receber link de acesso. Recebe o
+          quem o digitou: o e-mail chega ao dono do endereço, que fica sabendo do pedido. A confirmação de cadastro traz um
+          link que confirma o e-mail, e a recuperação de senha, um link para criar uma senha nova; quem recebeu sem ter
+          pedido deve ignorá-los: sem o clique o e-mail não é confirmado, nada é publicado e a senha não muda. Recebe o
           endereço de e-mail de quem vai receber e o código do anúncio.
         </template>
       </li>
@@ -550,7 +558,8 @@ useHead(() => ({
           ar e ficam mais {{ DIAS_FORA_DO_AR }} dias fora, sem aparecer, para você renovar se quiser. No dia
           {{ DIAS_NO_AR + DIAS_FORA_DO_AR }} são apagados, com as fotos. Se você marca o anúncio como alugado, vendido ou
           o encerra, ele é apagado {{ DIAS_FORA_DO_AR }} dias depois, e o recusado, {{ DIAS_FORA_DO_AR }} dias depois da
-          recusa. A denúncia segue o anúncio. Anúncio que espera a conferência não vence.
+          recusa. Se você tira o anúncio do ar, ele é apagado {{ DIAS_FORA_DO_AR }} dias depois, se não o renovar antes.
+          A denúncia segue o anúncio. Anúncio que espera a conferência não vence.
         </li>
         <li>
           <b>Resumo anônimo do anúncio apagado:</b> guardamos, sem prazo, uma linha sem dado pessoal e sem ligação com o
@@ -558,9 +567,9 @@ useHead(() => ({
           contagem de vezes que apareceu, foi aberto e teve clique no WhatsApp, e o dia em que acabou, sem a hora.
         </li>
         <li>
-          <b>Registros de visita e de clique:</b> {{ RETENCAO_EVENTOS_DIAS }} dias; depois são apagados pela rotina
-          diária. O sal do dia é apagado no dia seguinte e as tentativas de cadastro, denúncia e recuperação de senha, em
-          24 horas.
+          <b>Registros de visita e de clique:</b> cerca de {{ RETENCAO_EVENTOS_DIAS }} dias; a rotina diária apaga os que
+          passaram disso. O sal do dia é apagado no dia seguinte e as tentativas de cadastro, denúncia e recuperação de
+          senha, em até 48 horas.
         </li>
         <li>
           <b>Cadastro do anunciante</b> (nome, e-mail, WhatsApp e data do aceite): fica enquanto a sua conta existir.

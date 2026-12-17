@@ -152,10 +152,17 @@ revoke all on public.classificados_encerrados from anon, authenticated;
 -- ---------------------------------------------------------------------------
 -- 5. Soma de aparições
 --
--- security definer porque o papel que chama é a service_role, mas o execute fica
--- só com ela: sem o revoke de public/anon/authenticated, qualquer um com a anon
--- key chamaria a função pelo /rest/v1/rpc. `search_path` fixo contra sequestro
--- de nome. `distinct` nos ids: o mesmo id duas vezes no array faria o
+-- `security definer` faz a função rodar como o dono dela, acima do RLS. Não é
+-- isso que dá acesso à service_role, que já escreve na tabela por grant e
+-- BYPASSRLS; para ela tanto faz definer ou invoker. O que importa é o execute:
+-- o Supabase concede EXECUTE de toda função nova a anon e authenticated (default
+-- privileges), e com definer, sem o revoke abaixo, qualquer um com a anon key
+-- somaria aparições de qualquer imóvel pelo /rest/v1/rpc, por cima do RLS. Por
+-- isso o revoke de public/anon/authenticated e o grant só à service_role são a
+-- trava, e o teste da migration confere os dois. Alternativa não adotada:
+-- `security invoker`, que somaria o RLS como segunda barreira se o execute
+-- vazasse; fica registrada para a próxima mexida na função. `search_path` fixo
+-- contra sequestro de nome, que só pesa porque a função é definer. `distinct` nos ids: o mesmo id duas vezes no array faria o
 -- on conflict tocar a mesma linha duas vezes na mesma instrução e dar erro.
 -- ---------------------------------------------------------------------------
 create or replace function public.classificados_somar_aparicoes(
