@@ -1,8 +1,8 @@
 import type { Property } from '~~/shared/models/property'
-import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { propertyJsonLd } from '~~/shared/utils/property-jsonld'
 import { propertyPath } from '~~/shared/utils/property-url'
 import { propertyTitle } from '~~/shared/utils/property-title'
+import { propertyDescription } from '~~/shared/utils/property-description'
 import { propertyOgUrl } from '~~/shared/utils/og-image'
 import { trilhaDoImovel } from '~~/shared/utils/property-trilha'
 
@@ -23,16 +23,15 @@ export function useImovelAtivoSeo(p: Property) {
   const url = useRequestURL({ xForwardedHost: true, xForwardedProto: true })
   const canonical = `${url.origin}${propertyPath(p)}`
   const isRent = p.purpose === 'aluguel'
-  // Localidade sem "null": neighborhood e city são opcionais no modelo.
-  const locality = [p.neighborhood, p.city].filter(Boolean).join(', ')
   const priceLabel = formatBRL(p.price) + (isRent ? '/mês' : '')
   const meio = trilhaDoImovel(p)
 
+  // A description da busca é composta (ver property-description.ts). A do
+  // WhatsApp continua sendo o texto do corretor: ali ele aparece como prévia do
+  // link que o próprio corretor mandou, e não há corte de 160 caracteres.
   useSeoMeta({
     title: propertyTitle(p),
-    description:
-      p.description ||
-      `${PROPERTY_TYPE_LABELS[p.type]} ${isRent ? 'para alugar' : 'à venda'}${locality ? ' em ' + locality : ''}. ${priceLabel}.`,
+    description: propertyDescription(p),
     ogTitle: `${propertyTitle(p)} — ${priceLabel}`,
     ogDescription: p.description || undefined,
     ogType: 'website',
