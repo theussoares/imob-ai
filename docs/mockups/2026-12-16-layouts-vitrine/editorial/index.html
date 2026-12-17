@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-t="Casas e apartamentos em Campo Grande">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Imobiliária | Casas e apartamentos em Campo Grande</title>
+<!-- MOCK do layout Editorial. Fontes do Google Fonts e fotos do Unsplash só neste mock;
+     em produção as fontes seriam self-hosted pelo @nuxt/fonts e as fotos viriam do Storage do tenant.
+     Sem cookie, analytics ou widget de terceiro. Dados, nomes e telefones são fictícios. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--brand-primary:#1F4D3A;--brand-accent:#C8A15A;--ink:#1c1e1b;--muted:#565a53;--paper:#f6f6f3;--paper2:#ecece7;--white:#fff;--line:#d6d7d0;--field:#80847b;--serif:'Cormorant Garamond',Georgia,'Times New Roman',serif;--sans:'Hanken Grotesk',system-ui,-apple-system,'Segoe UI',sans-serif;--wrap:1280px;--hh:68px}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:400 16px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+img{display:block;max-width:100%}
+a{color:inherit}
+h1,h2,h3,p,ul,figure{margin:0}
+ul{padding:0;list-style:none}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--brand-primary);outline-offset:3px}
+.dark :focus-visible,.hd :focus-visible,.hero :focus-visible{outline-color:#fff}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.wrap{max-width:var(--wrap);margin:0 auto;padding:0 20px}
+@media(min-width:900px){.wrap{padding:0 40px}}
+.sec{padding:clamp(64px,9vw,128px) 0}
+h2.d,.d{font-family:var(--serif);font-weight:500;line-height:1.04;letter-spacing:-.01em}
+h2.d{font-size:clamp(34px,4.6vw,60px)}
+.lead{color:var(--muted);max-width:56ch;margin-top:14px}
+.dark .lead{color:rgba(255,255,255,.82)}
+/* botões: raio zero em tudo, coerente com a grade reta */
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 26px;border:1px solid transparent;font-weight:600;font-size:15px;text-decoration:none;cursor:pointer;white-space:nowrap;transition:transform .15s,background .2s,color .2s}
+.btn:active{transform:translateY(1px)}
+.btn-accent{background:var(--brand-accent);color:var(--ink)}
+.btn-accent:hover{filter:brightness(1.07)}
+.btn-line{border-color:#fff;color:#fff;background:transparent}
+.btn-line:hover{background:#fff;color:var(--ink)}
+.btn-dark{border-color:var(--ink);color:var(--ink);background:transparent}
+.btn-dark:hover{background:var(--ink);color:#fff}
+.lnk{font-weight:600;text-decoration:none;border-bottom:1px solid currentColor;padding-bottom:2px}
+.lnk:hover{border-bottom-width:2px}
+/* cabeçalho */
+.hd{position:fixed;inset:0 0 auto 0;height:var(--hh);z-index:50;color:#fff;background:transparent;transition:background .3s,box-shadow .3s}
+.hd.solid{background:var(--brand-primary);box-shadow:0 1px 0 rgba(255,255,255,.12)}
+.hd-in{max-width:var(--wrap);height:100%;margin:0 auto;padding:0 20px;display:flex;align-items:center;gap:14px}
+@media(min-width:900px){.hd-in{padding:0 40px;gap:36px}}
+.logo{text-decoration:none;display:flex;flex-direction:column;line-height:1;margin-right:auto}
+.logo b{font-family:var(--serif);font-weight:600;font-size:30px;letter-spacing:-.01em}
+.logo span{font-size:10px;letter-spacing:.32em;text-transform:uppercase;margin-top:3px;opacity:.9}
+.nav{display:none}
+.nav a{text-decoration:none;font-size:15px;font-weight:500;opacity:.92}
+.nav a:hover{opacity:1;text-decoration:underline;text-underline-offset:6px}
+.hd-cta{min-height:42px;padding:0 20px}
+.burger{width:44px;height:44px;border:1px solid rgba(255,255,255,.5);background:transparent;display:grid;place-content:center;gap:6px;cursor:pointer}
+.burger span{display:block;width:20px;height:2px;background:#fff}
+.hd.open{background:var(--brand-primary)}
+.hd.open .nav{display:flex;flex-direction:column;position:absolute;top:var(--hh);left:0;right:0;background:var(--brand-primary);padding:8px 20px 24px}
+.hd.open .nav a{padding:16px 0;border-bottom:1px solid rgba(255,255,255,.18);font-size:18px}
+@media(min-width:900px){.nav{display:flex;gap:30px}.burger{display:none}}
+/* seletor de tenant (só do mock) */
+.sw{position:fixed;left:12px;bottom:12px;z-index:70;background:#fff;border:1px solid var(--ink);padding:6px 8px;font-size:11px;display:grid;gap:3px;box-shadow:0 8px 24px -10px rgba(0,0,0,.4)}
+.sw label{font-weight:700;letter-spacing:.04em}
+.sw select{font-size:12px;min-height:28px;border:1px solid var(--field);background:#fff;padding:0 4px}
+/* selo de dado novo */
+.novo{display:inline-block;vertical-align:middle;margin-left:10px;padding:2px 7px;border:1px dashed #8a5a00;background:#fff4d6;color:#6b4300;font:700 10px/1.4 var(--sans);letter-spacing:.06em;text-transform:uppercase}
+.dark .novo,.hero .novo{background:#fff4d6;color:#6b4300}
+/* foto + placeholder em degradê da marca */
+.ph-wrap{position:relative;overflow:hidden;background:#d9dad4}
+.ph-wrap img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ph-wrap.ph{background:linear-gradient(135deg,var(--brand-primary),color-mix(in srgb,var(--brand-primary) 50%,var(--brand-accent)))}
+.ph-wrap.ph::after{content:attr(data-label);position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;color:#fff;font:500 clamp(22px,3vw,34px)/1.1 var(--serif)}
+/* cartão de imóvel */
+.pc{display:block;text-decoration:none}
+.pc .ph-wrap{aspect-ratio:4/3}
+.pc img{transition:transform .6s cubic-bezier(.16,1,.3,1)}
+.pc:hover img{transform:scale(1.035)}
+.pc-b{padding-top:16px}
+.pc-pr{font:500 30px/1.1 var(--serif);letter-spacing:-.005em}
+.pc-pr small{font:500 14px var(--sans);color:var(--muted);margin-left:2px}
+.pc h3{font:600 16px/1.35 var(--sans);margin-top:6px}
+.pc-loc{color:var(--muted);font-size:14px}
+.pc-sp{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:10px;font-size:14px;color:var(--muted)}
+.pc-sp b{color:var(--ink);font-weight:700}
+.pc-ex{margin-top:10px;color:var(--muted);font-size:15px;max-width:48ch}
+.pc.big .ph-wrap{aspect-ratio:4/5}
+.pc.big .pc-pr{font-size:40px}
+.pc.big h3{font-size:19px}
+.pc:hover h3{text-decoration:underline;text-underline-offset:4px}
+/* formulário */
+.fl{display:grid;gap:6px}
+.fl label,.fl legend{font-size:13px;font-weight:700;letter-spacing:.02em}
+.fl select,.fl input,.fl textarea{min-height:48px;padding:0 12px;border:1px solid var(--field);background:#fff;border-radius:0;width:100%}
+.fl textarea{padding:12px;min-height:110px;resize:vertical}
+.fl ::placeholder{color:#6a6e66}
+/* rodapé */
+.ft{background:#151714;color:rgba(255,255,255,.86);padding:72px 0 32px}
+.ft-g{display:grid;gap:40px;grid-template-columns:1fr}
+@media(min-width:900px){.ft-g{grid-template-columns:1.4fr 1fr 1fr 1.3fr}}
+.ft h4{margin:0 0 14px;font:700 13px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:#fff}
+.ft li{margin:8px 0;font-size:15px}
+.ft a{text-decoration:none;opacity:.86}
+.ft a:hover{opacity:1;text-decoration:underline;text-underline-offset:4px}
+.ft .logo{color:#fff;margin-bottom:16px}
+.ft p{font-size:15px;max-width:36ch}
+.ft-b{margin-top:56px;padding-top:24px;border-top:1px solid rgba(255,255,255,.16);display:flex;flex-wrap:wrap;gap:8px 28px;font-size:13px;opacity:.8}
+.hero{position:relative;min-height:100svh;display:flex;align-items:flex-end;color:#fff;background:var(--brand-primary)}
+.hero>.ph-wrap{position:absolute;inset:0}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,rgba(10,14,12,.55) 0%,rgba(10,14,12,0) 62%),linear-gradient(180deg,rgba(10,14,12,.6) 0%,rgba(10,14,12,.12) 38%,rgba(10,14,12,.82) 100%)}
+.hero p.sub{text-shadow:0 1px 12px rgba(0,0,0,.45)}
+.hero-in{position:relative;z-index:2;width:100%;max-width:var(--wrap);margin:0 auto;padding:120px 20px 112px}
+@media(min-width:900px){.hero-in{padding:120px 40px 128px}}
+.hero h1{font:500 clamp(42px,7vw,96px)/1 var(--serif);letter-spacing:-.02em;max-width:15ch}
+.hero h1 em{font-style:italic}
+.hero p.sub{margin-top:20px;max-width:44ch;font-size:clamp(16px,1.6vw,19px);color:rgba(255,255,255,.92)}
+.hero-cta{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+.selos{display:flex;flex-wrap:wrap;gap:18px 0;margin-top:44px}
+.selos li{padding:0 22px;border-left:1px solid rgba(255,255,255,.4)}
+.selos li:first-child{padding-left:0;border-left:0}
+.selos b{display:block;font:500 34px/1 var(--serif)}
+.selos span{font-size:13px;opacity:.9}
+/* busca compacta sobre a borda da capa */
+.sb{position:relative;z-index:5;margin-top:-64px}
+.sb form{background:#fff;padding:20px;display:grid;gap:16px;grid-template-columns:1fr 1fr;box-shadow:0 30px 60px -28px rgba(15,25,20,.55)}
+.sb .seg,.sb .btn{grid-column:1/-1}
+@media(min-width:960px){.sb form{grid-template-columns:auto 1fr 1.2fr 1fr auto;align-items:end;gap:20px;padding:24px 28px}.sb .seg,.sb .btn{grid-column:auto}}
+.seg{display:flex;border:1px solid var(--ink)}
+.seg label{position:relative;flex:1}
+.seg input{position:absolute;opacity:0}
+.seg span{display:flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;font-weight:600;cursor:pointer}
+.seg input:checked+span{background:var(--brand-primary);color:#fff}
+.seg input:focus-visible+span{outline:2px solid var(--ink);outline-offset:2px}
+/* números */
+.nums{padding:clamp(72px,9vw,120px) 0 0}
+.nums ul{display:grid;grid-template-columns:1fr 1fr;gap:36px 0}
+@media(min-width:800px){.nums ul{grid-template-columns:repeat(4,1fr)}}
+.nums li{padding:0 20px;border-left:1px solid var(--line)}
+.nums li:nth-child(odd){border-left:0;padding-left:0}
+@media(min-width:800px){.nums li:nth-child(odd){border-left:1px solid var(--line);padding-left:20px}.nums li:first-child{border-left:0;padding-left:0}}
+.nums b{display:block;font:500 clamp(56px,8vw,104px)/.95 var(--serif);color:var(--brand-primary);font-variant-numeric:lining-nums}
+.nums span{font-size:15px;color:var(--muted)}
+/* destaques 1+4 */
+.dg{display:grid;gap:44px 28px;margin-top:44px}
+@media(min-width:900px){.dg{grid-template-columns:1.45fr 1fr 1fr}.dg .big{grid-row:1/3}}
+.more{margin-top:44px}
+/* coleções */
+.cg{display:grid;gap:20px;margin-top:44px}
+.col{position:relative;display:block;color:#fff;text-decoration:none;aspect-ratio:4/3;overflow:hidden}
+.col .ph-wrap{position:absolute;inset:0}
+.col::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 35%,rgba(8,12,10,.82))}
+.col img{transition:transform .8s cubic-bezier(.16,1,.3,1)}
+.col:hover img{transform:scale(1.04)}
+.col-t{position:absolute;z-index:2;left:24px;right:24px;bottom:22px}
+.col-t h3{font:500 clamp(30px,3.4vw,44px)/1.05 var(--serif)}
+.col-t p{font-size:14px;margin-top:6px;opacity:.92}
+@media(min-width:800px){.cg{grid-template-columns:repeat(3,1fr);gap:24px;align-items:start}.col{aspect-ratio:3/4}.col:nth-child(2){margin-top:56px}.col:nth-child(3){margin-top:112px}.cg{padding-bottom:112px}}
+/* bairros */
+.bsec{background:var(--paper2)}
+.bg2{display:grid;gap:40px;margin-top:40px}
+@media(min-width:900px){.bg2{grid-template-columns:1.15fr 1fr;gap:72px;align-items:start}}
+.bl a{display:grid;grid-template-columns:84px 1fr;gap:4px 18px;padding:22px 0;border-top:1px solid #bfc0b8;text-decoration:none;align-items:start}
+.bl li:last-child a{border-bottom:1px solid #bfc0b8}
+.bl .th{grid-row:1/4;width:84px;height:84px}
+.bl h3{font:500 clamp(30px,3.6vw,46px)/1.05 var(--serif)}
+.bl .mt{font-size:14px;color:var(--muted)}
+.bl .tx{font-size:15px;max-width:46ch}
+.bpanel{display:none}
+@media(min-width:900px){
+  .bl a{grid-template-columns:1fr;gap:6px}
+  .bl .th{display:none}
+  .bl .tx{max-height:0;overflow:hidden;opacity:0;transition:max-height .45s,opacity .35s}
+  .bl a.on .tx{max-height:90px;opacity:1}
+  .bl a:not(.on) h3{color:#6a6e66}
+  .bpanel{display:block;position:sticky;top:96px;aspect-ratio:4/5}
+  .bpanel img{transition:opacity .35s}
+}
+/* equipe */
+.eq{display:grid;gap:36px}
+@media(min-width:900px){.eq{grid-template-columns:5fr 6fr;gap:80px;align-items:center}}
+.eq .ph-wrap{aspect-ratio:4/5}
+.eq h2{font:500 clamp(40px,5vw,68px)/1 var(--serif);margin:6px 0 6px}
+.eq .rl{color:var(--muted)}
+.eq .tx{margin:20px 0 26px;max-width:54ch;font-size:17px}
+.team{display:flex;flex-wrap:wrap;gap:22px;margin-top:34px;padding-top:24px;border-top:1px solid var(--line)}
+.team li{display:flex;align-items:center;gap:12px;font-size:14px;line-height:1.3}
+.team i{width:44px;height:44px;background:var(--paper2);display:grid;place-items:center;font:600 20px var(--serif);font-style:normal;color:var(--brand-primary)}
+.team small{display:block;color:var(--muted)}
+/* avaliações */
+.av{background:#fff}
+.avg{display:grid;gap:44px;margin-top:48px}
+@media(min-width:900px){.avg{grid-template-columns:repeat(3,1fr);gap:56px}}
+.avg blockquote{margin:0;font:500 clamp(24px,2.3vw,30px)/1.25 var(--serif)}
+.avg .st{color:#8a5a00;letter-spacing:3px;font-size:15px;margin-bottom:14px}
+.avg cite{display:block;margin-top:18px;font-style:normal;font-size:14px;color:var(--muted)}
+.avg cite b{display:block;color:var(--ink);font-size:15px}
+/* captação */
+.cap{background:var(--brand-primary);color:#fff}
+.cap-in{display:grid;gap:30px;align-items:end}
+@media(min-width:900px){.cap-in{grid-template-columns:1.3fr 1fr;gap:72px}}
+.cap h2{font:500 clamp(38px,5.4vw,76px)/1 var(--serif);max-width:14ch}
+.cap .ls{margin-top:18px;display:grid;gap:6px;font-size:16px;color:rgba(255,255,255,.88)}
+.cap .bt{display:flex;flex-wrap:wrap;gap:12px}
+/* atendimento */
+.atd{display:grid;gap:44px;margin-top:40px}
+@media(min-width:960px){.atd{grid-template-columns:7fr 5fr;gap:64px;align-items:start}}
+.atd form{display:grid;gap:18px;grid-template-columns:1fr 1fr}
+.atd .full{grid-column:1/-1}
+.intent{border:0;padding:0;margin:0;grid-column:1/-1}
+.intent legend{padding:0;margin-bottom:8px}
+.intent .seg{flex-wrap:wrap;border:0;gap:8px}
+.intent .seg label{flex:1 1 150px}
+.intent .seg span{border:1px solid var(--field);background:#fff;min-height:48px}
+.intent .seg input:checked+span{border-color:var(--brand-primary)}
+.ok{display:none;grid-column:1/-1;background:#fff;border-left:4px solid var(--brand-primary);padding:20px}
+.ok.on{display:block}
+.panel{background:var(--brand-primary);color:#fff;padding:32px}
+.panel h3{font:500 34px/1.1 var(--serif);margin-bottom:18px}
+.panel dl{margin:0;display:grid;gap:18px}
+.panel dt{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;opacity:.8}
+.panel dd{margin:2px 0 0;font-size:16px}
+.panel a{color:#fff}
+@media(max-width:559px){.atd form{grid-template-columns:1fr}}
+</style>
+<script id="ph-early">/* definido no head: a foto pode falhar antes do script do fim da página rodar */function ph(i){i.style.display='none';i.parentNode.classList.add('ph')}</script>
+</head>
+<body class="home">
+<div id="sent" style="position:absolute;top:90px;left:0;width:1px;height:1px"></div>
+<header class="hd" id="hd">
+  <div class="hd-in">
+    <a class="logo" href="index.html" aria-label="Início"><b data-nm="a">Ipê</b><span data-nm="b">Imóveis</span></a>
+    <nav class="nav" aria-label="Principal">
+      <a href="busca.html?finalidade=venda">Comprar</a>
+      <a href="busca.html?finalidade=aluguel">Alugar</a>
+      <a href="index.html#bairros">Bairros</a>
+      <a href="index.html#equipe">Sobre</a>
+      <a href="index.html?i=vender#atendimento">Anunciar</a>
+    </nav>
+    <a class="btn btn-accent hd-cta" href="index.html#atendimento">Contato</a>
+    <button class="burger" id="burger" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="hd"><span></span><span></span></button>
+  </div>
+</header>
+<main>
+<section class="hero" aria-label="Capa">
+  <div class="ph-wrap" data-label="Casa em Campo Grande"><img src="https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=2000&q=75" alt="Casa contemporânea com piscina ao entardecer" fetchpriority="high" onerror="ph(this)"></div>
+  <div class="hero-in">
+    <h1>Uma casa boa começa pelo <em>bairro.</em></h1>
+    <p class="sub">Seleção de casas e apartamentos em Campo Grande, com quem conhece cada rua.</p>
+    <div class="hero-cta">
+      <a class="btn btn-accent" href="busca.html?finalidade=venda">Comprar</a>
+      <a class="btn btn-line" href="busca.html?finalidade=aluguel">Alugar</a>
+    </div>
+    <ul class="selos" aria-label="Em números">
+      <li><b>64</b><span>imóveis à venda</span></li>
+      <li><b>9</b><span>bairros atendidos</span></li>
+      <li><b data-nm="creci" style="font-size:22px;padding-top:8px">CRECI-MS 4821-J</b><span>registro da imobiliária</span></li>
+    </ul>
+  </div>
+</section>
+
+<div class="sb"><div class="wrap">
+  <form action="busca.html" method="get" aria-label="Buscar imóveis">
+    <div class="fl seg-w"><span style="font-size:13px;font-weight:700">Finalidade</span>
+      <div class="seg" role="radiogroup" aria-label="Finalidade">
+        <label><input type="radio" name="finalidade" value="venda" checked><span>Comprar</span></label>
+        <label><input type="radio" name="finalidade" value="aluguel"><span>Alugar</span></label>
+      </div>
+    </div>
+    <div class="fl"><label for="s-tipo">Tipo</label><select id="s-tipo" name="tipo"><option value="">Todos</option><option>Casa</option><option>Apartamento</option><option>Sobrado</option><option>Cobertura</option></select></div>
+    <div class="fl"><label for="s-bairro">Bairro</label><select id="s-bairro" name="bairro"><option value="">Todos os bairros</option></select></div>
+    <div class="fl"><label for="s-max">Preço até</label><select id="s-max" name="max"></select></div>
+    <button class="btn btn-accent" type="submit">Buscar imóveis</button>
+  </form>
+</div></div>
+
+<section class="nums" aria-label="A carteira em números"><div class="wrap">
+  <ul>
+    <li><b>64</b><span>imóveis à venda</span></li>
+    <li><b>17</b><span>para alugar</span></li>
+    <li><b>9</b><span>bairros atendidos</span></li>
+    <li><b>21</b><span>de alto padrão</span></li>
+  </ul>
+</div></section>
+
+<section class="sec" id="destaques" aria-labelledby="t-dest"><div class="wrap">
+  <h2 class="d" id="t-dest">Imóveis em destaque</h2>
+  <p class="lead">Os que a nossa equipe indicaria primeiro a um amigo.</p>
+  <div class="dg" id="dg"></div>
+  <p class="more"><a class="lnk" href="busca.html?finalidade=venda">Ver todos os imóveis à venda</a></p>
+</div></section>
+
+<section class="sec" style="padding-top:0" id="colecoes" aria-labelledby="t-col"><div class="wrap">
+  <h2 class="d" id="t-col">Coleções</h2>
+  <p class="lead">Atalhos para quem já sabe como quer viver.</p>
+  <div class="cg" id="cg"></div>
+</div></section>
+
+<section class="sec bsec" id="bairros" aria-labelledby="t-bai"><div class="wrap">
+  <h2 class="d" id="t-bai">Escolha o bairro, depois a casa</h2>
+  <p class="lead">Um guia curto de cada região, com o que há para ver agora.</p>
+  <div class="bg2">
+    <ul class="bl" id="bl"></ul>
+    <div class="bpanel ph-wrap" id="bp" data-label="Bairro"><img id="bpi" src="" alt="" loading="lazy" onerror="ph(this)"></div>
+  </div>
+  <p style="margin-top:20px;font-size:13px">Texto e foto de cada bairro<span class="novo">dado novo</span></p>
+</div></section>
+
+<section class="sec" id="equipe" aria-labelledby="t-eq"><div class="wrap eq">
+  <div class="ph-wrap" data-label="Corretor"><img id="cph" src="" alt="Retrato da corretora" loading="lazy" onerror="ph(this)"></div>
+  <div>
+    <p class="rl" data-nm="corrRole">Corretora e sócia-fundadora</p>
+    <h2 id="t-eq" data-nm="corr">Renata Albuquerque</h2>
+    <p class="rl"><span data-nm="corrCreci">CRECI-MS 12.480-F</span></p>
+    <p class="tx">Atende famílias de Campo Grande há mais de doze anos e acompanha cada visita pessoalmente. Quem compra com a gente fala sempre com a mesma pessoa, do primeiro café à entrega das chaves.</p>
+    <a class="btn btn-dark" href="#">Conheça a nossa história</a>
+    <ul class="team" aria-label="Equipe">
+      <li><i>B</i><span>Bruno Cavalheiro<small>Locação</small></span></li>
+      <li><i>L</i><span>Luciana Pires<small>Vendas, alto padrão</small></span></li>
+      <li><i>T</i><span>Tiago Nogueira<small>Avaliações</small></span></li>
+    </ul>
+    <p style="margin-top:12px;font-size:13px">Equipe com nome e função<span class="novo">dado novo</span></p>
+  </div>
+</div></section>
+
+<section class="sec av" aria-labelledby="t-av"><div class="wrap">
+  <h2 class="d" id="t-av">O que dizem nossos clientes</h2>
+  <div class="avg">
+    <figure><p class="st" aria-label="Nota 5 de 5">★★★★★</p><blockquote>Vendemos a casa em seis semanas e a corretora acompanhou cada visita. Ninguém ficou sem resposta.</blockquote><cite><b>Camila R.</b>Vendeu no Jardim dos Estados</cite></figure>
+    <figure><p class="st" aria-label="Nota 5 de 5">★★★★★</p><blockquote>Eles conheciam a rua, o vizinho e o preço justo. Pela primeira vez comprar um imóvel pareceu simples.</blockquote><cite><b>Eduardo S.</b>Comprou no Carandá Bosque</cite></figure>
+    <figure><p class="st" aria-label="Nota 5 de 5">★★★★★</p><blockquote>Aluguel resolvido em uma semana, com contrato claro e a vistoria feita sem correria.</blockquote><cite><b>Patrícia M.</b>Alugou no Santa Fé</cite></figure>
+  </div>
+  <p style="margin-top:40px"><a class="lnk" href="#">Ver todas as avaliações no Google</a></p>
+</div></section>
+
+<section class="sec cap dark" id="anunciar" aria-labelledby="t-cap"><div class="wrap cap-in">
+  <div>
+    <h2 id="t-cap">Vai vender ou alugar o seu imóvel?</h2>
+    <ul class="ls"><li>Avaliação de preço com base no bairro<span class="novo">dado novo</span></li><li>Fotos e anúncio feitos pela equipe<span class="novo">dado novo</span></li></ul>
+  </div>
+  <div class="bt">
+    <a class="btn btn-accent" href="?i=vender#atendimento">Quero vender</a>
+    <a class="btn btn-line" href="?i=colocar#atendimento">Colocar para alugar</a>
+  </div>
+</div></section>
+
+<section class="sec" id="atendimento" aria-labelledby="t-at"><div class="wrap">
+  <h2 class="d" id="t-at">Atendimento personalizado</h2>
+  <p class="lead">Conte o que você procura ou quer anunciar. A gente responde pelo WhatsApp.</p>
+  <div class="atd">
+    <form id="af" novalidate>
+      <fieldset class="intent fl"><legend>O que você quer?</legend>
+        <div class="seg" role="radiogroup">
+          <label><input type="radio" name="i" value="comprar" checked><span>Comprar</span></label>
+          <label><input type="radio" name="i" value="alugar"><span>Alugar</span></label>
+          <label><input type="radio" name="i" value="vender"><span>Vender</span></label>
+          <label><input type="radio" name="i" value="colocar"><span>Colocar para alugar</span></label>
+        </div>
+      </fieldset>
+      <div class="fl"><label for="a-tipo">Tipo de imóvel</label><select id="a-tipo"><option value="">Qualquer</option><option>Casa</option><option>Apartamento</option><option>Sobrado</option><option>Cobertura</option></select></div>
+      <div class="fl"><label for="a-bairro">Bairro ou região</label><input id="a-bairro" list="a-bl" autocomplete="off"><datalist id="a-bl"></datalist></div>
+      <div class="fl"><label for="a-nome">Nome</label><input id="a-nome" autocomplete="name"></div>
+      <div class="fl"><label for="a-tel">Telefone</label><input id="a-tel" type="tel" autocomplete="tel" placeholder="(67) 90000-0000"></div>
+      <div class="fl full"><label for="a-msg">Mensagem (opcional)</label><textarea id="a-msg"></textarea></div>
+      <button class="btn btn-accent full" type="submit" style="justify-self:start">Enviar</button>
+      <div class="ok" id="ok" role="status"><b>Recebemos! Já já a gente te chama.</b><p style="margin:6px 0 14px">Se preferir, continue agora no WhatsApp com a mesma mensagem.</p><a class="btn btn-dark" id="okwa" href="#">Continuar no WhatsApp</a></div>
+    </form>
+    <aside class="panel" aria-label="Contato direto">
+      <h3>Fale com a gente</h3>
+      <dl>
+        <div><dt>WhatsApp</dt><dd><a href="https://wa.me/5567999990000">(67) 99999-0000</a></dd></div>
+        <div><dt>Endereço</dt><dd>Av. Afonso Pena, 4200, sala 5<br>Centro, Campo Grande/MS</dd></div>
+        <div><dt>Horário</dt><dd>Seg a sex, 8h às 18h<br>Sáb, 8h às 12h</dd></div>
+        <div><dt>Registro</dt><dd data-nm="creci">CRECI-MS 4821-J</dd></div>
+      </dl>
+    </aside>
+  </div>
+</div></section>
+</main>
+<footer class="ft" id="contato">
+  <div class="wrap">
+    <div class="ft-g">
+      <div>
+        <a class="logo" href="index.html"><b data-nm="a">Ipê</b><span data-nm="b">Imóveis</span></a>
+        <p>Casas e apartamentos selecionados em Campo Grande, com quem conhece cada rua.</p>
+      </div>
+      <div>
+        <h4>Navegue</h4>
+        <ul>
+          <li><a href="busca.html?finalidade=venda">Imóveis à venda</a></li>
+          <li><a href="busca.html?finalidade=aluguel">Imóveis para alugar</a></li>
+          <li><a href="index.html#equipe">Quem somos</a></li>
+          <li><a href="index.html?i=vender#atendimento">Quero vender</a></li>
+          <li><a href="index.html?i=colocar#atendimento">Colocar para alugar</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Bairros</h4>
+        <ul>
+          <li><a href="busca.html?bairro=Jardim+dos+Estados">Jardim dos Estados</a></li>
+          <li><a href="busca.html?bairro=Carand%C3%A1+Bosque">Carandá Bosque</a></li>
+          <li><a href="busca.html?bairro=Ch%C3%A1cara+Cachoeira">Chácara Cachoeira</a></li>
+          <li><a href="busca.html?bairro=Santa+F%C3%A9">Santa Fé</a></li>
+          <li><a href="busca.html?bairro=Tiradentes">Tiradentes</a></li>
+          <li><a href="busca.html?bairro=Centro">Centro</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Atendimento</h4>
+        <ul>
+          <li>WhatsApp <a href="https://wa.me/5567999990000">(67) 99999-0000</a></li>
+          <li>Av. Afonso Pena, 4200, sala 5<br>Centro, Campo Grande/MS</li>
+          <li>Seg a sex, 8h às 18h<br>Sáb, 8h às 12h</li>
+          <li><a href="#">Avalie no Google</a></li>
+          <li><a href="#">Área do corretor</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="ft-b"><span data-nm="creci">CRECI-MS 4821-J</span><a href="#">Política de privacidade</a><span>Dados e endereços fictícios, só para o mock.</span></div>
+  </div>
+</footer>
+<script>
+/* ===== Dados fictícios (mock). Campos limitados ao modelo Property. ===== */
+const TENANTS={
+  ipe:{name:'Ipê Imóveis',a:'Ipê',b:'Imóveis',primary:'#1F4D3A',accent:'#C8A15A',prefix:'IP',creci:'CRECI-MS 4821-J',corr:'Renata Albuquerque',corrRole:'Corretora e sócia-fundadora',corrCreci:'CRECI-MS 12.480-F',photo:'photo-1573496359142-b8d87734a5a2'},
+  lago:{name:'Lago Azul Imóveis',a:'Lago Azul',b:'Imóveis',primary:'#123B6D',accent:'#F28C28',prefix:'LA',creci:'CRECI-MS 5307-J',corr:'Marcelo Teodoro',corrRole:'Corretor e sócio-fundador',corrCreci:'CRECI-MS 9.714-F',photo:'photo-1560250097-0b93528c311a'}
+};
+const WA='5567999990000';
+const BAIRROS=[
+ {n:'Jardim dos Estados',prep:'no',img:'photo-1449824913935-59a10b8d2000',t:'Ruas largas e arborizadas, a poucos minutos do centro. Praças, padarias e escolas a pé.'},
+ {n:'Carandá Bosque',prep:'no',img:'photo-1477959858617-67f85cf4f1df',t:'Condomínios entre o verde, para quem quer sossego sem abrir mão da cidade.'},
+ {n:'Chácara Cachoeira',prep:'na',img:'photo-1480714378408-67cf0d13bc1b',t:'Lotes grandes e vizinhança calma, com jeito de chácara dentro da cidade.'},
+ {n:'Santa Fé',prep:'em',img:'photo-1519501025264-65ba15a82390',t:'Prédios novos, comércio ao pé e vida de bairro. Boa escolha para quem vai de apartamento.'},
+ {n:'Tiradentes',prep:'no',img:'photo-1444723121867-7a241cacace9',t:'Casas com quintal, ruas tranquilas e comércio local forte.'},
+ {n:'Centro',prep:'no',img:'photo-1449824913935-59a10b8d2000',t:'Serviços, trabalho e cultura a pé, para quem prefere o ritmo urbano.'}
+];
+const H=['photo-1564013799919-ab600027ffc6','photo-1600596542815-ffad4c1539a9','photo-1613490493576-7fde63acd811','photo-1512917774080-9991f1c4c750','photo-1600585154340-be6161a56a0c','photo-1568605114967-8130f3a36994','photo-1570129477492-45c003edd2be','photo-1600607687939-ce8a6c25118c','photo-1600210492486-724fe5c67fb0','photo-1600566753190-17f0baa2a6c3','photo-1600047509807-ba8f99d2cdde','photo-1560448204-e02f11c3d0e2'];
+const A=['photo-1502672260266-1c1ef2d93688','photo-1522708323590-d24dbb6b0267','photo-1493809842364-78817add7ffb','photo-1505691938895-1758d7feb511','photo-1560448204-e02f11c3d0e2'];
+const pick=(pool,o)=>[0,1,2,3,4].map(k=>pool[(o+k)%pool.length]);
+const PROPS=[
+ {num:1042,type:'Casa',purpose:'venda',price:2890000,nb:'Jardim dos Estados',title:'Casa com piscina no Jardim dos Estados',beds:4,suites:3,baths:5,park:4,area:420,high:true,feat:true,f:['Piscina','Churrasqueira','Escritório','Ar-condicionado','Energia solar','Portão eletrônico'],imgs:pick(H,0),d:['Casa térrea ampla, com sala integrada ao jardim e piscina aquecida. A luz da manhã entra pela sala e pelo escritório, voltado para o quintal.','A suíte principal tem closet e banheira. As outras duas suítes ficam em ala separada, com sala íntima própria.']},
+ {num:1047,type:'Sobrado',purpose:'venda',price:3450000,nb:'Carandá Bosque',title:'Sobrado de cinco suítes no Carandá Bosque',beds:5,suites:5,baths:7,park:4,area:520,high:true,feat:true,f:['Piscina','Home theater','Adega','Elevador','Área gourmet','Energia solar','Automação'],imgs:pick(H,1),d:['Sobrado em condomínio fechado, com pé-direito duplo na sala e vista para o bosque. Cinco suítes, todas com varanda.','No térreo, a área gourmet se abre para a piscina. O condomínio tem portaria 24 horas e ruas internas para caminhar.']},
+ {num:1051,type:'Apartamento',purpose:'venda',price:1150000,nb:'Santa Fé',title:'Apartamento com varanda gourmet no Santa Fé',beds:3,suites:1,baths:3,park:2,area:128,high:false,feat:false,f:['Varanda gourmet','Armários planejados','Ar-condicionado','Lazer completo'],imgs:pick(A,0),d:['Apartamento de andar alto, com sol da manhã e varanda gourmet integrada à sala. Cozinha com armários planejados.','O prédio é novo e fica a duas quadras do comércio do bairro.']},
+ {num:1058,type:'Casa',purpose:'venda',price:1780000,nb:'Chácara Cachoeira',title:'Casa com quintal e piscina na Chácara Cachoeira',beds:4,suites:2,baths:4,park:3,area:380,high:false,feat:true,f:['Piscina','Quintal','Churrasqueira','Pomar','Energia solar'],imgs:pick(H,3),d:['Casa em lote de 600 m², com quintal arborizado e piscina cercada de jardim. A cozinha dá para o pomar.','Quatro quartos, duas suítes, e um ambiente de trabalho separado da casa.']},
+ {num:1063,type:'Apartamento',purpose:'venda',price:640000,nb:'Centro',title:'Apartamento reformado no Centro',beds:2,suites:0,baths:2,park:1,area:82,high:false,feat:false,f:['Reformado','Armários planejados','Portaria 24h'],imgs:pick(A,1),d:['Dois quartos reformados, com cozinha nova e piso de madeira. Tudo a pé: banco, mercado e trabalho.','Prédio com portaria 24 horas e condomínio enxuto.']},
+ {num:1069,type:'Casa',purpose:'venda',price:890000,nb:'Tiradentes',title:'Casa com quintal no Tiradentes',beds:3,suites:1,baths:3,park:2,area:210,high:false,feat:false,f:['Quintal','Churrasqueira','Edícula','Portão eletrônico'],imgs:pick(H,5),d:['Casa de rua tranquila, com quintal grande e edícula nos fundos. Três quartos, uma suíte e cozinha ampla.','O comércio do bairro fica a poucos minutos a pé.']},
+ {num:1074,type:'Cobertura',purpose:'venda',price:2200000,nb:'Jardim dos Estados',title:'Cobertura com piscina no Jardim dos Estados',beds:4,suites:4,baths:5,park:3,area:310,high:true,feat:true,f:['Piscina','Terraço','Churrasqueira','Elevador privativo','Ar-condicionado','Automação'],imgs:pick(A,2).map((x,i)=>i>2?H[i+1]:x),d:['Cobertura duplex com terraço e piscina privativa, em um dos endereços mais arborizados da cidade.','Quatro suítes e elevador privativo. Do terraço, o pôr do sol toma a sala inteira.']},
+ {num:1080,type:'Casa',purpose:'venda',price:2650000,nb:'Carandá Bosque',title:'Casa de arquitetura contemporânea no Carandá Bosque',beds:4,suites:4,baths:5,park:4,area:460,high:true,feat:true,f:['Piscina','Área gourmet','Escritório','Energia solar','Automação','Adega'],imgs:pick(H,2),d:['Projeto assinado, com grandes panos de vidro e jardim interno. Sala, cozinha e varanda formam um só ambiente.','As quatro suítes ficam no piso superior. No térreo, escritório com porta para o jardim.']},
+ {num:2011,type:'Apartamento',purpose:'aluguel',price:4200,nb:'Santa Fé',title:'Apartamento de dois quartos no Santa Fé',beds:2,suites:1,baths:2,park:1,area:78,high:false,feat:false,f:['Varanda','Armários planejados','Lazer completo'],imgs:pick(A,3),d:['Dois quartos, uma suíte e varanda com churrasqueira. Prédio novo, a duas quadras do comércio.','Entrega com cozinha e armários planejados.']},
+ {num:2019,type:'Casa',purpose:'aluguel',price:5800,nb:'Tiradentes',title:'Casa de três quartos no Tiradentes',beds:3,suites:1,baths:2,park:2,area:160,high:false,feat:false,f:['Quintal','Edícula','Churrasqueira'],imgs:pick(H,6),d:['Casa em rua tranquila, com quintal e edícula. Três quartos, uma suíte, sala ampla e cozinha com copa.','Boa para quem quer espaço e vizinhança calma.']}
+];
+const COLS={
+ piscina:{title:'Com piscina',sub:'Casas e coberturas para morar de bermuda.',fn:p=>p.purpose==='venda'&&p.f.includes('Piscina'),img:'photo-1600596542815-ffad4c1539a9'},
+ centro:{title:'Perto do centro',sub:'Tudo a pé, ou a poucos minutos de carro.',fn:p=>p.purpose==='venda'&&['Centro','Santa Fé','Tiradentes'].includes(p.nb),img:'photo-1522708323590-d24dbb6b0267'},
+ familia:{title:'Para a família',sub:'Mais quartos, quintal e espaço para crescer.',fn:p=>p.purpose==='venda'&&(p.beds>=4||p.f.includes('Quintal')),img:'photo-1564013799919-ab600027ffc6'}
+};
+/* ===== Utilitários ===== */
+const IMG=(id,w)=>`https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w||900}&q=75`;
+function ph(i){i.style.display='none';i.parentNode.classList.add('ph')}
+const brl=n=>'R$ '+n.toLocaleString('pt-BR');
+const priceH=p=>p.purpose==='aluguel'?`${brl(p.price)}<small>/mês</small>`:brl(p.price);
+const T=()=>TENANTS[window.TEN];
+const codeOf=p=>T().prefix+'-'+p.num;
+const nbInfo=n=>BAIRROS.find(b=>b.n===n);
+function specs(p){const s=[];if(p.beds)s.push(`<span><b>${p.beds}</b> quartos</span>`);if(p.suites)s.push(`<span><b>${p.suites}</b> suítes</span>`);if(p.park)s.push(`<span><b>${p.park}</b> vagas</span>`);s.push(`<span><b>${p.area}</b> m²</span>`);return s.join('')}
+function card(p,big){const ex=big?`<p class="pc-ex">${p.d[0].split('. ')[0]}.</p>`:'';return `<a class="pc${big?' big':''}" href="imovel.html?code=${p.num}"><div class="ph-wrap" data-label="${p.type}"><img src="${IMG(p.imgs[0],big?1000:800)}" alt="${p.title}" loading="lazy" onerror="ph(this)"></div><div class="pc-b"><p class="pc-pr">${priceH(p)}</p><h3>${p.title}</h3><p class="pc-loc">${p.nb}, Campo Grande <span style="opacity:.7">(${codeOf(p)})</span></p><p class="pc-sp">${specs(p)}</p>${ex}</div></a>`}
+/* ===== Tenant (só do mock) ===== */
+function applyTenant(k){
+  window.TEN=k;try{localStorage.setItem('mockTenant',k)}catch(e){}
+  const t=TENANTS[k],r=document.documentElement.style;
+  r.setProperty('--brand-primary',t.primary);r.setProperty('--brand-accent',t.accent);
+  document.querySelectorAll('[data-nm]').forEach(e=>e.textContent=t[e.dataset.nm]);
+  document.title=t.name+' | '+(document.documentElement.dataset.t||'');
+  const s=document.getElementById('swsel');if(s)s.value=k;
+  if(window.rerender)window.rerender();
+}
+(function(){
+  let k='ipe';try{k=localStorage.getItem('mockTenant')||'ipe'}catch(e){}
+  if(!TENANTS[k])k='ipe';window.TEN=k;
+  const d=document.createElement('div');d.className='sw';
+  d.innerHTML='<label for="swsel">Mock: trocar tenant</label><select id="swsel"><option value="ipe">Ipê Imóveis</option><option value="lago">Lago Azul Imóveis</option></select>';
+  document.body.appendChild(d);
+  d.querySelector('select').addEventListener('change',e=>applyTenant(e.target.value));
+  const hd=document.getElementById('hd'),bg=document.getElementById('burger');
+  bg.addEventListener('click',()=>{const o=hd.classList.toggle('open');bg.setAttribute('aria-expanded',o)});
+  hd.querySelectorAll('.nav a').forEach(a=>a.addEventListener('click',()=>hd.classList.remove('open')));
+  if(document.body.classList.contains('home')){
+    const s=document.getElementById('sent');
+    new IntersectionObserver(([e])=>hd.classList.toggle('solid',!e.isIntersecting)).observe(s);
+  }else hd.classList.add('solid');
+  document.addEventListener('DOMContentLoaded',()=>applyTenant(k));
+  if(document.readyState!=='loading')applyTenant(k);
+})();
+</script>
+<script>
+const venda=PROPS.filter(p=>p.purpose==='venda');
+const sel=document.getElementById('s-bairro'),al=document.getElementById('a-bl');
+BAIRROS.forEach(b=>{sel.insertAdjacentHTML('beforeend',`<option>${b.n}</option>`);al.insertAdjacentHTML('beforeend',`<option value="${b.n}">`)});
+const MAX={venda:[['','Qualquer valor'],['750000','Até R$ 750 mil'],['1500000','Até R$ 1,5 milhão'],['3000000','Até R$ 3 milhões']],aluguel:[['','Qualquer valor'],['4500','Até R$ 4.500'],['6000','Até R$ 6.000'],['10000','Até R$ 10.000']]};
+function fillMax(){const f=document.querySelector('[name=finalidade]:checked').value;document.getElementById('s-max').innerHTML=MAX[f].map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('')}
+document.querySelectorAll('[name=finalidade]').forEach(r=>r.addEventListener('change',fillMax));fillMax();
+
+function rerender(){
+  const t=T();
+  document.getElementById('dg').innerHTML=PROPS.filter(p=>p.feat).sort((a,b)=>b.price-a.price).slice(0,5).sort((a,b)=>(b.num===1047)-(a.num===1047)).map((p,i)=>card(p,i===0)).join('');
+  document.getElementById('cg').innerHTML=Object.entries(COLS).map(([k,c])=>{const n=PROPS.filter(c.fn).length;return `<a class="col" href="busca.html?colecao=${k}"><div class="ph-wrap" data-label="${c.title}"><img src="${IMG(c.img,900)}" alt="" loading="lazy" onerror="ph(this)"></div><div class="col-t"><h3>${c.title}</h3><p>${c.sub} ${n} imóveis.</p></div></a>`}).join('');
+  document.getElementById('bl').innerHTML=BAIRROS.map((b,i)=>{
+    const l=PROPS.filter(p=>p.nb===b.n),v=l.filter(p=>p.purpose==='venda'),min=v.length?Math.min(...v.map(p=>p.price)):0;
+    const mt=`${l.length} ${l.length>1?'imóveis':'imóvel'}${min?', a partir de '+(min>=1e6?'R$ '+(min/1e6).toFixed(2).replace('.',',').replace(/,?0+$/,'')+' milhão':'R$ '+Math.round(min/1000)+' mil'):', para alugar'}`;
+    return `<li><a href="busca.html?bairro=${encodeURIComponent(b.n).replace(/%20/g,'+')}" data-i="${i}" class="${i===0?'on':''}"><div class="th ph-wrap" data-label="${b.n}"><img src="${IMG(b.img,300)}" alt="" loading="lazy" onerror="ph(this)"></div><h3>${b.n}</h3><p class="mt">${mt}</p><p class="tx">${b.t}</p></a></li>`}).join('');
+  const bp=document.getElementById('bpi');bp.src=IMG(BAIRROS[0].img,900);bp.alt='Bairro '+BAIRROS[0].n;
+  document.querySelectorAll('#bl a').forEach(a=>{const on=()=>{document.querySelectorAll('#bl a').forEach(x=>x.classList.toggle('on',x===a));const b=BAIRROS[a.dataset.i];bp.style.opacity=0;setTimeout(()=>{bp.src=IMG(b.img,900);bp.alt='Bairro '+b.n;bp.style.opacity=1;bp.style.display='';bp.parentNode.classList.remove('ph');bp.parentNode.dataset.label=b.n},180)};a.addEventListener('mouseenter',on);a.addEventListener('focus',on)});
+  document.getElementById('cph').src=IMG(t.photo,900);document.getElementById('cph').alt='Retrato de '+t.corr;
+}
+/* formulário de atendimento: intenção pré-marcada por ?i= */
+const q=new URLSearchParams(location.search).get('i');
+if(q){const r=document.querySelector(`[name=i][value=${q}]`);if(r)r.checked=true}
+document.getElementById('af').addEventListener('submit',e=>{
+  e.preventDefault();
+  const i=document.querySelector('[name=i]:checked').nextElementSibling.textContent.toLowerCase();
+  const m=`Olá! Quero ${i}${document.getElementById('a-tipo').value?' ('+document.getElementById('a-tipo').value.toLowerCase()+')':''}${document.getElementById('a-bairro').value?' no '+document.getElementById('a-bairro').value:''}. ${document.getElementById('a-msg').value}`;
+  document.getElementById('okwa').href='https://wa.me/'+WA+'?text='+encodeURIComponent(m.trim());
+  document.getElementById('ok').classList.add('on');
+});
+</script>
+</body>
+</html>
