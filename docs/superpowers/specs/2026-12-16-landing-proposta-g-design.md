@@ -7,16 +7,18 @@ nenhum botão "Entrar". Aqui mudam só a composição e o movimento.
 
 ## Motivo
 
-A landing de setembro resolveu a identidade, mas era uma pilha de seções iguais:
-título, texto e imagem, com a mesma entrada em fade. Ao rolar, nada mostrava o
-produto em uso, e o visitante saía sem ter visto o dia de quem usa o painel.
+A landing de setembro resolveu a identidade, mas era uma pilha de seções iguais
+(título, texto e imagem) e totalmente estática: nada se mexia ao rolar, além do
+hover dos botões. Nada mostrava o produto em uso, e o visitante saía sem ter
+visto o dia de quem usa o painel.
 
 Foram feitas sete propostas num canvas de design (A a G):
 
 - **A:** proporção áurea, espiral e animação no scroll.
-- **B e C:** variações de grid e tipografia.
-- **D:** referências de animação do Dribbble.
-- **E:** um catálogo de padrões de animação (P1 a P15).
+- **B:** retângulos áureos, em tema noturno.
+- **C:** girassol (filotaxia).
+- **D:** a C com referências de animação do Dribbble.
+- **E:** a C com um catálogo de padrões de animação (P1 a P15).
 - **F:** o conceito "casa", com "Um dia com o Moradi", "Fachadas" e "A chave fica com você".
 
 A G junta a base da A, as três seções da F e o card do plano Imobiliária da E.
@@ -116,7 +118,9 @@ Foi a escolhida.
 - `pnpm typecheck && pnpm test`.
 - `pnpm test:css-inline` quando mexer em fonte ou no CSS da landing. Ele confere
   que as fontes da landing não vazam para os sites de clientes.
-- No navegador, com `?tenant=` vazio para cair na raiz, conferir:
+- No navegador, com o dev server no ar com `NUXT_DEFAULT_TENANT=` vazio (senão
+  a raiz cai no tenant padrão do `.env`) e `?tenant=` vazio na URL para limpar
+  o cookie, conferir:
   - em 1440 e 375 de largura, que não há rolagem lateral;
   - o "Um dia" no começo, no meio e na noite;
   - o "Um dia" numa janela com menos de 560px de altura, que deve virar lista;
