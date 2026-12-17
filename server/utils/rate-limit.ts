@@ -19,7 +19,7 @@ type Client = SupabaseClient<Database>
 export async function assertSubmitRateLimit(
   client: Client,
   opts: {
-    table: 'leads' | 'portal_document_access' | 'gestao_eventos'
+    table: 'leads' | 'portal_document_access' | 'gestao_eventos' | 'classificados_anunciantes' | 'classificados_denuncias'
     tenantId: string
     /** Coluna que identifica quem enviou (ex.: telefone). */
     column: string
@@ -40,7 +40,8 @@ export async function assertSubmitRateLimit(
   const max = opts.max ?? 3
   const since = new Date(Date.now() - windowMs).toISOString()
 
-  let q = client
+  // Sem o tipo `Database`: as tabelas `classificados_*` só entram nele depois de a 0076 ser aplicada.
+  let q = (client as unknown as SupabaseClient)
     .from(opts.table)
     .select('id', { count: 'exact', head: true })
     .eq('tenant_id', opts.tenantId)

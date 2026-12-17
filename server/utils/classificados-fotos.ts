@@ -97,7 +97,7 @@ export async function apagarPendentes(db: Client, paths: string[]): Promise<void
 }
 
 /** Caminho no `property-images` a partir da URL pública, ou null se a foto não é do bucket (URL externa). */
-function caminhoPublico(url: string, slug: string): string | null {
+export function caminhoPublico(url: string, slug: string): string | null {
   const marca = `/${BUCKET_FOTOS_IMOVEL}/`
   const i = url.indexOf(marca)
   if (i < 0) return null
@@ -110,7 +110,7 @@ function caminhoPublico(url: string, slug: string): string | null {
  * Remove arquivos do bucket e registra a falha, que o supabase-js devolve em `{ error }` em vez de lançar:
  * um `.catch` sozinho a engoliria, e justamente o arquivo público órfão é o que importa saber que sobrou.
  */
-async function removerLogando(db: Client, bucket: string, paths: string[], evento: string, detalhe: Record<string, unknown>): Promise<void> {
+export async function removerLogando(db: Client, bucket: string, paths: string[], evento: string, detalhe: Record<string, unknown>): Promise<void> {
   if (!paths.length) return
   try {
     const { error } = await db.storage.from(bucket).remove(paths)

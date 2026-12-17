@@ -777,3 +777,95 @@ export function emailAvisoVistoriaImobiliaria(d: DadosAvisoVistoriaImobiliaria):
   const assunto = d.tipo === 'contestacao' ? `Vistoria contestada: ${imovel}` : `Problema relatado: ${imovel}`
   return { assunto, html, texto }
 }
+
+interface DadosClassificados {
+  /** Nome do site de classificados (o do tenant). */
+  nomeSite: string
+  link: string
+}
+
+/**
+ * Confirmação do cadastro de anunciante. Sem o nome da pessoa de propósito: ele vem
+ * de um formulário público, e um e-mail com texto digitado por terceiro, saindo do
+ * nosso domínio para a caixa de outra pessoa, é ferramenta de phishing.
+ */
+export function emailConfirmarCadastroAnunciante(d: DadosClassificados): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Recebemos um cadastro de anunciante no <b>${site}</b> com este e-mail.</p>`,
+      '<p style="margin:0">Para confirmar que o endereço é seu e começar a anunciar:</p>',
+      botao(d.link, 'Confirmar meu e-mail'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    'Se não foi você, ignore este e-mail: sem a confirmação, nada é publicado.',
+  )
+  const texto = [
+    `Recebemos um cadastro de anunciante no ${d.nomeSite} com este e-mail.`,
+    '',
+    'Para confirmar que o endereço é seu e começar a anunciar, abra:',
+    d.link,
+    '',
+    'Se não foi você, ignore este e-mail: sem a confirmação, nada é publicado.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · confirme seu e-mail`, html, texto }
+}
+
+/**
+ * Conta criada em nome do proprietário pela equipe (cadastro assistido): o link é o
+ * convite de uso único do Auth, e abrir a tela é o momento do aceite dos termos.
+ */
+export function emailAssumirConta(d: DadosClassificados): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">A equipe do <b>${site}</b> criou, a seu pedido, uma conta de anunciante em seu nome.</p>`,
+      '<p style="margin:0">Para assumir a conta, definir sua senha e aceitar os termos:</p>',
+      botao(d.link, 'Assumir minha conta'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    'O link vale uma vez e por pouco tempo. Se expirar, peça outro à equipe.',
+  )
+  const texto = [
+    `A equipe do ${d.nomeSite} criou, a seu pedido, uma conta de anunciante em seu nome.`,
+    '',
+    'Para assumir a conta, definir sua senha e aceitar os termos, abra:',
+    d.link,
+    '',
+    'O link vale uma vez e por pouco tempo. Se expirar, peça outro à equipe.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · assuma sua conta de anunciante`, html, texto }
+}
+
+/**
+ * "Você já tem conta", SEM token: resposta do cadastro a um e-mail que já existe.
+ * Mandar link de acesso aí entregaria uma credencial a quem digitou o e-mail alheio.
+ */
+export function emailContaJaExiste(d: { nomeSite: string; urlEntrar: string; urlRecuperar: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Alguém tentou cadastrar este e-mail como anunciante no <b>${site}</b>, mas você já tem uma conta.</p>`,
+      '<p style="margin:0">Entre com o e-mail e a senha que você já usa:</p>',
+      botao(d.urlEntrar, 'Entrar'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      `Não lembra a senha? <a href="${esc(d.urlRecuperar)}" style="color:#6b7280">Crie uma nova aqui</a>.</p>`,
+    ].join(''),
+    'Se não foi você, ignore este e-mail: sua conta e sua senha continuam como estão.',
+  )
+  const texto = [
+    `Alguém tentou cadastrar este e-mail como anunciante no ${d.nomeSite}, mas você já tem uma conta.`,
+    '',
+    'Entre com o e-mail e a senha que você já usa:',
+    d.urlEntrar,
+    '',
+    `Não lembra a senha? Crie uma nova em ${d.urlRecuperar}`,
+    '',
+    'Se não foi você, ignore este e-mail: sua conta e sua senha continuam como estão.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · você já tem conta`, html, texto }
+}

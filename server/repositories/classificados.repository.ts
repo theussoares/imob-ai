@@ -381,3 +381,56 @@ export async function listarParaCiclo(client: Client, tenantId: string): Promise
 export async function apagarAnuncio(client: Client, tenantId: string, propertyId: string): Promise<void> {
   await deleteProperty(client as ClientTipado, tenantId, propertyId)
 }
+
+/**
+ * Grava o aceite dos termos de quem foi cadastrado em seu nome. O `is null` no
+ * where torna a chamada idempotente: repetir não troca a data do primeiro aceite,
+ * que é a que vale como prova. Devolve o anunciante, com ou sem alteração.
+ */
+export async function aceitarTermos(client: Client, tenantId: string, anuncianteId: string, agora: string): Promise<void> {
+  const { error } = await client
+    .from('classificados_anunciantes')
+    .update({ termos_aceitos_em: agora })
+    .eq('tenant_id', tenantId)
+    .eq('id', anuncianteId)
+    .is('termos_aceitos_em', null)
+  if (error) throw error
+}
+
+/** Remove só a linha do anunciante (o papel). Imóveis e fotos são de quem chama, antes. */
+export async function apagarAnunciante(client: Client, tenantId: string, anuncianteId: string): Promise<void> {
+  const { error } = await client.from('classificados_anunciantes').delete().eq('tenant_id', tenantId).eq('id', anuncianteId)
+  if (error) throw error
+}
+
+/**
+ * O que a exclusão de conta precisa saber de cada anúncio para esvaziar o Storage:
+ * o id do imóvel e a lista de arquivos pendentes registrada na lateral.
+ */
+export async function listarArquivosDosAnuncios(
+  client: Client,
+  tenantId: string,
+  anuncianteId: string,
+): Promise<{ propertyId: string; fotosPendentes: string[] }[]> {
+  const { data, error } = await client
+    .from('classificados_anuncios')
+    .select('property_id, fotos_pendentes')
+    .eq('tenant_id', tenantId)
+    .eq('anunciante_id', anuncianteId)
+  if (error) throw error
+  return ((data ?? []) as { property_id: string; fotos_pendentes: unknown }[]).map((r) => ({
+    propertyId: r.property_id,
+    fotosPendentes: Array.isArray(r.fotos_pendentes) ? r.fotos_pendentes.filter((p): p is string => typeof p === 'string') : [],
+  }))
+}
+
+/**
+ * URLs das fotos públicas de imóveis. `property_images` não tem `tenant_id`: os ids
+ * vêm de `listarArquivosDosAnuncios`, que já saiu escopada por tenant e anunciante.
+ */
+export async function listarUrlsDasFotos(client: Client, propertyIds: string[]): Promise<string[]> {
+  if (!propertyIds.length) return []
+  const { data, error } = await client.from('property_images').select('url, url_sm').in('property_id', propertyIds)
+  if (error) throw error
+  return ((data ?? []) as { url: string | null; url_sm: string | null }[]).flatMap((r) => [r.url, r.url_sm]).filter((u): u is string => !!u)
+}
