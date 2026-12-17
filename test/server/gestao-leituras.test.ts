@@ -20,7 +20,7 @@ vi.mock('~~/server/utils/gestao-auth', () => ({
   },
 }))
 
-const { financeiro, dashboard, auditoria, consultas, consultar } = await import('~~/server/utils/gestao-leituras')
+const { financeiro, dashboard, auditoria } = await import('~~/server/utils/gestao-leituras')
 
 const T = '11111111-1111-4111-8111-111111111111'
 const OUTRO = '99999999-9999-4999-8999-999999999999'
@@ -223,46 +223,7 @@ describe('auditoria', () => {
   })
 })
 
-describe('consultas', () => {
-  test('só com `consulta`: corretor 403 no GET e no POST', async () => {
-    expect((await erro(consultas(ctx('corretor', A, mem.db))))?.statusCode).toBe(403)
-    expect((await erro(consultar(ctx('corretor', A, mem.db), { documento: CPF, finalidade: 'Venda' })))?.statusCode).toBe(403)
-  })
-
-  test('o documento inteiro não chega ao banco, ao evento nem à resposta; ator vem do servidor', async () => {
-    const c = await consultar(ctx('recepcao', null, mem.db), { documento: CPF, finalidade: 'Locação', quem: 'Hacker', tenantId: OUTRO })
-    expect(c).toMatchObject({ id: 'C-0001', documentoMascarado: '529.***.***-25', quem: 'Fulana', simulada: true })
-    const gravado = JSON.stringify([mem.tabelas.gestao_consultas, mem.tabelas.gestao_eventos, c])
-    expect(gravado).not.toContain('529.982')
-    expect(gravado).not.toContain('52998224725')
-    expect(mem.tabelas.gestao_consultas![0]).toMatchObject({ tenant_id: T, ator_user_id: 'u-1' })
-    expect(mem.tabelas.gestao_eventos).toHaveLength(1)
-  })
-
-  test('numera por tenant e o histórico lista só o do tenant', async () => {
-    mem = memoriaSupabase({ gestao_consultas: [{ tenant_id: OUTRO, id: 'C-0007' }] })
-    const c = await consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda' })
-    expect(c.id).toBe('C-0001')
-    // `quando` é default do banco; a memória não o preenche.
-    for (const r of mem.tabelas.gestao_consultas!) r.quando ??= '2026-11-17T13:00:00Z'
-    expect((await consultas(ctx('dono', null, mem.db))).map((x) => x.id)).toEqual(['C-0001'])
-  })
-
-  test('documento inválido e finalidade ausente: 422, nada gravado', async () => {
-    expect((await erro(consultar(ctx('dono', null, mem.db), { documento: '111.111.111-11', finalidade: 'Venda' })))?.statusCode).toBe(422)
-    expect((await erro(consultar(ctx('dono', null, mem.db), { documento: CPF })))?.statusCode).toBe(422)
-    expect(mem.tabelas.gestao_consultas).toHaveLength(0)
-  })
-
-  test('contrato citado de outro corretor ou de outro tenant: 404, igual a «não existe»', async () => {
-    const m = matrizPadrao()
-    m.consulta.corretor = 'sim'
-    const c = ctx('corretor', A, mem.db, m)
-    expect((await erro(consultar(c, { documento: CPF, finalidade: 'Venda', contratoId: 'V-2026-0143' })))?.statusCode).toBe(404)
-    expect((await erro(consultar(c, { documento: CPF, finalidade: 'Venda', contratoId: 'V-2026-0900' })))?.statusCode).toBe(404)
-    expect((await consultar(c, { documento: CPF, finalidade: 'Venda', contratoId: 'V-2026-0142' })).contratoId).toBe('V-2026-0142')
-  })
-})
+// A consulta cadastral (agora real, na Rede Busca) é testada em gestao-consulta-fluxo.test.ts.
 
 describe('totais cobrem todos os contratos (blocos de 1000, teto de 5000)', () => {
   const id = (i: number) => `V-2026-${String(i + 1).padStart(4, '0')}`

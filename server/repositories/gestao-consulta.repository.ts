@@ -230,3 +230,11 @@ export async function encerrarOrfas(db: SupabaseClient, limiteIso: string): Prom
   if (error) falha(error, 'encerrar')
   return ((data ?? []) as unknown[]).length
 }
+
+/** Uma consulta do tenant pelo código (`C-NNNN`). Outra imobiliária = `null`, igual a «não existe». */
+export async function buscarConsulta(db: SupabaseClient, tenantId: string, id: string): Promise<{ consulta: ConsultaFeita; quandoIso: string } | null> {
+  const { data, error } = await db.from('gestao_consultas').select(COLUNAS_CONSULTA).eq('tenant_id', tenantId).eq('id', id).maybeSingle()
+  if (error) falha(error, 'buscar')
+  if (!data) return null
+  return { consulta: toConsultaModel(data), quandoIso: (data as { quando: string }).quando }
+}
