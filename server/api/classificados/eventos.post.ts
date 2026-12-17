@@ -61,7 +61,14 @@ export default defineEventHandler(async (event) => {
     // Corpo cru, conferido pelo tamanho real: `content-length` falta em requisição chunked.
     const bruto = await readRawBody(event, 'utf8')
     if (!bruto || Buffer.byteLength(bruto) > CORPO_MAX_BYTES) return
-    const corpo = JSON.parse(bruto) as Corpo
+    // Parse isolado e sem log: o `SyntaxError.message` do Node cita um trecho da entrada, e o corpo pode ter dado
+    // pessoal. JSON inválido é só 204.
+    let corpo: Corpo
+    try {
+      corpo = JSON.parse(bruto) as Corpo
+    } catch {
+      return
+    }
     const tipo = corpo?.tipo
     if (typeof tipo !== 'string' || !(EVENTOS as readonly string[]).includes(tipo)) return
     if (!DO_NAVEGADOR.includes(tipo as TipoEvento)) return

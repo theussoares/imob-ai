@@ -229,6 +229,16 @@ describe('POST /api/classificados/eventos', () => {
     })
   })
 
+  test('JSON inválido: 204 silencioso, sem log com pedaço do corpo', async () => {
+    const avisos: unknown[][] = []
+    vi.stubGlobal('logWarn', (...a: unknown[]) => avisos.push(a))
+    vi.stubGlobal('logError', (...a: unknown[]) => avisos.push(a))
+    await evento('{"tipo":"visita","caminho":"/nome-da-maria-67999999999"')
+    expect(eventos()).toHaveLength(0)
+    expect(JSON.stringify(avisos)).not.toMatch(/maria|67999/i)
+    expect(avisos).toHaveLength(0)
+  })
+
   test('a flag vem do tenant em contexto, sem ler tenant_features', async () => {
     await evento({ tipo: 'visita', caminho: '/' })
     expect(m.consultas.some((c) => c.table === 'tenant_features')).toBe(false)

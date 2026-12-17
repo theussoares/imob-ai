@@ -219,7 +219,9 @@ export async function findRegisteredBaseDomain(hostname: string): Promise<string
 export async function resolveTenantBySlug(slug: string): Promise<Tenant | null> {
   const cached = getCached('slug:' + slug)
   if (cached !== undefined) return cached
-  const tenant = await getTenantBySlug(publicSupabase(), slug)
+  // Mesmos campos efetivos do caminho por host (`classificados`, links do portal e do Quem somos): sem isto o
+  // atalho `?tenant=` e o fallback de dev devolviam o tenant cru e o recurso parecia desligado só ali.
+  const tenant = await comLinksEfetivos(await getTenantBySlug(publicSupabase(), slug))
   setCached('slug:' + slug, tenant)
   return tenant
 }
