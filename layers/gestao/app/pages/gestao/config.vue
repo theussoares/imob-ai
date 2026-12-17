@@ -64,6 +64,53 @@ async function salvarLayout() {
   toast.success(`Layout ${SITE_LAYOUT_LABELS[r.siteLayout]} aplicado. O site passa a abrir com ele em até 1 minuto.`)
 }
 
+// Login da Rede Busca (consulta cadastral). À parte das configurações, como o layout: endpoint
+// próprio, e um CNPJ inválido no formulário de cima não pode impedir trocar a senha. Só no `http`:
+// no demo a consulta é simulada e não há login a guardar.
+const contaRB = ref<{ login: string; atualizadoPorNome: string | null; atualizadoEm: string } | null>(null)
+const loginRB = ref('')
+// A senha nunca vem do servidor: o campo começa vazio, e vazio ao salvar mantém a atual.
+const senhaRB = ref('')
+const erroRB = ref('')
+const salvandoRB = ref(false)
+if (store.http) {
+  const r = await store.lerContaConsulta()
+  if (r.ok) {
+    contaRB.value = r.conta
+    loginRB.value = r.conta?.login ?? ''
+  } else erroRB.value = r.erro
+}
+const quandoRB = computed(() => (contaRB.value ? new Date(contaRB.value.atualizadoEm).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : ''))
+
+async function salvarRB() {
+  salvandoRB.value = true
+  const r = await store.salvarContaConsulta({ login: loginRB.value, ...(senhaRB.value ? { senha: senhaRB.value } : {}) })
+  salvandoRB.value = false
+  if (!r.ok) {
+    erroRB.value = r.erro
+    return
+  }
+  erroRB.value = ''
+  senhaRB.value = ''
+  contaRB.value = r.conta
+  toast.success('Login da Rede Busca salvo. Ele é conferido na primeira consulta.')
+}
+
+async function removerRB() {
+  salvandoRB.value = true
+  const r = await store.removerContaConsulta()
+  salvandoRB.value = false
+  if (!r.ok) {
+    erroRB.value = r.erro
+    return
+  }
+  erroRB.value = ''
+  contaRB.value = null
+  loginRB.value = ''
+  senhaRB.value = ''
+  toast.success('Login da Rede Busca removido.')
+}
+
 const campo =
   'min-h-11 w-full rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3 text-[length:var(--fs-ui)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand)]'
 const rotulo = '[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold'
@@ -134,6 +181,32 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
     <div>
       <button type="submit" class="min-h-11 cursor-pointer rounded-[10px] bg-[var(--gestao-amarelo)] px-5 font-bold text-[var(--brand)] hover:opacity-90" data-testid="cfg-salvar">
         Salvar configurações
+      </button>
+    </div>
+  </form>
+
+  <!-- Fora do <form> das configurações, como o layout: o Enter lá não pode gravar a senha daqui. -->
+  <form v-if="store.http" :class="card" class="[display:grid] gap-3 md:grid-cols-2" aria-labelledby="cfg-rede-busca" novalidate data-testid="cfg-rede-busca" @submit.prevent="salvarRB">
+    <h2 id="cfg-rede-busca" class="m-0 text-[length:var(--fs-title-sm)] font-bold md:col-span-2">Consulta cadastral (Rede Busca)</h2>
+    <p class="m-0 text-[var(--ink-soft)] md:col-span-2">
+      O login da imobiliária na Rede Busca. Cada consulta concluída é cobrada pela Rede Busca nesta conta.
+    </p>
+    <label :class="rotulo">Login
+      <input v-model="loginRB" :class="campo" autocomplete="off" data-testid="cfg-rb-login" />
+    </label>
+    <label :class="rotulo">Senha
+      <input v-model="senhaRB" :class="campo" type="password" autocomplete="new-password" :placeholder="contaRB ? 'Em branco = manter a atual' : ''" data-testid="cfg-rb-senha" />
+    </label>
+    <p v-if="contaRB" class="m-0 text-[length:var(--fs-caption)] text-[var(--ink-soft)] md:col-span-2" data-testid="cfg-rb-status">
+      Configurada em {{ quandoRB }}<template v-if="contaRB.atualizadoPorNome"> por {{ contaRB.atualizadoPorNome }}</template>.
+    </p>
+    <p v-if="erroRB" role="alert" class="m-0 font-semibold text-[var(--danger)] md:col-span-2" data-testid="cfg-rb-erro">{{ erroRB }}</p>
+    <div class="flex flex-wrap gap-2 md:col-span-2">
+      <button type="submit" class="min-h-11 cursor-pointer rounded-[10px] bg-[var(--gestao-amarelo)] px-5 font-bold text-[var(--brand)] hover:opacity-90 disabled:opacity-50" :disabled="salvandoRB || !loginRB.trim()" data-testid="cfg-rb-salvar">
+        Salvar login
+      </button>
+      <button v-if="contaRB" type="button" class="min-h-11 cursor-pointer rounded-[10px] border border-[var(--line-2)] px-5 font-bold hover:bg-[var(--paper-2)] disabled:opacity-50" :disabled="salvandoRB" data-testid="cfg-rb-remover" @click="removerRB">
+        Remover
       </button>
     </div>
   </form>

@@ -3,7 +3,7 @@ import { ESCOPOS_TODOS, type EscopoCarga } from '../services/GestaoRepository'
 import { agora, type Estado, type NovoProcesso } from '../../domain/acoes'
 import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import { configuracoesPadrao, encargosDaConfig, type ConfiguracoesGestao } from '../../domain/configuracoes'
-import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
+import type { ConsultaFeita, EntradaConsulta, Finalidade } from '../../domain/consulta'
 import { type FiltroListaDocumentos, paginarDocumentos, type PaginaDocumentos, validarArquivo } from '../../domain/documentos'
 import { capacidades, locacoesArquivadas, locacoesVisiveis as filtrarLocacoesVisiveis, matrizComPadrao, matrizPadrao, processosArquivados, processosVisiveis } from '../../domain/permissions'
 import { imoveisSeed, situacaoImovel, type ImovelGestao } from '../../domain/imoveis'
@@ -636,7 +636,10 @@ export function useGestaoStore() {
 
   // --- consulta, configurações e matriz -----------------------------------------------------
 
-  /** Faz a consulta (simulada), grava no histórico e devolve o resultado para a tela. */
+  /**
+   * Faz a consulta (Rede Busca no `http`, simulada no demo), grava no histórico e devolve o
+   * resultado. Falha com `consultaExistente` = já consultado: a tela pergunta antes de pagar.
+   */
   async function consultar(entrada: EntradaConsulta) {
     const r = await repo.consultar(entrada)
     if (r.ok && !consultas.value.some((c) => c.id === r.consulta.id)) {
@@ -645,6 +648,12 @@ export function useGestaoStore() {
     }
     return r
   }
+
+  /** «Usar a consulta já feita»: não cobra e não cria linha no histórico. */
+  const reutilizarConsulta = (id: string, p: { finalidade: Finalidade; contratoId: string | null }) => repo.reutilizarConsulta(id, p)
+  const lerContaConsulta = () => repo.lerContaConsulta()
+  const salvarContaConsulta = (c: { login: string; senha?: string }) => repo.salvarContaConsulta(c)
+  const removerContaConsulta = () => repo.removerContaConsulta()
 
   /** Guarda as configurações já validadas por `validarConfiguracoes`. */
   async function definirConfig(nova: ConfiguracoesGestao) {
@@ -801,6 +810,10 @@ export function useGestaoStore() {
     liberarAcessoPortal,
     revogarAcessoPortal,
     consultar,
+    reutilizarConsulta,
+    lerContaConsulta,
+    salvarContaConsulta,
+    removerContaConsulta,
     consultas: computed(() => consultas.value),
     imoveis: computed(() => imoveis.value),
     imoveisVisiveis: computed(() => (sessao.value ? imoveis.value : [])),

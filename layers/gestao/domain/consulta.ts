@@ -92,6 +92,14 @@ export interface ConsultaFeita {
   simulada: boolean
 }
 
+/** Login da Rede Busca como a tela vê: nunca a senha. */
+export interface ContaRedeBuscaVista {
+  login: string
+  atualizadoPorNome: string | null
+  /** ISO */
+  atualizadoEm: string
+}
+
 export interface EntradaConsulta {
   documento: string
   finalidade: Finalidade | ''

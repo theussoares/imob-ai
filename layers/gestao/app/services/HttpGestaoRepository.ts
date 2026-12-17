@@ -1,7 +1,7 @@
 import type { NovoProcesso } from '../../domain/acoes'
 import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import { configuracoesPadrao, type ConfiguracoesGestao } from '../../domain/configuracoes'
-import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
+import type { ConsultaFeita, ContaRedeBuscaVista, EntradaConsulta, Finalidade } from '../../domain/consulta'
 import type { CategoriaDocumento, Corretor, Documento, Locacao, MatrizPermissoes, Perfil, Processo } from '../../domain/types'
 import { type FiltroListaDocumentos, type PaginaDocumentos, queryDosDocumentos } from '../../domain/documentos'
 import type { ResumoDashboard } from '../../domain/dashboard'
@@ -346,7 +346,42 @@ export class HttpGestaoRepository implements GestaoRepository {
   }
 
   consultar(entrada: EntradaConsulta) {
-    return this.tentar(() => this.api.post<{ consulta: ConsultaFeita }>('/api/gestao/consultas', entrada))
+    return this.tentarConsulta(() => this.api.post<{ consulta: ConsultaFeita }>('/api/gestao/consultas', entrada))
+  }
+
+  reutilizarConsulta(id: string, p: { finalidade: Finalidade; contratoId: string | null }) {
+    return this.tentarConsulta(() => this.api.post<{ consulta: ConsultaFeita }>(`/api/gestao/consultas/${encodeURIComponent(id)}/reutilizar`, p))
+  }
+
+  lerContaConsulta() {
+    return this.tentar(() => this.api.get<{ conta: ContaRedeBuscaVista | null }>('/api/gestao/consulta-conta'))
+  }
+
+  salvarContaConsulta(c: { login: string; senha?: string }) {
+    return this.tentar(() => this.api.put<{ conta: ContaRedeBuscaVista }>('/api/gestao/consulta-conta', c))
+  }
+
+  removerContaConsulta() {
+    return this.tentar(async () => {
+      await this.api.del('/api/gestao/consulta-conta')
+      return {}
+    })
+  }
+
+  /**
+   * A consulta usa 409 para «já consultado» (com a consulta existente, que a tela oferece
+   * reaproveitar) e para «consulta em andamento». `paraFalha` trocaria as duas pela frase de
+   * versão («alterado por outra pessoa, recarregue») e perderia a consulta existente — e a
+   * pessoa, sem a opção de reaproveitar, pagaria outra.
+   */
+  private async tentarConsulta<T extends object>(fn: () => Promise<T>): Promise<Resultado<T>> {
+    try {
+      return { ok: true, ...(await fn()) }
+    } catch (e) {
+      const t = traduzirErro(e)
+      if (t.status === 409) return { ok: false, erro: t.message, ...(t.extra.consultaExistente && { consultaExistente: t.extra.consultaExistente }) }
+      return paraFalha(e)
+    }
   }
 
   /**
