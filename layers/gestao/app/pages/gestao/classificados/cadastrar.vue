@@ -75,7 +75,7 @@ async function enviar(campos: CamposAnuncio) {
     if (!criadoId.value) {
       criadoId.value = (await api.post<AnuncioDoAnunciante>(base, { campos })).propertyId
     }
-    if (fotos.value.length) fotos.value = await enviarFotosLocais(criadoId.value, fotos.value, (id, corpo) => api.post(urlFotos(id), { fotos: corpo }))
+    if (fotos.value.length) fotos.value = await enviarFotosLocais(criadoId.value, fotos.value, (id, corpo) => api.post(urlFotos(id), { fotos: corpo }), (parcial) => { fotos.value = parcial })
     if (repetindo || fotos.value.length) {
       await api.put(`${base}/${criadoId.value}`, { ...(repetindo ? { campos } : {}), ...(fotos.value.length ? { fotos: planoDeFotos(fotos.value) } : {}) })
     }
@@ -137,11 +137,10 @@ const botaoPrincipal = 'inline-flex min-h-11 cursor-pointer items-center justify
         <strong v-else> O e-mail de convite não saiu: avise o proprietário e peça o reenvio ao suporte.</strong>
         Agora preencha o anúncio.
       </p>
-      <!-- O formulário e as fotos são os mesmos do painel do anunciante e trazem o próprio estilo (`.an-*`, definido
-           na moldura): dentro de `.an` as variáveis de cor têm o valor padrão da moldura, sem depender do tema do site. -->
-      <ClassificadosAnuncianteMoldura titulo="Anúncio do proprietário" largura="larga">
+      <!-- Mesmo formulário e mesmas fotos do painel do anunciante; `EstiloGestao` só dá a eles os estilos `.an-*`, no tom do /gestao. -->
+      <ClassificadosEstiloGestao>
         <ClassificadosFormularioAnuncio v-model:fotos="fotos" :enviando="enviando" :erro="erroAnuncio" rotulo-enviar="Enviar para a fila" @enviar="enviar" />
-      </ClassificadosAnuncianteMoldura>
+      </ClassificadosEstiloGestao>
     </template>
   </section>
 </template>

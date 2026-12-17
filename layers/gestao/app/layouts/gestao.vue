@@ -75,10 +75,11 @@ const ICONES: Record<string, string> = {
   auditoria: 'M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7L3 8m0-4v4h4',
   usuarios: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6m2 8a5 5 0 0 1 3 5',
   config: 'M4 7h10m4 0h2M4 17h2m4 0h10M16 4v6M8 14v6',
-  classificados: 'M4 20V10m6 10V4m6 16v-7m4 7H2',
-  classificadosFila: 'M9 4h6v3H9V4ZM7 5H5v16h14V5h-2M8 12l2 2 4-4M8 17h8',
+  // Painel: linha de tendência sobre eixos. Fila: caixa de entrada. Denúncias: bandeira. Cadastrar: pessoa com «+».
+  classificados: 'M3 3v18h18M7 15l4-4 3 3 5-6',
+  classificadosFila: 'M3 13l3-8h12l3 8M3 13v6h18v-6M3 13h5a4 4 0 0 0 8 0h5',
   classificadosDenuncias: 'M5 21V4m0 0h11l-2 4 2 4H5',
-  classificadosCadastrar: 'M12 5v14M5 12h14',
+  classificadosCadastrar: 'M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 10a7 7 0 0 1 14 0M19 8v6m-3-3h6',
 }
 
 // Menu da conta e paleta de navegação (Ctrl/Cmd+K). Fecham com Esc ou clique fora. O menu da conta

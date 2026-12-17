@@ -144,7 +144,12 @@ async function recusar(a: AnuncioNaFila) {
     recusando.value = null
     toast.success(ehEdicao(a) ? 'Edição recusada. O anúncio segue no ar como estava.' : 'Anúncio recusado.')
   } catch (e) {
-    if (statusDe(e) === 409) await carregar()
+    if (statusDe(e) === 409) {
+      // O item já mudou (decidido por outra pessoa, ou o anunciante mexeu): o motivo digitado era para a versão antiga.
+      recusando.value = null
+      motivo.value = ''
+      await carregar()
+    }
     avisos.value = { ...avisos.value, [a.propertyId]: msgDe(e, 'Não foi possível recusar agora.') }
   } finally {
     ocupado.value = null

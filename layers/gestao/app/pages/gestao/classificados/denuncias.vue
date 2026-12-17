@@ -14,6 +14,8 @@ const erro = ref('')
 const carregando = ref(true)
 const ocupada = ref<string | null>(null)
 const aviso = ref('')
+/** Denúncia à espera da confirmação de «Tirar do ar»: derruba um anúncio e encerra todas as denúncias dele, sem volta pela tela. */
+const confirmando = ref<string | null>(null)
 
 async function carregar() {
   carregando.value = true
@@ -31,6 +33,7 @@ onMounted(carregar)
 async function resolver(d: DenunciaAnuncio, desfecho: DesfechoDenuncia) {
   ocupada.value = d.id
   aviso.value = ''
+  confirmando.value = null
   try {
     await api.post(`/api/gestao/classificados/denuncias/${d.id}/resolver`, { desfecho })
     // Tirar do ar encerra as outras denúncias do mesmo anúncio: recarrega a lista em vez de tirar só esta linha.
@@ -47,7 +50,7 @@ async function resolver(d: DenunciaAnuncio, desfecho: DesfechoDenuncia) {
 
 const quando = (iso: string) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' })
 const botao = 'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-[var(--line-controle)] bg-[var(--paper)] px-4 font-bold text-[var(--ink)] no-underline hover:bg-[var(--surface)] disabled:cursor-not-allowed disabled:opacity-50'
-const botaoPrincipal = 'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-[var(--ink)] bg-[var(--ink)] px-4 font-bold text-[var(--paper)] disabled:cursor-not-allowed disabled:opacity-50'
+const botaoPerigo = 'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-[#b91c1c] bg-[var(--paper)] px-4 font-bold text-[#7f1d1d] hover:bg-[var(--danger-ghost)] disabled:cursor-not-allowed disabled:opacity-50'
 </script>
 
 <template>
@@ -82,9 +85,16 @@ const botaoPrincipal = 'inline-flex min-h-11 cursor-pointer items-center justify
           <a v-if="d.code" :href="`/anuncio/${d.code}`" target="_blank" rel="noopener noreferrer" class="font-bold text-[var(--brand)]">{{ d.code }}</a>
           <span v-else class="text-[var(--ink-soft)]">código indisponível</span>
         </p>
-        <div class="flex flex-wrap gap-2">
-          <button type="button" :class="botaoPrincipal" :disabled="ocupada === d.id" data-testid="denuncia-tirar" @click="resolver(d, 'tirar_do_ar')">Tirar do ar</button>
+        <div v-if="confirmando === d.id" class="[display:grid] gap-2 rounded-xl border border-[#b91c1c] p-3" role="alertdialog" :aria-label="`Confirmar a retirada do anúncio ${d.code ?? ''}`">
+          <p class="m-0 font-bold text-[#7f1d1d]">Tirar este anúncio do ar? Ele é recusado e todas as denúncias dele são encerradas. O anunciante é avisado por e-mail.</p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" :class="botaoPerigo" :disabled="ocupada === d.id" data-testid="denuncia-tirar-confirmar" @click="resolver(d, 'tirar_do_ar')">Sim, tirar do ar</button>
+            <button type="button" :class="botao" @click="confirmando = null">Cancelar</button>
+          </div>
+        </div>
+        <div v-else class="flex flex-wrap gap-2">
           <button type="button" :class="botao" :disabled="ocupada === d.id" data-testid="denuncia-manter" @click="resolver(d, 'manter')">Manter e resolver</button>
+          <button type="button" :class="botaoPerigo" :disabled="ocupada === d.id" data-testid="denuncia-tirar" @click="confirmando = d.id">Tirar do ar</button>
         </div>
       </li>
     </ul>
