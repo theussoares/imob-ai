@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fakeSupabase } from '../helpers/fake-supabase'
+import { stripComments } from '../helpers/strip-comments'
 import { classificadosAtivo, exigirClassificados } from '~~/server/utils/entitlement'
 import { comLinksEfetivos } from '~~/server/utils/tenant'
 import type { Tenant } from '~~/shared/models/tenant'
@@ -68,13 +69,14 @@ describe('classificados no payload público do tenant', () => {
 })
 
 describe('observabilidade no tenant dos classificados', () => {
-  const plugin = fonte('app', 'plugins', 'observabilidade.client.ts')
+  // Sem comentários: a palavra "classificados" aparece na prosa do plugin, e a prosa não pode satisfazer o teste.
+  const plugin = stripComments(fonte('app', 'plugins', 'observabilidade.client.ts'))
 
   test('sai antes de injetar Analytics e Speed Insights', () => {
-    const saida = plugin.indexOf('classificados')
-    expect(saida, 'o plugin não olha a flag').toBeGreaterThan(-1)
+    const saida = plugin.indexOf('if (useTenant().value?.classificados) return')
+    expect(saida, 'a linha que sai do plugin sumiu').toBeGreaterThan(-1)
     expect(saida).toBeLessThan(plugin.indexOf('injectAnalytics({'))
     expect(saida).toBeLessThan(plugin.indexOf('injectSpeedInsights({'))
-    expect(saida).toBeLessThan(plugin.indexOf("addEventListener("))
+    expect(saida).toBeLessThan(plugin.indexOf('addEventListener('))
   })
 })

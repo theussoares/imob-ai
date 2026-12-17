@@ -164,6 +164,8 @@ export async function resolveTenantForHost(hostname: string): Promise<Tenant | n
  *
  * A coluna crua NÃO é alterada: quando o recurso voltar, a escolha dela volta
  * junto. Por isso `tenant.put.ts` recusa gravar o campo sem entitlement.
+ *
+ * Exportada só para os testes (`classificados-recurso.test.ts`); o código usa via `resolveTenantForHost`.
  */
 export async function comLinksEfetivos(tenant: Tenant | null): Promise<Tenant | null> {
   if (!tenant) return tenant
