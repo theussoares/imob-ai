@@ -4,6 +4,7 @@ import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { formatPropertyCode } from '~~/shared/utils/property-specs'
 import { neighborhoodMapsLink } from '~~/shared/utils/address'
 import { similarProperties } from '~~/shared/utils/similar-properties'
+import { trilhaDoImovel } from '~~/shared/utils/property-trilha'
 
 /**
  * Ficha do imóvel ATIVO no Portal. O imóvel encerrado (410) é o mesmo nos três
@@ -14,8 +15,8 @@ import { similarProperties } from '~~/shared/utils/similar-properties'
  * o iframe — o que a ficha da Vitrine embute custa JavaScript de terceiro, e o
  * link já faz o que a pessoa quer (no celular abre o app).
  *
- * SEO: ver `useLayoutPortalImovelSeo` — cópia justificada do que o
- * `ImovelAtivo` faz, porque hoje ele não mora na página.
+ * SEO (title, canônico, JSON-LD): da página, via `useImovelAtivoSeo`. Aqui só
+ * a trilha visível, pela mesma `trilhaDoImovel` do BreadcrumbList.
  *
  * Um único `<h1>`: o título. O preço é destaque visual, não título.
  */
@@ -30,7 +31,7 @@ const p = props.property
 const aluguel = p.purpose === 'aluguel'
 const code = computed(() => String(route.params.codigo))
 
-const { trilha } = useLayoutPortalImovelSeo(p)
+const trilha = trilhaDoImovel(p)
 
 const local = [p.neighborhood, p.city].filter(Boolean).join(', ')
 const mapaLink = neighborhoodMapsLink(p)
