@@ -167,10 +167,10 @@ describe('leituras e atualização', () => {
     expect((await listarFila(m.db, T)).map((a) => a.propertyId)).toEqual(['p1', 'p2', 'p0'])
   })
 
-  test('listarParaCiclo traz no_ar, fora_do_ar e recusado', async () => {
+  test('listarParaCiclo traz no_ar, fora_do_ar, encerrado e recusado', async () => {
     const m = semear(['em_analise', 'no_ar', 'fora_do_ar', 'recusado', 'encerrado'])
     const l = await listarParaCiclo(m.db, T)
-    expect(l.map((a) => a.situacao).sort()).toEqual(['fora_do_ar', 'no_ar', 'recusado'])
+    expect(l.map((a) => a.situacao).sort()).toEqual(['encerrado', 'fora_do_ar', 'no_ar', 'recusado'])
   })
 
   test('atualizarSituacao aceita saiuDoArEm e traduz para snake_case', async () => {

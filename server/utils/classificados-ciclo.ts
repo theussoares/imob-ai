@@ -1,0 +1,220 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { RETENCAO_EVENTOS_DIAS, diaBrasilia, faixaPreco, type Anuncio } from '~~/shared/models/classificados'
+import type { Tenant } from '~~/shared/models/tenant'
+import { acoesDoCiclo } from '~~/shared/utils/classificados-ciclo'
+import {
+  apagarAnuncio,
+  apagarEventosAntes,
+  apagarSalAntes,
+  apagarTentativasAntes,
+  atualizarImovelDoAnuncio,
+  atualizarSituacao,
+  emailDoAnunciante,
+  listarParaCiclo,
+  registrarEncerrado,
+  resumirMetricasDoAnuncio,
+} from '~~/server/repositories/classificados.repository'
+import { getTenantById } from '~~/server/repositories/tenant.repository'
+import { apagarFotosPublicas, descartarPendentes } from '~~/server/utils/classificados-fotos'
+import { emailAnuncioApagado, emailAnuncioSaiuDoAr, type CorpoEmail } from '~~/server/utils/email-templates'
+import { tenantIdsComClassificados } from '~~/server/utils/entitlement'
+import { remetenteDoTenant } from '~~/server/utils/mail-sender'
+import { enviarEmail, type Remetente } from '~~/server/utils/mailer'
+import { portalOrigin } from '~~/server/utils/portal-origin'
+
+type Db = SupabaseClient
+
+/**
+ * Teto de anúncios tratados por tenant e por execução. O cron é um só, diário, e cada anúncio custa leituras,
+ * remoções no Storage e um e-mail: o primeiro dia depois do lançamento, ou um cron parado uma semana, acumularia
+ * centenas de uma vez e a função seria morta no meio. O excedente não se perde: continua vencido e sai na
+ * execução seguinte. Alternativa descartada, sem teto: o risco é parar no meio de um anúncio (arquivos apagados,
+ * linha viva).
+ */
+export const MAX_ANUNCIOS_POR_TENANT = 200
+
+export interface DepsCiclo {
+  /** Imobiliárias com o recurso ligado. Falha lança: "nenhuma" e "não consegui ler" são coisas diferentes. */
+  tenants: (db: Db) => Promise<Tenant[]>
+  origem: (db: Db, tenant: Tenant) => Promise<string>
+  remetente: (tenant: Tenant) => Promise<Remetente>
+  enviar: (para: string, corpo: CorpoEmail, remetente: Remetente) => Promise<{ enviado: boolean }>
+}
+
+export const DEPS_CICLO_REAIS: DepsCiclo = {
+  tenants: async (db) => {
+    const achados = await Promise.all((await tenantIdsComClassificados()).map((id) => getTenantById(db, id)))
+    return achados.filter((t): t is Tenant => !!t)
+  },
+  origem: portalOrigin,
+  remetente: async (t) => ({ nome: t.name, endereco: await remetenteDoTenant(t), replyTo: t.email }),
+  enviar: (para, c, remetente) => enviarEmail({ para, ...c, remetente, rotuloDeLog: 'classificados.ciclo' }),
+}
+
+export interface ResultadoCiclo {
+  tiradosDoAr: number
+  apagados: number
+  salApagado: number
+  eventosApagados: number
+}
+
+const DIA_MS = 86_400_000
+
+/**
+ * Ciclo diário dos anúncios (30 dias no ar, mais 30 fora do ar) e a retenção do rastreio. Pega carona no único
+ * cron do projeto (`server/api/cron/leads-parados.get.ts`).
+ *
+ * Princípios:
+ * - **Falha isolada.** Um anúncio, um e-mail ou um tenant que falha vai ao log (sem e-mail, telefone ou nome:
+ *   só ids e o motivo) e o resto segue. Quem chama recebe o que foi feito, não a primeira exceção.
+ * - **Idempotente.** A situação é gravada ANTES do e-mail: se o e-mail ou algo depois cai, a nova execução não
+ *   vê mais o anúncio como vencido e não manda o aviso de novo. O custo é um aviso perdido, que é preferível a
+ *   um aviso repetido todo dia. No apagamento, o resumo é gravado antes de apagar o imóvel (depois dele, as
+ *   métricas se perdem); se o apagar falhar, o anúncio segue vencido e a nova tentativa grava outro resumo
+ *   (id sorteado): aceito, é uma linha anônima a mais numa estatística, não dado de pessoa.
+ * - **Data de segurança.** Anúncio fora do ar, encerrado ou recusado SEM a data que o prazo usa ganha "agora" na
+ *   primeira vez que é visto, e é apagado 30 dias depois. Sem isto ficaria para sempre, com o dado do anunciante.
+ * - **Só tenants com o recurso ligado.** Todas as queries levam `tenant_id`; a exceção é o sal diário, que não
+ *   tem tenant. Desligar o recurso pausa também a retenção daquele tenant: limite conhecido, a limpeza volta
+ *   quando religar.
+ */
+export async function rodarCicloClassificados(db: Db, agora: Date, deps: DepsCiclo = DEPS_CICLO_REAIS): Promise<ResultadoCiclo> {
+  const r: ResultadoCiclo = { tiradosDoAr: 0, apagados: 0, salApagado: 0, eventosApagados: 0 }
+  const tenants = await deps.tenants(db)
+
+  for (const tenant of tenants) {
+    try {
+      const feito = await cicloDoTenant(db, tenant, agora, deps)
+      r.tiradosDoAr += feito.tiradosDoAr
+      r.apagados += feito.apagados
+      r.eventosApagados += feito.eventosApagados
+    } catch (e) {
+      logError('classificados.ciclo.tenant_falhou', { tenant: tenant.slug, reason: errMessage(e) })
+    }
+  }
+
+  // Sal do dia anterior (em Brasília) e antes. Sem isto "os dias não se ligam" deixa de ser verdade: com o sal
+  // de ontem e os mesmos IP e navegador, o hash de ontem seria refeito. Fora do laço de tenants (a tabela não
+  // tem tenant) e do try deles: um tenant com problema não pode deixar o sal vivo.
+  try {
+    r.salApagado = await apagarSalAntes(db, diaBrasilia(agora))
+  } catch (e) {
+    logError('classificados.ciclo.sal_falhou', { reason: errMessage(e) })
+  }
+  return r
+}
+
+async function cicloDoTenant(db: Db, tenant: Tenant, agora: Date, deps: DepsCiclo): Promise<ResultadoCiclo> {
+  const r: ResultadoCiclo = { tiradosDoAr: 0, apagados: 0, salApagado: 0, eventosApagados: 0 }
+  const agoraIso = agora.toISOString()
+
+  const anuncios = await listarParaCiclo(db, tenant.id)
+  await darDataDeSeguranca(db, tenant, anuncios, agoraIso)
+  const porId = new Map(anuncios.map((a) => [a.propertyId, a]))
+  const acoes = acoesDoCiclo(anuncios, agora).slice(0, MAX_ANUNCIOS_POR_TENANT)
+
+  // Montados só quando há o que enviar: leem banco (domínio do tenant) e o remetente.
+  let envio: { origem: string; remetente: Remetente } | null = null
+  const preparar = async () => (envio ??= { origem: await deps.origem(db, tenant), remetente: await deps.remetente(tenant) })
+  const emails = new Map<string, string | null>()
+  const enderecoDe = async (a: Anuncio) => {
+    if (!emails.has(a.anuncianteId)) emails.set(a.anuncianteId, await emailDoAnunciante(db, tenant.id, a.anuncianteId))
+    return emails.get(a.anuncianteId) ?? null
+  }
+  const avisar = async (a: Anuncio, corpo: (origem: string) => CorpoEmail) => {
+    try {
+      const para = await enderecoDe(a)
+      if (!para) return
+      const { origem, remetente } = await preparar()
+      await deps.enviar(para, corpo(origem), remetente)
+    } catch (e) {
+      // Sem o endereço, nem no motivo: o provedor às vezes devolve o destinatário na mensagem de erro.
+      logError('classificados.ciclo.email_falhou', { tenant: tenant.slug, propertyId: a.propertyId, anuncianteId: a.anuncianteId, reason: semEmail(errMessage(e), emails.get(a.anuncianteId)) })
+    }
+  }
+
+  for (const acao of acoes) {
+    const a = porId.get(acao.propertyId)!
+    try {
+      if (acao.tipo === 'tirar_do_ar') {
+        // Imóvel `draft` antes da situação: se a segunda escrita cair, o anúncio fica escondido, nunca exposto.
+        await atualizarImovelDoAnuncio(db, tenant.id, a.propertyId, { status: 'draft' })
+        // Edição pendente acaba aqui (e as fotos dela): sem apagar, o arquivo ficaria solto num bucket que o
+        // prazo de 60 dias não alcança, já que o apagamento só olha o que ainda tem linha.
+        await atualizarSituacao(db, tenant.id, a.propertyId, { situacao: 'fora_do_ar', saiuDoArEm: agoraIso, pendencia: null })
+        await descartarPendentes(db, tenant.slug, a)
+        r.tiradosDoAr++
+        await avisar(a, (origem) =>
+          emailAnuncioSaiuDoAr({
+            nomeSite: tenant.name,
+            codigo: a.code,
+            linkRenovar: `${origem}/anunciar/${a.propertyId}?acao=renovar`,
+            linkEncerrar: `${origem}/anunciar/${a.propertyId}?acao=encerrar`,
+          }),
+        )
+      } else {
+        if (acao.registrar) {
+          const m = await resumirMetricasDoAnuncio(db, tenant.id, a.propertyId)
+          const noAr = a.publicadoEm ? Math.floor(((a.saiuDoArEm ? new Date(a.saiuDoArEm).getTime() : agora.getTime()) - new Date(a.publicadoEm).getTime()) / DIA_MS) : null
+          await registrarEncerrado(db, tenant.id, {
+            tipo: a.campos.type,
+            finalidade: a.campos.purpose,
+            bairro: a.campos.neighborhood,
+            faixaPreco: faixaPreco(a.campos.purpose, a.campos.price),
+            diasNoAr: noAr === null ? null : Math.max(noAr, 0),
+            encerramento: a.encerramento ?? 'expirou',
+            peloSite: a.peloSite,
+            ...m,
+            encerradoEm: agoraIso,
+          })
+        }
+        await apagarFotosPublicas(db, tenant.slug, [a.propertyId], { propertyId: a.propertyId })
+        await descartarPendentes(db, tenant.slug, a)
+        // O e-mail do anunciante é lido ANTES: a linha dele não some com o anúncio, mas a leitura fica ao lado do
+        // resto do que depende do anúncio existir.
+        await enderecoDe(a)
+        await apagarAnuncio(db, tenant.id, a.propertyId)
+        r.apagados++
+        await avisar(a, (origem) => emailAnuncioApagado({ nomeSite: tenant.name, codigo: a.code, link: `${origem}/anunciar` }))
+      }
+    } catch (e) {
+      logError('classificados.ciclo.anuncio_falhou', { tenant: tenant.slug, propertyId: a.propertyId, anuncianteId: a.anuncianteId, acao: acao.tipo, reason: errMessage(e) })
+    }
+  }
+
+  // Retenção do rastreio deste tenant. Cada passo no próprio try: apagar eventos velhos não depende do resto.
+  try {
+    r.eventosApagados = await apagarEventosAntes(db, tenant.id, diaBrasilia(new Date(agora.getTime() - RETENCAO_EVENTOS_DIAS * DIA_MS)))
+  } catch (e) {
+    logError('classificados.ciclo.eventos_falhou', { tenant: tenant.slug, reason: errMessage(e) })
+  }
+  try {
+    // 24 h: o hash de IP só serve à janela do limite de cadastro e denúncia.
+    await apagarTentativasAntes(db, tenant.id, new Date(agora.getTime() - DIA_MS).toISOString())
+  } catch (e) {
+    logError('classificados.ciclo.tentativas_falhou', { tenant: tenant.slug, reason: errMessage(e) })
+  }
+  return r
+}
+
+/**
+ * `fora_do_ar`/`encerrado` sem `saiuDoArEm` (e `recusado` sem `recusadoEm`) nunca venceriam. Grava "agora" e deixa
+ * o objeto igual ao banco, para `acoesDoCiclo` ver o anúncio como recém-saído do ar.
+ */
+async function darDataDeSeguranca(db: Db, tenant: Tenant, anuncios: Anuncio[], agoraIso: string): Promise<void> {
+  for (const a of anuncios) {
+    try {
+      if ((a.situacao === 'fora_do_ar' || a.situacao === 'encerrado') && !a.saiuDoArEm) {
+        await atualizarSituacao(db, tenant.id, a.propertyId, { saiuDoArEm: agoraIso })
+        a.saiuDoArEm = agoraIso
+      } else if (a.situacao === 'recusado' && !a.recusadoEm) {
+        await atualizarSituacao(db, tenant.id, a.propertyId, { recusadoEm: agoraIso })
+        a.recusadoEm = agoraIso
+      }
+    } catch (e) {
+      logError('classificados.ciclo.data_de_seguranca_falhou', { tenant: tenant.slug, propertyId: a.propertyId, reason: errMessage(e) })
+    }
+  }
+}
+
+const semEmail = (msg: string, email: string | null | undefined): string => (email ? msg.split(email).join('[omitido]') : msg)

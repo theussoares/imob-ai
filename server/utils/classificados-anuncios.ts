@@ -27,7 +27,7 @@ import {
 } from '~~/server/repositories/classificados.repository'
 import { avisarModeracao } from '~~/server/utils/classificados-aviso'
 import { conferirPlanoDeFotos, lerCampos, lerFotosPlanejadas } from '~~/server/utils/classificados-campos'
-import { BUCKET_PENDENTES, apagarPendentes, urlsAssinadas } from '~~/server/utils/classificados-fotos'
+import { BUCKET_PENDENTES, apagarPendentes, arquivosPendentes, caminhosPendentes, descartarPendentes, urlsAssinadas } from '~~/server/utils/classificados-fotos'
 
 type Client = SupabaseClient
 
@@ -69,33 +69,6 @@ async function exigirVaga(db: Client, s: SessaoAnunciante, situacaoAtual: Situac
   if (n >= LIMITE_ANUNCIOS) {
     throw conflito(`Você já tem ${LIMITE_ANUNCIOS} anúncios no ar ou em análise. Tire um do ar ou marque como alugado/vendido antes.`)
   }
-}
-
-const caminhosPendentes = (a: Anuncio): string[] =>
-  (a.pendencia?.fotos ?? []).flatMap((f) => (f.origem === 'pendente' ? [f.path, f.pathSm] : []))
-
-/** O que está na pasta do imóvel no bucket privado: arquivos de verdade (`id` não nulo), com o caminho completo. */
-async function arquivosPendentes(db: Client, slug: string, propertyId: string): Promise<string[]> {
-  const pasta = `${slug}/${propertyId}`
-  const { data, error } = await db.storage.from(BUCKET_PENDENTES).list(pasta, { limit: 100 })
-  if (error) throw error
-  return (data ?? []).filter((o: { id: string | null }) => o.id).map((o: { name: string }) => `${pasta}/${o.name}`)
-}
-
-/**
- * Descarta TUDO o que o anúncio guarda no bucket privado: o plano da pendência e o que
- * subiu e nunca entrou num plano. Arquivo que sobra conta no teto de 15 fotos e nenhum
- * caminho do app o apagaria depois. Falha de storage vira log (`apagarPendentes`) e não
- * desfaz a ação do anunciante, que já foi gravada.
- */
-async function descartarPendentes(db: Client, slug: string, a: Anuncio): Promise<void> {
-  let soltos: string[] = []
-  try {
-    soltos = await arquivosPendentes(db, slug, a.propertyId)
-  } catch (e) {
-    logWarn('classificados.fotos.listar_pendentes', { tenant: slug, propertyId: a.propertyId, reason: errMessage(e) })
-  }
-  await apagarPendentes(db, [...caminhosPendentes(a), ...soltos])
 }
 
 /**

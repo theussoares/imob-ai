@@ -46,6 +46,18 @@ async function recursoLigado(tenantId: string, feature: RecursoOpcional): Promis
 }
 
 /**
+ * A leitura de `tenant_features` (a ÚNICA, ver aviso acima). Com `tenantId`, as linhas do tenant; sem ele, as de
+ * todos (só o cron de classificados, que precisa saber quem varrer). Quem chama decide o que fazer com o erro.
+ */
+function lerTenantFeatures(features: readonly RecursoOpcional[], tenantId?: string) {
+  const q = serviceSupabase()
+    .from('tenant_features')
+    .select('tenant_id, feature, enabled, grace_until')
+    .in('feature', [...features])
+  return tenantId ? q.eq('tenant_id', tenantId) : q
+}
+
+/**
  * Vários recursos numa leitura só, com o MESMO tratamento de erro de
  * `recursoLigado` (falha fechado e ruidosa). Existe para a resolução de tenant,
  * o caminho mais quente do site: uma ida ao banco por seção, em cache frio,
@@ -58,11 +70,7 @@ async function recursosLigados(
   const fechado = Object.fromEntries(features.map((f) => [f, false])) as Record<RecursoOpcional, boolean>
   if (features.length === 0) return fechado
   try {
-    const { data, error } = await serviceSupabase()
-      .from('tenant_features')
-      .select('feature, enabled, grace_until')
-      .eq('tenant_id', tenantId)
-      .in('feature', [...features])
+    const { data, error } = await lerTenantFeatures(features, tenantId)
 
     if (error) {
       logError('entitlement.leitura_falhou', { tenant: tenantId, feature: features.join(','), reason: error.message })
@@ -182,6 +190,17 @@ export function vistoriasAtiva(tenantId: string): Promise<boolean> {
  */
 export function classificadosAtivo(tenantId: string): Promise<boolean> {
   return recursoLigado(tenantId, 'classificados')
+}
+
+/**
+ * Imobiliárias com os classificados valendo, para o cron diário. Fica AQUI, e não no cron, porque este arquivo é a
+ * única leitura de `tenant_features` (ver aviso no topo) e a régua de carência é a de `recursoAtivo`. Diferente de
+ * `recursoLigado`, a falha LANÇA: o cron precisa saber que não varreu ninguém, e "lista vazia" esconderia isso.
+ */
+export async function tenantIdsComClassificados(): Promise<string[]> {
+  const { data, error } = await lerTenantFeatures(['classificados'])
+  if (error) throw error
+  return (data ?? []).filter((r) => recursoAtivo({ enabled: r.enabled, graceUntil: r.grace_until })).map((r) => r.tenant_id)
 }
 
 /**

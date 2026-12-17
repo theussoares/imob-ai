@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   contaParaLimite,
@@ -409,13 +409,17 @@ export async function listarFila(client: Client, tenantId: string): Promise<Anun
   return anuncios.sort((a, b) => (ordem.get(a.propertyId) ?? '').localeCompare(ordem.get(b.propertyId) ?? ''))
 }
 
-/** O que o cron de prazos percorre: no ar (expira), fora do ar e recusado (apagam). Em análise e encerrado ficam de fora. */
+/**
+ * O que o cron de prazos percorre: no ar (expira), fora do ar, encerrado e recusado (apagam). Em análise fica de
+ * fora: o prazo só começa na aprovação. `encerrado` entra porque `acoesDoCiclo` o apaga 30 dias depois de
+ * `saiuDoArEm`; sem ele na leitura, o alugado/vendido nunca seria apagado e guardaria dado do anunciante para sempre.
+ */
 export async function listarParaCiclo(client: Client, tenantId: string): Promise<Anuncio[]> {
   const { data, error } = await client
     .from('classificados_anuncios')
     .select(ANUNCIO_COLUNAS)
     .eq('tenant_id', tenantId)
-    .in('situacao', ['no_ar', 'fora_do_ar', 'recusado'])
+    .in('situacao', ['no_ar', 'fora_do_ar', 'encerrado', 'recusado'])
   if (error) throw error
   return hidratar(client, tenantId, (data ?? []) as AnuncioRow[])
 }
@@ -564,5 +568,110 @@ export async function registrarDenuncia(
   const { error } = await client
     .from('classificados_denuncias')
     .insert({ tenant_id: tenantId, property_id: d.propertyId, motivo: d.motivo, texto: d.texto })
+  if (error) throw error
+}
+
+/**
+ * E-mail do anunciante, para o aviso do ciclo. Retorna só o endereço: o nome não entra em e-mail nenhum
+ * (texto digitado por terceiro) e nada mais da linha precisa sair daqui.
+ */
+export async function emailDoAnunciante(client: Client, tenantId: string, anuncianteId: string): Promise<string | null> {
+  const { data, error } = await client
+    .from('classificados_anunciantes')
+    .select('email')
+    .eq('tenant_id', tenantId)
+    .eq('id', anuncianteId)
+    .maybeSingle()
+  if (error) throw error
+  const email = ((data as { email: string | null } | null)?.email ?? '').trim()
+  return email || null
+}
+
+/**
+ * Somas que sobrevivem ao apagamento do anúncio: aparições (contador diário), aberturas e cliques no WhatsApp
+ * (eventos). Lidas ANTES de apagar o imóvel: `property_id` do evento vira null em cascata e a ligação se perde.
+ */
+export async function resumirMetricasDoAnuncio(
+  client: Client,
+  tenantId: string,
+  propertyId: string,
+): Promise<{ aparicoes: number; aberturas: number; cliques: number }> {
+  const { data, error } = await client
+    .from('classificados_aparicoes')
+    .select('total')
+    .eq('tenant_id', tenantId)
+    .eq('property_id', propertyId)
+  if (error) throw error
+  const aparicoes = ((data ?? []) as { total: number }[]).reduce((soma, r) => soma + (r.total ?? 0), 0)
+  const contar = async (tipo: 'abertura' | 'clique_whatsapp') => {
+    const { count, error: e } = await client
+      .from('classificados_eventos')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId)
+      .eq('property_id', propertyId)
+      .eq('tipo', tipo)
+    if (e) throw e
+    return count ?? 0
+  }
+  return { aparicoes, aberturas: await contar('abertura'), cliques: await contar('clique_whatsapp') }
+}
+
+/**
+ * Resumo anônimo do anúncio que acabou (0077). O `id` é sorteado aqui e NÃO o do imóvel: com o id do imóvel
+ * a linha continuaria ligável ao anúncio (e ao anunciante) por quem tivesse um backup. Nenhum campo livre.
+ */
+export interface ResumoEncerrado {
+  tipo: string
+  finalidade: string
+  bairro: string
+  faixaPreco: string
+  diasNoAr: number | null
+  encerramento: string
+  peloSite: boolean | null
+  aparicoes: number
+  aberturas: number
+  cliques: number
+  encerradoEm: string
+}
+
+export async function registrarEncerrado(client: Client, tenantId: string, r: ResumoEncerrado): Promise<void> {
+  const { error } = await client.from('classificados_encerrados').insert({
+    id: randomUUID(),
+    tenant_id: tenantId,
+    tipo: r.tipo,
+    finalidade: r.finalidade,
+    bairro: r.bairro,
+    faixa_preco: r.faixaPreco,
+    dias_no_ar: r.diasNoAr,
+    encerramento: r.encerramento,
+    pelo_site: r.peloSite,
+    aparicoes: r.aparicoes,
+    aberturas: r.aberturas,
+    cliques: r.cliques,
+    encerrado_em: r.encerradoEm,
+  })
+  if (error) throw error
+}
+
+/** Quantos registros um `delete` apagou: `count` no Postgres de verdade, o tamanho do retorno no fake de teste. */
+const apagados = (r: { count?: number | null; data?: unknown }): number => r.count ?? (Array.isArray(r.data) ? r.data.length : 0)
+
+/** Sal de dias anteriores a `dia` ('AAAA-MM-DD', Brasília). Única tabela sem `tenant_id`: o sal é do dia, igual para todos. */
+export async function apagarSalAntes(client: Client, dia: string): Promise<number> {
+  const r = await client.from('classificados_sal').delete({ count: 'exact' }).lt('dia', dia)
+  if (r.error) throw r.error
+  return apagados(r)
+}
+
+/** Eventos brutos mais velhos que o prazo de retenção (180 dias), do tenant. */
+export async function apagarEventosAntes(client: Client, tenantId: string, dia: string): Promise<number> {
+  const r = await client.from('classificados_eventos').delete({ count: 'exact' }).eq('tenant_id', tenantId).lt('dia', dia)
+  if (r.error) throw r.error
+  return apagados(r)
+}
+
+/** Tentativas de cadastro/denúncia (hash de IP) só servem à janela do limite; nada além de `antesDe` fica. */
+export async function apagarTentativasAntes(client: Client, tenantId: string, antesDe: string): Promise<void> {
+  const { error } = await client.from('classificados_tentativas').delete().eq('tenant_id', tenantId).lt('created_at', antesDe)
   if (error) throw error
 }

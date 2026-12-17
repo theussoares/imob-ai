@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { FOTOS_ANUNCIO_MAX, type FotoPlanejada } from '~~/shared/models/classificados'
-import { buscarAnuncioDoAnunciante } from '~~/server/repositories/classificados.repository'
+import { FOTOS_ANUNCIO_MAX, type Anuncio, type FotoPlanejada } from '~~/shared/models/classificados'
+import { buscarAnuncioDoAnunciante, listarUrlsDasFotos } from '~~/server/repositories/classificados.repository'
 import { deletePropertyImage, insertPropertyImages, updatePropertyImageOrder } from '~~/server/repositories/property.repository'
 import {
   BUCKET_FOTOS_IMOVEL,
@@ -94,6 +94,44 @@ export async function apagarPendentes(db: Client, paths: string[]): Promise<void
   } catch (e) {
     logWarn('classificados.fotos.apagar_pendentes', { quantidade: lista.length, reason: errMessage(e) })
   }
+}
+
+export const caminhosPendentes = (a: Anuncio): string[] =>
+  (a.pendencia?.fotos ?? []).flatMap((f) => (f.origem === 'pendente' ? [f.path, f.pathSm] : []))
+
+/** O que está na pasta do imóvel no bucket privado: arquivos de verdade (`id` não nulo), com o caminho completo. */
+export async function arquivosPendentes(db: Client, slug: string, propertyId: string): Promise<string[]> {
+  const pasta = `${slug}/${propertyId}`
+  const { data, error } = await db.storage.from(BUCKET_PENDENTES).list(pasta, { limit: 100 })
+  if (error) throw error
+  return (data ?? []).filter((o: { id: string | null }) => o.id).map((o: { name: string }) => `${pasta}/${o.name}`)
+}
+
+/**
+ * Descarta TUDO o que o anúncio guarda no bucket privado: o plano da pendência e o que
+ * subiu e nunca entrou num plano. Arquivo que sobra conta no teto de 15 fotos e nenhum
+ * caminho do app o apagaria depois. Falha de storage vira log (`apagarPendentes`) e não
+ * desfaz a ação do anunciante, que já foi gravada.
+ */
+export async function descartarPendentes(db: Client, slug: string, a: Anuncio): Promise<void> {
+  let soltos: string[] = []
+  try {
+    soltos = await arquivosPendentes(db, slug, a.propertyId)
+  } catch (e) {
+    logWarn('classificados.fotos.listar_pendentes', { tenant: slug, propertyId: a.propertyId, reason: errMessage(e) })
+  }
+  await apagarPendentes(db, [...caminhosPendentes(a), ...soltos])
+}
+
+/**
+ * Apaga as fotos públicas (`property-images`) dos imóveis dados. Lê as URLs em `property_images` e só toca no que
+ * está sob a pasta do tenant (`caminhoPublico`). Fonte única para exclusão de conta e para o ciclo do cron: uma
+ * terceira cópia divergiria na primeira correção. Falha de Storage vira log, nunca bloqueia a exclusão em banco.
+ */
+export async function apagarFotosPublicas(db: Client, slug: string, propertyIds: string[], detalhe: Record<string, unknown>): Promise<void> {
+  const urls = await listarUrlsDasFotos(db, propertyIds)
+  const caminhos = urls.map((u) => caminhoPublico(u, slug)).filter((c): c is string => !!c)
+  await removerLogando(db, BUCKET_FOTOS_IMOVEL, [...new Set(caminhos)], 'classificados.fotos.apagar_publicas', { tenant: slug, ...detalhe })
 }
 
 /** Caminho no `property-images` a partir da URL pública, ou null se a foto não é do bucket (URL externa). */

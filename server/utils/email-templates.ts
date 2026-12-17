@@ -842,6 +842,57 @@ export function emailAssumirConta(d: DadosClassificados): CorpoEmail {
 }
 
 /**
+ * Anúncio saiu do ar por vencer os 30 dias. Sem o nome da pessoa e sem endereço ou título do imóvel: só o código,
+ * que é público. Os dois botões levam à tela do anúncio com a intenção na query: o login é de lá, e o e-mail
+ * não carrega credencial nenhuma.
+ */
+export function emailAnuncioSaiuDoAr(d: { nomeSite: string; codigo: string; linkRenovar: string; linkEncerrar: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Seu anúncio <b>${esc(d.codigo)}</b> no <b>${site}</b> completou 30 dias e saiu do ar.</p>`,
+      '<p style="margin:0">O que aconteceu com o imóvel?</p>',
+      botao(d.linkRenovar, 'Ainda está disponível, renovar'),
+      botao(d.linkEncerrar, 'Já aluguei ou vendi'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">Se nada for feito, o anúncio é apagado em 30 dias.</p>',
+    ].join(''),
+    `Você recebeu este e-mail porque anunciou no ${site}.`,
+  )
+  const texto = [
+    `Seu anúncio ${d.codigo} no ${d.nomeSite} completou 30 dias e saiu do ar.`,
+    '',
+    'Ainda está disponível? Renove:',
+    d.linkRenovar,
+    '',
+    'Já alugou ou vendeu? Avise:',
+    d.linkEncerrar,
+    '',
+    'Se nada for feito, o anúncio é apagado em 30 dias.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · seu anúncio ${d.codigo} saiu do ar`, html, texto }
+}
+
+/** Anúncio apagado ao fim do prazo (fotos incluídas). Só o código: o resto já não existe. */
+export function emailAnuncioApagado(d: { nomeSite: string; codigo: string; link: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">O anúncio <b>${esc(d.codigo)}</b> do <b>${site}</b> foi apagado, com as fotos, ao fim do prazo.</p>`,
+      '<p style="margin:0">Se o imóvel continua disponível, é só anunciar de novo:</p>',
+      botao(d.link, 'Fazer um novo anúncio'),
+    ].join(''),
+    `Você recebeu este e-mail porque anunciou no ${site}.`,
+  )
+  const texto = [
+    `O anúncio ${d.codigo} do ${d.nomeSite} foi apagado, com as fotos, ao fim do prazo.`,
+    '',
+    'Se o imóvel continua disponível, é só anunciar de novo:',
+    d.link,
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · anúncio ${d.codigo} apagado`, html, texto }
+}
+
+/**
  * "Você já tem conta", SEM token: resposta do cadastro a um e-mail que já existe.
  * Mandar link de acesso aí entregaria uma credencial a quem digitou o e-mail alheio.
  */

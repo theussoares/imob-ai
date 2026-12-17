@@ -6,6 +6,7 @@ import { corteDeRetencaoDeLeads } from '~~/shared/models/lead'
 import { avisarFimDeAcesso } from '~~/server/utils/portal-aviso-fim-acesso'
 import { aplicarRetencaoPortal } from '~~/server/utils/portal-retencao'
 import { aplicarDecurso } from '~~/server/utils/vistoria-decurso'
+import { rodarCicloClassificados } from '~~/server/utils/classificados-ciclo'
 
 /**
  * Lembrete diário de leads parados, e a retenção dos cliques no WhatsApp e dos
@@ -93,6 +94,18 @@ export default defineEventHandler(async (event) => {
     logError('gestao.vistoria.decurso_falhou', { reason: errMessage(e) })
   }
 
+  // Ciclo dos classificados (spec 2026-12-17): 30 dias no ar, mais 30 fora do ar, e a retenção do rastreio (sal do dia,
+  // eventos de 180 dias, tentativas de 24 h). A política de privacidade e a promessa de que "os dias não se ligam"
+  // dependem deste bloco, então a falha grita no log, sem esconder o lembrete. Fica ANTES do aviso de fim de
+  // acesso, que é o último por mandar e-mails em série e poder ser cortado pelo tempo da função. `null` = o bloco
+  // caiu inteiro (ex.: migrations 0076-0078 sem aplicar); falha de um anúncio ou tenant só fica no log dele.
+  let classificados: Awaited<ReturnType<typeof rodarCicloClassificados>> | null = null
+  try {
+    classificados = await rodarCicloClassificados(serviceSupabase(), new Date())
+  } catch (e) {
+    logError('classificados.ciclo_falhou', { reason: errMessage(e) })
+  }
+
   // Aviso de que o acesso à Área do Cliente de uma locação encerrada termina em até 15 dias (uma vez por pessoa e
   // locação). Fica por ÚLTIMO de propósito: manda e-mails um atrás do outro e, se a função for morta no meio, o
   // que ficaria sem rodar seria o decurso acima; aqui o pior caso é um grupo reservado sem e-mail, e o passo tem
@@ -107,6 +120,6 @@ export default defineEventHandler(async (event) => {
     logError('portal.aviso_fim_acesso_falhou', { reason: errMessage(e) })
   }
 
-  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, avisosFimDeAcesso, vistoriasDecorridas }
+  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, avisosFimDeAcesso, vistoriasDecorridas, classificados }
 })
 

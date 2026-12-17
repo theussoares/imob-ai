@@ -3,10 +3,8 @@ import {
   apagarAnuncio,
   apagarAnunciante,
   listarArquivosDosAnuncios,
-  listarUrlsDasFotos,
 } from '~~/server/repositories/classificados.repository'
-import { BUCKET_PENDENTES, apagarPendentes, caminhoPublico, removerLogando } from '~~/server/utils/classificados-fotos'
-import { BUCKET_FOTOS_IMOVEL } from '~~/server/utils/gestao-fotos'
+import { BUCKET_PENDENTES, apagarFotosPublicas, apagarPendentes } from '~~/server/utils/classificados-fotos'
 
 type Client = SupabaseClient
 
@@ -68,9 +66,7 @@ export async function excluirContaAnunciante(
 
   const anuncios = await listarArquivosDosAnuncios(db, tenant.id, anuncianteId)
 
-  const urls = await listarUrlsDasFotos(db, anuncios.map((a) => a.propertyId))
-  const publicas = urls.map((u) => caminhoPublico(u, tenant.slug)).filter((c): c is string => !!c)
-  await removerLogando(db, BUCKET_FOTOS_IMOVEL, [...new Set(publicas)], 'classificados.conta.apagar_fotos', { tenant: tenant.slug, anuncianteId })
+  await apagarFotosPublicas(db, tenant.slug, anuncios.map((a) => a.propertyId), { anuncianteId })
 
   for (const a of anuncios) {
     const pendentes = [...a.fotosPendentes]

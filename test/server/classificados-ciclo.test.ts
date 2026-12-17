@@ -1,0 +1,318 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { memoriaSupabase } from '../helpers/memoria-supabase'
+
+const { rodarCicloClassificados, MAX_ANUNCIOS_POR_TENANT } = await import('~~/server/utils/classificados-ciclo')
+const { BUCKET_PENDENTES } = await import('~~/server/utils/classificados-fotos')
+const { emailAnuncioSaiuDoAr, emailAnuncioApagado } = await import('~~/server/utils/email-templates')
+
+/**
+ * Ameaças cobertas:
+ *  - anúncio expirado continuar público, ou sair do ar sem `saiuDoArEm` (o prazo de apagar nunca começaria);
+ *  - edição pendente sobreviver à expiração e deixar foto solta no bucket privado, onde ninguém mais apaga;
+ *  - o resumo anônimo de `classificados_encerrados` carregar dado pessoal (nome, e-mail, WhatsApp, código, endereço);
+ *  - sal de dias passados sobrar: sem apagá-lo, "os dias não se ligam" deixa de ser verdade;
+ *  - tentativas de cadastro/denúncia (hash de IP) sobrarem além de 24 h;
+ *  - uma falha de e-mail, ou de um tenant, esconder o resto do ciclo;
+ *  - rodar o cron duas vezes no mesmo dia duplicar e-mail ou linha de resumo.
+ */
+const T = 't-classif'
+const OUTRO = 't-outro'
+const SLUG = 'classificados'
+const A = 'anunciante-a'
+const AGORA = new Date('2026-12-17T15:00:00.000Z')
+const DIA = 86_400_000
+const dias = (n: number) => new Date(AGORA.getTime() + n * DIA).toISOString()
+const tenant = { id: T, slug: SLUG, name: 'Classificados', email: 'equipe@exemplo.com' }
+const EMAIL = 'dono.secreto@exemplo.com'
+const NOME = 'Maria da Silva'
+const ZAP = '5567999999999'
+
+const P1 = '11111111-1111-4111-8111-111111111111'
+const P2 = '22222222-2222-4222-8222-222222222222'
+const P3 = '33333333-3333-4333-8333-333333333333'
+
+function anuncio(id: string, extra: Record<string, unknown> = {}, tenantId = T) {
+  return {
+    anuncio: {
+      property_id: id, tenant_id: tenantId, anunciante_id: A, situacao: 'no_ar', whatsapp: ZAP,
+      pendencia: null, fotos_pendentes: [], motivo_recusa: null, numero_conferido: null, numero_conferido_em: null,
+      publicado_em: dias(-30), expira_em: dias(-1), saiu_do_ar_em: null, recusado_em: null, encerramento: null, pelo_site: null, ...extra,
+    },
+    prop: {
+      id, tenant_id: tenantId, code: `C${id.slice(0, 5)}`, type: 'casa', purpose: 'aluguel', price: 1500, status: 'active',
+      neighborhood: 'Centro', bedrooms: 2, bathrooms: 1, parking: 0, area: 50, description: 'Casa de Maria da Silva',
+    },
+  }
+}
+
+function semear(itens: ReturnType<typeof anuncio>[], extra: Record<string, Record<string, unknown>[]> = {}) {
+  return memoriaSupabase({
+    classificados_anuncios: itens.map((i) => i.anuncio),
+    properties: itens.map((i) => i.prop),
+    classificados_anunciantes: [{ id: A, tenant_id: T, nome: NOME, email: EMAIL, whatsapp: ZAP }],
+    ...extra,
+  })
+}
+
+type Envio = { para: string; corpo: { assunto: string; html: string; texto: string } }
+function deps(envios: Envio[], opcoes: { falharEnvio?: boolean; tenants?: unknown[] } = {}) {
+  return {
+    tenants: async () => (opcoes.tenants ?? [tenant]) as never,
+    origem: async () => 'https://classificados.exemplo',
+    remetente: async () => ({ nome: 'Classificados', endereco: 'oi@exemplo.com', replyTo: null }),
+    enviar: async (para: string, corpo: Envio['corpo']) => {
+      if (opcoes.falharEnvio) throw new Error(`provedor caiu para ${para}`)
+      envios.push({ para, corpo })
+      return { enviado: true }
+    },
+  }
+}
+
+const sobe = (m: ReturnType<typeof memoriaSupabase>, bucket: string, caminho: string) =>
+  m.db.storage.from(bucket).upload(caminho, Buffer.from([1, 2, 3]))
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(AGORA)
+})
+afterEach(() => vi.useRealTimers())
+
+describe('ciclo de 30/60 dias', () => {
+  test('no_ar vencido vira fora_do_ar, imóvel draft, saiuDoArEm gravado e 1 e-mail com os dois botões', async () => {
+    const m = semear([anuncio(P1)])
+    const envios: Envio[] = []
+    const r = await rodarCicloClassificados(m.db, AGORA, deps(envios))
+
+    expect(r).toMatchObject({ tiradosDoAr: 1, apagados: 0 })
+    expect(m.tabelas.classificados_anuncios![0]).toMatchObject({ situacao: 'fora_do_ar', saiu_do_ar_em: AGORA.toISOString() })
+    expect(m.tabelas.properties![0]!.status).toBe('draft')
+    expect(envios).toHaveLength(1)
+    expect(envios[0]!.para).toBe(EMAIL)
+    const { html } = envios[0]!.corpo
+    expect(html).toContain(`https://classificados.exemplo/anunciar/${P1}?acao=renovar`)
+    expect(html).toContain(`https://classificados.exemplo/anunciar/${P1}?acao=encerrar`)
+  })
+
+  test('no_ar ainda no prazo e em_analise ficam como estão', async () => {
+    const m = semear([anuncio(P1, { expira_em: dias(2) }), anuncio(P2, { situacao: 'em_analise', expira_em: null, publicado_em: null })])
+    const envios: Envio[] = []
+    const r = await rodarCicloClassificados(m.db, AGORA, deps(envios))
+    expect(r).toMatchObject({ tiradosDoAr: 0, apagados: 0 })
+    expect(m.tabelas.classificados_anuncios!.map((a) => a.situacao)).toEqual(['no_ar', 'em_analise'])
+    expect(envios).toHaveLength(0)
+  })
+
+  test('expirar descarta a edição pendente e as fotos pendentes (Review Focus 3)', async () => {
+    const pend = { campos: { description: 'nova' }, fotos: [{ origem: 'pendente', path: `${SLUG}/${P1}/a.jpg`, pathSm: `${SLUG}/${P1}/a@sm.jpg` }], enviadaEm: dias(-1) }
+    const m = semear([anuncio(P1, { pendencia: pend, fotos_pendentes: [`${SLUG}/${P1}/a.jpg`] })])
+    await sobe(m, BUCKET_PENDENTES, `${SLUG}/${P1}/a.jpg`)
+    await sobe(m, BUCKET_PENDENTES, `${SLUG}/${P1}/a@sm.jpg`)
+    await sobe(m, BUCKET_PENDENTES, `${SLUG}/${P1}/solta.jpg`)
+    await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(m.tabelas.classificados_anuncios![0]).toMatchObject({ pendencia: null, fotos_pendentes: [] })
+    expect(m.noBucket(BUCKET_PENDENTES)).toEqual([])
+  })
+
+  test('fora_do_ar há 30 dias, com pendência e 2 fotos pendentes: apaga tudo e o resumo não leva dado pessoal (Review Focus 3)', async () => {
+    const pend = { campos: {}, fotos: [{ origem: 'pendente', path: `${SLUG}/${P1}/a.jpg`, pathSm: `${SLUG}/${P1}/b.jpg` }], enviadaEm: dias(-40) }
+    const m = semear(
+      [anuncio(P1, { situacao: 'fora_do_ar', expira_em: dias(-31), saiu_do_ar_em: dias(-30), pendencia: pend, fotos_pendentes: [`${SLUG}/${P1}/a.jpg`] })],
+      {
+        property_images: [{ id: 'f1', property_id: P1, url: `https://storage.exemplo/property-images/${SLUG}/f1.jpg`, url_sm: null, alt: null, position: 0, is_cover: true }],
+        classificados_aparicoes: [{ tenant_id: T, property_id: P1, dia: '2026-12-01', total: 40 }, { tenant_id: T, property_id: P1, dia: '2026-12-02', total: 2 }],
+        classificados_eventos: [
+          { tenant_id: T, tipo: 'abertura', dia: '2026-12-01', property_id: P1 },
+          { tenant_id: T, tipo: 'abertura', dia: '2026-12-02', property_id: P1 },
+          { tenant_id: T, tipo: 'clique_whatsapp', dia: '2026-12-02', property_id: P1 },
+          { tenant_id: T, tipo: 'abertura', dia: '2026-12-02', property_id: P2 },
+        ],
+      },
+    )
+    await sobe(m, BUCKET_PENDENTES, `${SLUG}/${P1}/a.jpg`)
+    await sobe(m, BUCKET_PENDENTES, `${SLUG}/${P1}/b.jpg`)
+    await sobe(m, 'property-images', `${SLUG}/f1.jpg`)
+    const envios: Envio[] = []
+
+    const r = await rodarCicloClassificados(m.db, AGORA, deps(envios))
+
+    expect(r).toMatchObject({ tiradosDoAr: 0, apagados: 1 })
+    expect(m.tabelas.properties).toHaveLength(0)
+    expect(m.noBucket(BUCKET_PENDENTES)).toEqual([])
+    expect(m.noBucket('property-images')).toEqual([])
+    expect(envios).toHaveLength(1)
+
+    const resumo = m.tabelas.classificados_encerrados!
+    expect(resumo).toHaveLength(1)
+    // Chaves exatas: coluna nova no resumo tem de passar por esta lista, de olho aberto.
+    expect(Object.keys(resumo[0]!).filter((k) => !['created_at', 'updated_at', 'quando'].includes(k)).sort()).toEqual(
+      ['aberturas', 'aparicoes', 'bairro', 'cliques', 'dias_no_ar', 'encerrado_em', 'encerramento', 'faixa_preco', 'finalidade', 'id', 'pelo_site', 'tenant_id', 'tipo'],
+    )
+    expect(resumo[0]).toMatchObject({
+      tenant_id: T, tipo: 'casa', finalidade: 'aluguel', bairro: 'Centro', faixa_preco: '1.000–2.000',
+      dias_no_ar: 0, encerramento: 'expirou', aparicoes: 42, aberturas: 2, cliques: 1,
+    })
+    expect(resumo[0]!.id).not.toBe(P1)
+    const texto = JSON.stringify(resumo)
+    for (const proibido of [NOME, EMAIL, ZAP, P1, 'Casa de Maria']) expect(texto).not.toContain(proibido)
+  })
+
+  test('encerrado por alugado/vendido há 30 dias também é apagado, com o encerramento e "pelo site" no resumo', async () => {
+    const m = semear([anuncio(P1, { situacao: 'encerrado', encerramento: 'alugado', pelo_site: true, expira_em: dias(-50), saiu_do_ar_em: dias(-31) })])
+    const r = await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(r.apagados).toBe(1)
+    expect(m.tabelas.classificados_encerrados![0]).toMatchObject({ encerramento: 'alugado', pelo_site: true })
+  })
+
+  test('recusado há 30 dias é apagado sem entrar no resumo (nunca foi ao ar)', async () => {
+    const m = semear([anuncio(P1, { situacao: 'recusado', publicado_em: null, expira_em: null, recusado_em: dias(-30) })])
+    const r = await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(r.apagados).toBe(1)
+    expect(m.tabelas.properties).toHaveLength(0)
+    expect(m.tabelas.classificados_encerrados ?? []).toHaveLength(0)
+  })
+
+  test('fora_do_ar sem saiuDoArEm não fica preso para sempre: ganha a data agora e é apagado 30 dias depois', async () => {
+    const m = semear([anuncio(P1, { situacao: 'fora_do_ar', saiu_do_ar_em: null })])
+    const envios: Envio[] = []
+    const r1 = await rodarCicloClassificados(m.db, AGORA, deps(envios))
+    expect(r1).toMatchObject({ tiradosDoAr: 0, apagados: 0 })
+    expect(m.tabelas.classificados_anuncios![0]!.saiu_do_ar_em).toBe(AGORA.toISOString())
+
+    const r2 = await rodarCicloClassificados(m.db, new Date(AGORA.getTime() + 30 * DIA), deps(envios))
+    expect(r2.apagados).toBe(1)
+  })
+
+  test('encerrado sem saiuDoArEm recebe a mesma data de segurança', async () => {
+    const m = semear([anuncio(P1, { situacao: 'encerrado', encerramento: 'vendido', saiu_do_ar_em: null })])
+    await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(m.tabelas.classificados_anuncios![0]!.saiu_do_ar_em).toBe(AGORA.toISOString())
+  })
+
+  test('segunda execução no mesmo dia não repete e-mail nem linha de resumo', async () => {
+    const m = semear([
+      anuncio(P1),
+      anuncio(P2, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31) }),
+    ])
+    const envios: Envio[] = []
+    await rodarCicloClassificados(m.db, AGORA, deps(envios))
+    const r2 = await rodarCicloClassificados(m.db, AGORA, deps(envios))
+    expect(r2).toMatchObject({ tiradosDoAr: 0, apagados: 0 })
+    expect(envios).toHaveLength(2)
+    expect(m.tabelas.classificados_encerrados).toHaveLength(1)
+  })
+
+  test('falha no e-mail grita no log sem o endereço e não impede o resto do ciclo', async () => {
+    const erros: unknown[][] = []
+    ;(globalThis as { logError: unknown }).logError = (...a: unknown[]) => { erros.push(a) }
+    const m = semear([
+      anuncio(P1),
+      anuncio(P2, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31) }),
+    ], { classificados_sal: [{ dia: '2026-12-16', sal: 'x' }] })
+    const r = await rodarCicloClassificados(m.db, AGORA, deps([], { falharEnvio: true }))
+    ;(globalThis as { logError: unknown }).logError = () => {}
+
+    expect(r).toMatchObject({ tiradosDoAr: 1, apagados: 1, salApagado: 1 })
+    // A lateral sai em cascata no banco (FK da 0076), o que o fake não simula: o imóvel apagado é o sinal.
+    expect(m.tabelas.properties!.map((p) => p.id)).toEqual([P1])
+    expect(erros.length).toBeGreaterThanOrEqual(2)
+    expect(JSON.stringify(erros)).not.toContain(EMAIL)
+  })
+
+  test('o ciclo de um tenant que falha não esconde o do outro', async () => {
+    const m = semear([anuncio(P1), anuncio(P3, {}, OUTRO)])
+    m.tabelas.classificados_anunciantes!.push({ id: A, tenant_id: OUTRO, email: 'outro@exemplo.com' })
+    const original = m.db.from
+    let falhou = false
+    m.db.from = (t: string) => {
+      const c = original(t)
+      if (t === 'classificados_anuncios' && !falhou) {
+        falhou = true
+        throw new Error('banco caiu')
+      }
+      return c
+    }
+    const envios: Envio[] = []
+    const r = await rodarCicloClassificados(m.db, AGORA, deps(envios, { tenants: [tenant, { ...tenant, id: OUTRO, slug: 'outro' }] }))
+    expect(r.tiradosDoAr).toBe(1)
+    expect(envios).toHaveLength(1)
+  })
+
+  test('toda query de anúncio, resumo e evento leva o tenant_id', async () => {
+    const m = semear([anuncio(P1), anuncio(P2, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31) })], {
+      classificados_eventos: [{ tenant_id: T, tipo: 'abertura', dia: '2026-12-01', property_id: P2 }],
+    })
+    await rodarCicloClassificados(m.db, AGORA, deps([]))
+    const semTenant = m.consultas.filter(
+      // `insert` leva o tenant no corpo, não no where; `property_images` não tem a coluna (ids já saíram de leitura escopada).
+      (c) => c.op !== 'insert' && c.table !== 'classificados_sal' && c.table !== 'property_images' && c.eq.tenant_id === undefined,
+    )
+    expect(semTenant).toEqual([])
+  })
+
+  test('limita o lote por tenant: o excedente fica para o dia seguinte', async () => {
+    const itens = Array.from({ length: MAX_ANUNCIOS_POR_TENANT + 5 }, (_, i) =>
+      anuncio(`aaaaaaaa-0000-4000-8000-${String(i).padStart(12, '0')}`),
+    )
+    const m = semear(itens)
+    const r = await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(r.tiradosDoAr).toBe(MAX_ANUNCIOS_POR_TENANT)
+    expect(m.tabelas.classificados_anuncios!.filter((a) => a.situacao === 'no_ar')).toHaveLength(5)
+  })
+})
+
+describe('retenção de dados de rastreio', () => {
+  test('sal de ontem e anteriores saem; o de hoje (Brasília) fica', async () => {
+    const m = semear([], { classificados_sal: [{ dia: '2026-12-15', sal: 'a' }, { dia: '2026-12-16', sal: 'b' }, { dia: '2026-12-17', sal: 'c' }] })
+    const r = await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(r.salApagado).toBe(2)
+    expect(m.tabelas.classificados_sal!.map((s) => s.dia)).toEqual(['2026-12-17'])
+  })
+
+  test('às 02:30 UTC ainda é "ontem" em Brasília: o sal do dia anterior de lá ainda vale', async () => {
+    const m = semear([], { classificados_sal: [{ dia: '2026-12-16', sal: 'b' }, { dia: '2026-12-15', sal: 'a' }] })
+    const r = await rodarCicloClassificados(m.db, new Date('2026-12-17T02:30:00Z'), deps([]))
+    expect(r.salApagado).toBe(1)
+    expect(m.tabelas.classificados_sal!.map((s) => s.dia)).toEqual(['2026-12-16'])
+  })
+
+  test('eventos além de 180 dias saem; os de dentro do prazo ficam', async () => {
+    const m = semear([], {
+      classificados_eventos: [
+        { tenant_id: T, tipo: 'visita', dia: '2026-06-01' },
+        { tenant_id: T, tipo: 'visita', dia: '2026-12-01' },
+        { tenant_id: OUTRO, tipo: 'visita', dia: '2026-06-01' },
+      ],
+    })
+    const r = await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(r.eventosApagados).toBe(1)
+    expect(m.tabelas.classificados_eventos!.map((e) => `${e.tenant_id}:${e.dia}`).sort()).toEqual([`${T}:2026-12-01`, `${OUTRO}:2026-06-01`])
+  })
+
+  test('tentativas com mais de 24 h saem (hash de IP não fica além do necessário)', async () => {
+    const m = semear([], {
+      classificados_tentativas: [
+        { tenant_id: T, acao: 'cadastro', ip_hash: 'h1', created_at: new Date(AGORA.getTime() - 25 * 3_600_000).toISOString() },
+        { tenant_id: T, acao: 'cadastro', ip_hash: 'h2', created_at: new Date(AGORA.getTime() - 3_600_000).toISOString() },
+      ],
+    })
+    await rodarCicloClassificados(m.db, AGORA, deps([]))
+    expect(m.tabelas.classificados_tentativas!.map((t) => t.ip_hash)).toEqual(['h2'])
+  })
+})
+
+describe('e-mails', () => {
+  test('saiu do ar: dois botões, sem nome nem endereço do anunciante e com o escape de HTML', () => {
+    const c = emailAnuncioSaiuDoAr({ nomeSite: 'Site <b>x</b>', codigo: 'CABC123', linkRenovar: 'https://s.exemplo/anunciar/1?acao=renovar', linkEncerrar: 'https://s.exemplo/anunciar/1?acao=encerrar' })
+    expect(c.html).toContain('Ainda está disponível')
+    expect(c.html).toContain('Já aluguei ou vendi')
+    expect(c.html).not.toContain('<b>x</b>')
+    expect(c.texto).toContain('?acao=renovar')
+    expect(c.texto).toContain('?acao=encerrar')
+  })
+
+  test('apagado: avisa e leva a um novo anúncio', () => {
+    const c = emailAnuncioApagado({ nomeSite: 'Classificados', codigo: 'CABC123', link: 'https://s.exemplo/anunciar' })
+    expect(c.assunto).toContain('apagado')
+    expect(c.html).toContain('https://s.exemplo/anunciar')
+  })
+})
