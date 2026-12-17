@@ -10,6 +10,7 @@ import { imoveisSeed, situacaoImovel, type ImovelGestao } from '../../domain/imo
 import { permissoesImovel, podeExcluirImovel, type NovoImovel, type PermissoesImovel, type ResultadoImovel } from '../../domain/imoveis-acoes'
 import type { FotoNova } from '../../domain/imoveis-fotos'
 import type { PropertyStatus } from '~~/shared/models/property'
+import type { SiteLayout } from '~~/shared/models/site-layout'
 import { migrarEntradaLegada } from '../../domain/acoes-processo'
 import { locacoesSeed } from '../../domain/locacao-seed'
 import { CORRETORES, documentosSeedCompleto, processosSeed } from '../../domain/seed'
@@ -672,6 +673,19 @@ export function useGestaoStore() {
     return r
   }
 
+  /**
+   * Layout do site público. Não entra no `persistir()`: não é dado do painel, é coluna do tenant, e o
+   * estado do tenant (`useTenant`) é que o site e esta tela leem. Atualizá-lo aqui evita a tela voltar
+   * à escolha antiga até o F5.
+   */
+  async function definirLayoutSite(siteLayout: SiteLayout) {
+    // Antes do await: depois dele o contexto do Nuxt pode não existir mais para o composable.
+    const tenant = useTenant()
+    const r = await repo.salvarLayoutSite(siteLayout)
+    if (r.ok && tenant.value) tenant.value = { ...tenant.value, siteLayout: r.siteLayout }
+    return r
+  }
+
   /** Troca a matriz de permissões e guarda. A validação (travas do Dono) é de `alterarPermissao`; o servidor a repete. */
   async function definirMatriz(nova: MatrizPermissoes) {
     const r = await repo.salvarMatriz(nova)
@@ -821,6 +835,7 @@ export function useGestaoStore() {
     definirMatriz,
     config,
     definirConfig,
+    definirLayoutSite,
     matrizAtual,
     caps,
     agora,

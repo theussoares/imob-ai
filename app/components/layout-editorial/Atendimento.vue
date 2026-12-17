@@ -25,8 +25,11 @@ import {
  * telefone, mensagem de erro, aviso da LGPD e o POST em `/api/leads` — e a
  * política de privacidade descreve este formulário, não um paralelo.
  *
- * A intenção é `v-model` porque a chamada "Quero vender / colocar para alugar"
- * da home, logo acima, a preenche antes de levar até aqui.
+ * A intenção é `v-model` para o pai poder pré-selecioná-la. É o único
+ * pedido de "vender ou alugar" da home: a seção escura que o repetia logo acima
+ * foi cortada, e quem quer anunciar escolhe "Vender" aqui.
+ *
+ * O CRECI não repete aqui: está no rodapé de toda página.
  */
 const props = defineProps<{ itens: PropertyCard[] }>()
 const intencao = defineModel<IntencaoEditorial>({ default: 'comprar' })
@@ -119,7 +122,9 @@ const horarios = computed(() => horariosEmTexto(tenant.value?.openingHours ?? []
           />
         </div>
 
-        <aside class="ed-at-painel ed-escuro" aria-label="Contato direto">
+        <!-- `data-nosnippet`: mesmo motivo do rodapé (o Google já usou o e-mail
+             de um rodapé como descrição do resultado da marca). -->
+        <aside class="ed-at-painel ed-escuro" aria-label="Contato direto" data-nosnippet>
           <h3 class="ed-d">Fale com a gente</h3>
           <dl>
             <div v-if="tenant?.whatsapp">
@@ -132,6 +137,12 @@ const horarios = computed(() => horariosEmTexto(tenant.value?.openingHours ?? []
               <dt>Telefone</dt>
               <dd>
                 <a :href="`tel:${tenant.phone}`">{{ tenant.phone }}</a>
+              </dd>
+            </div>
+            <div v-if="tenant?.email">
+              <dt>E-mail</dt>
+              <dd>
+                <a :href="`mailto:${tenant.email}`">{{ tenant.email }}</a>
               </dd>
             </div>
             <div v-if="endereco">
@@ -150,10 +161,6 @@ const horarios = computed(() => horariosEmTexto(tenant.value?.openingHours ?? []
                   ><br v-if="i" />{{ h }}</template
                 >
               </dd>
-            </div>
-            <div v-if="tenant?.creci">
-              <dt>Registro</dt>
-              <dd>CRECI {{ tenant.creci }}</dd>
             </div>
           </dl>
         </aside>

@@ -73,11 +73,16 @@ function buscar() {
 <template>
   <header ref="barra" class="pl-hd" :class="{ compacto }">
     <div class="pl-wrap pl-hd-in">
-      <NuxtLink class="pl-logo" to="/">
-        <span class="pl-logo-mark" aria-hidden="true">
-          <img v-if="tenant?.logoUrl" :src="tenant.logoUrl" alt="" />
-          <AppIcon v-else name="home" />
-        </span>
+      <!--
+        Com logo, só o logo: a arte já carrega o nome, e repeti-lo em texto ao
+        lado o deixava pequeno. O nome vai no `alt`, que é o nome acessível do
+        link da home. Sem logo, ícone + nome em texto, como antes.
+      -->
+      <NuxtLink v-if="tenant?.logoUrl" class="pl-logo so-logo" to="/">
+        <img :src="tenant.logoUrl" :alt="tenant.name || 'Página inicial'" />
+      </NuxtLink>
+      <NuxtLink v-else class="pl-logo" to="/">
+        <span class="pl-logo-mark" aria-hidden="true"><AppIcon name="home" /></span>
         <span class="pl-logo-nome">{{ tenant?.name || 'Imóveis' }}</span>
       </NuxtLink>
 
@@ -182,6 +187,11 @@ html[data-layout='portal'] body {
   gap: 12px;
   height: 60px;
 }
+@media (min-width: 1024px) {
+  .pl-hd-in {
+    height: 72px;
+  }
+}
 .pl-logo {
   display: flex;
   align-items: center;
@@ -203,11 +213,44 @@ html[data-layout='portal'] body {
   color: #fff;
   overflow: hidden;
 }
-.pl-logo-mark img {
-  width: 100%;
-  height: 100%;
+/*
+ * Logo sozinho: altura fixa, largura automática (não distorce) e teto de
+ * largura para logo horizontal largo não empurrar o resto. `flex: none` em vez
+ * de encolher: um logo espremido pela busca fica ilegível; quem cede é o campo.
+ */
+.so-logo {
+  flex: none;
+}
+.so-logo img {
+  display: block;
+  height: 38px;
+  width: auto;
+  max-width: 150px;
   object-fit: contain;
-  background: #fff;
+}
+@media (min-width: 1024px) {
+  .so-logo img {
+    height: 48px;
+    max-width: 240px;
+  }
+}
+/* Barra compacta no celular: o logo encolhe para a busca caber (select + campo + botão). */
+@media (max-width: 1023px) {
+  .compacto .pl-hd-in {
+    gap: 8px;
+  }
+  .compacto .so-logo img {
+    height: 30px;
+    max-width: 84px;
+  }
+  .compacto .pl-mini select {
+    padding: 0 4px;
+    font-size: 14px;
+    max-width: 82px;
+  }
+  .compacto .pl-mini button {
+    width: 40px;
+  }
 }
 .pl-logo-nome {
   overflow: hidden;
