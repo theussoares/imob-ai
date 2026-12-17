@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { buscarContatoDoAnuncio } from '~~/server/repositories/classificados.repository'
-import { contarCliquesWhatsapp, registrarEvento } from '~~/server/repositories/classificados-rastreio.repository'
+import { contarCliquesWhatsapp, desfazerCliqueWhatsapp, registrarEvento } from '~~/server/repositories/classificados-rastreio.repository'
 import { visitanteDoDia } from '~~/server/utils/classificados-visitante'
 import { portalOrigin } from '~~/server/utils/portal-origin'
 
@@ -57,23 +57,21 @@ export default defineEventHandler(async (event) => {
   const anuncio = await buscarContatoDoAnuncio(db, tenant.id, codigo.toUpperCase())
   if (!anuncio) throw naoEncontrado()
 
-  // Sem IP identificável o limite cai para o visitante (hash do UA): fraco, mas identificar errado seria pior.
-  const desde = new Date(Date.now() - JANELA_MS).toISOString()
-  let recentes = 0
-  try {
-    recentes = await contarCliquesWhatsapp(db, tenant.id, { chaveIp: v.chaveIp, visitante: v.visitante }, desde)
-  } catch (e) {
-    // Como `assertSubmitRateLimit`: o limite é anti-abuso, e o banco com problema não pode mudar o 302 para 500.
-    logWarn('classificados.contato.limite_falhou', { tenant: tenant.slug, reason: errMessage(e) })
-  }
-  if (recentes >= LIMITE_CLIQUES) {
-    throw createError({ statusCode: 429, statusMessage: 'Muitos contatos em pouco tempo. Tente novamente em alguns minutos.' })
-  }
-
   const pedida = getQuery(event).o
   const origem = typeof pedida === 'string' && ORIGENS.includes(pedida) ? pedida : 'imovel'
+
+  // ⚠️ Grava ANTES de contar, e a contagem inclui a linha recém-gravada. "Contar e depois gravar" deixava uma
+  // rajada de requisições simultâneas ver todas `recentes < 20` e levar um telefone cada. Assim a rajada se
+  // enxerga: quem conta depois de N escritas vê N. Alternativa descartada: RPC com contador atômico (migration
+  // nova para um limite que o próprio evento já expressa). Custo da escolhida: com concorrência, mais requisições
+  // do que o necessário podem levar 429, nunca o contrário.
+  //
+  // FALHA FECHADA: se a escrita ou a contagem falham, ninguém recebe o número. O limite é a proteção contra
+  // raspagem; com o banco degradado ela não pode sumir (o inverso do formulário de lead, que é anti-flood).
+  let gravou: boolean
+  let total: number
   try {
-    await registrarEvento(db, tenant.id, {
+    gravou = await registrarEvento(db, tenant.id, {
       tipo: 'clique_whatsapp',
       dia: v.dia,
       visitante: v.visitante,
@@ -81,9 +79,21 @@ export default defineEventHandler(async (event) => {
       propertyId: anuncio.propertyId,
       origem,
     })
+    // Sem IP identificável o limite cai para o visitante (hash do UA): fraco, mas identificar errado seria pior.
+    total = await contarCliquesWhatsapp(db, tenant.id, { chaveIp: v.chaveIp, visitante: v.visitante }, new Date(Date.now() - JANELA_MS).toISOString())
   } catch (e) {
-    // Contar é secundário: quem clicou continua indo para o WhatsApp.
-    logWarn('classificados.contato.evento_falhou', { tenant: tenant.slug, propertyId: anuncio.propertyId, reason: errMessage(e) })
+    logWarn('classificados.contato.limite_falhou', { tenant: tenant.slug, propertyId: anuncio.propertyId, reason: errMessage(e) })
+    throw createError({ statusCode: 503, statusMessage: 'Não foi possível abrir o contato agora. Tente novamente.' })
+  }
+  if (total > LIMITE_CLIQUES) {
+    // O clique que levou 429 não é clique de verdade: sai da métrica de cliques (meta do painel). Só desfaz a
+    // linha que ESTA requisição criou; repetição do mesmo anúncio no dia (23505) já era um clique contado antes.
+    if (gravou) {
+      await desfazerCliqueWhatsapp(db, tenant.id, { propertyId: anuncio.propertyId, visitante: v.visitante, dia: v.dia }).catch((e) =>
+        logWarn('classificados.contato.desfazer_falhou', { tenant: tenant.slug, reason: errMessage(e) }),
+      )
+    }
+    throw createError({ statusCode: 429, statusMessage: 'Muitos contatos em pouco tempo. Tente novamente em alguns minutos.' })
   }
 
   // `portalOrigin` lê do banco (nunca do Host) e já loga se não houver endereço público; sem ele a mensagem sai sem o link.

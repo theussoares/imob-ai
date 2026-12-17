@@ -7,6 +7,7 @@ import { assertMaxLength, assertSubmitRateLimit } from '~~/server/utils/rate-lim
 import { requestIpHash } from '~~/server/utils/request-ip-hash'
 
 const TEXTO_MAX = 500
+const LIMITE_DENUNCIAS = 3
 const CODIGO = /^[A-Za-z0-9]{7}$/
 
 const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: msg })
@@ -24,7 +25,7 @@ const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: 
  * códigos quais anúncios existem, que é justo o que `/contato` também esconde.
  *
  * Limite de 3 por IP a cada 10 min, contado em `classificados_tentativas` (0078)
- * e gravado para TODO corpo válido, antes de olhar o código: senão testar códigos
+ * e gravado para TODO corpo válido, antes de contar e de olhar o código: senão testar códigos
  * inexistentes seria de graça. Sem IP identificável (`requestIpHash` nulo) o
  * limite não roda, como nos outros formulários públicos.
  *
@@ -48,26 +49,35 @@ export default defineEventHandler(async (event) => {
 
   const ipHash = requestIpHash(event)
   if (ipHash) {
+    // Grava a tentativa ANTES de contar, e a contagem a inclui (por isso `max: LIMITE + 1`: `assertSubmitRateLimit`
+    // barra quando o total chega ao máximo). Contar e depois gravar deixava uma rajada passar toda pelo limite, e
+    // cada uma gravava denúncia e mandava e-mail à moderação. A tentativa que leva 429 continua gravada: quem
+    // insiste não ganha a janela de volta.
+    const { error } = await cru.from('classificados_tentativas').insert({ tenant_id: tenant.id, acao: 'denuncia', ip_hash: ipHash })
+    if (error) logWarn('classificados.denuncia.tentativa_nao_gravada', { tenant: tenant.slug, reason: error.message })
     await assertSubmitRateLimit(db, {
       table: 'classificados_tentativas',
       tenantId: tenant.id,
       column: 'ip_hash',
       value: ipHash,
       where: { acao: 'denuncia' },
+      max: LIMITE_DENUNCIAS + 1,
       message: 'Muitas denúncias em pouco tempo. Tente novamente em alguns minutos.',
     })
-    const { error } = await cru.from('classificados_tentativas').insert({ tenant_id: tenant.id, acao: 'denuncia', ip_hash: ipHash })
-    if (error) logWarn('classificados.denuncia.tentativa_nao_gravada', { tenant: tenant.slug, reason: error.message })
   } else {
     logWarn('classificados.denuncia.sem_ip', { tenant: tenant.slug })
   }
 
   setResponseStatus(event, 202)
 
-  const [propertyId] = await idsDeAnunciosNoAr(cru, tenant.id, [codigo])
-  if (!propertyId) return { ok: true }
-
-  await registrarDenuncia(cru, tenant.id, { propertyId, motivo, texto: texto || null })
-  await avisarModeracao(tenant, 'denuncia', propertyId)
+  // Falha daqui para baixo também é 202: um 500 só para código válido diria quais anúncios existem.
+  try {
+    const [propertyId] = await idsDeAnunciosNoAr(cru, tenant.id, [codigo])
+    if (!propertyId) return { ok: true }
+    await registrarDenuncia(cru, tenant.id, { propertyId, motivo, texto: texto || null })
+    await avisarModeracao(tenant, 'denuncia', propertyId)
+  } catch (e) {
+    logWarn('classificados.denuncia.falhou', { tenant: tenant.slug, reason: errMessage(e) })
+  }
   return { ok: true }
 })

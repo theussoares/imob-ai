@@ -60,6 +60,16 @@ function banco(extra: Record<string, any[]> = {}) {
     ],
     ...extra,
   })
+  // Como o default `now()` do banco: sem isto as linhas do fake nascem no relógio do fake e a janela de 10 min não as vê.
+  const from = m.db.from
+  m.db.from = (t: string) => {
+    const c = from(t)
+    if (t === 'classificados_tentativas' || t === 'classificados_eventos') {
+      const ins = c.insert
+      c.insert = (v: any) => ins({ created_at: agora(), ...v })
+    }
+    return c
+  }
   h.db = m.db
 }
 
@@ -77,7 +87,7 @@ beforeEach(() => {
   vi.stubGlobal('defineEventHandler', (fn: unknown) => fn)
   vi.stubGlobal('readBody', async () => h.corpo)
   vi.stubGlobal('getHeader', (_e: unknown, n: string) => h.headers[n.toLowerCase()])
-  vi.stubGlobal('getRouterParam', (_e: unknown, n: string) => h.params[n])
+  vi.stubGlobal('getRouterParam', (e: any, n: string) => e?.params?.[n] ?? h.params[n])
   vi.stubGlobal('getQuery', () => h.query)
   vi.stubGlobal('setHeader', (_e: unknown, n: string, v: string) => { h.resposta[n.toLowerCase()] = v })
   vi.stubGlobal('setResponseStatus', (_e: unknown, s: number) => { h.status = s })
@@ -171,6 +181,40 @@ describe('GET /api/classificados/contato/[codigo]', () => {
     expect(h.redirect?.codigo).toBe(302)
   })
 
+  /** 25 ads no ar, cada um com seu código: a rajada pede códigos diferentes, como o raspador. */
+  function comVinteECincoAnuncios() {
+    const codigos = Array.from({ length: 25 }, (_, i) => `CRAJ${String(i).padStart(3, '0')}`)
+    banco({})
+    m.tabelas.properties!.push(...codigos.map((code, i) => ({ id: `r${i}`, tenant_id: T, code, type: 'casa', purpose: 'venda', neighborhood: 'Centro', bedrooms: 2 })))
+    m.tabelas.classificados_anuncios!.push(...codigos.map((_, i) => ({ property_id: `r${i}`, tenant_id: T, situacao: 'no_ar', whatsapp: FONE, publicado_em: '2026-12-01T00:00:00Z' })))
+    return codigos
+  }
+
+  test('rajada de 25 pedidos simultâneos: no máximo 20 telefones entregues', async () => {
+    const codigos = comVinteECincoAnuncios()
+    const f = await contato()
+    const locais: string[] = []
+    vi.stubGlobal('sendRedirect', (_e: unknown, local: string) => { locais.push(local); return local })
+    const r = await Promise.allSettled(codigos.map((codigo) => f({ params: { codigo } })))
+    expect(locais.length).toBeLessThanOrEqual(20)
+    expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(locais.length)
+    for (const x of r) if (x.status === 'rejected') expect(x.reason).toMatchObject({ statusCode: 429 })
+    // O clique que levou 429 não conta como clique: só ficam os que receberam o telefone.
+    expect(eventos().filter((e) => e.tipo === 'clique_whatsapp')).toHaveLength(locais.length)
+  })
+
+  test('falha ao gravar o evento: falha fechada, sem telefone', async () => {
+    h.params.codigo = 'CABCD23'
+    const from = m.db.from
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_eventos') c.insert = () => Promise.resolve({ data: null, error: { code: '57P01', message: 'banco fora' } })
+      return c
+    }
+    await expect((await contato())({})).rejects.toMatchObject({ statusCode: 503 })
+    expect(h.redirect).toBeNull()
+  })
+
   test('robô e prévia de link não recebem o número', async () => {
     h.headers['user-agent'] = 'WhatsApp/2.23 A'
     h.params.codigo = 'CABCD23'
@@ -233,9 +277,29 @@ describe('POST /api/classificados/denuncias', () => {
     const tentativas = m.tabelas.classificados_tentativas!
     expect(tentativas).toHaveLength(3)
     expect(tentativas[0]).toMatchObject({ tenant_id: T, acao: 'denuncia', ip_hash: 'hash-ip' })
-    // As linhas do fake nascem no relógio do fake; para o limite enxergá-las, datar de agora.
-    for (const t of tentativas) t.created_at = agora()
     await expect(f({})).rejects.toMatchObject({ statusCode: 429 })
+  })
+
+  test('rajada de 5 denúncias simultâneas: no máximo 3 gravadas e avisadas', async () => {
+    h.corpo = valida
+    const f = await denuncia()
+    const r = await Promise.allSettled(Array.from({ length: 5 }, () => f({})))
+    // Na rajada todas gravam a tentativa antes de contar e todas veem 5: o certo é barrar demais, nunca de menos.
+    expect((m.tabelas.classificados_denuncias ?? []).length).toBeLessThanOrEqual(3)
+    expect(h.avisos.length).toBeLessThanOrEqual(3)
+    expect(r.filter((x) => x.status === 'fulfilled').length).toBeLessThanOrEqual(3)
+  })
+
+  test('falha ao gravar a denúncia não vira 500: segue 202', async () => {
+    h.corpo = valida
+    const from = m.db.from
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_denuncias') c.insert = () => Promise.resolve({ data: null, error: { message: 'banco fora' } })
+      return c
+    }
+    await (await denuncia())({})
+    expect(h.status).toBe(202)
   })
 
   test('código desconhecido também conta no limite (senão serve de sonda sem freio)', async () => {
@@ -275,8 +339,12 @@ describe('GET /api/properties/[code]/encerrado nos classificados', () => {
   })
 
   test('lateral encerrada que já foi publicada: 200 (a página manda 410)', async () => {
-    const r = await encerrado({ situacao: 'encerrado', publicado_em: '2026-12-01T00:00:00Z' })
+    const r = await encerrado({ situacao: 'encerrado', publicado_em: '2026-12-01T00:00:00Z', whatsapp: FONE })
     expect(r.imovel.status).toBe('sold')
+    // O payload público é só isto: id interno, WhatsApp e situação da lateral não passam.
+    expect(Object.keys(r).sort()).toEqual(['imovel', 'semelhantes'])
+    const json = JSON.stringify(r)
+    for (const proibido of ['propertyId', 'p9', FONE, 'whatsapp', 'situacao', 'anunciante']) expect(json).not.toContain(proibido)
   })
 
   test('fora do tenant de classificados nada muda: imóvel sem lateral segue 200', async () => {

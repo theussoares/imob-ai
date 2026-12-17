@@ -59,8 +59,8 @@ async function origemDaVisita(db: Client, tenantId: string, dia: string, visitan
  * Postgres não o infere a partir da lista de colunas, então o upsert falharia
  * em todo insert. Quem decide o que é duplicata é o banco, de forma atômica.
  */
-export async function registrarEvento(db: Client, tenantId: string, e: NovoEvento): Promise<void> {
-  if (UNICOS_NO_DIA.includes(e.tipo) && !e.visitante) return
+export async function registrarEvento(db: Client, tenantId: string, e: NovoEvento): Promise<boolean> {
+  if (UNICOS_NO_DIA.includes(e.tipo) && !e.visitante) return false
 
   let origem = e.origem ?? null
   if (!origem && e.visitante && e.tipo !== 'visita') origem = await origemDaVisita(db, tenantId, e.dia, e.visitante)
@@ -79,6 +79,25 @@ export async function registrarEvento(db: Client, tenantId: string, e: NovoEvent
     caminho: e.caminho ?? null,
   })
   if (error && error.code !== '23505') throw error
+  // `false` = o índice único já tinha este evento (23505): quem chama sabe se a linha é sua para desfazer.
+  return !error
+}
+
+/** Desfaz um `clique_whatsapp` recém-gravado (o clique que levou 429 não é clique de verdade). */
+export async function desfazerCliqueWhatsapp(
+  db: Client,
+  tenantId: string,
+  c: { propertyId: string; visitante: string; dia: string },
+): Promise<void> {
+  const { error } = await db
+    .from('classificados_eventos')
+    .delete()
+    .eq('tenant_id', tenantId)
+    .eq('tipo', 'clique_whatsapp')
+    .eq('property_id', c.propertyId)
+    .eq('visitante', c.visitante)
+    .eq('dia', c.dia)
+  if (error) throw error
 }
 
 /** Soma 1 aparição do dia por anúncio (rpc da 0077, atômica e restrita ao tenant). No máximo 60 ids, sem repetição. */
