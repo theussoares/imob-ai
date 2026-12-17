@@ -28,6 +28,7 @@ const fotos = ref<FotoItem[]>([])
 const criadoId = ref<string | null>(null)
 const enviando = ref(false)
 const erroAnuncio = ref('')
+const reenviando = ref(false)
 
 function validar(): boolean {
   erros.nome = nome.value.trim() ? '' : 'Informe o nome.'
@@ -60,6 +61,22 @@ async function criarConta() {
     }
   } finally {
     criandoConta.value = false
+  }
+}
+
+// O convite é de uso único e expira; o reenvio gera outro (o anterior deixa de valer) e vai ao e-mail gravado na conta.
+async function reenviarConvite() {
+  if (!anunciante.value) return
+  reenviando.value = true
+  try {
+    const r = await api.post<{ emailEnviado: boolean }>(`/api/gestao/classificados/anunciantes/${anunciante.value.id}/convite`, {})
+    emailEnviado.value = r.emailEnviado
+    if (r.emailEnviado) toast.success('Convite reenviado.')
+    else toast.error('O e-mail não saiu de novo. Tente mais tarde.')
+  } catch (e) {
+    toast.error((e as Error).message || 'Não foi possível reenviar o convite.')
+  } finally {
+    reenviando.value = false
   }
 }
 
@@ -134,8 +151,11 @@ const botaoPrincipal = 'inline-flex min-h-11 cursor-pointer items-center justify
       <p class="m-0 rounded-xl border border-[var(--line)] bg-[var(--paper)] px-3.5 py-2.5" role="status" data-testid="cadastrar-conta-criada">
         Conta de {{ anunciante.nome }} criada.
         <template v-if="emailEnviado">O convite para assumir a conta foi enviado por e-mail.</template>
-        <strong v-else> O e-mail de convite não saiu: avise o proprietário e peça o reenvio ao suporte.</strong>
+        <strong v-else> O e-mail de convite não saiu: use "Reenviar convite".</strong>
         Agora preencha o anúncio.
+        <button type="button" class="ml-1 min-h-11 cursor-pointer font-bold text-[var(--ink)] underline disabled:cursor-wait disabled:opacity-60" :disabled="reenviando" data-testid="cadastrar-reenviar-convite" @click="reenviarConvite">
+          {{ reenviando ? 'Reenviando…' : 'Reenviar convite' }}
+        </button>
       </p>
       <!-- Mesmo formulário e mesmas fotos do painel do anunciante; `EstiloGestao` só dá a eles os estilos `.an-*`, no tom do /gestao. -->
       <ClassificadosEstiloGestao>

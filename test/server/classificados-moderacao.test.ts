@@ -123,6 +123,7 @@ const rotas: Record<string, () => Promise<{ default: unknown }>> = {
   put: () => import('~~/server/api/classificados/anuncios/[id].put'),
   fotosEmNome: () => import('~~/server/api/gestao/classificados/anunciantes/[id]/anuncios/[propertyId]/fotos.post'),
   editarEmNome: () => import('~~/server/api/gestao/classificados/anunciantes/[id]/anuncios/[propertyId].put'),
+  convite: () => import('~~/server/api/gestao/classificados/anunciantes/[id]/convite.post'),
 }
 const handler = async (nome: string) => (await rotas[nome]!()).default as (e: unknown) => Promise<any>
 
@@ -213,9 +214,17 @@ describe('GET fila', () => {
     const r = await (await handler('fila'))({})
     expect(r.map((a: any) => a.propertyId).sort()).toEqual([P1, P2])
     const a1 = r.find((a: any) => a.propertyId === P1)
-    expect(a1.anunciante).toEqual({ id: A, nome: `Nome ${A}`, email: `${A}@exemplo.com`, whatsapp: WHATS })
+    expect(a1.anunciante).toEqual({ id: A, nome: `Nome ${A}`, email: `${A}@exemplo.com`, whatsapp: WHATS, aguardaAssumir: false })
     expect(a1.fotosPendentes[0].url).toContain('?sig')
     expect(a1).not.toHaveProperty('tenant_id')
+  })
+
+  test('conta criada em nome do dono e ainda não assumida vem marcada (a tela oferece "Reenviar convite")', async () => {
+    cenario([linha(P1, A, 'em_analise')], {
+      classificados_anunciantes: [anunciante(A, { criado_por: 'user-moderador', termos_aceitos_em: null })],
+    })
+    const r = await (await handler('fila'))({})
+    expect(r[0].anunciante.aguardaAssumir).toBe(true)
   })
 })
 
@@ -674,6 +683,80 @@ describe('convite em nome: nunca apaga nem reaproveita usuário que este fluxo n
     h.corpo = CORPO
     await expect((await handler('anunciantes'))({})).rejects.toBeTruthy()
     expect(a.deleteUser).not.toHaveBeenCalled()
+  })
+})
+
+/**
+ * B11: o convite de assumir conta é de uso único e expira, e a spec diz "expirou, gera outro". Não havia como: a tela
+ * mandava "pedir o reenvio ao suporte", que não existe. O reenvio é da equipe (mesma permissão da moderação), só para
+ * conta criada em nome do dono e ainda não assumida, e o link nunca volta na resposta.
+ */
+describe('POST anunciantes/[id]/convite (reenviar o convite de assumir conta)', () => {
+  const EM_NOME = { criado_por: 'user-moderador', termos_aceitos_em: null, consentimento_verbal_em: '2026-12-10T00:00:00Z' }
+  function comAuth(m: ReturnType<typeof cenario>, o: { userId?: string; erro?: unknown } = {}) {
+    const generateLink = vi.fn(async (_a: unknown) =>
+      o.erro
+        ? { data: { user: null, properties: null }, error: o.erro }
+        : { data: { user: { id: o.userId ?? `user-${A}`, created_at: '2026-12-10T00:00:00Z' }, properties: { hashed_token: 'tok-novo', verification_type: 'invite' } }, error: null })
+    const deleteUser = vi.fn(async () => ({ error: null }))
+    m.db.auth = { admin: { generateLink, deleteUser } }
+    return { generateLink, deleteUser }
+  }
+
+  test('gera um convite novo para o e-mail do anunciante e manda o e-mail de assumir; o link não volta na resposta', async () => {
+    const m = cenario([], { classificados_anunciantes: [anunciante(A, EM_NOME)] })
+    const a = comAuth(m)
+    h.params = { id: A }
+    h.corpo = { email: 'outro@golpe.com', tenantId: T2 }
+    const r = await (await handler('convite'))({})
+    expect(a.generateLink).toHaveBeenCalledWith(expect.objectContaining({ type: 'invite', email: `${A}@exemplo.com` }))
+    expect(r).toEqual({ emailEnviado: true })
+    expect(JSON.stringify(r)).not.toContain('tok-novo')
+    expect(h.emails).toHaveLength(1)
+    expect(h.emails[0].para).toBe(`${A}@exemplo.com`)
+    expect(h.emails[0].html).toContain('https://classificados.exemplo/anunciar/assumir')
+    expect(h.emails[0].html).toContain('tok-novo')
+    expect(a.deleteUser).not.toHaveBeenCalled()
+  })
+
+  test('conta já assumida (termos aceitos) ou criada pelo próprio anunciante: 409, sem Auth e sem e-mail', async () => {
+    for (const extra of [{ ...EM_NOME, termos_aceitos_em: '2026-12-12T00:00:00Z' }, { criado_por: null }]) {
+      const m = cenario([], { classificados_anunciantes: [anunciante(A, extra)] })
+      const a = comAuth(m)
+      h.params = { id: A }
+      await expect((await handler('convite'))({})).rejects.toMatchObject({ statusCode: 409 })
+      expect(a.generateLink).not.toHaveBeenCalled()
+      expect(h.emails).toHaveLength(0)
+    }
+  })
+
+  test('usuário já confirmado no Auth (email_exists) ou id diferente do anunciante: 409 e nenhum e-mail', async () => {
+    for (const o of [{ erro: { code: 'email_exists', message: 'already registered' } }, { userId: 'user-de-outra-pessoa' }]) {
+      const m = cenario([], { classificados_anunciantes: [anunciante(A, EM_NOME)] })
+      comAuth(m, o)
+      h.emails = []
+      h.params = { id: A }
+      await expect((await handler('convite'))({})).rejects.toMatchObject({ statusCode: 409 })
+      expect(h.emails).toHaveLength(0)
+    }
+  })
+
+  test('anunciante de outro tenant é 404 (o tenant vem do contexto, não da URL nem do corpo)', async () => {
+    const m = cenario([], { classificados_anunciantes: [anunciante(DE_FORA, EM_NOME, T2)] })
+    const a = comAuth(m)
+    h.params = { id: DE_FORA }
+    h.corpo = { tenantId: T2 }
+    await expect((await handler('convite'))({})).rejects.toMatchObject({ statusCode: 404 })
+    expect(a.generateLink).not.toHaveBeenCalled()
+  })
+
+  test('perfil sem a permissão de moderação é 403', async () => {
+    const m = cenario([], { classificados_anunciantes: [anunciante(A, EM_NOME)] })
+    const a = comAuth(m)
+    h.ctx.membro.perfil = 'recepcao'
+    h.params = { id: A }
+    await expect((await handler('convite'))({})).rejects.toMatchObject({ statusCode: 403 })
+    expect(a.generateLink).not.toHaveBeenCalled()
   })
 })
 

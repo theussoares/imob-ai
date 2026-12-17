@@ -101,7 +101,10 @@ export interface Anuncio {
 }
 
 /** Quem o moderador vê na fila. Só a /gestao recebe isto: nunca vai a payload público nem ao próprio anunciante. */
-export type AnuncianteNaFila = Pick<Anunciante, 'id' | 'nome' | 'email' | 'whatsapp'>
+export type AnuncianteNaFila = Pick<Anunciante, 'id' | 'nome' | 'email' | 'whatsapp'> & {
+  /** Conta criada em nome do dono que ele ainda não assumiu: a fila oferece "Reenviar convite". */
+  aguardaAssumir: boolean
+}
 
 /** Foto do plano de uma edição pendente, com URL assinada de poucos minutos (o bucket é privado). */
 export interface FotoPendenteComUrl {

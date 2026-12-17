@@ -37,6 +37,20 @@ const URL_FILA = '/api/gestao/classificados'
 const statusDe = (e: unknown) => (e as { status?: number }).status
 const msgDe = (e: unknown, reserva: string) => (e as Error).message || reserva
 
+/** Convite de assumir conta expirado ou perdido: gera outro (o anterior deixa de valer), para o e-mail gravado. */
+async function reenviarConvite(anuncianteId: string) {
+  ocupado.value = `convite-${anuncianteId}`
+  try {
+    const r = await api.post<{ emailEnviado: boolean }>(`${URL_FILA}/anunciantes/${anuncianteId}/convite`, {})
+    if (r.emailEnviado) toast.success('Convite reenviado ao proprietário.')
+    else toast.error('O e-mail não saiu. Tente mais tarde.')
+  } catch (e) {
+    toast.error(msgDe(e, 'Não foi possível reenviar o convite.'))
+  } finally {
+    ocupado.value = null
+  }
+}
+
 /** Edição de anúncio no ar (a pendência existe) ou anúncio novo (sem pendência, ainda em análise). */
 const ehEdicao = (a: AnuncioNaFila) => a.situacao === 'no_ar'
 const numeroEfetivo = (a: Anuncio) => a.pendencia?.campos.whatsapp ?? a.campos.whatsapp
@@ -200,6 +214,12 @@ const botaoPrincipal = 'inline-flex min-h-11 cursor-pointer items-center justify
           <strong>Anunciante</strong>
           <template v-if="a.anunciante">
             · {{ a.anunciante.nome }} · {{ a.anunciante.email }} · WhatsApp do anunciante: {{ numeroBonito(a.anunciante.whatsapp) }}
+            <template v-if="a.anunciante.aguardaAssumir">
+              · conta ainda não assumida pelo proprietário
+              <button type="button" class="min-h-11 cursor-pointer font-bold underline disabled:cursor-wait disabled:opacity-60" :disabled="ocupado === `convite-${a.anunciante.id}`" data-testid="fila-reenviar-convite" @click="reenviarConvite(a.anunciante.id)">
+                Reenviar convite
+              </button>
+            </template>
           </template>
           <template v-else> · não encontrado</template>
         </div>

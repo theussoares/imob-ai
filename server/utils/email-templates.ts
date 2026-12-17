@@ -828,7 +828,7 @@ export function emailAssumirConta(d: DadosClassificados): CorpoEmail {
       'Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
       `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
     ].join(''),
-    'O link vale uma vez e por pouco tempo. Se expirar, peça outro à equipe.',
+    'O link vale uma vez e por pouco tempo. Se expirar, responda a este e-mail e a equipe manda um novo.',
   )
   const texto = [
     `A equipe do ${d.nomeSite} criou, a seu pedido, uma conta de anunciante em seu nome.`,
@@ -836,7 +836,7 @@ export function emailAssumirConta(d: DadosClassificados): CorpoEmail {
     'Para assumir a conta, definir sua senha e aceitar os termos, abra:',
     d.link,
     '',
-    'O link vale uma vez e por pouco tempo. Se expirar, peça outro à equipe.',
+    'O link vale uma vez e por pouco tempo. Se expirar, responda a este e-mail e a equipe manda um novo.',
   ].join('\n')
   return { assunto: `${d.nomeSite} · assuma sua conta de anunciante`, html, texto }
 }

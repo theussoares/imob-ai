@@ -28,6 +28,7 @@ import {
   listarDenunciasAbertas,
   listarFila,
   resolverDenuncias,
+  usuarioDoAnunciante,
 } from '~~/server/repositories/classificados.repository'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
 import { CHAVES_DO_TITULO, criarAnuncioSemConferirEmail, editarAnuncioDaSessao, type SessaoAnunciante } from '~~/server/utils/classificados-anuncios'
@@ -378,18 +379,65 @@ export async function criarAnuncianteEmNome(ctx: Ctx, corpo: unknown): Promise<{
     throw createError({ statusCode: 500, statusMessage: 'Não foi possível criar a conta. Tente novamente.' })
   }
 
-  let emailEnviado = false
+  return { anunciante, emailEnviado: await enviarConviteAssumir(ctx, email, link, anunciante.id) }
+}
+
+/** O e-mail "assumir conta". Falha não lança: quem chama devolve `emailEnviado: false` e a equipe reenvia. */
+async function enviarConviteAssumir(ctx: Ctx, email: string, link: string, anuncianteId: string): Promise<boolean> {
+  const { tenant } = ctx
   try {
     const r = await enviarEmail({
       para: email,
       ...emailAssumirConta({ nomeSite: tenant.name, link }),
       remetente: { nome: tenant.name, endereco: await remetenteDoTenant(tenant), replyTo: tenant.email },
     })
-    emailEnviado = r.enviado
+    return r.enviado
   } catch (e) {
-    logWarn('classificados.moderacao.assumir_email_falhou', { tenant: tenant.slug, anuncianteId: anunciante.id, erro: e instanceof Error ? e.name : 'desconhecido' })
+    logWarn('classificados.moderacao.assumir_email_falhou', { tenant: tenant.slug, anuncianteId, erro: e instanceof Error ? e.name : 'desconhecido' })
+    return false
   }
-  return { anunciante, emailEnviado }
+}
+
+/**
+ * Reenvia o convite de assumir conta (B11). O link é de uso único e expira, e a spec diz "expirou, gera outro".
+ *
+ * Só para conta criada em nome do dono (`criadoPor`) e ainda não assumida (`termosAceitosEm` nulo): o anunciante que
+ * se cadastrou sozinho usa "esqueci a senha", e o que já assumiu não precisa de convite. O anunciante sai do id da URL
+ * filtrado pelo tenant do contexto (404 se for de outro); e-mail e tenant do corpo são ignorados, e o convite vai ao
+ * e-mail GRAVADO, nunca a um digitado agora: senão a equipe poderia mandar a posse da conta para outro endereço.
+ *
+ * O GoTrue gera convite novo para usuário existente e NÃO confirmado (o token anterior deixa de valer) e recusa o
+ * confirmado com `email_exists`, que vira 409. O id devolvido tem de ser o do anunciante: se não for, o e-mail da
+ * linha aponta para outra conta do pool e nada é enviado. Alternativa descartada: link de recuperação de senha, que
+ * pularia a tela de assumir (aceite dos termos) e confirmaria o e-mail sem o aceite registrado.
+ */
+export async function reenviarConvite(ctx: Ctx, anuncianteId: string): Promise<{ emailEnviado: boolean }> {
+  const db = ctx.db as Client
+  const { tenant } = ctx
+  const anunciante = await buscarAnunciantePorId(db, tenant.id, anuncianteId)
+  if (!anunciante) throw naoEncontrado('Anunciante não encontrado.')
+  if (!anunciante.criadoPor) throw conflito('Esta conta foi criada pelo próprio anunciante. Ele pode usar "Esqueci a senha".')
+  if (anunciante.termosAceitosEm) throw conflito('Esta conta já foi assumida pelo proprietário.')
+  const userId = await usuarioDoAnunciante(db, tenant.id, anunciante.id)
+
+  const origem = await portalOrigin(db as ReturnType<typeof serviceSupabase>, tenant)
+  const destino = `${origem}/anunciar/assumir`
+  const { data, error } = await db.auth.admin.generateLink({ type: 'invite', email: anunciante.email, options: { redirectTo: destino } })
+  if (error) {
+    if (emailJaRegistrado(error)) throw conflito('Esta conta já foi assumida pelo proprietário.')
+    logError('classificados.moderacao.reenvio_falhou', { tenant: tenant.slug, anuncianteId: anunciante.id, code: (error as { code?: string }).code })
+    throw createError({ statusCode: 500, statusMessage: 'Não foi possível gerar o convite. Tente novamente.' })
+  }
+  if (!userId || data?.user?.id !== userId) {
+    logError('classificados.moderacao.reenvio_outro_usuario', { tenant: tenant.slug, anuncianteId: anunciante.id })
+    throw conflito('O e-mail deste anunciante pertence a outra conta. Fale com o suporte.')
+  }
+  const link = linkDeAcesso(destino, data?.properties)
+  if (!link) {
+    logError('classificados.moderacao.convite_sem_link', { tenant: tenant.slug })
+    throw createError({ statusCode: 500, statusMessage: 'Não foi possível gerar o convite. Tente novamente.' })
+  }
+  return { emailEnviado: await enviarConviteAssumir(ctx, anunciante.email, link, anunciante.id) }
 }
 
 /**

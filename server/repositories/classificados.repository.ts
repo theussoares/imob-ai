@@ -810,7 +810,13 @@ export async function buscarAnunciantesDaFila(client: Client, tenantId: string, 
       .in('id', unicos.slice(i, i + LOTE))
     if (error) throw error
     for (const row of (data ?? []) as AnuncianteRow[]) {
-      saida.set(row.id, { id: row.id, nome: row.nome, email: row.email, whatsapp: row.whatsapp })
+      saida.set(row.id, {
+        id: row.id,
+        nome: row.nome,
+        email: row.email,
+        whatsapp: row.whatsapp,
+        aguardaAssumir: row.criado_por !== null && row.termos_aceitos_em === null,
+      })
     }
   }
   return saida
