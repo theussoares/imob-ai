@@ -16,6 +16,7 @@ import { listagemSeoTitulo } from '~~/shared/utils/seo-padrao'
 
 const route = useRoute()
 const tenant = useTenant()
+const layout = useSiteLayout()
 const url = useRequestURL({ xForwardedHost: true, xForwardedProto: true })
 
 const category = parseCategorySlug(String(route.params.categoria))
@@ -178,7 +179,27 @@ useHead(() => ({
 </script>
 
 <template>
-  <div>
+  <!-- Os layouts novos desenham a listagem; título, canônico, JSON-LD e o piso
+       de conteúdo continuam sendo desta página, iguais nos três. -->
+  <LayoutEditorialBusca
+    v-if="layout === 'editorial'"
+    :itens="inCategory"
+    :categoria="category"
+    :bairro="null"
+    :titulo="seo.h1"
+    :intro="seo.intro"
+    :chave="`cat:${slug}`"
+  />
+  <LayoutPortalBusca
+    v-else-if="layout === 'portal'"
+    :itens="inCategory"
+    :categoria="category"
+    :bairro="null"
+    :titulo="seo.h1"
+    :intro="seo.intro"
+    :chave="`cat:${slug}`"
+  />
+  <div v-else>
     <div class="cat-head">
       <nav class="crumbs" aria-label="Trilha de navegação">
         <NuxtLink to="/">Início</NuxtLink>

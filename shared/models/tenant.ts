@@ -5,6 +5,7 @@ import type { FooterPageOverrides } from '~~/shared/utils/footer-pages'
 import type { AboutPageContent } from '~~/shared/models/about-page'
 import type { AiTone } from '~~/shared/models/ai-tone'
 import type { HeaderStyle, SiteTheme } from '~~/shared/models/site-theme'
+import type { SiteLayout } from '~~/shared/models/site-layout'
 import type { SiteSections } from '~~/shared/models/site-sections'
 
 export type HeroImagePosition = 'left' | 'right' | 'background'
@@ -23,6 +24,12 @@ export interface Tenant {
   siteTheme: SiteTheme
   /** Estilo do cabeçalho do site, independente do tema. */
   headerStyle: HeaderStyle
+  /**
+   * Estrutura do site (Vitrine, Editorial, Portal), independente do tema. É o
+   * valor ESCOLHIDO; o que o site desenha sai de `useSiteLayout()`, que ainda
+   * respeita `SITE_LAYOUT_PRONTO`. Ver shared/models/site-layout.ts.
+   */
+  siteLayout: SiteLayout
   heroCtaLabel: string | null
   heroCtaHref: string | null
   whatsapp: string | null
@@ -108,6 +115,7 @@ export interface TenantSettingsInput {
   heroImagePosition?: HeroImagePosition
   siteTheme?: SiteTheme
   headerStyle?: HeaderStyle
+  siteLayout?: SiteLayout
   heroCtaLabel?: string | null
   heroCtaHref?: string | null
   whatsapp?: string | null
