@@ -282,6 +282,9 @@ export async function adicionarFotosAnuncio(
 ): Promise<{ fotos: { path: string; pathSm: string; url: string }[] }> {
   const anuncio = await buscarAnuncioDoAnunciante(db, tenant.id, anuncianteId, propertyId)
   if (!anuncio) throw createError({ statusCode: 404, statusMessage: 'Anúncio não encontrado.' })
+  // Encerrado (alugado/vendido) não volta: a edição é recusada em PUT e o upload também, senão sobrariam
+  // arquivos que nenhum plano cita, contando no teto de 15 e sem ninguém para apagá-los.
+  if (anuncio.situacao === 'encerrado') throw createError({ statusCode: 409, statusMessage: 'Anúncio encerrado; crie um novo.' })
 
   const pronto = prepararFotos((corpo as { fotos?: unknown } | null)?.fotos)
   if (!pronto.ok) throw invalido(pronto.erro)

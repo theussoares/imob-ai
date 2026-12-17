@@ -894,3 +894,34 @@ export function emailSenhaFraca(d: { nomeSite: string; urlCadastro: string }): C
   ].join('\n')
   return { assunto: `${d.nomeSite} · não criamos sua conta`, html, texto }
 }
+
+/**
+ * Aviso interno de item novo na fila de moderação. Só o tipo, a referência do anúncio e o link da tela: sem
+ * nome, e-mail nem WhatsApp do anunciante. O destinatário abre a tela, que exige login, para ver o resto.
+ * Quem escreve o corpo é o sistema; `esc` cobre o link por hábito.
+ */
+export function emailNovoNaFila(d: {
+  nomeSite: string
+  tipo: 'anuncio' | 'edicao' | 'denuncia'
+  propertyId: string
+  link: string
+}): CorpoEmail {
+  const oQue = { anuncio: 'um anúncio novo', edicao: 'uma edição de anúncio no ar', denuncia: 'uma denúncia' }[d.tipo]
+  const assuntoTipo = { anuncio: 'anúncio novo', edicao: 'edição', denuncia: 'denúncia' }[d.tipo]
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Há <b>${oQue}</b> esperando moderação no <b>${esc(d.nomeSite)}</b>.</p>`,
+      `<p style="margin:0 0 6px;color:#6b7280;font-size:13px">Referência: ${esc(d.propertyId)}</p>`,
+      botao(d.link, 'Abrir a moderação'),
+    ].join(''),
+    'Aviso interno: o conteúdo só aparece na tela de moderação, com login.',
+  )
+  const texto = [
+    `Há ${oQue} esperando moderação no ${d.nomeSite}.`,
+    `Referência: ${d.propertyId}`,
+    '',
+    'Abrir a moderação:',
+    d.link,
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · ${assuntoTipo} para moderar`, html, texto }
+}

@@ -97,6 +97,18 @@ export interface Anuncio {
   peloSite: boolean | null
 }
 
+/** Foto do plano de uma edição pendente, com URL assinada de poucos minutos (o bucket é privado). */
+export interface FotoPendenteComUrl {
+  path: string
+  pathSm: string
+  /** Só na leitura de um anúncio; a lista assina apenas a miniatura. */
+  url?: string
+  urlSm: string
+}
+
+/** O que o anunciante recebe: o modelo mais as fotos pendentes que ele precisa enxergar. */
+export type AnuncioDoAnunciante = Anuncio & { fotosPendentes: FotoPendenteComUrl[] }
+
 export interface Anunciante {
   id: string
   nome: string

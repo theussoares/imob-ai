@@ -301,6 +301,48 @@ export async function salvarPendencia(
   return (await buscarAnuncioDoAnunciante(client, tenantId, anuncianteId, propertyId))!
 }
 
+/**
+ * Escreve no imóvel do anúncio. Filtra por tenant e id: o `id` já saiu de
+ * `buscarAnuncioDoAnunciante`, mas a service_role não tem RLS e o `tenant_id` no
+ * where é o que impede o UPDATE de alcançar imóvel de outro cliente. O título é
+ * recalculado por quem chama quando tipo, finalidade, quartos ou bairro mudam: ele
+ * é derivado, e o anunciante não o edita.
+ */
+export async function atualizarImovelDoAnuncio(
+  client: Client,
+  tenantId: string,
+  propertyId: string,
+  patch: { campos?: Partial<Omit<CamposAnuncio, 'whatsapp'>>; titulo?: string; status?: 'active' | 'draft' | 'rented' | 'sold' },
+): Promise<void> {
+  const { campos = {}, titulo, status } = patch
+  const row: Record<string, unknown> = {}
+  for (const k of ['purpose', 'type', 'price', 'neighborhood', 'bedrooms', 'bathrooms', 'parking', 'area', 'description'] as const) {
+    if (campos[k] !== undefined) row[k] = campos[k]
+  }
+  if (titulo !== undefined) row.title = titulo
+  if (status !== undefined) row.status = status
+  if (!Object.keys(row).length) return
+  const { error } = await client.from('properties').update(row).eq('tenant_id', tenantId).eq('id', propertyId)
+  if (error) throw error
+}
+
+/** O WhatsApp do anúncio mora na lateral (nunca em `properties`, que tem payload público). Escopo igual ao de `salvarPendencia`. */
+export async function atualizarWhatsappDoAnuncio(
+  client: Client,
+  tenantId: string,
+  anuncianteId: string,
+  propertyId: string,
+  whatsapp: string,
+): Promise<void> {
+  const { error } = await client
+    .from('classificados_anuncios')
+    .update({ whatsapp })
+    .eq('tenant_id', tenantId)
+    .eq('anunciante_id', anuncianteId)
+    .eq('property_id', propertyId)
+  if (error) throw error
+}
+
 type PatchSituacao = Partial<
   Pick<
     Anuncio,
