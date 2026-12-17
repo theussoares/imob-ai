@@ -109,13 +109,24 @@ function trocar(a: AnuncioNaFila, nova: Anuncio) {
 }
 const tirar = (a: AnuncioNaFila) => (lista.value = lista.value.filter((x) => x.propertyId !== a.propertyId))
 
+/**
+ * 409 de conferir ou aprovar: o anunciante mexeu depois que a fila foi lida. Recarrega para o moderador ver o que
+ * mudou e conferir de novo, em vez de repetir um clique que o servidor já recusou.
+ */
+async function mudouNoMeio(a: AnuncioNaFila) {
+  await carregar()
+  avisos.value = { ...avisos.value, [a.propertyId]: 'O anunciante alterou o anúncio enquanto você analisava. Veja o que mudou e confira o número de novo antes de aprovar.' }
+}
+
 async function conferir(a: AnuncioNaFila) {
   ocupado.value = a.propertyId
   avisos.value = { ...avisos.value, [a.propertyId]: '' }
   try {
-    trocar(a, await api.post<Anuncio>(`${URL_FILA}/${a.propertyId}/conferir-numero`))
+    // A assinatura é a do que está na tela: o servidor só grava o número se o anúncio ainda for este.
+    trocar(a, await api.post<Anuncio>(`${URL_FILA}/${a.propertyId}/conferir-numero`, { assinatura: a.assinatura }))
   } catch (e) {
-    avisos.value = { ...avisos.value, [a.propertyId]: msgDe(e, 'Não foi possível registrar a conferência.') }
+    if (statusDe(e) === 409) await mudouNoMeio(a)
+    else avisos.value = { ...avisos.value, [a.propertyId]: msgDe(e, 'Não foi possível registrar a conferência.') }
   } finally {
     ocupado.value = null
   }
@@ -126,15 +137,12 @@ async function aprovar(a: AnuncioNaFila) {
   ocupado.value = a.propertyId
   avisos.value = { ...avisos.value, [a.propertyId]: '' }
   try {
-    await api.post(`${URL_FILA}/${a.propertyId}/aprovar`)
+    await api.post(`${URL_FILA}/${a.propertyId}/aprovar`, { assinatura: a.assinatura })
     tirar(a)
     toast.success('Anúncio aprovado.')
   } catch (e) {
     if (statusDe(e) === 409) {
-      // O anunciante mexeu (número, edição reenviada) depois que a fila foi lida: recarrega para o moderador ver o que
-      // mudou e conferir de novo, em vez de repetir uma aprovação que o servidor já recusou.
-      await carregar()
-      avisos.value = { ...avisos.value, [a.propertyId]: 'O anunciante alterou o anúncio enquanto você analisava. Veja o que mudou e confira o número de novo antes de aprovar.' }
+      await mudouNoMeio(a)
     } else {
       avisos.value = { ...avisos.value, [a.propertyId]: msgDe(e, 'Não foi possível aprovar agora.') }
     }

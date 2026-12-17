@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { buscarAnunciantePorEmail } from '~~/server/repositories/classificados.repository'
+import { buscarAnunciantePorEmail, usuarioDoAnunciante } from '~~/server/repositories/classificados.repository'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
-import { emailRecuperacaoSenhaAnunciante } from '~~/server/utils/email-templates'
+import { emailJaRegistrado } from '~~/server/utils/classificados-conta'
+import { emailAssumirConta, emailRecuperacaoSenhaAnunciante, type CorpoEmail } from '~~/server/utils/email-templates'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { enviarEmail } from '~~/server/utils/mailer'
 import { portalOrigin } from '~~/server/utils/portal-origin'
@@ -73,15 +74,41 @@ export default defineEventHandler(async (event) => {
     if (!anunciante) return resposta
 
     const origem = await portalOrigin(db, tenant)
-    const destino = `${origem}/anunciar/recuperar-senha`
-    const { data, error } = await db.auth.admin.generateLink({ type: 'recovery', email, options: { redirectTo: destino } })
-    const link = linkDeAcesso(destino, data?.properties)
-    if (error || !link) {
-      logError('classificados.recuperacao.link_falhou', { tenant: tenant.slug, reason: error?.message })
-      return resposta
+    let corpo: CorpoEmail | null = null
+
+    // Conta criada pela equipe e ainda não assumida: recebe o convite de ASSUMIR, não o de recuperação. O link de
+    // recuperação confirmava o e-mail e definia a senha sem passar pela tela de assumir, e a conta passava a ser
+    // usada sem registro de aceite dos termos; depois disso, "reenviar convite" na fila respondia "já assumida". O
+    // convite é o mesmo de `reenviarConvite` (inclusive a conferência de que o usuário do Auth é o do anunciante).
+    // Se o GoTrue diz que o e-mail já está confirmado, não há convite a dar e segue a recuperação de sempre.
+    if (anunciante.criadoPor && !anunciante.termosAceitosEm) {
+      const destinoAssumir = `${origem}/anunciar/assumir`
+      const { data, error } = await db.auth.admin.generateLink({ type: 'invite', email, options: { redirectTo: destinoAssumir } })
+      if (!error) {
+        const userId = await usuarioDoAnunciante(db as unknown as SupabaseClient, tenant.id, anunciante.id)
+        const link = userId && data?.user?.id === userId ? linkDeAcesso(destinoAssumir, data?.properties) : null
+        if (!link) {
+          logError('classificados.recuperacao.convite_falhou', { tenant: tenant.slug, anuncianteId: anunciante.id })
+          return resposta
+        }
+        corpo = emailAssumirConta({ nomeSite: tenant.name, link })
+      } else if (!emailJaRegistrado(error)) {
+        logError('classificados.recuperacao.convite_falhou', { tenant: tenant.slug, anuncianteId: anunciante.id, reason: error.message })
+        return resposta
+      }
     }
 
-    const corpo = emailRecuperacaoSenhaAnunciante({ nomeSite: tenant.name, link })
+    if (!corpo) {
+      const destino = `${origem}/anunciar/recuperar-senha`
+      const { data, error } = await db.auth.admin.generateLink({ type: 'recovery', email, options: { redirectTo: destino } })
+      const link = linkDeAcesso(destino, data?.properties)
+      if (error || !link) {
+        logError('classificados.recuperacao.link_falhou', { tenant: tenant.slug, reason: error?.message })
+        return resposta
+      }
+      corpo = emailRecuperacaoSenhaAnunciante({ nomeSite: tenant.name, link })
+    }
+
     await enviarEmail({
       para: email,
       assunto: corpo.assunto,

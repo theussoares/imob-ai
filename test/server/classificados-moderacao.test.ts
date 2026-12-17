@@ -168,6 +168,16 @@ const lateral = (m: ReturnType<typeof cenario>, id: string) => m.tabelas.classif
 const imovel = (m: ReturnType<typeof cenario>, id: string) => m.tabelas.properties!.find((r) => r.id === id)!
 const pend = (campos: Record<string, unknown> = {}, fotos: unknown = null) => ({ campos, fotos, enviadaEm: '2026-12-15T00:00:00Z' })
 const arquivo = (id: string, nome: string) => `${SLUG}/${id}/${nome}`
+/**
+ * O corpo que a fila manda ao conferir e aprovar: a assinatura do anúncio como ele está AGORA no banco, ou seja, o
+ * moderador viu a versão atual. Teste que simula mudança no meio muda o banco depois desta chamada.
+ */
+async function assinar(id: string = h.param) {
+  const { buscarAnuncio } = await import('~~/server/repositories/classificados.repository')
+  const { assinaturaDeModeracao } = await import('~~/server/utils/classificados-moderacao')
+  const a = await buscarAnuncio(h.db, T, id)
+  h.corpo = { ...(h.corpo ?? {}), assinatura: a ? assinaturaDeModeracao(a) : 'nenhuma' }
+}
 
 describe('permissão e tenant', () => {
   test('perfil sem a permissão admin é 403 e membro de outra imobiliária (sem o recurso) é 404: nunca a fila', async () => {
@@ -232,6 +242,7 @@ describe('POST [id]/conferir-numero', () => {
   test('grava o WhatsApp EFETIVO (o da pendência, se houver) e a data', async () => {
     const m = cenario([linha(P1, A, 'no_ar', { pendencia: pend({ whatsapp: WHATS_NOVO }) })])
     h.param = P1
+    await assinar()
     await (await handler('conferir'))({})
     expect(lateral(m, P1).numero_conferido).toBe(WHATS_NOVO)
     expect(lateral(m, P1).numero_conferido_em).toBe(AGORA.toISOString())
@@ -242,6 +253,7 @@ describe('POST [id]/aprovar', () => {
   test('sem número conferido é 409 e nada muda', async () => {
     const m = cenario([linha(P1, A, 'em_analise')])
     h.param = P1
+    await assinar()
     await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
     expect(lateral(m, P1).situacao).toBe('em_analise')
     expect(imovel(m, P1).status).toBe('draft')
@@ -251,6 +263,7 @@ describe('POST [id]/aprovar', () => {
   test('com o número conferido: no_ar, imóvel active, publicadoEm e expiraEm = +30 dias, e-mail ao anunciante', async () => {
     const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
     h.param = P1
+    await assinar()
     const r = await (await handler('aprovar'))({})
     expect(r.situacao).toBe('no_ar')
     expect(lateral(m, P1).situacao).toBe('no_ar')
@@ -267,6 +280,7 @@ describe('POST [id]/aprovar', () => {
   test('republicar mantém o publicadoEm de antes (a primeira aprovação é a que vale)', async () => {
     const m = cenario([linha(P1, A, 'no_ar', { numero_conferido: WHATS, publicado_em: '2026-11-01T00:00:00Z', pendencia: pend({ description: 'nova' }) })])
     h.param = P1
+    await assinar()
     await (await handler('aprovar'))({})
     expect(lateral(m, P1).publicado_em).toBe('2026-11-01T00:00:00Z')
   })
@@ -274,6 +288,7 @@ describe('POST [id]/aprovar', () => {
   test('número conferido, anunciante troca o WhatsApp na pendência, aprovar → 409 (a conferência velha não vale)', async () => {
     const m = cenario([linha(P1, A, 'no_ar', { numero_conferido: WHATS, pendencia: pend({ whatsapp: WHATS_NOVO }) })])
     h.param = P1
+    await assinar()
     await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
     expect(lateral(m, P1).whatsapp).toBe(WHATS)
     expect(lateral(m, P1).pendencia).not.toBeNull()
@@ -288,6 +303,7 @@ describe('POST [id]/aprovar', () => {
     })])
     h.param = P1
     h.corpo = { slug: 'invasor', tenantId: T2 }
+    await assinar()
     await (await handler('aprovar'))({})
     expect(h.promover).toHaveBeenCalledWith(m.db, T, SLUG, P1, plano)
     expect(imovel(m, P1).description).toBe('Casa reformada')
@@ -310,6 +326,7 @@ describe('POST [id]/aprovar', () => {
       return c
     }
     h.param = P1
+    await assinar()
     await expect((await handler('aprovar'))({})).rejects.toThrow('banco caiu')
     expect(imovel(m, P1).status).toBe('draft')
   })
@@ -319,6 +336,7 @@ describe('POST [id]/aprovar', () => {
     const mailer = await import('~~/server/utils/mailer')
     vi.spyOn(mailer, 'enviarEmail').mockRejectedValueOnce(new Error(`smtp recusou ${A}@exemplo.com`))
     h.param = P1
+    await assinar()
     const r = await (await handler('aprovar'))({})
     expect(r.situacao).toBe('no_ar')
     expect(lateral(m, P1).situacao).toBe('no_ar')
@@ -331,6 +349,7 @@ describe('POST [id]/aprovar', () => {
     cenario([linha(P1, A, 'recusado', { numero_conferido: WHATS }), linha(P2, A, 'encerrado', { numero_conferido: WHATS })])
     for (const id of [P1, P2]) {
       h.param = id
+      await assinar()
       await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
     }
   })
@@ -783,8 +802,91 @@ describe('anúncio removido por abuso que o anunciante reenvia', () => {
   test('quando o moderador aprova, a marca some', async () => {
     const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS, removido_por_abuso_em: '2026-12-10T00:00:00Z' })])
     h.param = P1
+    await assinar()
     await (await handler('aprovar'))({})
     expect(lateral(m, P1).removido_por_abuso_em).toBeNull()
+  })
+})
+
+/**
+ * Ameaça: o anunciante troca o conteúdo DEPOIS de o moderador ler a fila. Num anúncio em análise a edição vai direto
+ * ao imóvel (sem pendência), e as condições antigas do aprovar (situação, WhatsApp, número, `enviadaEm`) não a viam:
+ * o golpista trocava descrição e preço e o clique publicava o que ninguém leu. E "número conferido" gravava o número
+ * da hora do clique, não o que o moderador ligou. A fila manda uma assinatura do conteúdo, e conferir e aprovar a
+ * exigem de volta.
+ */
+describe('conferir e aprovar exigem o conteúdo que o moderador viu', () => {
+  test('descrição trocada depois da leitura da fila: aprovar é 409 e nada vai ao ar', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    const fila = await (await handler('fila'))({})
+    h.param = P1
+    h.corpo = { assinatura: fila.find((a: any) => a.propertyId === P1).assinatura }
+    imovel(m, P1).description = 'Pix antecipado para reservar'
+    await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(lateral(m, P1).situacao).toBe('em_analise')
+    expect(imovel(m, P1).status).toBe('draft')
+    expect(h.emails).toHaveLength(0)
+  })
+
+  test('número trocado durante a ligação: conferir é 409 e o número novo não fica conferido', async () => {
+    const m = cenario([linha(P1, A, 'em_analise')])
+    const fila = await (await handler('fila'))({})
+    h.param = P1
+    h.corpo = { assinatura: fila.find((a: any) => a.propertyId === P1).assinatura }
+    lateral(m, P1).whatsapp = WHATS_NOVO
+    await expect((await handler('conferir'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(lateral(m, P1).numero_conferido).toBeNull()
+  })
+
+  test('sem assinatura no corpo: conferir e aprovar são 409, sem escrever', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    h.param = P1
+    h.corpo = {}
+    await expect((await handler('conferir'))({})).rejects.toMatchObject({ statusCode: 409 })
+    await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(lateral(m, P1).numero_conferido_em).toBeNull()
+    expect(lateral(m, P1).situacao).toBe('em_analise')
+  })
+
+  test('a fila não muda de assinatura só por conferir: o aprovar logo depois passa', async () => {
+    const m = cenario([linha(P1, A, 'em_analise')])
+    const fila = await (await handler('fila'))({})
+    h.param = P1
+    h.corpo = { assinatura: fila.find((a: any) => a.propertyId === P1).assinatura }
+    await (await handler('conferir'))({})
+    await (await handler('aprovar'))({})
+    expect(lateral(m, P1).situacao).toBe('no_ar')
+  })
+
+  test('edição de anúncio em análise zera o número conferido: precisa conferir de novo', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS, numero_conferido_em: '2026-12-16T00:00:00Z' })])
+    h.param = P1
+    h.corpo = { campos: { description: 'Outra descrição' } }
+    await (await handler('put'))({})
+    expect(imovel(m, P1).description).toBe('Outra descrição')
+    expect(lateral(m, P1).numero_conferido).toBeNull()
+    expect(lateral(m, P1).numero_conferido_em).toBeNull()
+  })
+
+  test('edição que perde a corrida para a aprovação (já no ar) é 409 e não escreve no imóvel', async () => {
+    const m = cenario([linha(P1, A, 'em_analise', { numero_conferido: WHATS })])
+    const from = m.db.from
+    let trocou = false
+    m.db.from = (t: string) => {
+      const c = from(t)
+      if (t === 'classificados_anuncios') {
+        const update = c.update
+        c.update = (...a: unknown[]) => {
+          if (!trocou) { trocou = true; lateral(m, P1).situacao = 'no_ar' }
+          return update(...a)
+        }
+      }
+      return c
+    }
+    h.param = P1
+    h.corpo = { campos: { description: 'Pix antecipado para reservar' } }
+    await expect((await handler('put'))({})).rejects.toMatchObject({ statusCode: 409 })
+    expect(imovel(m, P1).description).toBe('Casa antiga')
   })
 })
 
@@ -805,6 +907,7 @@ describe('aprovar não publica número que mudou durante a aprovação', () => {
       return c
     }
     h.param = P1
+    await assinar()
     await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
     expect(lateral(m, P1).situacao).toBe('em_analise')
     expect(imovel(m, P1).status).toBe('draft')
@@ -827,6 +930,7 @@ describe('aprovar não publica número que mudou durante a aprovação', () => {
       return c
     }
     h.param = P1
+    await assinar()
     await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
     expect(imovel(m, P1).description).toBe('Casa antiga')
     expect(lateral(m, P1).pendencia).not.toBeNull()
@@ -853,6 +957,7 @@ describe('aprovar não publica número que mudou durante a aprovação', () => {
       return c
     }
     h.param = P1
+    await assinar()
     await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
     expect(lateral(m, P1).situacao).toBe('recusado')
     expect(lateral(m, P1).removido_por_abuso_em).not.toBeNull()
@@ -928,6 +1033,7 @@ describe('corrida entre renovar/aprovar e a retirada por denúncia', () => {
     })
     h.param = P1
 
+    await assinar()
     await expect((await handler('aprovar'))({})).rejects.toMatchObject({ statusCode: 409 })
 
     expect(lateral(m, P1).situacao).toBe('recusado')

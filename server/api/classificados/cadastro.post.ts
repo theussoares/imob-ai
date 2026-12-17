@@ -123,7 +123,13 @@ export default defineEventHandler(async (event) => {
 
   // Proprietário cadastrado pela equipe, com convite pendente: o signup abaixo trocaria o token do usuário e mataria
   // o link de "assumir conta" que ele ainda não abriu. Nem chega ao Auth.
-  const doTenant = await buscarAnunciantePorEmail(cru, tenant.id, email).catch(() => null)
+  // Leitura que falha para aqui (503), como a gravação da tentativa acima. Tratar o erro como "não existe" (a
+  // primeira versão) mandava ao signup justamente quem esta busca existe para proteger. O 503 não depende de o
+  // e-mail existir, então não revela conta.
+  const doTenant = await buscarAnunciantePorEmail(cru, tenant.id, email).catch((e) => {
+    logWarn('classificados.cadastro.leitura_falhou', { tenant: tenant.slug, reason: errMessage(e) })
+    throw createError({ statusCode: 503, statusMessage: 'Não foi possível concluir o cadastro agora. Tente novamente em instantes.' })
+  })
   if (doTenant?.criadoPor) {
     await contaJaExiste()
     return aceito()

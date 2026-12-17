@@ -17,6 +17,7 @@ import {
 } from '~~/shared/models/classificados'
 import {
   apagarAnuncio,
+  atualizarAnuncioSe,
   atualizarImovelDoAnuncio,
   atualizarSituacao,
   atualizarWhatsappDoAnuncio,
@@ -188,6 +189,14 @@ export async function editarAnuncioDaSessao(db: Client, s: SessaoAnunciante, pro
   if (anuncio.situacao === 'em_analise' || anuncio.situacao === 'recusado') {
     const voltando = anuncio.situacao === 'recusado'
     if (voltando) await exigirVaga(db, s, anuncio.situacao, 'em_analise')
+    // PRIMEIRO zera o número conferido, condicionado ao que foi lido, e só depois escreve no imóvel. Esta versão vai
+    // direto para `properties`, sem pendência, e é a única coisa que as escritas condicionais de `aprovar` enxergam:
+    // a aprovação em curso cai no 409 em vez de publicar texto que o moderador não leu, e a edição que perde a
+    // corrida para a aprovação (situação já `no_ar`) para aqui, antes de mexer num anúncio que já está no ar.
+    const leu = { situacao: anuncio.situacao, numeroConferido: anuncio.numeroConferido, whatsapp: anuncio.campos.whatsapp, enviadaEm: anuncio.pendencia?.enviadaEm ?? null }
+    if (!(await atualizarAnuncioSe(db, tenant.id, propertyId, { numeroConferido: null, numeroConferidoEm: null }, leu))) {
+      throw conflito('O anúncio mudou enquanto você editava. Atualize a página e confira a situação dele.')
+    }
     if (plano) await salvarPendencia(db, tenant.id, anunciante.id, propertyId, { campos: {}, fotos: plano, enviadaEm: now })
     const { whatsapp, ...doImovel } = recebidos
     const mexeNoTitulo = CHAVES_DO_TITULO.some((k) => recebidos[k] !== undefined)

@@ -341,6 +341,9 @@ describe('privacidade: site de classificados', () => {
         'server/api/classificados/eventos.post.ts': VISITAS,
         'server/api/classificados/recuperar-senha.post.ts': 'recuperação de senha',
         // Painel da equipe (atrás do login do /gestao): cadastro em nome do dono e moderação.
+        // Conferir e aprovar só recebem a assinatura do conteúdo que a fila mostrou (um hash), nenhum dado de pessoa.
+        'server/api/gestao/classificados/[id]/aprovar.post.ts': MODERACAO,
+        'server/api/gestao/classificados/[id]/conferir-numero.post.ts': MODERACAO,
         'server/api/gestao/classificados/[id]/recusar.post.ts': MODERACAO,
         'server/api/gestao/classificados/anunciantes.post.ts': EM_NOME,
         'server/api/gestao/classificados/anunciantes/[id]/anuncios.post.ts': EM_NOME,

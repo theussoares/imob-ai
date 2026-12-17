@@ -309,6 +309,25 @@ describe('POST /api/classificados/cadastro', () => {
       expect(h.emails[0]!.texto).not.toContain('token')
     })
 
+    /**
+     * A busca acima é o que protege o convite pendente. Tratar erro de leitura como "não existe anunciante" mandava ao
+     * signup justamente a conta que ela protege (falha aberta), e o signup trocava o token do convite.
+     */
+    test('leitura do anunciante que falha: 503, sem chamar o Auth nem enviar e-mail', async () => {
+      const m = cenarioAuth({ classificados_anunciantes: [{ ...linhaAnunciante, id: 'an1', user_id: 'u-convidado', criado_por: 'user-moderador', termos_aceitos_em: null }] })
+      const a = comAuth(m, { userId: 'u-convidado', criadoEm: ANTIGO })
+      const from = m.db.from
+      m.db.from = (t: string) => {
+        const c = from(t)
+        if (t === 'classificados_anunciantes') c.select = () => { throw new Error('postgrest caiu') }
+        return c
+      }
+      h.corpo = VALIDO
+      await expect((await cadastro())({})).rejects.toMatchObject({ statusCode: 503 })
+      expect(a.generateLink).not.toHaveBeenCalled()
+      expect(h.emails).toHaveLength(0)
+    })
+
     test('usuário sem created_at é tratado como de outra pessoa (na dúvida, não é meu)', async () => {
       const m = cenarioAuth()
       const a = comAuth(m, { criadoEm: null })

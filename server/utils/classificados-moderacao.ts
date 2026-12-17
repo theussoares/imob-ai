@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
   DESFECHOS_DENUNCIA,
@@ -126,22 +127,67 @@ export async function filaDeModeracao(ctx: Ctx): Promise<AnuncioNaFila[]> {
         logWarn('classificados.moderacao.assinar_foto', { tenant: ctx.tenant.slug, propertyId: a.propertyId, reason: errMessage(e) })
       }
     }
-    saida.push({ ...a, anunciante: anunciantes.get(a.anuncianteId) ?? null, fotosPendentes })
+    saida.push({ ...a, anunciante: anunciantes.get(a.anuncianteId) ?? null, fotosPendentes, assinatura: assinaturaDeModeracao(a) })
   }
   return saida
 }
 
+/** JSON com as chaves em ordem: o mesmo conteúdo dá a mesma assinatura, venha o jsonb em que ordem vier. */
+function estavel(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(estavel).join(',')}]`
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${estavel(o[k])}`).join(',')}}`
+  }
+  return JSON.stringify(v ?? null)
+}
+
+/**
+ * Resumo do que o moderador revisa: situação, campos aprovados (WhatsApp incluso), pendência e fotos. A fila manda
+ * isto junto do anúncio, e conferir e aprovar exigem a mesma assinatura de volta.
+ *
+ * Por quê: num anúncio em análise o anunciante grava direto no imóvel, sem pendência, e as condições de `aprovar`
+ * (situação, WhatsApp, número conferido, `enviadaEm`) não enxergam troca de descrição ou preço. Sem a assinatura, o
+ * golpista trocava o texto depois de o moderador ler e o clique em "aprovar" publicava o que ninguém viu; e "número
+ * conferido" gravava o número da hora do clique, não o que o moderador ligou. Alternativa descartada: uma coluna de
+ * versão incrementada a cada edição, que pedia migration e um carimbo em cada caminho de escrita, e esquecer um deles
+ * reabria o buraco. A assinatura sai do próprio conteúdo, então não depende de quem escreveu.
+ *
+ * `numeroConferido` fica de fora de propósito: conferir não muda o que o moderador viu, e a assinatura da fila
+ * continua valendo para o aprovar logo depois.
+ */
+export function assinaturaDeModeracao(a: Anuncio): string {
+  const visto = { situacao: a.situacao, campos: a.campos, pendencia: a.pendencia, fotos: a.fotos }
+  return createHash('sha256').update(estavel(visto)).digest('hex')
+}
+
+/** Confere a assinatura do corpo contra o anúncio relido; diferente (ou ausente) é 409 e nada é gravado. */
+function exigirMesmaVersao(a: Anuncio, corpo: unknown, msg: string): void {
+  const assinatura = (corpo as { assinatura?: unknown } | null)?.assinatura
+  if (typeof assinatura !== 'string' || assinatura !== assinaturaDeModeracao(a)) throw conflito(msg)
+}
+
+const MUDOU_NA_ANALISE = 'O anunciante alterou o anúncio enquanto você analisava. Veja o que mudou e confira o número de novo.'
+
 /**
  * Grava o número que o moderador confirmou: o WhatsApp EFETIVO, ou seja, o da edição pendente se houver. A conferência
  * vale para um número só (`podeAprovar`): se o anunciante trocar depois, precisa conferir de novo.
+ *
+ * O corpo traz a assinatura do que a fila mostrou (`assinaturaDeModeracao`, que inclui o WhatsApp): o número gravado
+ * é, então, o mesmo para o qual o moderador ligou. Sem isso, um número trocado durante a ligação era marcado como
+ * conferido sem ninguém ter falado com ele. A escrita é condicional ao que foi lido, para a troca que chega entre a
+ * leitura e a gravação também dar 409.
  */
-export async function conferirNumero(ctx: Ctx, propertyId: string): Promise<Anuncio> {
+export async function conferirNumero(ctx: Ctx, propertyId: string, corpo: unknown): Promise<Anuncio> {
   const a = await anuncioDoTenant(ctx, propertyId)
   if (!esperaModeracao(a)) throw conflito('Este anúncio não está esperando moderação.')
-  await atualizarSituacao(ctx.db as Client, ctx.tenant.id, propertyId, {
-    numeroConferido: a.pendencia?.campos.whatsapp ?? a.campos.whatsapp,
-    numeroConferidoEm: new Date().toISOString(),
-  })
+  exigirMesmaVersao(a, corpo, MUDOU_NA_ANALISE)
+  const gravou = await atualizarAnuncioSe(
+    ctx.db as Client, ctx.tenant.id, propertyId,
+    { numeroConferido: a.pendencia?.campos.whatsapp ?? a.campos.whatsapp, numeroConferidoEm: new Date().toISOString() },
+    { situacao: a.situacao, numeroConferido: a.numeroConferido, whatsapp: a.campos.whatsapp, enviadaEm: a.pendencia?.enviadaEm ?? null },
+  )
+  if (!gravou) throw conflito(MUDOU_NA_ANALISE)
   return anuncioDoTenant(ctx, propertyId)
 }
 
@@ -162,11 +208,14 @@ export async function conferirNumero(ctx: Ctx, propertyId: string): Promise<Anun
  * contra a pasta `<slug>/<propertyId>/`. As fotos soltas (subidas e fora de qualquer plano) NÃO são apagadas aqui: o
  * anunciante pode estar subindo as da próxima edição agora; o descarte delas é do ciclo e das ações do anunciante.
  */
-export async function aprovar(ctx: Ctx, propertyId: string): Promise<Anuncio> {
+export async function aprovar(ctx: Ctx, propertyId: string, corpo: unknown): Promise<Anuncio> {
   const db = ctx.db as Client
   const { tenant } = ctx
   const a = await anuncioDoTenant(ctx, propertyId)
   if (!esperaModeracao(a)) throw conflito('Este anúncio não está esperando moderação.')
+  // Antes de tudo: o conteúdo é o que o moderador viu? A edição que chegar DEPOIS desta leitura zera o número
+  // conferido (`editarAnuncioDaSessao`) e cai nas escritas condicionais abaixo.
+  exigirMesmaVersao(a, corpo, MUDOU_NA_ANALISE)
   if (!podeAprovar(a)) throw conflito('Confira o número do anunciante antes de aprovar.')
 
   const agora = new Date()

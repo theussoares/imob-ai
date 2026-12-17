@@ -115,8 +115,12 @@ export interface FotoPendenteComUrl {
   urlSm: string
 }
 
-/** Item da fila de moderação: o anúncio, quem o enviou e as fotos pendentes com URL assinada (grandes, para conferir). */
-export type AnuncioNaFila = Anuncio & { anunciante: AnuncianteNaFila | null; fotosPendentes: FotoPendenteComUrl[] }
+/**
+ * Item da fila de moderação: o anúncio, quem o enviou e as fotos pendentes com URL assinada (grandes, para conferir).
+ * `assinatura` resume o conteúdo que o moderador está vendo; volta no corpo de conferir e aprovar, e o servidor recusa
+ * (409) se o anúncio mudou desde a leitura. Ver `assinaturaDeModeracao`.
+ */
+export type AnuncioNaFila = Anuncio & { anunciante: AnuncianteNaFila | null; fotosPendentes: FotoPendenteComUrl[]; assinatura: string }
 
 /** O que o anunciante recebe: o modelo mais as fotos pendentes que ele precisa enxergar. */
 export type AnuncioDoAnunciante = Anuncio & { fotosPendentes: FotoPendenteComUrl[] }

@@ -66,6 +66,46 @@ describe('POST /api/classificados/recuperar-senha', () => {
     expect(h.emails).toHaveLength(0)
   })
 
+  /**
+   * Conta criada pela equipe e ainda não assumida. O link de recuperação confirmava o e-mail e definia a senha sem
+   * passar pela tela de assumir: a conta passava a ser usada sem aceite dos termos, e o "reenviar convite" da fila
+   * respondia "já assumida". Ela recebe o convite de assumir.
+   */
+  test('conta da equipe não assumida: recebe o convite de ASSUMIR, nunca o link de recuperação', async () => {
+    const daEquipe = { ...anunciante, criado_por: 'user-moderador', termos_aceitos_em: null }
+    const f = fakeSupabaseWithAuth({
+      users: [{ id: 'u1', email: 'maria@exemplo.com', email_confirmed_at: null }],
+      naoConfirmadoDevolveUsuario: true,
+      hashedToken: 'tok7',
+      // 1ª: a busca por e-mail; 2ª: o `user_id` que confere que o convite é do usuário deste anunciante.
+      results: { classificados_anunciantes: [{ data: [daEquipe], error: null }, { data: { user_id: 'u1' }, error: null }] },
+    })
+    h.db = f.client
+    h.corpo = { email: 'maria@exemplo.com' }
+    expect(await (await chamar())({})).toEqual({ ok: true })
+    const tipos = f.authCalls.filter((c) => c.method === 'generateLink').map((c) => (c.args[0] as any).type)
+    expect(tipos).toEqual(['invite'])
+    expect(h.emails).toHaveLength(1)
+    expect(h.emails[0]!.texto).toContain('https://classificados.exemplo/anunciar/assumir?token_hash=tok7&type=invite')
+    expect(h.emails[0]!.texto).not.toContain('recuperar-senha')
+  })
+
+  test('conta da equipe cujo e-mail já está confirmado: não há convite a dar, segue a recuperação', async () => {
+    const daEquipe = { ...anunciante, criado_por: 'user-moderador', termos_aceitos_em: null }
+    const f = fakeSupabaseWithAuth({
+      users: [{ id: 'u1', email: 'maria@exemplo.com', email_confirmed_at: '2026-12-01T00:00:00Z' }],
+      naoConfirmadoDevolveUsuario: true,
+      hashedToken: 'tok8',
+      results: { classificados_anunciantes: { data: [daEquipe], error: null } },
+    })
+    h.db = f.client
+    h.corpo = { email: 'maria@exemplo.com' }
+    expect(await (await chamar())({})).toEqual({ ok: true })
+    const tipos = f.authCalls.filter((c) => c.method === 'generateLink').map((c) => (c.args[0] as any).type)
+    expect(tipos).toEqual(['invite', 'recovery'])
+    expect(h.emails[0]!.texto).toContain('/anunciar/recuperar-senha?token_hash=tok8&type=recovery')
+  })
+
   test('falha ao gerar o link ou enviar não muda a resposta', async () => {
     const f = fakeSupabaseWithAuth({ users, results: { classificados_anunciantes: { data: [anunciante], error: null } } })
     ;(f.client.auth.admin as any).generateLink = async () => ({ data: null, error: { message: 'boom' } })
