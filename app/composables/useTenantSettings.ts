@@ -1,5 +1,6 @@
 import type { Tenant, TenantSettingsInput } from '~~/shared/models/tenant'
 import { EMPTY_ABOUT_CONTENT } from '~~/shared/models/about-page'
+import { layoutEfetivo } from '~~/shared/models/site-layout'
 
 type Field = keyof TenantSettingsInput
 
@@ -26,6 +27,7 @@ export function useTenantSettings(fields: Field[]) {
     heroImagePosition: 'right',
     siteTheme: 'classico',
     headerStyle: 'claro',
+    siteLayout: 'vitrine',
     heroCtaLabel: '',
     heroCtaHref: '',
     whatsapp: '',
@@ -70,6 +72,10 @@ export function useTenantSettings(fields: Field[]) {
       heroImagePosition: tenant.value.heroImagePosition,
       siteTheme: tenant.value.siteTheme,
       headerStyle: tenant.value.headerStyle,
+      // O efetivo, não o gravado: um layout ainda não pronto (posto por SQL
+      // antes da hora) seria recusado pela validação e travaria o salvar da
+      // tela inteira. Salvar grava o que o site já mostrava, a Vitrine.
+      siteLayout: layoutEfetivo(tenant.value.siteLayout),
       heroCtaLabel: tenant.value.heroCtaLabel || '',
       heroCtaHref: tenant.value.heroCtaHref || '',
       whatsapp: tenant.value.whatsapp || '',

@@ -16,6 +16,12 @@ import {
   type SiteTheme,
 } from "~~/shared/models/site-theme";
 import { avisoDeContraste } from "~~/shared/utils/contrast";
+import {
+  SITE_LAYOUTS,
+  SITE_LAYOUT_LABELS,
+  SITE_LAYOUT_PRONTO,
+  SITE_LAYOUT_RESUMO,
+} from "~~/shared/models/site-layout";
 definePageMeta({ layout: "admin", middleware: "admin" });
 
 // Tela do dia a dia: o que a cliente edita e aparece pro visitante.
@@ -32,6 +38,7 @@ const {
 } = useTenantSettings([
   "siteTheme",
   "headerStyle",
+  "siteLayout",
   "logoUrl",
   "faviconUrl",
   "heroTitle",
@@ -176,6 +183,13 @@ const avisoCabecalhoMarca = computed(() =>
 );
 
 const temaAtual = computed(() => (form.siteTheme ?? "classico") as SiteTheme);
+
+/**
+ * Só os layouts prontos (`SITE_LAYOUT_PRONTO`). Com um só, o seletor some: um
+ * grupo de uma opção é ruído, e é o estado de todo cliente até o primeiro
+ * layout novo entrar.
+ */
+const layoutsOferecidos = SITE_LAYOUTS.filter((l) => SITE_LAYOUT_PRONTO[l]);
 const cabecalhoAtual = computed(() => (form.headerStyle ?? "claro") as HeaderStyle);
 
 // Preview ao vivo — reaproveita o componente público, alimentado pelo form em
@@ -246,6 +260,24 @@ useHead({ title: "Meu site · Painel" });
         quando um tema mudar.
       -->
       <h3 class="section-t">Aparência</h3>
+      <!-- Layout antes do tema: é a estrutura da página; o tema veste qualquer
+           um dos três. -->
+      <fieldset v-if="layoutsOferecidos.length > 1" class="aparencia">
+        <legend class="admin-label">Layout</legend>
+        <div class="temas">
+          <label
+            v-for="l in layoutsOferecidos"
+            :key="l"
+            class="tema-card"
+            :class="{ on: form.siteLayout === l }"
+          >
+            <input v-model="form.siteLayout" type="radio" name="site-layout" class="sr-only" :value="l" />
+            <span class="tema-nome">{{ SITE_LAYOUT_LABELS[l] }}</span>
+            <span class="tema-resumo">{{ SITE_LAYOUT_RESUMO[l] }}</span>
+          </label>
+        </div>
+      </fieldset>
+
       <fieldset class="aparencia">
         <legend class="admin-label">Tema</legend>
         <div class="temas">

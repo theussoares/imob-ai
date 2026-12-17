@@ -32,6 +32,7 @@ const requestUrl = useRequestURL();
 // demais no SSR e quebra a hidratação.
 definePageMeta({ middleware: "landing" });
 const platformRoot = useState("platformRoot", () => false);
+const layout = useSiteLayout();
 
 const { data: properties } = await useCatalogCards({ vazio: platformRoot.value });
 
@@ -65,11 +66,17 @@ function espelharNaUrl(query: Record<string, string>) {
   );
   router.replace({ query: { ...resto, ...query } });
 }
-watch(() => catalogFiltersToQuery(filters), espelharNaUrl, { deep: true });
+// Só na Vitrine: é o único layout em que a home É o catálogo filtrável. Nos
+// outros, espelhar poria na URL da capa filtros que ela não mostra.
+watch(
+  () => catalogFiltersToQuery(filters),
+  (q) => layout.value === "vitrine" && espelharNaUrl(q),
+  { deep: true },
+);
 // No mount, não no setup: no SSR um `replace` viraria redirect. Cobre quem
 // volta para `/` com filtros guardados — sem isto a URL ficaria limpa até a
 // próxima mudança, e copiar o link naquele momento perderia a busca.
-onMounted(() => espelharNaUrl(catalogFiltersToQuery(filters)));
+onMounted(() => layout.value === "vitrine" && espelharNaUrl(catalogFiltersToQuery(filters)));
 
 /**
  * Quantos lotes de card a home já revelou.
@@ -238,6 +245,10 @@ useHead(() => ({
        home de TODA imobiliária, que nunca a renderiza — medido em 24/09 no HTML
        da Olmi. Em chunk próprio, só o domínio da plataforma baixa. -->
   <LazyMoradiLanding v-if="platformRoot" />
+  <!-- Os layouts novos desenham a home inteira; o SEO e o JSON-LD continuam
+       sendo desta página, iguais nos três. -->
+  <LayoutEditorialHome v-else-if="layout === 'editorial'" />
+  <LayoutPortalHome v-else-if="layout === 'portal'" />
   <div v-else>
     <Hero :tenant="tenant" preload />
 

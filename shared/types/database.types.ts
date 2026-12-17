@@ -1864,6 +1864,7 @@ export type Database = {
           phone: string | null
           portal_enabled: boolean
           seo_pages: Json
+          site_layout: string
           site_theme: string
           slug: string
           state: string | null
@@ -1914,6 +1915,7 @@ export type Database = {
           phone?: string | null
           portal_enabled?: boolean
           seo_pages?: Json
+          site_layout?: string
           site_theme?: string
           slug: string
           state?: string | null
@@ -1964,6 +1966,7 @@ export type Database = {
           phone?: string | null
           portal_enabled?: boolean
           seo_pages?: Json
+          site_layout?: string
           site_theme?: string
           slug?: string
           state?: string | null
