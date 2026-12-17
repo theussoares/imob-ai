@@ -134,7 +134,7 @@ const momentos = [
   { hora: "10h", t: "Alguém pesquisa \"sobrado em Quinta da Lagoa\".", d: "E cai na página do seu imóvel, no seu domínio, com a sua marca." },
   { hora: "11h", t: "O contato chega no seu WhatsApp.", d: "A mensagem já vem com o código do imóvel, e o lead entra no funil." },
   { hora: "15h", t: "A visita fica marcada no funil.", d: "Com o retorno agendado e o corretor responsável." },
-  { hora: "20h", t: "O inquilino tira a segunda via sozinho.", d: "Na Área do Cliente, sem mandar mensagem para você." },
+  { hora: "20h", t: "O inquilino tira a segunda via sozinho.", d: "Na Área do Cliente do plano Imobiliária, sem mandar mensagem para você." },
 ].map((m, i, todos) => ({
   ...m,
   // Cada momento ocupa uma fatia igual da seção presa na tela; o primeiro já
@@ -520,10 +520,10 @@ useOgCard(() => ({
         </section>
 
         <!-- ============ GESTÃO ============ -->
-        <!-- Depois de "recursos" e não no lugar da seção "O painel": aquela é o
-             painel do site (imóveis, leads, tema), que os dois planos têm; esta
-             é a gestão de contratos do plano Imobiliária, o que justifica o
-             preço dele. Fundir as duas faria o Corretor parecer levar a gestão. -->
+        <!-- Separada de "recursos": lá está o painel do site (imóveis, leads,
+             tema), que os dois planos têm; aqui, a gestão de contratos do plano
+             Imobiliária, o que justifica o preço dele. Misturar as duas faria o
+             Corretor parecer levar a gestão. -->
         <section id="gestao" class="section noite bleed">
           <div class="head">
             <span class="lp-eyebrow">Plano Imobiliária · Gestão de contratos</span>
@@ -816,7 +816,10 @@ em.s { font-family: "Instrument Serif", Georgia, serif; font-style: italic; font
 }
 .lp p { margin: 0; text-wrap: pretty; }
 .lp a { color: inherit; }
-.lp :where(a, button, summary):focus-visible { outline: 3px solid var(--ipe); outline-offset: 3px; border-radius: 6px; }
+.lp :where(a, button, summary):focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
+/* Ipê só no fundo escuro: sobre o papel ele dá ~1,9:1 e o foco some. */
+.lp :where(.noite, .final, .trialbar) :where(a, button, summary):focus-visible,
+.lp .trialbar:focus-visible { outline-color: var(--ipe); }
 .lp-wrap { max-width: 1220px; margin: 0 auto; }
 
 .btn {
@@ -1176,25 +1179,30 @@ em.s.ipe { color: var(--ipe); }
     .keyturn { animation: turn linear both; animation-timeline: view(); animation-range: entry 10% entry 100%; }
 
     /* O palco do "Um dia": 2800px de rolagem para cinco momentos, ~560px
-       cada, que é o que a pessoa rola lendo uma frase sem pressa. */
-    .dia { height: 2800px; view-timeline: --dia; }
-    .dstage {
-      position: sticky; top: 0; height: clamp(640px, 100vh, 960px); padding: 0; overflow: hidden; box-sizing: border-box;
-      animation: sky linear both, ink linear both;
-      animation-timeline: --dia, --dia;
-      animation-range: contain 0% contain 100%, contain 0% contain 100%;
+       cada, que é o que a pessoa rola lendo uma frase sem pressa. Só em
+       janelas com 560px de altura ou mais: abaixo disso (celular deitado) o
+       céu e a frase não cabem juntos na tela presa, e a lista parada lê
+       melhor que um palco cortado. */
+    @media (min-height: 560px) {
+      .dia { height: 2800px; view-timeline: --dia; }
+      .dstage {
+        position: sticky; top: 0; height: min(100svh, 960px); padding: 0; overflow: hidden; box-sizing: border-box;
+        animation: sky linear both, ink linear both;
+        animation-timeline: --dia, --dia;
+        animation-range: contain 0% contain 100%, contain 0% contain 100%;
+      }
+      .ceu { position: absolute; left: 0; right: 0; top: 0; bottom: 46%; height: auto; }
+      /* O palco fica preso em top: 0, por baixo do menu fixo: o rótulo desce
+         a altura dele para não sumir atrás. */
+      .ceu-t { top: 89px; }
+      .moms { position: absolute; left: 34px; right: 34px; top: 57%; bottom: 0; margin: 0 auto; display: block; }
+      .mom { position: absolute; inset: 0; animation: mom linear both; animation-timeline: --dia; }
+      .mom.m0 { animation-name: mom0; }
+      .mom.mN { animation-name: momN; }
+      .sunarm { animation: sunarc linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
+      .luz { animation: luz linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
+      .moon { animation: moon linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
     }
-    .ceu { position: absolute; left: 0; right: 0; top: 0; bottom: 46%; height: auto; }
-    /* O palco fica preso em top: 0, por baixo do menu fixo: o rótulo desce
-       a altura dele para não sumir atrás. */
-    .ceu-t { top: 89px; }
-    .moms { position: absolute; left: 34px; right: 34px; top: 57%; bottom: 0; margin: 0 auto; display: block; }
-    .mom { position: absolute; inset: 0; animation: mom linear both; animation-timeline: --dia; }
-    .mom.m0 { animation-name: mom0; }
-    .mom.mN { animation-name: momN; }
-    .sunarm { animation: sunarc linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
-    .luz { animation: luz linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
-    .moon { animation: moon linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
   }
 }
 /* Sem movimento, o sol fica no alto do arco em vez de escondido atrás do
