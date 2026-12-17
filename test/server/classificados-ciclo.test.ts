@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { memoriaSupabase } from '../helpers/memoria-supabase'
 
-const { rodarCicloClassificados, MAX_ANUNCIOS_POR_TENANT } = await import('~~/server/utils/classificados-ciclo')
+const flag = vi.hoisted(() => ({ ligados: [] as string[], falha: false }))
+vi.mock('~~/server/utils/entitlement', () => ({
+  tenantIdsComClassificados: async () => {
+    if (flag.falha) throw new Error('leitura de tenant_features caiu')
+    return flag.ligados
+  },
+}))
+
+const { rodarCicloClassificados, MAX_ANUNCIOS_POR_TENANT, DEPS_CICLO_REAIS } = await import('~~/server/utils/classificados-ciclo')
 const { BUCKET_PENDENTES } = await import('~~/server/utils/classificados-fotos')
 const { emailAnuncioSaiuDoAr, emailAnuncioApagado } = await import('~~/server/utils/email-templates')
 
@@ -350,6 +358,50 @@ describe('retenção não depende do recurso comercial (LGPD)', () => {
     })
     const ids = await tenantsParaOCiclo(m.db, AGORA)
     expect(ids.sort()).toEqual([OUTRO, 't-eventos', 't-tent'].sort())
+  })
+})
+
+describe('descoberta de tenants (dependência real)', () => {
+  const linhaTenant = (id: string) => ({ id, slug: id, name: id, email: `${id}@exemplo.com` })
+  beforeEach(() => { flag.ligados = []; flag.falha = false })
+
+  test('milhares de anúncios que não agem hoje não escondem o tenant com anúncio vencido', async () => {
+    // Mais linhas "não acionáveis" (no ar no prazo, em análise) do que o limite da leitura, todas do tenant A.
+    const quietos = Array.from({ length: 1100 }, (_, i) => anuncio(`bbbbbbbb-0000-4000-8000-${String(i).padStart(12, '0')}`, { expira_em: dias(20) }, 't-a').anuncio)
+    const m = semear([anuncio(P1, {}, 't-b')])
+    m.tabelas.classificados_anuncios!.unshift(...quietos)
+    m.tabelas.tenants = [linhaTenant('t-a'), linhaTenant('t-b')]
+    const r = await DEPS_CICLO_REAIS.tenants(m.db, AGORA)
+    expect(r.map((x) => x.tenant.id)).toEqual(['t-b'])
+  })
+
+  test('descobre também fora_do_ar vencido, o sem data de saída e o recusado sem data', async () => {
+    const m = semear([
+      anuncio(P1, { situacao: 'fora_do_ar', saiu_do_ar_em: dias(-31) }, 't-a'),
+      anuncio(P2, { situacao: 'encerrado', saiu_do_ar_em: null }, 't-b'),
+      anuncio(P3, { situacao: 'recusado', recusado_em: null }, 't-c'),
+      anuncio('44444444-4444-4444-8444-444444444444', { situacao: 'fora_do_ar', saiu_do_ar_em: dias(-5) }, 't-d'),
+    ])
+    m.tabelas.tenants = ['t-a', 't-b', 't-c', 't-d'].map(linhaTenant)
+    const r = await DEPS_CICLO_REAIS.tenants(m.db, AGORA)
+    expect(r.map((x) => x.tenant.id).sort()).toEqual(['t-a', 't-b', 't-c'])
+  })
+
+  test('recurso ligado entra com e-mail; tenant só com dado entra sem e-mail', async () => {
+    flag.ligados = ['t-on']
+    const m = semear([anuncio(P1, {}, 't-off')])
+    m.tabelas.tenants = [linhaTenant('t-on'), linhaTenant('t-off')]
+    const r = await DEPS_CICLO_REAIS.tenants(m.db, AGORA)
+    expect(Object.fromEntries(r.map((x) => [x.tenant.id, x.emailAtivo]))).toEqual({ 't-on': true, 't-off': false })
+  })
+
+  test('leitura da flag falha: quem tem dado ainda é varrido (retenção), mas sem e-mail', async () => {
+    flag.falha = true
+    const m = semear([anuncio(P1, {}, 't-off')])
+    m.tabelas.tenants = [linhaTenant('t-off')]
+    const r = await DEPS_CICLO_REAIS.tenants(m.db, AGORA)
+    expect(r).toHaveLength(1)
+    expect(r[0]!.emailAtivo).toBe(false)
   })
 })
 

@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import {
+  DIAS_FORA_DO_AR,
   contaParaLimite,
   tituloDoAnuncio,
   type Anunciante,
@@ -685,21 +686,36 @@ export async function apagarTentativasAntes(client: Client, tenantId: string, an
 
 /**
  * Tenants que têm dado de classificados a tratar, com ou sem o recurso comercial ligado: a retenção (LGPD) é dever
- * de quem guarda o dado, não depende do contrato. Três leituras limitadas (1000 linhas cada): anúncios, e só os
- * eventos e tentativas JÁ vencidos (são os que o expurgo apaga). O limite não esconde tenant a longo prazo: o
- * expurgo remove o que foi lido e o resto aparece nas execuções seguintes. Única leitura sem `tenant_id` no where,
- * porque a pergunta é justamente "quais tenants".
+ * de quem guarda o dado, não depende do contrato. Só entram linhas ACIONÁVEIS, o mesmo critério de `acoesDoCiclo`
+ * (e da data de segurança do cron): `no_ar` vencido; `fora_do_ar`/`encerrado` há `DIAS_FORA_DO_AR` dias ou sem
+ * `saiu_do_ar_em`; `recusado` há o mesmo prazo ou sem `recusado_em`; e eventos e tentativas já vencidos.
+ *
+ * Por que filtrar: cada leitura é limitada (1000) e sem ordem. Sem o filtro, anúncio no ar, em análise ou
+ * rascunho, que o ciclo não toca por semanas, encheria o limite e esconderia, para sempre, um tenant com recurso
+ * desligado cujo anúncio venceu. Com ele, o conjunto lido DRENA: o que o ciclo trata sai do filtro, e o que sobrou
+ * de um dia aparece no seguinte. Uma consulta por critério (e não um `or`) para a mesma lógica valer no fake de
+ * teste. Única leitura sem `tenant_id` no where, porque a pergunta é justamente "quais tenants".
  */
-export async function tenantIdsComDadosDeClassificados(client: Client, eventosAntesDoDia: string, tentativasAntesDe: string): Promise<string[]> {
+export async function tenantIdsComDadosDeClassificados(
+  client: Client,
+  corte: { agora: Date; eventosAntesDoDia: string; tentativasAntesDe: string },
+): Promise<string[]> {
   const ids = new Set<string>()
   const ler = async (r: PromiseLike<{ data: unknown; error: unknown }>) => {
     const { data, error } = await r
     if (error) throw error
     for (const l of (data ?? []) as { tenant_id: string }[]) ids.add(l.tenant_id)
   }
-  await ler(client.from('classificados_anuncios').select('tenant_id').limit(1000))
-  await ler(client.from('classificados_eventos').select('tenant_id').lt('dia', eventosAntesDoDia).limit(1000))
-  await ler(client.from('classificados_tentativas').select('tenant_id').lt('created_at', tentativasAntesDe).limit(1000))
+  const anuncios = () => client.from('classificados_anuncios').select('tenant_id')
+  const limite = new Date(corte.agora.getTime() - DIAS_FORA_DO_AR * 86_400_000).toISOString()
+  const foraDoAr = ['fora_do_ar', 'encerrado']
+  await ler(anuncios().eq('situacao', 'no_ar').lte('expira_em', corte.agora.toISOString()).limit(1000))
+  await ler(anuncios().in('situacao', foraDoAr).lte('saiu_do_ar_em', limite).limit(1000))
+  await ler(anuncios().in('situacao', foraDoAr).is('saiu_do_ar_em', null).limit(1000))
+  await ler(anuncios().eq('situacao', 'recusado').lte('recusado_em', limite).limit(1000))
+  await ler(anuncios().eq('situacao', 'recusado').is('recusado_em', null).limit(1000))
+  await ler(client.from('classificados_eventos').select('tenant_id').lt('dia', corte.eventosAntesDoDia).limit(1000))
+  await ler(client.from('classificados_tentativas').select('tenant_id').lt('created_at', corte.tentativasAntesDe).limit(1000))
   return [...ids]
 }
 

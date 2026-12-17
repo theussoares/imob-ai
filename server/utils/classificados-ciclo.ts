@@ -73,13 +73,13 @@ export interface ResultadoCiclo {
 
 const DIA_MS = 86_400_000
 
-/** Quem tem dado a tratar (anúncios, eventos e tentativas vencidos), liga o recurso ou não. */
+/** Quem tem dado a tratar (anúncio, evento ou tentativa vencidos), liga o recurso ou não. */
 export function tenantsParaOCiclo(db: Db, agora: Date): Promise<string[]> {
-  return tenantIdsComDadosDeClassificados(
-    db,
-    diaBrasilia(new Date(agora.getTime() - RETENCAO_EVENTOS_DIAS * DIA_MS)),
-    new Date(agora.getTime() - DIA_MS).toISOString(),
-  )
+  return tenantIdsComDadosDeClassificados(db, {
+    agora,
+    eventosAntesDoDia: diaBrasilia(new Date(agora.getTime() - RETENCAO_EVENTOS_DIAS * DIA_MS)),
+    tentativasAntesDe: new Date(agora.getTime() - DIA_MS).toISOString(),
+  })
 }
 
 /**
