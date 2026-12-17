@@ -42,22 +42,18 @@ const waVistoria = wa("Olá! Quero ver a vistoria digital da Moradi funcionando.
 
 const incluso = [
   {
-    icone: "globe",
     t: "Domínio próprio",
     d: "Registrado no seu nome, e os e-mails do site saem com ele. A gente compra e configura.",
   },
   {
-    icone: "panel",
     t: "Painel no seu login",
     d: "Cadastre, troque foto e mude preço sem pedir a ninguém.",
   },
   {
-    icone: "search",
     t: "Feito para o Google",
     d: "Uma página por imóvel, com os dados que a busca lê.",
   },
   {
-    icone: "chat",
     t: "WhatsApp integrado",
     d: "Cada anúncio abre a conversa com a mensagem pronta.",
   },
@@ -69,18 +65,20 @@ const incluso = [
  * ar — landing que promete o que o painel não tem vira chamado de suporte.
  */
 const recursos = [
-  { icone: "search", t: "Catálogo com busca", d: "Filtros por tipo, bairro, preço e quartos, rápido no celular." },
-  { icone: "globe", t: "Google e buscas por IA", d: "Página por imóvel, sitemap, dados estruturados e llms.txt para ChatGPT e afins." },
-  { icone: "chat", t: "WhatsApp em cada anúncio", d: "A conversa abre com o código do imóvel na mensagem." },
-  { icone: "funnel", t: "Funil de leads", d: "Novo, contato, visita, proposta e fechado, com retorno agendado e corretor responsável." },
-  { icone: "share", t: "Integração com portais", d: "Feed no padrão do Canal Pro: ZAP, Viva Real e OLX atualizam sozinhos." },
-  { icone: "spark", t: "Descrição por IA", d: "Texto do anúncio no tom da imobiliária, com revisão antes de publicar." },
-  { icone: "users", t: "Corretores com perfil", d: "Cada corretor com foto e contato, e o lead atribuído a quem atende." },
-  { icone: "doc", t: "Vendas, locações e Área do Cliente", d: "Contratos do começo ao fim, com documentos e cobranças, e o cliente acompanhando com login próprio." },
-  { icone: "home", t: "Captação \"Quero vender\"", d: "Página para o proprietário oferecer o imóvel, direto no seu funil." },
-  { icone: "phone", t: "App no celular", d: "O painel instala na tela inicial e avisa quando há versão nova." },
-  { icone: "panel", t: "Quem somos e rodapé", d: "Página institucional, redes sociais e endereço editáveis no painel." },
-  { icone: "lock", t: "Domínio e marca próprios", d: "Seu domínio, seu logo, suas cores e o tema do site, sem selo da Moradi no anúncio." },
+  // Primeiro e em destaque (card escuro com a espiral): é o que separa o plano
+  // Imobiliária de um site comum, e o card grande puxa o olho para ele.
+  { t: "Vendas, locações e Área do Cliente", d: "Contratos do começo ao fim, com documentos e cobranças, e o cliente acompanhando com login próprio." },
+  { t: "Catálogo com busca", d: "Filtros por tipo, bairro, preço e quartos, rápido no celular." },
+  { t: "Google e buscas por IA", d: "Página por imóvel, sitemap, dados estruturados e llms.txt para ChatGPT e afins." },
+  { t: "WhatsApp em cada anúncio", d: "A conversa abre com o código do imóvel na mensagem." },
+  { t: "Funil de leads", d: "Novo, contato, visita, proposta e fechado, com retorno agendado e corretor responsável." },
+  { t: "Integração com portais", d: "Feed no padrão do Canal Pro: ZAP, Viva Real e OLX atualizam sozinhos." },
+  { t: "Descrição por IA", d: "Texto do anúncio no tom da imobiliária, com revisão antes de publicar." },
+  { t: "Corretores com perfil", d: "Cada corretor com foto e contato, e o lead atribuído a quem atende." },
+  { t: "Captação \"Quero vender\"", d: "Página para o proprietário oferecer o imóvel, direto no seu funil." },
+  { t: "App no celular", d: "O painel instala na tela inicial e avisa quando há versão nova." },
+  { t: "Quem somos e rodapé", d: "Página institucional, redes sociais e endereço editáveis no painel." },
+  { t: "Domínio e marca próprios", d: "Seu domínio, seu logo, suas cores e o tema do site, sem selo da Moradi no anúncio." },
 ];
 
 /**
@@ -126,13 +124,40 @@ const temas = [
   { nome: "Acolhedor", sub: "vinho e areia", cores: ["#6d1f2f", "#e0b48a"], img: "/moradi/tema-acolhedor.webp", alt: "O mesmo site no tema Acolhedor, com o cabeçalho na cor vinho da marca" },
 ];
 
-const comparacao = [
-  { q: "Seu nome em destaque", rede: ["sim", "Sim"], portal: ["nao", "Ao lado dos concorrentes"], moradi: "Só você" },
-  { q: "Busca por bairro e preço", rede: ["nao", "Não"], portal: ["sim", "Sim"], moradi: "Sim" },
-  { q: "Aparece no Google", rede: ["nao", "Raramente"], portal: ["neutro", "Com o nome do portal"], moradi: "Com o seu nome" },
-  { q: "O contato é seu", rede: ["sim", "Sim"], portal: ["neutro", "Passa pelo portal"], moradi: "Direto no seu WhatsApp" },
-  { q: "O anúncio fica no ar", rede: ["neutro", "Some no feed"], portal: ["neutro", "Enquanto pagar o destaque"], moradi: "Até você tirar" },
-] as const;
+/**
+ * Um dia na rotina de quem usa, em vez de mais uma lista de recursos: cada hora
+ * é um recurso que já existe, na ordem em que ele aparece na vida do corretor.
+ * O texto não promete resultado ("você vende mais"), só o que o sistema faz.
+ */
+const momentos = [
+  { hora: "08h", t: "Você cadastra um imóvel pelo celular.", d: "Fotos, dados e a descrição do anúncio. Publicado, ele entra no site e no feed dos portais." },
+  { hora: "10h", t: "Alguém pesquisa \"sobrado em Quinta da Lagoa\".", d: "E cai na página do seu imóvel, no seu domínio, com a sua marca." },
+  { hora: "11h", t: "O contato chega no seu WhatsApp.", d: "A mensagem já vem com o código do imóvel, e o lead entra no funil." },
+  { hora: "15h", t: "A visita fica marcada no funil.", d: "Com o retorno agendado e o corretor responsável." },
+  { hora: "20h", t: "O inquilino tira a segunda via sozinho.", d: "Na Área do Cliente, sem mandar mensagem para você." },
+].map((m, i, todos) => ({
+  ...m,
+  // Cada momento ocupa uma fatia igual da seção presa na tela; o primeiro já
+  // começa visível e o último não sai, senão a seção abre e fecha vazia.
+  cls: i === 0 ? "mom m0" : i === todos.length - 1 ? "mom mN" : "mom",
+  range: `contain ${(i * 100) / todos.length}% contain ${((i + 1) * 100) / todos.length}%`,
+}));
+
+// Casinhas do horizonte da seção "Um dia": tamanhos variados para não parecer
+// carimbo, e a soma das larguras cabe nos 1440 do viewBox.
+const skyline = [1.6, 2.6, 2, 3.4, 2.6, 1.6, 4.6, 2, 2.6, 3.4, 1.6, 2.6, 2].reduce<{ x: number; tf: string[] }>(
+  (acc, s) => {
+    acc.tf.push(`translate(${acc.x.toFixed(0)} ${(129 - 24 * s).toFixed(1)}) scale(${s})`);
+    acc.x += 26 * s + 21 + ((s * 13) % 34);
+    return acc;
+  },
+  { x: 34, tf: [] },
+).tf;
+
+// Começa no Moderno porque é o tema que a demo pública usa: quem clica em
+// "Ver um site no ar" logo depois encontra a mesma fachada.
+const temaAtivo = ref(0);
+const temaSel = computed(() => temas[temaAtivo.value]!);
 
 const passos = [
   { t: "A gente conversa", d: "Pelo WhatsApp, você conta como trabalha, quantos imóveis tem e se já possui domínio.", nota: "Uma conversa" },
@@ -194,6 +219,15 @@ const planos = [
     destaque: false,
   },
 ];
+const recursoDestaque = recursos[0]!;
+const recursosResto = recursos.slice(1);
+
+/**
+ * Atraso da entrada por posição na fileira: cartões vizinhos entram um depois
+ * do outro, e não em bloco. Índice 0 não atrasa.
+ */
+const atraso = ["", "rv2", "rv3", "rv5", "rv5"];
+
 const outraModalidade = computed<Modalidade>(() => (modalidade.value === "contrato" ? "livre" : "contrato"));
 
 const faq = [
@@ -266,23 +300,15 @@ useOgCard(() => ({
     <svg width="0" height="0" class="lp-sprite" aria-hidden="true">
       <symbol id="lp-i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" opacity=".14" /><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M7.5 12.5l3 3 6-6.5" /></symbol>
       <symbol id="lp-i-tick" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.5 4.5L19 7" /></symbol>
-      <symbol id="lp-i-x" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M7 7l10 10M17 7L7 17" /></symbol>
       <symbol id="lp-i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M12 5v14M5 12h14" /></symbol>
       <symbol id="lp-i-arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6" /></symbol>
-      <symbol id="lp-i-globe" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3.6 9h16.8M3.6 15h16.8M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></g></symbol>
-      <symbol id="lp-i-panel" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11" /></g></symbol>
-      <symbol id="lp-i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></g></symbol>
-      <symbol id="lp-i-chat" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z" /><path d="M8 10h8M8 13h5" /></g></symbol>
       <symbol id="lp-i-spark" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" /></symbol>
-      <symbol id="lp-i-funnel" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 4h18l-7 8v6l-4 2v-8z" /></symbol>
-      <symbol id="lp-i-share" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="18" cy="18" r="2.5" /><path d="M8.3 10.8l7.4-3.6M8.3 13.2l7.4 3.6" /></g></symbol>
-      <symbol id="lp-i-users" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5" /></g></symbol>
-      <symbol id="lp-i-doc" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z" /><path d="M14 3v5h5M8.5 13h7M8.5 17h5" /></g></symbol>
-      <symbol id="lp-i-home" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7" /><path d="M5 10v10h14V10M10 20v-6h4v6" /></g></symbol>
-      <symbol id="lp-i-phone" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M11 18h2" /></g></symbol>
-      <symbol id="lp-i-lock" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2" /><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" /></g></symbol>
       <symbol id="lp-mark" viewBox="0 0 26 26"><path d="M13 2 24 10.5V23a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V10.5Z" fill="#f4b400" /><path d="M8 24v-8.5a5 5 0 0 1 10 0V24" fill="none" stroke="#16181b" stroke-width="2.6" /></symbol>
     </svg>
+
+    <!-- Barra de leitura: mostra quanto falta numa página longa, e é a única
+         animação presa à rolagem da página inteira, não a uma seção. -->
+    <div class="prog" aria-hidden="true" />
 
     <a class="trialbar" :href="waTeste" target="_blank" rel="noopener">
       <span class="tb-tag">3 dias de teste grátis</span>
@@ -296,10 +322,10 @@ useOgCard(() => ({
           <a class="logo" href="#topo"><svg aria-hidden="true"><use href="#lp-mark" /></svg>moradi</a>
           <nav class="nav-links" aria-label="Seções">
             <a href="#vitrine">O site</a>
+            <a href="#dia">Um dia</a>
             <a href="#recursos">Recursos</a>
             <a href="#gestao">Gestão</a>
-            <a href="#marca">Sua marca</a>
-            <a href="#como">Como funciona</a>
+            <a href="#fachada">Fachadas</a>
             <a href="#planos">Planos</a>
             <a href="#duvidas">Dúvidas</a>
           </nav>
@@ -309,6 +335,9 @@ useOgCard(() => ({
 
       <main>
         <!-- ============ HERO ============ -->
+        <!-- Texto e foto na razão áurea (1,618 : 1), e a foto num retângulo
+             89 × 144, dois números seguidos de Fibonacci: a espiral desenhada
+             por cima é a da própria moldura, não enfeite colado. -->
         <section id="topo" class="hero">
           <div class="hero-copy">
             <span class="lp-eyebrow">Site de imóveis para corretores e imobiliárias</span>
@@ -329,60 +358,97 @@ useOgCard(() => ({
             </div>
           </div>
           <div class="hero-media">
-            <!-- LCP da página: sem lazy e com prioridade alta. -->
-            <img class="photo" src="/moradi/corretora-chaves.webp" alt="Corretora de óculos e blazer segurando as chaves de um imóvel" width="1400" height="934" fetchpriority="high">
+            <div class="hero-frame">
+              <!-- LCP da página: sem lazy e com prioridade alta. -->
+              <img src="/moradi/corretora-chaves.webp" alt="Corretora de óculos e blazer segurando as chaves de um imóvel" width="1400" height="934" fetchpriority="high">
+              <svg viewBox="0 0 89 144" preserveAspectRatio="none" aria-hidden="true">
+                <g transform="matrix(0 1 -1 0 89 0)" fill="none" stroke-linecap="round">
+                  <path d="M89 0V89M89 55H144M110 55V89M89 68H110M102 55V68M102 63H110M105 63V68M102 65H105M104 63V65" stroke="rgba(255,255,255,.38)" stroke-width=".35" />
+                  <path class="hero-spiral" pathLength="1" stroke-dasharray="1" d="M0 89 A89 89 0 0 1 89 0 A55 55 0 0 1 144 55 A34 34 0 0 1 110 89 A21 21 0 0 1 89 68 A13 13 0 0 1 102 55 A8 8 0 0 1 110 63 A5 5 0 0 1 105 68 A3 3 0 0 1 102 65 A2 2 0 0 1 104 63 A1 1 0 0 1 105 64" stroke="#f4b400" stroke-width="1" />
+                </g>
+              </svg>
+            </div>
             <!-- Os dois cards são ilustração do que o produto faz (lead chegando,
                  página indexável), montados com dados da demo — não afirmam
                  volume nem resultado. -->
-            <div class="float f-lead" aria-hidden="true">
-              <span class="ic"><AppIcon name="wa" /></span>
+            <div class="float f-lead bob" aria-hidden="true">
               <b>Novo contato no WhatsApp</b>
               <span>"Olá! Tenho interesse no Sobrado NC-0339."</span>
             </div>
-            <div class="float f-google" aria-hidden="true">
-              <span class="ic"><svg><use href="#lp-i-search" /></svg></span>
+            <div class="float f-google bob2" aria-hidden="true">
               <b>Sobrado em Quinta da Lagoa</b>
               <span>Página própria, pronta para o Google</span>
             </div>
-            <div class="phone"><img src="/moradi/tema-verde.webp" alt="Catálogo de imóveis do site de demonstração, visto no celular" width="700" height="1400"></div>
           </div>
         </section>
 
         <div class="band" aria-label="O que vem incluso">
-          <div v-for="i in incluso" :key="i.t">
-            <svg aria-hidden="true"><use :href="`#lp-i-${i.icone}`" /></svg>
+          <div v-for="(i, k) in incluso" :key="i.t" class="rv" :class="atraso[k]">
+            <i>0{{ k + 1 }}</i>
             <b>{{ i.t }}</b>
             <span>{{ i.d }}</span>
           </div>
         </div>
 
         <!-- ============ O SITE ============ -->
-        <section id="vitrine" class="section">
-          <div class="showcase">
-            <div class="head">
-              <span class="lp-eyebrow">O que o seu cliente vê</span>
-              <h2>Um site de imobiliária de verdade, não um perfil com link na bio.</h2>
-              <p>
-                Estes são prints do site de demonstração, sem retoque. Busca por
-                bairro, preço e quartos, fotos grandes e o botão de WhatsApp
-                sempre à mão.
-              </p>
-              <div class="ctas">
-                <a class="btn primary" :href="demoUrl" target="_blank" rel="noopener">Abrir o site de demonstração<svg aria-hidden="true"><use href="#lp-i-arrow" /></svg></a>
-              </div>
+        <section id="vitrine" class="section vitrine">
+          <div class="head sticky">
+            <span class="lp-eyebrow">O que o seu cliente vê</span>
+            <h2>Um site de imobiliária de verdade, não um perfil com link na bio.</h2>
+            <p>
+              Estes são prints do site de demonstração, sem retoque. Busca por
+              bairro, preço e quartos, fotos grandes e o botão de WhatsApp
+              sempre à mão.
+            </p>
+            <div class="ctas">
+              <a class="btn dark" :href="demoUrl" target="_blank" rel="noopener">Abrir o site de demonstração<svg aria-hidden="true"><use href="#lp-i-arrow" /></svg></a>
             </div>
-            <div class="stage">
-              <div class="laptop">
-                <div class="screen"><img src="/moradi/print-catalogo.webp" alt="Catálogo do site de demonstração no computador, com cards de imóveis e filtros" width="1400" height="532" loading="lazy" decoding="async"></div>
-                <div class="base" />
-              </div>
-              <div class="phone"><img src="/moradi/print-imovel.webp" alt="Página de um imóvel no celular, com preço, fotos e botão Tenho interesse" width="700" height="1371" loading="lazy" decoding="async"></div>
+          </div>
+          <div class="vitrine-media">
+            <div class="tela-pc grow">
+              <img src="/moradi/print-catalogo.webp" alt="Catálogo do site de demonstração no computador, com cards de imóveis e filtros" width="1400" height="532" loading="lazy" decoding="async">
+              <div class="phone par"><img src="/moradi/print-imovel.webp" alt="Página de um imóvel no celular, com preço, fotos e botão Tenho interesse" width="700" height="1371" loading="lazy" decoding="async"></div>
             </div>
             <div class="notes">
-              <div><i>BUSCA</i><b>O cliente filtra, não rola feed</b><span>Tipo, bairro, faixa de preço e quartos, rápido no celular e sem recarregar a página.</span></div>
-              <div><i>GOOGLE</i><b>Cada imóvel tem endereço próprio</b><span>Quem pesquisa "sobrado em Quinta da Lagoa" pode cair direto no seu anúncio.</span></div>
-              <div><i>CONTATO</i><b>O lead chega com contexto</b><span>A mensagem já vem com o código do imóvel. Você sabe do que se trata antes de responder.</span></div>
+              <div class="rv"><i>BUSCA</i><b>O cliente filtra, não rola feed</b><span>Tipo, bairro, faixa de preço e quartos, rápido no celular e sem recarregar a página.</span></div>
+              <div class="rv rv2"><i>GOOGLE</i><b>Cada imóvel tem endereço próprio</b><span>Quem pesquisa "sobrado em Quinta da Lagoa" pode cair direto no seu anúncio.</span></div>
+              <div class="rv rv3"><i>CONTATO</i><b>O lead chega com contexto</b><span>A mensagem já vem com o código do imóvel. Você sabe do que se trata antes de responder.</span></div>
             </div>
+          </div>
+        </section>
+
+        <!-- ============ UM DIA ============ -->
+        <!-- Seção alta (2800px) com um palco preso na tela: a rolagem vira o
+             relógio, o sol cruza o céu e as portas acendem à noite. Sem
+             suporte a animation-timeline, ou com movimento reduzido, a seção
+             tem a altura do conteúdo e os cinco momentos viram uma lista — a
+             alternativa em JS (observer de rolagem) pagaria script em toda
+             visita para um enfeite que o CSS já resolve nos navegadores que
+             suportam. -->
+        <section id="dia" class="dia bleed">
+          <div class="dstage">
+            <div class="ceu" aria-hidden="true">
+              <span class="ceu-t">Um dia com o Moradi</span>
+              <div class="moon" />
+              <div class="arco">
+                <div class="arco-linha" />
+                <div class="sunarm"><div class="sol" /></div>
+              </div>
+              <svg class="skyline" viewBox="0 0 1440 130" preserveAspectRatio="xMidYMax slice">
+                <g v-for="tf in skyline" :key="tf" :transform="tf">
+                  <path d="M13 2 24 10.5V23a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V10.5Z" fill="#16181b" />
+                  <path class="luz" d="M8 24V15.5A5 5 0 0 1 18 15.5V24Z" fill="#3d4248" />
+                </g>
+                <path d="M0 129H1440" stroke="#16181b" stroke-width="2" />
+              </svg>
+            </div>
+            <ol class="moms">
+              <li v-for="m in momentos" :key="m.hora" :class="m.cls" :style="{ animationRange: m.range }">
+                <em class="s hora">{{ m.hora }}</em>
+                <h3>{{ m.t }}</h3>
+                <p>{{ m.d }}</p>
+              </li>
+            </ol>
           </div>
         </section>
 
@@ -396,7 +462,7 @@ useOgCard(() => ({
                  clicáveis e "Usar este texto" quando o painel não tinha nenhum
                  dos dois. Mudou o bloco em app/pages/admin/imoveis/[id].vue,
                  muda aqui junto. -->
-            <div class="ai-card" aria-hidden="true">
+            <div class="ai-card rv" aria-hidden="true">
               <div class="ai-top">
                 <span class="ai-title"><svg><use href="#lp-i-spark" /></svg>Descrição por IA</span>
                 <span class="ai-quota">Restam 63 de {{ COTA_MENSAL_DESCRICAO }} este mês</span>
@@ -421,9 +487,9 @@ useOgCard(() => ({
                 só então publica.
               </p>
               <ul class="checks">
-                <li><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Três tons para escolher</b><span>Sóbrio, caloroso ou alto padrão, definido uma vez no painel.</span></div></li>
-                <li><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Nada vai ao ar sem você</b><span>A IA sugere o texto. Quem publica é sempre o corretor, depois de ler.</span></div></li>
-                <li><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Gerar, reescrever ou desfazer</b><span>Não gostou? Peça outra versão ou volte ao texto anterior com um clique.</span></div></li>
+                <li class="rv"><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Três tons para escolher</b><span>Sóbrio, caloroso ou alto padrão, definido uma vez no painel.</span></div></li>
+                <li class="rv rv2"><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Nada vai ao ar sem você</b><span>A IA sugere o texto. Quem publica é sempre o corretor, depois de ler.</span></div></li>
+                <li class="rv rv3"><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Gerar, reescrever ou desfazer</b><span>Não gostou? Peça outra versão ou volte ao texto anterior com um clique.</span></div></li>
               </ul>
               <p class="ai-note">Até {{ COTA_MENSAL_DESCRICAO }} descrições por mês no plano Imobiliária.</p>
             </div>
@@ -437,9 +503,16 @@ useOgCard(() => ({
             <h2>O site na frente, a operação por trás.</h2>
             <p>Não é só vitrine. O painel cuida dos contatos, dos portais e dos contratos, no mesmo login.</p>
           </div>
-          <div class="feats">
-            <div v-for="r in recursos" :key="r.t" class="feat">
-              <svg aria-hidden="true"><use :href="`#lp-i-${r.icone}`" /></svg>
+          <div class="bento">
+            <div class="feat feat-hi rv">
+              <svg class="bento-spiral" viewBox="0 0 144 89" aria-hidden="true">
+                <path d="M89 0V89M89 55H144M110 55V89M89 68H110M102 55V68M102 63H110" fill="none" stroke="#3d4248" stroke-width=".5" />
+                <rect x=".5" y=".5" width="143" height="88" fill="none" stroke="#3d4248" stroke-width=".5" />
+                <path class="spiral" pathLength="1" stroke-dasharray="1" d="M0 89 A89 89 0 0 1 89 0 A55 55 0 0 1 144 55 A34 34 0 0 1 110 89 A21 21 0 0 1 89 68 A13 13 0 0 1 102 55 A8 8 0 0 1 110 63 A5 5 0 0 1 105 68" fill="none" stroke="#f4b400" stroke-width="1.2" />
+              </svg>
+              <div><b>{{ recursoDestaque.t }}</b><span>{{ recursoDestaque.d }}</span></div>
+            </div>
+            <div v-for="(r, k) in recursosResto" :key="r.t" class="feat rv" :class="atraso[k % 3 + 1]">
               <b>{{ r.t }}</b>
               <span>{{ r.d }}</span>
             </div>
@@ -451,21 +524,18 @@ useOgCard(() => ({
              painel do site (imóveis, leads, tema), que os dois planos têm; esta
              é a gestão de contratos do plano Imobiliária, o que justifica o
              preço dele. Fundir as duas faria o Corretor parecer levar a gestão. -->
-        <section id="gestao" class="section">
+        <section id="gestao" class="section noite bleed">
           <div class="head">
             <span class="lp-eyebrow">Plano Imobiliária · Gestão de contratos</span>
             <h2>Da proposta à chave entregue, cada contrato num lugar só.</h2>
             <p>Vendas e locações andam por etapas, com documentos, prazos e pendências à vista. E o seu cliente acompanha pela Área do Cliente, sem ligar para perguntar.</p>
           </div>
-          <div class="stage gestao-stage">
-            <div class="laptop">
-              <div class="screen"><img src="/moradi/gestao-dashboard.webp" alt="Dashboard do painel de gestão de demonstração, com vendas em andamento, locações ativas, aluguéis em atraso e a lista do que precisa de atenção" width="1400" height="875" loading="lazy" decoding="async"></div>
-              <div class="base" />
-            </div>
-            <div class="phone"><img src="/moradi/area-cliente.webp" alt="Início da Área do Cliente no celular, visto como inquilino, com o que fazer agora: responder à vistoria de saída e o aluguel em atraso" width="700" height="1400" loading="lazy" decoding="async"></div>
+          <div class="gestao-stage">
+            <div class="tela-pc grow"><img src="/moradi/gestao-dashboard.webp" alt="Dashboard do painel de gestão de demonstração, com vendas em andamento, locações ativas, aluguéis em atraso e a lista do que precisa de atenção" width="1400" height="875" loading="lazy" decoding="async"></div>
+            <div class="phone par"><img src="/moradi/area-cliente.webp" alt="Início da Área do Cliente no celular, visto como inquilino, com o que fazer agora: responder à vistoria de saída e o aluguel em atraso" width="700" height="1400" loading="lazy" decoding="async"></div>
           </div>
           <div class="telas">
-            <figure v-for="t in telasGestao" :key="t.t" class="tela">
+            <figure v-for="(t, k) in telasGestao" :key="t.t" class="tela rv" :class="atraso[k]">
               <div class="janela"><img :src="t.img" :alt="t.alt" width="1200" height="750" loading="lazy" decoding="async"></div>
               <figcaption><b>{{ t.t }}</b><span>{{ t.d }}</span></figcaption>
             </figure>
@@ -473,13 +543,11 @@ useOgCard(() => ({
           <!-- Cada frase é o recorte do mapper (server/mappers/portal-locacao.mapper.ts,
                `paraInquilino`/`paraProprietario`/`paraFiador`), não o que seria bom
                ter. O fiador, por exemplo, vê o total em atraso e não o boleto. -->
-          <div class="cliente">
-            <h3>Na Área do Cliente, cada pessoa da locação entra com o próprio login e vê só a sua parte</h3>
-            <div class="papeis">
-              <div><i>INQUILINO</i><span>Boleto do mês, segunda via, envio de comprovante e os documentos da locação.</span></div>
-              <div><i>PROPRIETÁRIO</i><span>Aluguéis pagos e em aberto, a taxa da imobiliária e cada repasse, mês a mês.</span></div>
-              <div><i>FIADOR</i><span>Se a locação está em dia e, quando não está, quanto falta pagar.</span></div>
-            </div>
+          <h3 class="papeis-t">Na Área do Cliente, cada pessoa da locação entra com o próprio login e vê só a sua parte</h3>
+          <div class="papeis">
+            <div class="rv"><i>INQUILINO</i><span>Boleto do mês, segunda via, envio de comprovante e os documentos da locação.</span></div>
+            <div class="rv rv2"><i>PROPRIETÁRIO</i><span>Aluguéis pagos e em aberto, a taxa da imobiliária e cada repasse, mês a mês.</span></div>
+            <div class="rv rv3"><i>FIADOR</i><span>Se a locação está em dia e, quando não está, quanto falta pagar.</span></div>
           </div>
           <p class="fine">
             Prints do painel de demonstração, com dados fictícios.
@@ -494,34 +562,32 @@ useOgCard(() => ({
              não promessa: o prazo de 5 dias corridos e o silêncio como aceite
              têm efeito jurídico, e a landing não pode dizer outra coisa. -->
         <section id="vistoria" class="section">
-          <div class="head">
-            <span class="lp-eyebrow">Plano Imobiliária · Vistoria digital</span>
-            <h2>Vistoria feita no celular, laudo com foto e a resposta do inquilino registrada.</h2>
-            <p>O vistoriador preenche e fotografa pelo app, mesmo sem sinal: as fotos sobem quando a rede volta. A imobiliária revisa, publica e acompanha cada vistoria até a ciência do inquilino.</p>
-          </div>
-          <div class="stage gestao-stage">
-            <div class="laptop">
-              <div class="screen"><img src="/moradi/vistoria-lista.webp" alt="Lista de vistorias do painel de demonstração, com uma vistoria de saída em campo, uma publicada aguardando o inquilino e uma aceita" width="1400" height="875" loading="lazy" decoding="async"></div>
-              <div class="base" />
+          <div class="vistoria">
+            <div class="vistoria-media">
+              <div class="phone fan"><img src="/moradi/vistoria-campo.webp" alt="App de campo do vistoriador no celular, com o progresso por ambiente e o próximo item a avaliar" width="700" height="1400" loading="lazy" decoding="async"></div>
             </div>
-            <div class="phone"><img src="/moradi/vistoria-campo.webp" alt="App de campo do vistoriador no celular, com o progresso por ambiente e o próximo item a avaliar" width="700" height="1400" loading="lazy" decoding="async"></div>
+            <div class="copy">
+              <span class="lp-eyebrow">Plano Imobiliária · Vistoria digital</span>
+              <h2>Vistoria feita no celular, laudo com foto e a resposta do inquilino registrada.</h2>
+              <p class="lp-lead">O vistoriador preenche e fotografa pelo app, mesmo sem sinal: as fotos sobem quando a rede volta. A imobiliária revisa, publica e acompanha cada vistoria até a ciência do inquilino.</p>
+              <!-- As barras crescem em 38,2%, 61,8% e 100% (as frações áureas):
+                   é o caminho da vistoria até a ciência, não uma medida. -->
+              <ol class="etapas">
+                <li><div><b>Publicada</b><span>O aviso chega por e-mail, e o laudo abre com as fotos de cada item. Fica registrado quando ele abriu.</span></div><i><i class="fill" style="width: 38.2%" /></i></li>
+                <li><div><b>5 dias</b><span>Pela Área do Cliente, ele aceita ou contesta item por item, com foto. Sem resposta no prazo, a vistoria vale como aceita.</span></div><i><i class="fill" style="width: 61.8%" /></i></li>
+                <li><div><b>Na saída</b><span>A vistoria de saída vem comparada com a de entrada, para ninguém discutir de memória.</span></div><i><i class="fill ipe" style="width: 100%" /></i></li>
+              </ol>
+            </div>
           </div>
-          <div class="telas telas-2">
-            <figure v-for="t in telasVistoria" :key="t.t" class="tela">
+          <div class="telas telas-3">
+            <figure class="tela rv">
+              <div class="janela"><img src="/moradi/vistoria-lista.webp" alt="Lista de vistorias do painel de demonstração, com uma vistoria de saída em campo, uma publicada aguardando o inquilino e uma aceita" width="1400" height="875" loading="lazy" decoding="async"></div>
+              <figcaption><b>Cada vistoria na sua etapa</b><span>Em campo, publicada aguardando o inquilino ou aceita, numa lista só.</span></figcaption>
+            </figure>
+            <figure v-for="(t, k) in telasVistoria" :key="t.t" class="tela rv" :class="atraso[k + 1]">
               <div class="janela"><img :src="t.img" :alt="t.alt" width="1200" height="750" loading="lazy" decoding="async"></div>
               <figcaption><b>{{ t.t }}</b><span>{{ t.d }}</span></figcaption>
             </figure>
-          </div>
-          <div class="cliente ciencia">
-            <div>
-              <h3>O inquilino recebe o laudo por e-mail e responde pela Área do Cliente</h3>
-              <div class="papeis">
-                <div><i>PUBLICADA</i><span>O aviso chega por e-mail, e o laudo abre com as fotos de cada item. Fica registrado quando ele abriu.</span></div>
-                <div><i>5 DIAS</i><span>Ele aceita ou contesta item por item, com foto. Sem resposta no prazo, a vistoria vale como aceita.</span></div>
-                <div><i>NA SAÍDA</i><span>A vistoria de saída vem comparada com a de entrada, para ninguém discutir de memória.</span></div>
-              </div>
-            </div>
-            <div class="phone"><img src="/moradi/vistoria-cliente.webp" alt="Vistoria de saída na Área do Cliente, vista como inquilino, com o prazo de resposta e os botões Contestar itens e Aceitar vistoria" width="700" height="1400" loading="lazy" decoding="async"></div>
           </div>
           <p class="fine">
             Prints do painel de demonstração, com dados fictícios.
@@ -529,17 +595,36 @@ useOgCard(() => ({
           </p>
         </section>
 
-        <!-- ============ SUA MARCA ============ -->
-        <section id="marca" class="section">
-          <div class="head center">
-            <span class="lp-eyebrow">Sua marca, não a nossa</span>
-            <h2>A mesma plataforma, com a cara de cada imobiliária.</h2>
-            <p>Tema, cores, logo e textos você escolhe no painel. O cliente vê o seu nome do começo ao fim, sem selo da Moradi atravessando o anúncio.</p>
-          </div>
-          <div class="brands">
-            <figure v-for="t in temas" :key="t.nome" class="brand-card">
-              <div class="phone"><img :src="t.img" :alt="t.alt" width="700" height="1400" loading="lazy" decoding="async"></div>
-              <figcaption><span class="chips"><i v-for="c in t.cores" :key="c" :style="{ background: c }" /></span><span><b>{{ t.nome }}</b> · {{ t.sub }}</span></figcaption>
+        <!-- ============ FACHADAS ============ -->
+        <!-- Botões de verdade, e não três celulares lado a lado: escolher a
+             fachada é o gesto que o cliente faz no painel, e o clique conta
+             isso melhor que a comparação parada. -->
+        <section id="fachada" class="section">
+          <div class="fachada">
+            <div class="copy">
+              <span class="lp-eyebrow">Sua marca, não a nossa</span>
+              <h2 class="big">A mesma casa, <em class="s">com a sua fachada.</em></h2>
+              <p class="lp-lead">Tema, cores, logo e textos você troca no painel, em um clique. O cliente vê o seu nome do começo ao fim, sem selo da Moradi atravessando o anúncio. Escolha uma casa:</p>
+              <div class="casas" role="group" aria-label="Temas do site">
+                <button
+                  v-for="(t, k) in temas"
+                  :key="t.nome"
+                  type="button"
+                  class="casa-btn"
+                  :aria-pressed="temaAtivo === k"
+                  @click="temaAtivo = k"
+                >
+                  <svg :width="temaAtivo === k ? 110 : 89" :height="temaAtivo === k ? 110 : 89" viewBox="0 0 26 26" aria-hidden="true">
+                    <path d="M13 2 24 10.5V23a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V10.5Z" :fill="t.cores[0]" />
+                    <path d="M8 24V15.5A5 5 0 0 1 18 15.5V24Z" :fill="temaAtivo === k ? '#f4b400' : '#fbfbf9'" />
+                  </svg>
+                  <span>{{ t.nome }}</span>
+                </button>
+              </div>
+            </div>
+            <figure class="fachada-preview lift">
+              <div class="phone"><img :key="temaSel.img" :src="temaSel.img" :alt="temaSel.alt" width="700" height="1400" loading="lazy" decoding="async"></div>
+              <figcaption aria-live="polite"><span class="chips"><i v-for="c in temaSel.cores" :key="c" :style="{ background: c }" /></span><span><b>{{ temaSel.nome }}</b> · {{ temaSel.sub }}</span></figcaption>
             </figure>
           </div>
           <p class="fine">
@@ -548,66 +633,16 @@ useOgCard(() => ({
           </p>
         </section>
 
-        <!-- ============ PAINEL ============ -->
-        <section class="section">
-          <div class="split">
-            <figure class="pic">
-              <img src="/moradi/corretora-mesa.webp" alt="Corretora usando o celular à mesa de trabalho, com o notebook aberto" width="1200" height="800" loading="lazy" decoding="async">
-              <span class="tag" aria-hidden="true"><i />Novo lead: Sobrado NC-0339</span>
-            </figure>
-            <div class="copy">
-              <span class="lp-eyebrow">O painel</span>
-              <h2>Publicou, está no ar. Sem abrir chamado.</h2>
-              <p class="lp-lead">O site é seu no dia a dia também. Tudo o que muda na rotina de um corretor, você mesmo resolve pelo celular.</p>
-              <ul class="checks">
-                <li><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Cadastrar e editar imóveis</b><span>Fotos, preço, descrição e características, do computador ou do celular.</span></div></li>
-                <li><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Acompanhar cada lead</b><span>O contato entra no funil na hora, com o imóvel de origem e a data do retorno.</span></div></li>
-                <li><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Marcar como vendido ou alugado</b><span>Sai do site e dos portais, sem anúncio velho no ar.</span></div></li>
-                <li><svg aria-hidden="true"><use href="#lp-i-check" /></svg><div><b>Mudar tema, cores, textos e capa</b><span>O site acompanha a sua marca quando ela mudar.</span></div></li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        <!-- ============ COMPARAÇÃO ============ -->
-        <section class="section">
-          <div class="split">
-            <div class="copy">
-              <span class="lp-eyebrow">Por que um site próprio</span>
-              <h2>Seu cliente procura no celular. <em class="s">Onde</em> ele te encontra?</h2>
-              <p class="lp-lead">No feed, o imóvel some em dois dias. No portal, você divide a tela com o concorrente. No seu site, o cliente é seu.</p>
-            </div>
-            <figure class="pic">
-              <img src="/moradi/casal-tablet.webp" alt="Casal sentado no chão entre caixas de mudança, olhando imóveis em um tablet" width="1200" height="675" loading="lazy" decoding="async">
-            </figure>
-          </div>
-          <div class="cmp">
-            <table>
-              <thead>
-                <tr><th><span class="sr">Critério</span></th><th>Rede social</th><th>Portal</th><th class="us">Site Moradi</th></tr>
-              </thead>
-              <tbody>
-                <tr v-for="l in comparacao" :key="l.q">
-                  <th>{{ l.q }}</th>
-                  <td v-for="(cel, k) in [l.rede, l.portal]" :key="k" :class="{ no: cel[0] !== 'sim' }">
-                    <span class="y"><svg v-if="cel[0] !== 'neutro'" aria-hidden="true"><use :href="cel[0] === 'sim' ? '#lp-i-tick' : '#lp-i-x'" /></svg>{{ cel[1] }}</span>
-                  </td>
-                  <td class="us"><span class="y"><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>{{ l.moradi }}</span></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
         <!-- ============ COMO FUNCIONA ============ -->
         <section id="como" class="section">
           <div class="head">
             <span class="lp-eyebrow">Como funciona</span>
             <h2>Do primeiro contato ao site no ar.</h2>
           </div>
+          <svg class="caminho" viewBox="0 0 1000 89" preserveAspectRatio="none" aria-hidden="true"><path class="spiral" pathLength="1" stroke-dasharray="1" d="M0 70 C 140 70, 200 13, 333 13 S 530 76, 666 40 S 880 8, 1000 30" fill="none" stroke="#f4b400" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke" /></svg>
           <ol class="steps">
-            <li v-for="(p, i) in passos" :key="p.t" class="step">
-              <span class="n" aria-hidden="true">{{ i + 1 }}</span>
+            <li v-for="(p, i) in passos" :key="p.t" class="step rv" :class="atraso[i * 2]">
+              <em class="s n" aria-hidden="true">{{ i + 1 }}</em>
               <h3>{{ p.t }}</h3>
               <p>{{ p.d }}</p>
               <small>{{ p.nota }}</small>
@@ -616,18 +651,23 @@ useOgCard(() => ({
         </section>
 
         <!-- ============ PLANOS ============ -->
-        <section id="planos" class="section">
-          <div class="head center">
-            <span class="lp-eyebrow">Planos</span>
-            <h2>Preço à vista, antes de qualquer conversa.</h2>
-            <p>Primeiro você testa grátis por 3 dias. Gostou, escolhe: com contrato, a mensalidade tem desconto; na mensalidade livre, você paga o valor cheio sem contrato.</p>
-            <div class="term" role="group" aria-label="Forma de contratação">
-              <button type="button" :class="{ 'is-on': modalidade === 'contrato' }" :aria-pressed="modalidade === 'contrato'" @click="modalidade = 'contrato'">Com contrato</button>
-              <button type="button" :class="{ 'is-on': modalidade === 'livre' }" :aria-pressed="modalidade === 'livre'" @click="modalidade = 'livre'">Mensalidade livre</button>
+        <section id="planos" class="section noite bleed">
+          <div class="chave-head">
+            <div class="chave-arte" aria-hidden="true">
+              <svg viewBox="-10 -10 360 140"><g class="keyturn"><path class="chave" pathLength="1" d="M55 21A34 34 0 1 0 55 89A34 34 0 1 0 55 21ZM89 55H320M262 55V89M292 55V80M320 55V89" fill="none" stroke="#f4b400" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" /><circle cx="55" cy="55" r="11" fill="#f4b400" /></g></svg>
+            </div>
+            <div class="copy">
+              <span class="lp-eyebrow">Planos</span>
+              <h2 class="big">A chave <em class="s ipe">fica com você.</em></h2>
+              <p class="lp-lead">Os imóveis, as fotos e o domínio são seus. Se um dia sair, nada fica preso aqui. E o preço está à vista, antes de qualquer conversa: primeiro você testa grátis por 3 dias; gostou, escolhe com contrato, com desconto, ou a mensalidade livre, sem contrato.</p>
+              <div class="term" role="group" aria-label="Forma de contratação">
+                <button type="button" :class="{ 'is-on': modalidade === 'contrato' }" :aria-pressed="modalidade === 'contrato'" @click="modalidade = 'contrato'">Com contrato</button>
+                <button type="button" :class="{ 'is-on': modalidade === 'livre' }" :aria-pressed="modalidade === 'livre'" @click="modalidade = 'livre'">Mensalidade livre</button>
+              </div>
             </div>
           </div>
           <div class="plans">
-            <div v-for="p in planos" :key="p.nome" class="plan" :class="{ hi: p.destaque }">
+            <div v-for="(p, k) in planos" :key="p.nome" class="plan rv" :class="[{ hi: p.destaque }, atraso[k]]">
               <span v-if="p.destaque" class="lp-badge">Para equipes</span>
               <h3>{{ p.nome }}</h3>
               <p class="for">{{ p.para }}</p>
@@ -642,7 +682,7 @@ useOgCard(() => ({
               <ul>
                 <li v-for="it in p.itens" :key="it"><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>{{ it }}</li>
               </ul>
-              <a class="btn" :class="p.destaque ? 'primary' : 'outline'" :href="waSite" target="_blank" rel="noopener"><AppIcon name="wa" />{{ p.cta }}</a>
+              <a class="btn" :class="p.destaque ? 'primary' : 'light'" :href="waSite" target="_blank" rel="noopener"><AppIcon name="wa" />{{ p.cta }}</a>
             </div>
           </div>
         </section>
@@ -666,7 +706,7 @@ useOgCard(() => ({
 
         <!-- ============ CTA FINAL ============ -->
         <section class="final">
-          <img src="/moradi/chaves.webp" alt="" width="1600" height="1067" loading="lazy" decoding="async">
+          <img class="grow" src="/moradi/chaves.webp" alt="" width="1600" height="1067" loading="lazy" decoding="async">
           <div class="final-in">
             <h2>O próximo cliente vai procurar no Google. Esteja lá com o seu nome.</h2>
             <p>Peça seu acesso pelo WhatsApp e teste grátis por 3 dias, com os seus imóveis, antes de assinar qualquer coisa.</p>
@@ -705,6 +745,10 @@ useOgCard(() => ({
    Escopo local (.lp) e não :root: o resto do app pinta por tenant (--brand
    injetado no SSR), e misturar os dois faria a cor do último cliente vazar
    para cá. Tema único claro, de propósito — ver a spec.
+
+   Espaçamentos e proporções seguem Fibonacci (8, 13, 21, 34, 55, 89, 144) e
+   a razão áurea (1,618 : 1). Não é superstição: uma escala só, com saltos
+   que o olho percebe, evita o 24/28/32 que não se distingue um do outro.
    ============================================================ */
 .lp {
   --ink: #16181b;
@@ -717,12 +761,16 @@ useOgCard(() => ({
   /* Amarelo-ipê: só CTA principal e marcas pontuais. Texto por cima é sempre
      --ink — branco sobre este amarelo reprova em contraste. */
   --ipe: #f4b400;
+  /* Ipê escurecido para texto pequeno sobre fundo claro: o --ipe puro some
+     em 13px sobre o papel. */
+  --ipe-ink: #a77700;
   --ipe-soft: #fff3cc;
   --night: #1c1f23;
-  --r-lg: 28px;
-  --r-md: 18px;
-  --shadow: 0 1px 2px rgba(22, 24, 27, 0.06), 0 12px 32px -12px rgba(22, 24, 27, 0.22);
-  --shadow-hi: 0 30px 60px -24px rgba(22, 24, 27, 0.45);
+  --r-lg: 34px;
+  --r-md: 21px;
+  --r-sm: 13px;
+  --shadow: 0 1px 2px rgba(22, 24, 27, 0.06), 0 13px 34px -13px rgba(22, 24, 27, 0.22);
+  --shadow-hi: 0 34px 55px -21px rgba(22, 24, 27, 0.45);
   --display: "Schibsted Grotesk", system-ui, sans-serif;
   --body: "Figtree", "Figtree Fallback: sans-serif", system-ui, sans-serif;
   --serif: "Instrument Serif", Georgia, serif;
@@ -732,7 +780,9 @@ useOgCard(() => ({
   font: 17px/1.6 var(--body);
   padding-inline: 16px;
   /* O layout não tem overflow controlado e a faixa de topo sangra até a borda
-     com margem negativa: sem isto, um arredondamento vira rolagem lateral. */
+     com margem negativa: sem isto, um arredondamento vira rolagem lateral.
+     `clip` e não `hidden`: `hidden` cria contêiner de rolagem e mata o
+     `position: sticky` da vitrine e do palco do "Um dia". */
   overflow-x: clip;
 }
 .lp-sprite { position: absolute; }
@@ -753,7 +803,9 @@ useOgCard(() => ({
    `pnpm test:css-inline` confere que a raiz ainda recebe a Figtree. */
 .lp { font-family: var(--body); }
 .lp :where(h1, h2, h3, h4, .logo) { font-family: "Schibsted Grotesk", system-ui, sans-serif; }
-em.s { font-family: "Instrument Serif", Georgia, serif; }
+/* Só itálico: o nuxt.config carrega a Instrument Serif apenas em itálico, e
+   um `font-style: normal` aqui faria o navegador inventar a versão reta. */
+em.s { font-family: "Instrument Serif", Georgia, serif; font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
 .lp img { display: block; max-width: 100%; height: auto; }
 .lp :where(h1, h2, h3, h4) {
   font-family: var(--display);
@@ -762,292 +814,434 @@ em.s { font-family: "Instrument Serif", Georgia, serif; }
   line-height: 1.05;
   text-wrap: balance;
 }
-.lp p { margin: 0; }
+.lp p { margin: 0; text-wrap: pretty; }
 .lp a { color: inherit; }
-.lp :where(a, button, summary):focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; border-radius: 6px; }
-em.s { font-style: italic; font-weight: 400; letter-spacing: -0.01em; }
-.lp-wrap { max-width: 1200px; margin: 0 auto; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.lp :where(a, button, summary):focus-visible { outline: 3px solid var(--ipe); outline-offset: 3px; border-radius: 6px; }
+.lp-wrap { max-width: 1220px; margin: 0 auto; }
 
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 9px;
-  min-height: 50px; padding: 0 24px; border-radius: 99px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 50px; padding: 0 21px; border-radius: 99px; border: 0;
   font: 600 16px/1 var(--body); text-decoration: none; white-space: nowrap; cursor: pointer;
-  transition: background-color 0.18s ease, color 0.18s ease, transform 0.18s ease;
+  transition: background-color 0.21s ease, color 0.21s ease, transform 0.21s ease;
 }
 .btn :deep(svg), .btn > svg { width: 19px; height: 19px; flex: none; }
-.btn.primary { background: var(--ipe); color: var(--ink); box-shadow: 0 8px 20px -10px rgba(217, 154, 0, 0.9); }
+.btn.primary { background: var(--ipe); color: var(--ink); box-shadow: 0 8px 21px -10px rgba(217, 154, 0, 0.9); }
 .btn.primary:hover { background: #ffc21a; }
 .btn.outline { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink); }
 .btn.outline:hover { background: var(--ink); color: var(--paper); }
 .btn.dark { background: var(--ink); color: var(--paper); }
+.btn.dark:hover { background: var(--ink-2); }
+.btn.light { background: var(--paper); color: var(--ink); }
+.btn.light:hover { background: #fff; }
 .btn.sm { min-height: 42px; padding: 0 18px; font-size: 15px; }
-@media (prefers-reduced-motion: no-preference) { .btn:active { transform: scale(0.97); } }
+@media (prefers-reduced-motion: no-preference) {
+  .btn:hover { transform: translateY(-2px); }
+  .btn:active { transform: scale(0.97); }
+}
 
 .lp-eyebrow { display: inline-flex; align-items: center; gap: 8px; font: 600 13px/1.3 var(--body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2); }
 .lp-eyebrow::before { content: ""; flex: none; width: 8px; height: 8px; background: var(--ipe); transform: rotate(45deg); }
-.section { padding-block: 104px 0; scroll-margin-top: 72px; }
-.head { display: grid; gap: 16px; max-width: 720px; margin-bottom: 48px; }
-.head h2 { font-size: clamp(34px, 4.4vw, 54px); font-weight: 700; }
-.head p { color: var(--ink-2); font-size: 18.5px; max-width: 58ch; }
-.head.center { margin-inline: auto; text-align: center; justify-items: center; }
-.ctas { display: flex; gap: 12px; flex-wrap: wrap; }
+.section { padding-block: 144px 0; scroll-margin-top: 55px; }
+.head { display: grid; gap: 13px; max-width: 760px; margin-bottom: 55px; }
+.head h2, .copy h2 { font-size: clamp(34px, 4vw, 55px); font-weight: 700; }
+.lp h2.big { font-size: clamp(34px, 4.4vw, 68px); font-weight: 800; }
+.head p { color: var(--ink-2); font-size: 18px; max-width: 58ch; }
+.ctas { display: flex; gap: 13px; flex-wrap: wrap; }
+.copy { display: grid; gap: 21px; justify-items: start; align-content: center; min-width: 0; }
+.lp-lead { color: var(--ink-2); font-size: 18px; max-width: 34em; }
+
+/* Seção escura de ponta a ponta dentro de um contêiner de 1220px: a margem
+   negativa leva o fundo até a borda e o padding devolve o conteúdo à
+   coluna. O `100vw` conta a barra de rolagem no desktop, e o excesso cai no
+   `overflow-x: clip` do .lp. */
+.bleed {
+  margin-inline: calc(50% - 50vw);
+  padding-inline: max(34px, calc(50vw - 610px));
+}
+.noite { background: var(--ink); color: var(--paper); margin-top: 144px; padding-block: 144px; }
+.noite .head p, .noite .lp-lead { color: #c9ccd0; }
+.noite .lp-eyebrow { color: var(--ipe); }
+em.s.ipe { color: var(--ipe); }
 
 /* ---------- faixa do teste ---------- */
 /* `.lp` na frente: `.lp a { color: inherit }` ganharia de uma classe sozinha
    e o texto da faixa sumiria no fundo escuro. */
 .lp .trialbar {
-  display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap;
+  display: flex; align-items: center; justify-content: center; gap: 13px; flex-wrap: wrap;
   background: var(--ink); color: #f2f1ec; text-decoration: none;
-  margin-inline: -16px; padding: 11px 16px; font-size: 15px; line-height: 1.35; text-align: center;
+  margin-inline: -16px; padding: 10px 16px; font-size: 14.5px; line-height: 1.35; text-align: center;
 }
-.tb-tag { background: var(--ipe); color: var(--ink); font: 700 12.5px var(--body); letter-spacing: 0.05em; text-transform: uppercase; padding: 5px 10px; border-radius: 99px; white-space: nowrap; }
+.tb-tag { background: var(--ipe); color: var(--ink); font: 700 12.5px var(--body); letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 10px; border-radius: 99px; white-space: nowrap; }
 .tb-go { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--ipe); white-space: nowrap; }
 .tb-go svg { width: 16px; height: 16px; }
 .trialbar:hover .tb-go { text-decoration: underline; text-underline-offset: 3px; }
 
+/* ---------- barra de leitura ---------- */
+.prog { position: fixed; top: 0; left: 0; right: 0; height: 3px; background: var(--ipe); z-index: 30; transform-origin: 0 50%; transform: scaleX(0); }
+
 /* ---------- logo e menu ---------- */
-.logo { display: inline-flex; align-items: center; gap: 9px; text-decoration: none; font: 800 25px/1 var(--display); letter-spacing: -0.045em; color: var(--ink); }
+.logo { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; font: 800 24px/1 var(--display); letter-spacing: -0.045em; color: var(--ink); }
 .logo svg { width: 26px; height: 26px; }
-.nav { position: sticky; top: 0; z-index: 20; background: rgba(251, 251, 249, 0.9); backdrop-filter: saturate(1.4) blur(10px); margin-inline: -16px; padding-inline: 16px; }
-.nav-in { display: flex; align-items: center; gap: 28px; min-height: 74px; }
-.nav-links { display: flex; gap: 26px; margin-left: 12px; font: 500 15.5px var(--body); }
+.nav { position: sticky; top: 0; z-index: 20; background: rgba(251, 251, 249, 0.86); backdrop-filter: saturate(1.4) blur(13px); border-bottom: 1px solid var(--stone-2); margin-inline: calc(50% - 50vw); padding-inline: max(16px, calc(50vw - 610px)); }
+.nav-in { display: flex; align-items: center; gap: 34px; min-height: 68px; }
+.nav-links { display: flex; gap: 21px; font: 500 15px var(--body); }
 .nav-links a { text-decoration: none; color: var(--ink-2); }
 .nav-links a:hover { color: var(--ink); }
 .nav-cta { margin-left: auto; }
 
 /* ---------- hero ---------- */
-.hero { background: var(--stone); border-radius: var(--r-lg); display: grid; grid-template-columns: 1fr 1.02fr; min-height: 620px; overflow: hidden; position: relative; margin-top: 8px; }
-.hero-copy { padding: 72px 24px 64px 64px; display: grid; gap: 26px; align-content: center; justify-items: start; position: relative; z-index: 2; }
-.hero h1 { font-size: clamp(42px, 5.4vw, 72px); font-weight: 700; letter-spacing: -0.04em; line-height: 0.98; }
-.hero h1 em.s { font-size: 1.08em; }
-.hero .sub { font-size: 19px; color: var(--ink-2); max-width: 44ch; }
-.micro { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14.5px; color: var(--ink-2); }
-.micro span { display: inline-flex; align-items: center; gap: 7px; }
+.hero { display: flex; flex-wrap: wrap; gap: 55px; align-items: center; padding-block: 89px 55px; }
+.hero-copy { flex: 1.618 1 460px; display: grid; gap: 21px; justify-items: start; min-width: 0; }
+.hero h1 { font-size: clamp(44px, 6.2vw, 89px); font-weight: 700; letter-spacing: -0.04em; line-height: 0.98; }
+.hero h1 em.s { font-size: 1.06em; }
+.hero .sub { font-size: 20px; color: var(--ink-2); max-width: 34em; }
+.hero .ctas { padding-top: 8px; }
+.micro { display: flex; flex-wrap: wrap; gap: 5px 21px; font-size: 14.5px; color: var(--ink-2); }
+.micro span { display: inline-flex; align-items: center; gap: 6px; }
 .micro svg { width: 16px; height: 16px; color: var(--ink); }
-.hero-media { position: relative; min-height: 520px; }
-.hero-media .photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 22% 30%; }
-.hero-media .phone { position: absolute; right: 46px; bottom: -40px; width: 230px; transform: rotate(3deg); }
-.float { position: absolute; background: #fff; border-radius: 16px; box-shadow: var(--shadow-hi); padding: 14px 16px; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: center; font-size: 14px; line-height: 1.35; max-width: 290px; }
-.float .ic { grid-row: span 2; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; }
-.float .ic :deep(svg), .float .ic svg { width: 20px; height: 20px; }
-.float b { font: 700 14.5px var(--body); }
-.float span { color: var(--muted); }
-.f-lead { left: -8px; top: 70px; }
-.f-lead .ic { background: #dcf5e3; color: #0d7539; }
-.f-google { left: 40px; bottom: 64px; }
-.f-google .ic { background: var(--ipe-soft); color: var(--ink); }
+.hero-media { flex: 1 1 320px; position: relative; min-width: 0; }
+.hero-frame { position: relative; aspect-ratio: 89 / 144; border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow-hi); }
+.lp .hero-frame img { width: 100%; height: 100%; object-fit: cover; object-position: 38% 50%; }
+.hero-frame svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.float { position: absolute; display: grid; gap: 2px; padding: 13px 16px; border-radius: var(--r-sm); font-size: 13.5px; line-height: 1.4; }
+.float b { font: 700 14px var(--body); }
+.f-lead { left: -34px; top: 13%; max-width: 233px; background: #fff; box-shadow: 0 13px 34px -13px rgba(22, 24, 27, 0.35); }
+.f-lead span { color: var(--ink-2); }
+.f-google { right: -21px; bottom: 21%; max-width: 220px; background: var(--ink); color: var(--paper); }
+.f-google span { color: #c9ccd0; }
 
 /* ---------- aparelhos ---------- */
-.phone { background: #0e0f11; border-radius: 38px; padding: 9px; box-shadow: var(--shadow-hi); }
-.phone img { border-radius: 30px; width: 100%; aspect-ratio: 1 / 2; object-fit: cover; object-position: top; }
-.laptop .screen { background: #0e0f11; border-radius: 14px 14px 0 0; padding: 12px 12px 14px; }
-.laptop .screen img { border-radius: 4px; width: 100%; }
-.laptop .base { height: 16px; margin-inline: -5%; background: linear-gradient(#dcdde0, #a7a9ae); border-radius: 0 0 16px 16px; }
-.laptop .base::after { content: ""; display: block; width: 16%; height: 6px; margin: 0 auto; background: #8e9095; border-radius: 0 0 8px 8px; }
+.phone { background: #0e0f11; border-radius: 30px; padding: 8px; box-shadow: var(--shadow-hi); }
+.lp .phone img { border-radius: 22px; width: 100%; aspect-ratio: 1 / 2; object-fit: cover; object-position: top; }
+.tela-pc { background: var(--night); border-radius: var(--r-sm) var(--r-sm) 5px 5px; padding: 13px 13px 21px; box-shadow: var(--shadow-hi); }
+.lp .tela-pc img { border-radius: 5px; width: 100%; }
 
 /* ---------- faixa do incluso ---------- */
-.band { display: grid; grid-template-columns: repeat(4, 1fr); border-block: 1px solid var(--line); margin-top: 40px; }
-.band > div { padding: 26px 26px 26px 0; display: grid; gap: 6px; grid-template-columns: auto 1fr; column-gap: 14px; }
-.band > div + div { padding-left: 26px; border-left: 1px solid var(--line); }
-.band svg { width: 24px; height: 24px; grid-row: span 2; margin-top: 2px; }
-.band b { font: 700 17px var(--display); letter-spacing: -0.01em; }
-.band span { color: var(--ink-2); font-size: 15px; line-height: 1.45; }
+.band { display: grid; grid-template-columns: repeat(4, 1fr); border-block: 1px solid var(--line); }
+.band > div { padding: 34px 21px; display: grid; gap: 5px; align-content: start; }
+.band > div:first-child { padding-left: 0; }
+.band > div + div { border-left: 1px solid var(--line); }
+.band i { font: normal 700 13px var(--body); color: var(--ipe-ink); letter-spacing: 0.08em; }
+.band b { font: 700 18px var(--display); letter-spacing: -0.01em; }
+.band span { color: var(--ink-2); font-size: 15.5px; line-height: 1.45; }
 
 /* ---------- o que o cliente vê ---------- */
-.showcase { background: var(--night); color: #f2f1ec; border-radius: var(--r-lg); padding: 80px 64px 0; overflow: hidden; display: grid; gap: 52px; }
-.showcase .head { margin-bottom: 0; }
-.showcase .head h2 { color: #fff; }
-.showcase .head p { color: #b9bcbf; }
-.showcase .lp-eyebrow { color: #d9d8d2; }
-.stage { position: relative; max-width: 1000px; margin: 0 auto; width: 100%; }
-.stage .laptop { width: 88%; }
-.stage .phone { position: absolute; right: 0; bottom: -30px; width: 23%; min-width: 150px; }
-.gestao-stage { margin-bottom: 88px; }
-.telas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
-.tela { margin: 0; display: grid; gap: 16px; align-content: start; }
-.janela { background: #fff; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow); }
-.janela img { display: block; width: 100%; height: auto; }
-.tela figcaption { display: grid; gap: 4px; }
-.tela b { font: 700 17.5px var(--display); letter-spacing: -0.01em; }
-.tela span { color: var(--ink-2); font-size: 15px; line-height: 1.5; }
-.cliente { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line); }
-.cliente h3 { margin: 0 0 20px; font: 700 19px var(--display); letter-spacing: -0.01em; max-width: 60ch; }
-.papeis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
-.papeis div { display: grid; gap: 6px; }
-.telas-2 { grid-template-columns: repeat(2, 1fr); }
-.ciencia { display: grid; grid-template-columns: 1fr 220px; gap: 56px; align-items: center; }
-.ciencia .papeis { grid-template-columns: 1fr; gap: 18px; }
-.cliente i { font: normal 600 13px var(--body); letter-spacing: 0.04em; color: var(--muted); }
-.cliente span { color: var(--ink-2); font-size: 15.5px; }
-.notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; padding-block: 36px 72px; margin-top: 40px; border-top: 1px solid #34383d; }
-.notes div { display: grid; gap: 6px; }
-.notes b { font: 700 18px var(--display); color: #fff; }
-.notes span { color: #b9bcbf; font-size: 15.5px; }
-.notes i { font: normal 600 13px var(--body); color: var(--ipe); letter-spacing: 0.04em; }
+/* Texto preso à esquerda enquanto os prints passam: a frase fica na tela o
+   tempo que a pessoa leva olhando as imagens, sem precisar voltar. */
+.vitrine { display: flex; flex-wrap: wrap; gap: 55px; align-items: flex-start; }
+.vitrine .head { flex: 1 1 320px; margin: 0; min-width: 0; }
+.head.sticky { position: sticky; top: 110px; }
+.vitrine-media { flex: 1.618 1 460px; display: grid; gap: 34px; min-width: 0; }
+.vitrine-media .tela-pc { position: relative; }
+.vitrine-media .phone { position: absolute; right: -13px; bottom: -89px; width: 26%; min-width: 110px; padding: 6px; border-radius: 26px; }
+.lp .vitrine-media .phone img { border-radius: 20px; }
+.notes { display: grid; gap: 13px; padding-top: 89px; max-width: 70%; }
+.notes div { padding: 21px 24px; border-radius: var(--r-sm); background: var(--stone); display: grid; gap: 3px; }
+.notes i, .papeis i { font: normal 700 12px var(--body); letter-spacing: 0.1em; color: var(--ipe-ink); }
+.notes b { font: 700 18px var(--display); letter-spacing: -0.01em; }
+.notes span { color: var(--ink-2); font-size: 15.5px; }
 
-/* ---------- split com foto ---------- */
-.split { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; }
-.pic { margin: 0; border-radius: var(--r-lg); overflow: hidden; position: relative; }
-.pic img { width: 100%; aspect-ratio: 5 / 4; object-fit: cover; }
-.copy { display: grid; gap: 22px; justify-items: start; }
-.copy h2 { font-size: clamp(32px, 3.8vw, 48px); font-weight: 700; }
-.lp-lead { color: var(--ink-2); font-size: 18.5px; max-width: 48ch; }
-.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
-.checks li { display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: start; }
-.checks svg { width: 22px; height: 22px; margin-top: 3px; }
-.checks b { display: block; font-weight: 700; }
-.checks span { color: var(--ink-2); font-size: 16px; }
-.tag { position: absolute; left: 18px; bottom: 18px; background: #fff; border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow); display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 600; }
-.tag i { width: 10px; height: 10px; border-radius: 50%; background: #1fa855; box-shadow: 0 0 0 4px #dcf5e3; }
+/* ---------- um dia ---------- */
+.lp .dia { margin-top: 144px; padding-inline: 0; }
+.dstage { position: relative; padding: 89px 34px; background: var(--ipe-soft); color: var(--ink); }
+.ceu { position: relative; height: 340px; overflow: hidden; }
+.ceu-t { position: absolute; top: 34px; left: 34px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+.moon { position: absolute; top: 55px; right: 13%; width: 55px; height: 55px; border-radius: 50%; box-shadow: -13px 8px 0 0 var(--paper); opacity: 0; }
+.arco { position: absolute; left: 50%; bottom: 0; width: 0; height: 0; }
+.arco-linha { position: absolute; left: -260px; bottom: 0; width: 520px; height: 260px; box-sizing: border-box; border: 1.5px dashed currentColor; border-bottom: 0; border-radius: 260px 260px 0 0; opacity: 0.3; }
+.sunarm { position: absolute; left: 0; bottom: 0; width: 0; height: 0; }
+.sol { position: absolute; left: -34px; top: -294px; width: 68px; height: 68px; border-radius: 50%; background: var(--ipe); box-shadow: 0 0 0 13px rgba(244, 180, 0, 0.25), 0 0 55px 13px rgba(244, 180, 0, 0.45); }
+.skyline { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 130px; }
+.moms { list-style: none; padding: 0; display: grid; gap: 34px; max-width: 760px; margin: 34px auto 0; text-align: center; }
+.mom { display: grid; gap: 8px; justify-items: center; align-content: start; }
+.mom .hora { font-size: 55px; line-height: 1; }
+.mom h3 { font-size: clamp(26px, 3vw, 40px); font-weight: 800; max-width: 18em; }
+.mom p { opacity: 0.78; max-width: 32em; }
 
 /* ---------- descrição por IA ---------- */
-.ai-card { background: var(--night); color: #eceae4; border-radius: var(--r-lg); padding: 26px; display: grid; gap: 18px; box-shadow: var(--shadow-hi); }
-.ai-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.ai-title { display: inline-flex; align-items: center; gap: 9px; font: 700 17px var(--display); color: #fff; }
+.split { display: flex; flex-wrap: wrap; gap: 55px; align-items: center; }
+.split > * { flex: 1 1 400px; }
+.split > .copy { flex-grow: 1.618; }
+.ai-card { background: var(--night); color: #eceae4; border-radius: var(--r-lg); padding: 34px; display: grid; gap: 21px; box-shadow: var(--shadow-hi); }
+.ai-top { display: flex; justify-content: space-between; align-items: center; gap: 13px; flex-wrap: wrap; }
+.ai-title { display: inline-flex; align-items: center; gap: 8px; font: 700 17px var(--display); color: #fff; }
 .ai-title svg { width: 20px; height: 20px; color: var(--ipe); }
 .ai-quota { font-size: 13px; color: #a9adb1; background: #2a2e33; padding: 5px 10px; border-radius: 99px; font-variant-numeric: tabular-nums; }
 .ai-field { display: grid; gap: 8px; }
 .ai-label { font-size: 13px; font-weight: 600; color: #a9adb1; }
-.ai-input { background: #26292e; border: 1px solid #3a3f45; border-radius: 12px; padding: 12px 14px; font-size: 15px; }
+.ai-input { background: #26292e; border: 1px solid #3a3f45; border-radius: var(--r-sm); padding: 13px; font-size: 15px; }
 .ai-tone-line { font-size: 14px; color: #a9adb1; }
 .ai-tone-line b { color: #fff; }
 .ai-out-t { font-size: 12.5px; font-weight: 700; color: var(--muted); }
-.ai-out { background: #fff; color: var(--ink); border-radius: 16px; padding: 18px; display: grid; gap: 14px; font-size: 15.5px; line-height: 1.6; }
-.ai-actions { display: flex; align-items: center; gap: 16px; }
+.ai-out { background: #fff; color: var(--ink); border-radius: var(--r-md); padding: 21px; display: grid; gap: 13px; font-size: 15.5px; line-height: 1.6; }
+.ai-actions { display: flex; align-items: center; gap: 21px; }
 .ai-undo { font-size: 14.5px; font-weight: 600; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 .ai-note { font-size: 14.5px; color: var(--muted); }
+.checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 13px; }
+.checks li { display: grid; grid-template-columns: 26px 1fr; gap: 13px; align-items: start; }
+.checks svg { width: 22px; height: 22px; margin-top: 3px; }
+.checks b { display: block; font-weight: 700; }
+.checks span { color: var(--ink-2); font-size: 16px; }
 
 /* ---------- recursos ---------- */
-.feats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
-.feat { background: var(--paper); padding: 26px 24px 28px; display: grid; gap: 8px; align-content: start; }
-.feat svg { width: 26px; height: 26px; margin-bottom: 6px; }
+.bento { display: grid; grid-template-columns: repeat(4, 1fr); gap: 13px; }
+.feat { padding: 24px; border-radius: var(--r-md); background: var(--stone); display: grid; gap: 5px; align-content: start; }
 .feat b { font: 700 17.5px var(--display); letter-spacing: -0.01em; }
 .feat span { color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+/* O último ocupa a fileira inteira: são 11 cartões mais o grande, e sem isto
+   sobraria um sozinho no fim da grade. */
+.feat:last-child { grid-column: 1 / -1; background: var(--ipe-soft); }
+.feat-hi { grid-row: span 2; padding: 34px; background: var(--ink); color: var(--paper); display: flex; flex-direction: column; justify-content: space-between; gap: 34px; min-height: 377px; }
+.feat-hi > div { display: grid; gap: 8px; }
+.feat-hi b { font-size: 26px; letter-spacing: -0.02em; line-height: 1.15; }
+.feat-hi span { color: #c9ccd0; }
+.bento-spiral { width: 100%; opacity: 0.9; }
 
-/* ---------- sua marca ---------- */
-.brands { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; align-items: start; }
-.brand-card { margin: 0; display: grid; gap: 18px; justify-items: center; }
-.brand-card .phone { width: min(270px, 100%); }
-/* O do meio desce: três celulares alinhados leem como tabela, e o degrau é o
-   que faz o olho comparar um com o outro. */
-.brand-card:nth-child(2) { margin-top: 48px; }
-.brand-card figcaption { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }
+/* ---------- gestão ---------- */
+.gestao-stage { position: relative; margin-bottom: 89px; }
+.gestao-stage .tela-pc { width: 80%; background: #2a2e33; padding: 13px; border-radius: var(--r-sm); box-shadow: 0 55px 89px -34px rgba(0, 0, 0, 0.8); }
+.gestao-stage .phone { position: absolute; right: 0; top: 13%; width: 23%; min-width: 130px; background: #2a2e33; }
+.telas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; }
+.tela { margin: 0; display: grid; gap: 13px; align-content: start; }
+.janela { background: #fff; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; box-shadow: var(--shadow); }
+.noite .janela { border-color: #34383d; }
+.tela figcaption { display: grid; gap: 3px; }
+.tela b { font: 700 17.5px var(--display); letter-spacing: -0.01em; }
+.tela span { color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.noite .tela span { color: #c9ccd0; }
+.papeis-t { margin: 89px 0 21px; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; max-width: 40ch; }
+.papeis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--ink-2); border-radius: var(--r-sm); overflow: hidden; }
+.papeis div { background: var(--night); padding: 34px; display: grid; gap: 8px; align-content: start; }
+.papeis i { color: var(--ipe); }
+.papeis span { color: var(--line); }
+.lp .fine { margin-top: 34px; text-align: center; color: var(--muted); font-size: 15px; }
+.fine a { color: var(--ink); font-weight: 600; }
+.noite .fine { color: #a3a8ad; }
+.noite .fine a { color: var(--ipe); }
+
+/* ---------- vistoria ---------- */
+.vistoria { display: flex; flex-wrap: wrap; gap: 55px; align-items: center; }
+.vistoria-media { flex: 1 1 320px; display: flex; justify-content: center; min-width: 0; }
+.vistoria-media .phone { width: 61.8%; max-width: 300px; transform: rotate(-5deg); }
+.vistoria .copy { flex: 1.618 1 460px; }
+.etapas { list-style: none; margin: 0; padding: 13px 0 0; display: grid; gap: 21px; width: 100%; }
+.etapas li { display: grid; gap: 8px; }
+.etapas li > div { display: grid; grid-template-columns: 89px 1fr; gap: 13px; align-items: baseline; }
+.etapas span { color: var(--ink-2); font-size: 15px; }
+.etapas li > i { display: block; height: 5px; background: var(--stone-2); border-radius: 3px; }
+.fill { display: block; height: 100%; background: var(--ink); border-radius: 3px; transform-origin: 0 50%; }
+.fill.ipe { background: var(--ipe); }
+.telas-3 { margin-top: 89px; }
+
+/* ---------- fachadas ---------- */
+.fachada { display: flex; flex-wrap: wrap; gap: 55px; align-items: center; }
+.fachada .copy { flex: 1.618 1 440px; }
+.casas { display: flex; gap: 34px; align-items: flex-end; padding-top: 21px; border-bottom: 2px solid var(--ink); }
+.casa-btn { background: none; border: 0; padding: 0; cursor: pointer; display: grid; justify-items: center; gap: 8px; font: 600 15px var(--body); color: var(--ink); }
+.casa-btn span { padding-bottom: 8px; }
+.casa-btn[aria-pressed="true"] span { text-decoration: underline; text-decoration-color: var(--ipe); text-decoration-thickness: 3px; text-underline-offset: 5px; }
+.casa-btn svg { transition: width 0.34s ease, height 0.34s ease; }
+.fachada-preview { flex: 1 1 280px; margin: 0; display: grid; justify-items: center; gap: 13px; }
+.fachada-preview .phone { width: min(300px, 100%); }
+.fachada-preview figcaption { display: flex; align-items: center; gap: 8px; font-size: 15px; color: var(--ink-2); }
+.fachada-preview figcaption b { color: var(--ink); }
 .chips { display: flex; gap: 5px; }
 .chips i { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
-.lp .fine { margin-top: 40px; text-align: center; color: var(--muted); font-size: 15px; }
-.fine a { color: var(--ink); font-weight: 600; }
 
-/* ---------- comparação ---------- */
-.cmp { margin-top: 48px; border: 1px solid var(--line); border-radius: var(--r-md); overflow-x: auto; background: #fff; }
-.cmp table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 16px; }
-.cmp th, .cmp td { padding: 18px 22px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.cmp thead th { font: 600 13px var(--body); letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--paper); }
-.cmp thead th.us { background: var(--ink); color: var(--ipe); }
-.cmp td.us { background: #fffaeb; font-weight: 600; }
-.cmp tbody th { font-weight: 600; width: 28%; }
-.cmp tr:last-child th, .cmp tr:last-child td { border-bottom: 0; }
-.cmp td.no { color: var(--muted); }
-.y { display: inline-flex; align-items: center; gap: 8px; }
-.y svg { width: 18px; height: 18px; flex: none; }
-
-/* ---------- passos ---------- */
-.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
-.step { background: var(--stone); border-radius: var(--r-md); padding: 30px 28px 32px; display: grid; gap: 12px; align-content: start; }
-.step .n { font: 800 15px var(--display); width: 40px; height: 40px; border-radius: 50%; background: var(--ink); color: var(--ipe); display: grid; place-items: center; }
-.step h3 { font-size: 23px; font-weight: 700; }
-.step p { color: var(--ink-2); font-size: 16px; }
+/* ---------- como funciona ---------- */
+.caminho { display: block; width: 100%; height: 55px; margin: -21px 0 21px; }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; }
+.step { display: grid; gap: 8px; align-content: start; }
+.step .n { font-size: 89px; line-height: 1; color: var(--ipe-ink); }
+.step h3 { font-size: 24px; font-weight: 700; }
+.step p { color: var(--ink-2); }
 .step small { font-size: 13.5px; color: var(--muted); font-weight: 600; }
 
 /* ---------- planos ---------- */
-.term { display: inline-flex; background: var(--stone); border-radius: 99px; padding: 5px; margin-top: 8px; }
-.term button { border: 0; background: transparent; font: 600 15px var(--body); color: var(--ink-2); min-height: 42px; padding: 0 20px; border-radius: 99px; cursor: pointer; }
-.term button.is-on { background: var(--ink); color: #fff; }
-.plans { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; align-items: stretch; }
-.plan { border: 1px solid var(--line); border-radius: var(--r-md); background: #fff; padding: 32px 28px; display: grid; gap: 20px; align-content: start; position: relative; }
-.plan.hi { background: var(--ink); color: #f2f1ec; border-color: var(--ink); }
-.lp-badge { position: absolute; top: -13px; left: 28px; background: var(--ipe); color: var(--ink); font: 700 12.5px var(--body); letter-spacing: 0.04em; text-transform: uppercase; padding: 6px 11px; border-radius: 99px; }
+.chave-head { display: flex; flex-wrap: wrap; gap: 55px; align-items: center; margin-bottom: 89px; }
+.chave-arte { flex: 1 1 300px; display: grid; place-items: center; min-height: 200px; }
+.chave-arte svg { width: 100%; max-width: 420px; overflow: visible; }
+.keyturn { transform-box: fill-box; transform-origin: 0% 50%; }
+.chave-head .copy { flex: 1.618 1 440px; }
+.term { display: inline-flex; gap: 5px; padding: 5px; background: #2a2e33; border-radius: 99px; }
+.term button { border: 0; background: transparent; font: 600 15px var(--body); color: #c9ccd0; min-height: 44px; padding: 0 21px; border-radius: 99px; cursor: pointer; }
+.term button.is-on { background: var(--ipe); color: var(--ink); }
+/* Centro alinhado e não esticado: o Imobiliária, mais alto, sobra para cima e
+   para baixo dos outros dois — é ele que a página quer que a pessoa leia. */
+.plans { display: flex; flex-wrap: wrap; gap: 13px; align-items: center; }
+.plan { flex: 1 1 260px; padding: 34px; border-radius: var(--r-lg); background: #2a2e33; display: flex; flex-direction: column; gap: 13px; position: relative; }
+.plan.hi { flex: 1.618 1 340px; padding: 55px 34px; background: var(--ink); box-shadow: 0 0 0 2px var(--ipe), 0 0 55px -8px rgba(244, 180, 0, 0.55); }
+.lp-badge { align-self: flex-start; background: var(--ipe); color: var(--ink); font: 700 12.5px var(--body); letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 11px; border-radius: 99px; }
 .plan h3 { font-size: 22px; font-weight: 700; }
+.plan.hi h3 { font-size: 26px; }
 /* `.plan` na frente: `.lp p` zera a margem e ganharia de uma classe sozinha. */
-.plan .for { color: var(--muted); font-size: 15px; margin-top: -12px; }
-.plan.hi .for, .plan.hi .alt { color: #b9bcbf; }
-.lp-price { display: flex; align-items: baseline; gap: 6px; font-family: var(--display); }
-.lp-price b { font-size: 46px; font-weight: 800; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
-.lp-price span { color: var(--muted); font-size: 15px; font-family: var(--body); }
-.plan.hi .lp-price span { color: #b9bcbf; }
-.plan .alt { font-size: 14.5px; color: var(--muted); margin-top: -12px; }
-.plan ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; font-size: 15.5px; }
-.plan li { display: grid; grid-template-columns: 20px 1fr; gap: 10px; }
-.plan li svg { width: 18px; height: 18px; margin-top: 3px; }
-.plan .btn { width: 100%; }
-.plan.hi .btn.outline { color: #fff; box-shadow: inset 0 0 0 1.5px #fff; }
+.plan .for { color: #c9ccd0; font-size: 15px; }
+.lp-price { display: flex; align-items: baseline; gap: 5px; font-family: var(--display); }
+.lp-price b { font-size: 55px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.plan.hi .lp-price b { font-size: 89px; letter-spacing: -0.05em; color: var(--ipe); }
+.lp-price span { color: #c9ccd0; font: 500 16px var(--body); }
+.plan .alt { font-size: 13.5px; color: #a3a8ad; }
+.plan ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 15px; color: var(--stone-2); }
+.plan.hi ul { color: var(--paper); }
+.plan li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; }
+.plan li svg { width: 16px; height: 16px; margin-top: 4px; color: var(--ipe); }
+.plan .btn { width: 100%; margin-top: 8px; }
 
 /* ---------- dúvidas ---------- */
-.faq { display: grid; grid-template-columns: 0.8fr 1.2fr; gap: 64px; align-items: start; }
-.faq .head { margin: 0; }
-.faq-list { border-top: 1px solid var(--line); }
+.faq { display: flex; flex-wrap: wrap; gap: 55px; align-items: flex-start; }
+.faq .head { flex: 1 1 300px; margin: 0; }
+.faq-list { flex: 1.618 1 460px; min-width: 0; border-top: 1px solid var(--line); }
 .faq details { border-bottom: 1px solid var(--line); }
-.faq summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 20px; padding: 22px 0; font: 600 18.5px/1.35 var(--display); letter-spacing: -0.01em; }
+.faq summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 21px; padding: 21px 0; font: 600 18px/1.35 var(--display); letter-spacing: -0.01em; }
 .faq summary::-webkit-details-marker { display: none; }
-.faq summary svg { width: 22px; height: 22px; flex: none; transition: transform 0.2s ease; }
+.faq summary svg { width: 21px; height: 21px; flex: none; transition: transform 0.21s ease; }
 .faq details[open] summary svg { transform: rotate(45deg); }
-.faq details p { padding: 0 40px 24px 0; color: var(--ink-2); font-size: 16.5px; }
+.faq details p { padding: 0 34px 21px 0; color: var(--ink-2); font-size: 16.5px; }
 
 /* ---------- CTA final ---------- */
-.final { position: relative; border-radius: var(--r-lg); overflow: hidden; min-height: 480px; display: grid; align-items: end; color: #fff; margin-top: 104px; }
-.final img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }
-.final::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(16, 18, 20, 0.9) 0%, rgba(16, 18, 20, 0.6) 45%, rgba(16, 18, 20, 0.1) 80%); z-index: 1; }
-.final-in { position: relative; z-index: 2; padding: 64px; display: grid; gap: 22px; justify-items: start; max-width: 680px; }
-.final h2 { font-size: clamp(36px, 4.6vw, 58px); font-weight: 700; color: #fff; }
-.final p { color: #e2e2dd; font-size: 18.5px; max-width: 46ch; }
+.final { position: relative; border-radius: var(--r-lg); overflow: hidden; min-height: 520px; display: flex; align-items: flex-end; color: #fff; margin-top: 144px; }
+.lp .final img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 45%; }
+.final::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(22, 24, 27, 0.9) 38.2%, rgba(22, 24, 27, 0.2)); z-index: 1; }
+.final-in { position: relative; z-index: 2; padding: 55px; display: grid; gap: 21px; justify-items: start; max-width: 680px; }
+.final h2 { font-size: clamp(34px, 4.4vw, 55px); font-weight: 700; color: #fff; }
+.final p { color: var(--line); font-size: 18px; max-width: 46ch; }
 .final .btn.outline { color: #fff; box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.7); }
 .final .btn.outline:hover { background: #fff; color: var(--ink); }
 
 /* ---------- rodapé ---------- */
-.foot { display: grid; grid-template-columns: 1.3fr repeat(3, 1fr); gap: 40px; padding-block: 72px 40px; border-bottom: 1px solid var(--line); }
-.foot p { color: var(--ink-2); font-size: 15px; margin-top: 14px; max-width: 34ch; }
-.foot h4 { font: 700 14px var(--body); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 14px; }
-.foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; font-size: 15.5px; }
+.foot { display: grid; grid-template-columns: 1.618fr repeat(3, 1fr); gap: 34px; padding-block: 89px 34px; border-bottom: 1px solid var(--line); }
+.foot p { color: var(--ink-2); font-size: 15px; margin-top: 13px; max-width: 34ch; }
+.foot h4 { font: 700 14px var(--body); letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 13px; }
+.foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 15.5px; }
 .foot a { text-decoration: none; color: var(--ink-2); }
 .foot a:hover { color: var(--ink); }
-.legal { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-block: 22px 56px; color: var(--muted); font-size: 13.5px; }
+.legal { display: flex; justify-content: space-between; gap: 13px; flex-wrap: wrap; padding-block: 21px 55px; color: var(--muted); font-size: 13.5px; }
+
+/* ============================================================
+   Movimento.
+   Tudo preso à rolagem por CSS (animation-timeline), sem JS: o navegador
+   anima fora da thread principal e a página não baixa biblioteca nenhuma. A
+   alternativa (GSAP + ScrollTrigger, ou um IntersectionObserver por
+   elemento) somava script na raiz para enfeite. Navegador sem suporte vê a
+   página parada e completa, que é o mesmo que quem pede menos movimento vê.
+   Faixas por "entry" e não por "cover": com "cover", o elemento só termina
+   de animar quando já está saindo da tela, e quem para de rolar vê tudo
+   pela metade.
+   ============================================================ */
+@keyframes rise { from { opacity: 0; transform: translateY(55px); } }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+@keyframes grow { from { transform: scale(0.618); opacity: 0.4; } }
+@keyframes par { from { transform: translateY(89px); } to { transform: translateY(-89px); } }
+@keyframes fan { from { transform: rotate(0deg) translateY(89px); } }
+@keyframes bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes bob { 50% { transform: translateY(-8px); } }
+@keyframes lift { from { opacity: 0; transform: translateY(55px); } }
+@keyframes turn { from { transform: translateX(-89px) rotate(-34deg); } }
+@keyframes sky { 0% { background: #fff3cc; } 45% { background: #fbfbf9; } 72% { background: #f4b400; } 88%, 100% { background: #1c1f23; } }
+@keyframes ink { 0%, 78% { color: #16181b; } 88%, 100% { color: #fbfbf9; } }
+@keyframes sunarc { 0% { transform: rotate(-80deg); } 80% { transform: rotate(80deg); } 100% { transform: rotate(112deg); } }
+@keyframes luz { 0%, 80% { fill: #3d4248; } 92%, 100% { fill: #f4b400; } }
+@keyframes moon { 0%, 84% { opacity: 0; transform: translateY(21px); } 100% { opacity: 1; transform: none; } }
+@keyframes mom { 0% { opacity: 0; transform: translateY(34px); } 25%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-34px); } }
+@keyframes mom0 { 0%, 75% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-34px); } }
+@keyframes momN { 0% { opacity: 0; transform: translateY(34px); } 25%, 100% { opacity: 1; transform: none; } }
+
+/* Sem suporte, a barra de leitura não tem o que medir: some em vez de ficar
+   parada em zero. */
+@supports not (animation-timeline: scroll()) { .prog { display: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-spiral { animation: draw 2.6s cubic-bezier(0.62, 0, 0.38, 1) both 0.3s; }
+  .bob { animation: bob 5s ease-in-out infinite; }
+  .bob2 { animation: bob 8s ease-in-out infinite; }
+  .casa-btn { transition: transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .casa-btn:hover { transform: translateY(-8px); }
+
+  @supports (animation-timeline: view()) {
+    .rv { animation: rise linear both; animation-timeline: view(); animation-range: entry 0% entry 80%; }
+    /* Depois de .rv de propósito: o shorthand `animation` de uma regra
+       posterior zeraria o animation-range destas. */
+    .rv2 { animation-range: entry 8% entry 89%; }
+    .rv3 { animation-range: entry 13% entry 95%; }
+    .rv5 { animation-range: entry 21% entry 100%; }
+    .spiral { animation: draw linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+    .grow { animation: grow linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+    .par { animation: par linear both; animation-timeline: view(); }
+    .fan { animation: fan linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+    .prog { animation: bar linear both; animation-timeline: scroll(root); }
+    .fill { animation: bar linear both; animation-timeline: view(); animation-range: entry 34% entry 100%; }
+    .lift { animation: lift linear both; animation-timeline: view(); animation-range: entry 0% entry 90%; }
+    .chave { stroke-dasharray: 1; animation: draw linear both; animation-timeline: view(); animation-range: entry 0% entry 100%; }
+    .keyturn { animation: turn linear both; animation-timeline: view(); animation-range: entry 10% entry 100%; }
+
+    /* O palco do "Um dia": 2800px de rolagem para cinco momentos, ~560px
+       cada, que é o que a pessoa rola lendo uma frase sem pressa. */
+    .dia { height: 2800px; view-timeline: --dia; }
+    .dstage {
+      position: sticky; top: 0; height: clamp(640px, 100vh, 960px); padding: 0; overflow: hidden; box-sizing: border-box;
+      animation: sky linear both, ink linear both;
+      animation-timeline: --dia, --dia;
+      animation-range: contain 0% contain 100%, contain 0% contain 100%;
+    }
+    .ceu { position: absolute; left: 0; right: 0; top: 0; bottom: 46%; height: auto; }
+    /* O palco fica preso em top: 0, por baixo do menu fixo: o rótulo desce
+       a altura dele para não sumir atrás. */
+    .ceu-t { top: 89px; }
+    .moms { position: absolute; left: 34px; right: 34px; top: 57%; bottom: 0; margin: 0 auto; display: block; }
+    .mom { position: absolute; inset: 0; animation: mom linear both; animation-timeline: --dia; }
+    .mom.m0 { animation-name: mom0; }
+    .mom.mN { animation-name: momN; }
+    .sunarm { animation: sunarc linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
+    .luz { animation: luz linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
+    .moon { animation: moon linear both; animation-timeline: --dia; animation-range: contain 0% contain 100%; }
+  }
+}
+/* Sem movimento, o sol fica no alto do arco em vez de escondido atrás do
+   horizonte, onde o `transform` inicial o deixaria. */
+@media (prefers-reduced-motion: reduce) { .sunarm { transform: none; } .prog { display: none; } }
 
 /* ---------- responsivo ---------- */
 @media (max-width: 1000px) {
   .nav-links { display: none; }
-  .hero { grid-template-columns: 1fr; }
-  .hero-copy { padding: 48px 28px 32px; }
-  .hero-media { min-height: 460px; }
-  .hero-media .phone { right: 24px; width: 190px; bottom: -30px; }
-  .f-lead { left: 16px; top: 24px; }
-  .f-google { left: 16px; bottom: 28px; }
+  .head.sticky { position: static; }
+  .notes { max-width: none; }
+  .telas, .papeis, .steps { grid-template-columns: 1fr; }
+  .bento { grid-template-columns: 1fr 1fr; }
+  .foot { grid-template-columns: 1fr 1fr; }
+  .section { padding-top: 89px; }
+  .noite { margin-top: 89px; padding-block: 89px; }
+  .final { margin-top: 89px; }
+  .final-in { padding: 34px 21px; }
+  .final::before { background: linear-gradient(0deg, rgba(22, 24, 27, 0.92) 10%, rgba(22, 24, 27, 0.45) 100%); }
+}
+@media (max-width: 760px) {
   .band { grid-template-columns: 1fr 1fr; }
   .band > div:nth-child(3) { padding-left: 0; border-left: 0; }
   .band > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
-  .showcase { padding: 56px 24px 0; }
-  .notes { grid-template-columns: 1fr; gap: 20px; }
-  .telas, .papeis { grid-template-columns: 1fr; gap: 20px; }
-  .ciencia { grid-template-columns: 1fr; gap: 32px; }
-  .ciencia .phone { width: 220px; justify-self: center; }
-  .gestao-stage { margin-bottom: 64px; }
-  .split, .faq { grid-template-columns: 1fr; gap: 36px; }
-  .steps, .plans, .brands { grid-template-columns: 1fr; }
-  .brands { justify-items: center; }
-  .brand-card:nth-child(2) { margin-top: 0; }
-  .feats { grid-template-columns: 1fr 1fr; }
-  .final-in { padding: 36px 24px; }
-  .final::before { background: linear-gradient(0deg, rgba(16, 18, 20, 0.92) 10%, rgba(16, 18, 20, 0.45) 100%); }
-  .foot { grid-template-columns: 1fr 1fr; }
-  .section { padding-top: 80px; }
+  .hero { padding-top: 55px; }
+  .hero-media { max-width: 420px; margin-inline: auto; }
+  .f-lead { left: -8px; }
+  .f-google { right: -8px; }
+  .gestao-stage .tela-pc { width: 100%; }
+  .gestao-stage .phone { position: relative; top: auto; width: 45%; margin: -55px 8px 0 auto; }
+  .casas { gap: 21px; }
+  .bleed { padding-inline: 21px; }
+  .dstage { padding-inline: 21px; }
+  .moms { left: 21px; right: 21px; }
+  .mom .hora { font-size: 44px; }
+  /* Com "slice", 130px de altura no celular mostram só as três casas do
+     meio, enormes; mais baixo, o recorte cabe umas oito, como no desktop. */
+  .skyline { height: 55px; }
 }
 @media (max-width: 560px) {
-  .nav-cta { font-size: 14px; padding: 0 14px; }
-  .band, .feats, .foot { grid-template-columns: 1fr; }
-  .band > div { padding: 20px 0 !important; border-left: 0 !important; }
+  .nav-cta { font-size: 14px; padding: 0 13px; }
+  .band, .foot, .bento { grid-template-columns: 1fr; }
+  .band > div { padding: 21px 0 !important; border-left: 0 !important; }
   .band > div + div { border-top: 1px solid var(--line); }
-  .hero-media .phone { width: 160px; }
-  .float { max-width: 240px; font-size: 13px; }
-  .stage .laptop { width: 100%; }
-  .stage .phone { position: relative; width: 60%; margin: -40px auto 0; right: auto; bottom: auto; }
+  .float { max-width: 200px; font-size: 12.5px; }
+  .etapas li > div { grid-template-columns: 1fr; gap: 2px; }
+  .casa-btn svg { max-width: 72px; max-height: 72px; }
+  .plan.hi .lp-price b { font-size: 68px; }
 }
 </style>
