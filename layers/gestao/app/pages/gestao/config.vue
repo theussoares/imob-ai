@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { errosConfiguracoes, validarConfiguracoes, type CampoConfig } from '../../../domain/configuracoes'
+import { layoutEfetivo, SITE_LAYOUT_LABELS, SITE_LAYOUT_PRONTO, SITE_LAYOUT_RESUMO, SITE_LAYOUTS, type SiteLayout } from '~~/shared/models/site-layout'
 
 // Rota estática: vence `[secao].vue`. A guarda do middleware já barra quem não tem `admin`.
 definePageMeta({ layout: 'gestao', middleware: 'gestao' })
@@ -42,6 +43,27 @@ async function salvar() {
   toast.success('Configurações salvas.')
 }
 
+// Layout do site: salva à parte (`tenants.site_layout`, endpoint próprio). No mesmo botão das
+// configurações, um CNPJ inválido impediria trocar o layout, e o layout não tem nada a ver com ele.
+const tenant = useTenant()
+const layoutsOferecidos = SITE_LAYOUTS.filter((l) => SITE_LAYOUT_PRONTO[l])
+const layoutSalvo = computed(() => layoutEfetivo(tenant.value?.siteLayout))
+const layout = ref<SiteLayout>(layoutSalvo.value)
+const salvandoLayout = ref(false)
+const erroLayout = ref('')
+
+async function salvarLayout() {
+  salvandoLayout.value = true
+  const r = await store.definirLayoutSite(layout.value)
+  salvandoLayout.value = false
+  if (!r.ok) {
+    erroLayout.value = r.erro
+    return
+  }
+  erroLayout.value = ''
+  toast.success(`Layout ${SITE_LAYOUT_LABELS[r.siteLayout]} aplicado. O site passa a abrir com ele em até 1 minuto.`)
+}
+
 const campo =
   'min-h-11 w-full rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3 text-[length:var(--fs-ui)] text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand)]'
 const rotulo = '[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold'
@@ -49,10 +71,11 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
 </script>
 
 <template>
+  <div class="flex flex-col gap-4">
   <form class="flex flex-col gap-4" novalidate @submit.prevent="salvar">
     <header>
       <h1 class="m-0 text-[length:var(--fs-title)] leading-tight font-bold">Configurações</h1>
-      <p class="mt-1 text-[var(--ink-soft)]">Dados da imobiliária e padrões para contratos novos.</p>
+      <p class="mt-1 text-[var(--ink-soft)]">Dados da imobiliária, padrões para contratos novos e o layout do site.</p>
     </header>
 
     <section :class="card" aria-labelledby="cfg-imob">
@@ -114,4 +137,40 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
       </button>
     </div>
   </form>
+
+  <!-- Fora do <form>: o Enter num campo das configurações não pode trocar o layout do site. -->
+  <section v-if="layoutsOferecidos.length > 1" :class="card" aria-labelledby="cfg-site" data-testid="cfg-site">
+    <h2 id="cfg-site" class="m-0 mb-1 text-[length:var(--fs-title-sm)] font-bold">Layout do site</h2>
+    <p class="m-0 mb-3 text-[var(--ink-soft)]">A estrutura das páginas que o visitante vê. Cores, logo e textos continuam os mesmos.</p>
+    <fieldset class="m-0 border-0 p-0">
+      <legend class="sr-only">Layout do site</legend>
+      <div class="[display:grid] gap-3 sm:grid-cols-3">
+        <label
+          v-for="l in layoutsOferecidos"
+          :key="l"
+          class="flex cursor-pointer flex-col gap-1 rounded-[10px] border p-3 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-[var(--brand)]"
+          :class="layout === l ? 'border-[var(--brand)] bg-[var(--paper-2)] shadow-[inset_0_0_0_1px_var(--brand)]' : 'border-[var(--line-2)]'"
+          :data-testid="`cfg-layout-${l}`"
+        >
+          <input v-model="layout" type="radio" name="site-layout" class="sr-only" :value="l" />
+          <span class="font-bold">
+            {{ SITE_LAYOUT_LABELS[l] }}
+            <span v-if="layoutSalvo === l" class="ml-1 text-[length:var(--fs-caption)] font-semibold text-[var(--ink-soft)]">(no ar)</span>
+          </span>
+          <span class="text-[length:var(--fs-caption)] text-[var(--ink-soft)]">{{ SITE_LAYOUT_RESUMO[l] }}</span>
+        </label>
+      </div>
+    </fieldset>
+    <p v-if="erroLayout" role="alert" class="m-0 mt-3 font-semibold text-[var(--danger)]" data-testid="cfg-layout-erro">{{ erroLayout }}</p>
+    <button
+      type="button"
+      class="mt-3 min-h-11 cursor-pointer rounded-[10px] bg-[var(--gestao-amarelo)] px-5 font-bold text-[var(--brand)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+      :disabled="salvandoLayout || layout === layoutSalvo"
+      data-testid="cfg-layout-salvar"
+      @click="salvarLayout"
+    >
+      {{ salvandoLayout ? 'Aplicando…' : 'Aplicar layout' }}
+    </button>
+  </section>
+  </div>
 </template>

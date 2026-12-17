@@ -10,6 +10,7 @@ import * as cliente from '../../domain/acoes-cobranca-cliente'
 import { aprovarAnaliseFinanceira, devolverAnaliseFinanceira, enviarAnaliseFinanceira } from '../../domain/acoes-analise'
 import { marcarAdiantamentoPago, marcarMatriculaMae, registrarAdiantamento, removerAdiantamento, salvarConferenciaFinal, salvarFinanceiro, salvarImovel, salvarPessoa } from '../../domain/acoes-processo'
 import { configuracoesPadrao, type ConfiguracoesGestao } from '../../domain/configuracoes'
+import type { SiteLayout } from '~~/shared/models/site-layout'
 import { proximoIdConsulta, realizarConsulta, type ConsultaFeita, type EntradaConsulta } from '../../domain/consulta'
 import { completarProcesso } from '../../domain/novo-processo'
 import { matrizPadrao } from '../../domain/permissions'
@@ -313,6 +314,10 @@ export class MockGestaoRepository implements GestaoRepository {
 
   async salvarConfig(config: ConfiguracoesGestao): Promise<Resultado<{ config: ConfiguracoesGestao }>> {
     return this.gravarParte({ config }) ? { ok: true, config } : { ok: false, erro: SEM_ESPACO }
+  }
+
+  async salvarLayoutSite(siteLayout: SiteLayout): Promise<Resultado<{ siteLayout: SiteLayout }>> {
+    return { ok: true, siteLayout }
   }
 
   async consultar(entrada: EntradaConsulta): Promise<Resultado<{ consulta: ConsultaFeita }>> {

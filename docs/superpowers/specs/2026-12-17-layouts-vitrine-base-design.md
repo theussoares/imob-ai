@@ -28,8 +28,10 @@ conflito em cada arquivo.
   `[slug]/[codigo].vue` escolhem o componente pelo layout.
 - Esqueletos em `app/components/layout-editorial/` e `layout-portal/`
   (`Header`, `Footer`, `Home`, `Busca`, `Imovel`).
-- Seletor "Layout" em `/admin/site`, que só aparece com mais de um layout
-  pronto.
+- Seletor "Layout do site" nas Configurações do painel de gestão
+  (`/gestao/config`, permissão `admin`), que só aparece com mais de um layout
+  pronto. Nasceu em `/admin/site` e saiu de lá em 17/12: o /admin está sendo
+  descontinuado.
 
 ## Fora do escopo, por decisão
 
@@ -65,6 +67,7 @@ cliente.
 | Pastas `layout-editorial/` e `layout-portal/` | `portal/` | `Portal*` já são os componentes da Área do Cliente. |
 | Migration 0075 | 0073 | 0073 e 0074 estão na branch `claude/olmi-imoveis-seo-ui-4xohfo`. |
 | Validação aceita só layout pronto | Aceitar qualquer válido | O site cairia na Vitrine e o cliente acharia que salvou e não funcionou. |
+| Seletor em `/gestao/config`, endpoint `PUT /api/gestao/site-layout` | Manter em `/admin/site`; campo a mais em `configuracoes.put` | O /admin está sendo descontinuado. E as configurações do gestão vivem em `gestao_settings`: no mesmo salvamento, um CNPJ inválido barraria a troca de layout. |
 
 ## Ordem de deploy
 
