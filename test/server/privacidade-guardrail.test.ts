@@ -257,6 +257,7 @@ describe('privacidade: o que a política afirma continua verdade', () => {
       {
         leads: colunas('server/repositories/lead.repository.ts', 'leads'),
         whatsapp_clicks: colunas('server/repositories/whatsapp-click.repository.ts', 'whatsapp_clicks'),
+        classificados_eventos: colunas('server/repositories/classificados-rastreio.repository.ts', 'classificados_eventos'),
       },
       `Campo novo coletado do visitante. Atualize "Neste site" em ${POLITICA} e a tabela ` +
         `"O que o site público trata" em ${PARECER}.`,
@@ -265,6 +266,9 @@ describe('privacidade: o que a política afirma continua verdade', () => {
       leads: ['ip_hash', 'lead_type', 'message', 'name', 'phone', 'property_id', 'source', 'tenant_id'].sort(),
       // "Quando você clica para conversar pelo WhatsApp" na política.
       whatsapp_clicks: ['broker_id', 'destination', 'ip_hash', 'origin', 'property_id', 'tenant_id'].sort(),
+      // Rastreamento próprio dos classificados (0077): visitante é hash com sal do dia, sem IP. A política
+      // ainda não o descreve: a seção "Neste site" é reescrita na tarefa 15 do plano dos classificados.
+      classificados_eventos: ['caminho', 'dia', 'filtros', 'origem', 'property_id', 'referencia', 'resultados', 'tenant_id', 'tipo', 'visitante'].sort(),
     })
   })
 })

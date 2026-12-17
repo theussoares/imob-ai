@@ -33,6 +33,10 @@ const code = computed(() => String(route.params.codigo))
 
 const trilha = trilhaDoImovel(p)
 
+// Abertura do anúncio (no-op fora do tenant dos classificados). O servidor deduplica por visitante e dia.
+const rastreio = useClassificadosRastreio()
+onMounted(() => rastreio.abertura(p.code))
+
 const local = [p.neighborhood, p.city].filter(Boolean).join(', ')
 const mapaLink = neighborhoodMapsLink(p)
 
