@@ -65,7 +65,7 @@ export function validarMatrizPedido(v: unknown): ResultadoMatriz {
       // Aba aberta antes desta permissão existir manda a matriz sem ela: fica o padrão, não vira erro.
       if (valor === undefined && def.chave === 'financeiroLivre' && !objeto(linha)) continue
       // Idem para a coluna `vistoriador` e as chaves de vistoria, que chegaram depois: fica o padrão (que trava o vistoriador).
-      if (valor === undefined && (perfil === 'vistoriador' || def.chave === 'vistorias' || def.chave === 'publicarVistoria')) continue
+      if (valor === undefined && (perfil === 'vistoriador' || def.chave === 'vistorias' || def.chave === 'publicarVistoria' || def.chave === 'site')) continue
       if (valor !== 'sim' && valor !== 'proprio' && valor !== 'nao') {
         return { ok: false, erro: `Falta o valor de «${def.rotulo}» para ${perfil}.` }
       }
