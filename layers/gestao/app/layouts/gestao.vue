@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { semAcento } from '../../domain/imoveis'
-import { MENU, menuVisivel, PERFIS } from '../../domain/permissions'
+import { itensDoMenu, PERFIS } from '../../domain/permissions'
 
 const route = useRoute()
 const tenant = useTenant()
@@ -15,16 +15,19 @@ await store.carregar(false, ['base'])
 // sai para um cliente por vez. Sem a flag a tela diria «não está ativo», um item de menu que leva a um aviso.
 // Começa desligado (sem piscar o item) e liga depois da consulta, que no mock responde na hora.
 const vistoriasLigadas = ref(false)
+// Classificados segue o mesmo desenho: começa desligado e liga depois da consulta ao servidor.
+const classificadosLigados = ref(false)
 const atualizacao = usePwaUpdate()
 onMounted(async () => {
   vistoriasLigadas.value = await store.vistoriasLigadas()
+  classificadosLigados.value = await store.classificadosLigados()
   // O app instalável do vistoriador vai junto com o módulo (ver `sincronizarPwaGestao`).
   await sincronizarPwaGestao(store.vistoriasFlag(), tenant.value?.name ?? null, atualizacao)
 })
 
 const itens = computed(() =>
   sessao.value
-    ? MENU.filter((m) => (m.chave !== 'vistorias' || vistoriasLigadas.value) && menuVisivel(store.matriz.value, sessao.value!.perfil, m.chave))
+    ? itensDoMenu(store.matriz.value, sessao.value.perfil, { vistorias: vistoriasLigadas.value, classificados: classificadosLigados.value })
     : [],
 )
 
@@ -46,6 +49,7 @@ async function restaurarDados() {
 const GRUPOS: { nome: string; chaves: string[] }[] = [
   { nome: 'Operação', chaves: ['dashboard', 'imoveis', 'vendas', 'locacao', 'vistorias'] },
   { nome: 'Financeiro', chaves: ['financeiro', 'consulta'] },
+  { nome: 'Classificados', chaves: ['classificados', 'classificadosFila', 'classificadosDenuncias', 'classificadosCadastrar'] },
 ]
 // Fixos no rodapé, junto da conta: Configurações é o que se abre de vez em quando, não no dia a dia, e
 // no rodapé não empurra as telas de trabalho para baixo. Continua sujeito à mesma permissão de antes.
@@ -71,6 +75,11 @@ const ICONES: Record<string, string> = {
   auditoria: 'M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7L3 8m0-4v4h4',
   usuarios: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6m2 8a5 5 0 0 1 3 5',
   config: 'M4 7h10m4 0h2M4 17h2m4 0h10M16 4v6M8 14v6',
+  // Painel: linha de tendência sobre eixos. Fila: caixa de entrada. Denúncias: bandeira. Cadastrar: pessoa com «+».
+  classificados: 'M3 3v18h18M7 15l4-4 3 3 5-6',
+  classificadosFila: 'M3 13l3-8h12l3 8M3 13v6h18v-6M3 13h5a4 4 0 0 0 8 0h5',
+  classificadosDenuncias: 'M5 21V4m0 0h11l-2 4 2 4H5',
+  classificadosCadastrar: 'M10 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 10a7 7 0 0 1 14 0M19 8v6m-3-3h6',
 }
 
 // Menu da conta e paleta de navegação (Ctrl/Cmd+K). Fecham com Esc ou clique fora. O menu da conta

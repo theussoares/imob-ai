@@ -185,10 +185,17 @@ const rotuloFaixa = (n: number) => `Até ${brl(n)}${finalidade.value === 'alugue
     <section class="pl-wrap pl-sec">
       <div class="pl-band">
         <div>
-          <h2>Tem um imóvel para vender ou alugar?</h2>
-          <p>A gente cuida do anúncio e das visitas. Conte o que você tem e receba um retorno.</p>
+          <template v-if="tenant?.classificados">
+            <h2>Tem um imóvel para vender ou alugar?</h2>
+            <p>Anuncie de graça e receba o contato direto no seu WhatsApp, sem intermediário.</p>
+          </template>
+          <template v-else>
+            <h2>Tem um imóvel para vender ou alugar?</h2>
+            <p>A gente cuida do anúncio e das visitas. Conte o que você tem e receba um retorno.</p>
+          </template>
         </div>
-        <NuxtLink class="pl-band-bt" to="/quero-vender">Anuncie seu imóvel</NuxtLink>
+        <NuxtLink v-if="tenant?.classificados" class="pl-band-bt" to="/anunciar">Anuncie grátis</NuxtLink>
+        <NuxtLink v-else class="pl-band-bt" to="/quero-vender">Anuncie seu imóvel</NuxtLink>
       </div>
     </section>
 
@@ -202,7 +209,8 @@ const rotuloFaixa = (n: number) => `Até ${brl(n)}${finalidade.value === 'alugue
       </ul>
     </section>
 
-    <NuxtLink class="pl-fab" to="/quero-vender"><AppIcon name="plus" /> Anuncie seu imóvel</NuxtLink>
+    <NuxtLink v-if="tenant?.classificados" class="pl-fab" to="/anunciar"><AppIcon name="plus" /> Anuncie grátis</NuxtLink>
+    <NuxtLink v-else class="pl-fab" to="/quero-vender"><AppIcon name="plus" /> Anuncie seu imóvel</NuxtLink>
   </div>
 </template>
 

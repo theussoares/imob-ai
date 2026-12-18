@@ -777,3 +777,313 @@ export function emailAvisoVistoriaImobiliaria(d: DadosAvisoVistoriaImobiliaria):
   const assunto = d.tipo === 'contestacao' ? `Vistoria contestada: ${imovel}` : `Problema relatado: ${imovel}`
   return { assunto, html, texto }
 }
+
+interface DadosClassificados {
+  /** Nome do site de classificados (o do tenant). */
+  nomeSite: string
+  link: string
+}
+
+/**
+ * Confirmação do cadastro de anunciante. Sem o nome da pessoa de propósito: ele vem
+ * de um formulário público, e um e-mail com texto digitado por terceiro, saindo do
+ * nosso domínio para a caixa de outra pessoa, é ferramenta de phishing.
+ */
+export function emailConfirmarCadastroAnunciante(d: DadosClassificados): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Recebemos um cadastro de anunciante no <b>${site}</b> com este e-mail.</p>`,
+      '<p style="margin:0">Para confirmar que o endereço é seu e começar a anunciar:</p>',
+      botao(d.link, 'Confirmar meu e-mail'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    'Se não foi você, ignore este e-mail: sem a confirmação, nada é publicado.',
+  )
+  const texto = [
+    `Recebemos um cadastro de anunciante no ${d.nomeSite} com este e-mail.`,
+    '',
+    'Para confirmar que o endereço é seu e começar a anunciar, abra:',
+    d.link,
+    '',
+    'Se não foi você, ignore este e-mail: sem a confirmação, nada é publicado.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · confirme seu e-mail`, html, texto }
+}
+
+/**
+ * Segundo cadastro de quem ainda não confirmou o primeiro. O link é de recuperação, não
+ * de signup: abrir confirma o e-mail e pede a senha ali, porque a do formulário não vale
+ * para uma conta que já existia (ver `cadastro.post.ts`).
+ */
+export function emailConcluirCadastroAnunciante(d: DadosClassificados): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Você já tinha começado um cadastro de anunciante no <b>${site}</b> com este e-mail.</p>`,
+      '<p style="margin:0">Para confirmar o endereço e criar a senha que vai usar para entrar:</p>',
+      botao(d.link, 'Confirmar e criar senha'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'O link vale uma vez só e por pouco tempo. Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    'Se não foi você, ignore este e-mail: sem a confirmação, nada é publicado.',
+  )
+  const texto = [
+    `Você já tinha começado um cadastro de anunciante no ${d.nomeSite} com este e-mail.`,
+    '',
+    'Para confirmar o endereço e criar a senha que vai usar para entrar, abra:',
+    d.link,
+    '',
+    'O link vale uma vez só e por pouco tempo.',
+    'Se não foi você, ignore este e-mail: sem a confirmação, nada é publicado.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · conclua seu cadastro`, html, texto }
+}
+
+/**
+ * Conta criada em nome do proprietário pela equipe (cadastro assistido): o link é o
+ * convite de uso único do Auth, e abrir a tela é o momento do aceite dos termos.
+ */
+export function emailAssumirConta(d: DadosClassificados): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">A equipe do <b>${site}</b> criou, a seu pedido, uma conta de anunciante em seu nome.</p>`,
+      '<p style="margin:0">Para assumir a conta, definir sua senha e aceitar os termos:</p>',
+      botao(d.link, 'Assumir minha conta'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    'O link vale uma vez e por pouco tempo. Se expirar, responda a este e-mail e a equipe manda um novo.',
+  )
+  const texto = [
+    `A equipe do ${d.nomeSite} criou, a seu pedido, uma conta de anunciante em seu nome.`,
+    '',
+    'Para assumir a conta, definir sua senha e aceitar os termos, abra:',
+    d.link,
+    '',
+    'O link vale uma vez e por pouco tempo. Se expirar, responda a este e-mail e a equipe manda um novo.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · assuma sua conta de anunciante`, html, texto }
+}
+
+/**
+ * Anúncio saiu do ar por vencer os 30 dias. Sem o nome da pessoa e sem endereço ou título do imóvel: só o código,
+ * que é público. Os dois botões levam à tela do anúncio com a intenção na query: o login é de lá, e o e-mail
+ * não carrega credencial nenhuma.
+ */
+export function emailAnuncioSaiuDoAr(d: { nomeSite: string; codigo: string; linkRenovar: string; linkEncerrar: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Seu anúncio <b>${esc(d.codigo)}</b> no <b>${site}</b> completou 30 dias e saiu do ar.</p>`,
+      '<p style="margin:0">O que aconteceu com o imóvel?</p>',
+      botao(d.linkRenovar, 'Ainda está disponível, renovar'),
+      botao(d.linkEncerrar, 'Já aluguei ou vendi'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">Se nada for feito, o anúncio é apagado em 30 dias.</p>',
+    ].join(''),
+    `Você recebeu este e-mail porque anunciou no ${site}.`,
+  )
+  const texto = [
+    `Seu anúncio ${d.codigo} no ${d.nomeSite} completou 30 dias e saiu do ar.`,
+    '',
+    'Ainda está disponível? Renove:',
+    d.linkRenovar,
+    '',
+    'Já alugou ou vendeu? Avise:',
+    d.linkEncerrar,
+    '',
+    'Se nada for feito, o anúncio é apagado em 30 dias.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · seu anúncio ${d.codigo} saiu do ar`, html, texto }
+}
+
+/**
+ * Anúncio apagado ao fim do prazo (fotos incluídas). Só o código: o resto já não existe. `contaApagada`: era o último
+ * anúncio e a conta saiu junto (ciclo), então o link leva ao cadastro e o texto diz isso; dizer "entre e anuncie de
+ * novo" a quem não tem mais login seria um beco.
+ */
+export function emailAnuncioApagado(d: { nomeSite: string; codigo: string; link: string; contaApagada?: boolean }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const conta = d.contaApagada
+    ? 'Era o seu último anúncio, então a sua conta de anunciante também foi apagada, com nome, e-mail e WhatsApp. Para anunciar de novo, é preciso fazer um novo cadastro:'
+    : 'Se o imóvel continua disponível, é só anunciar de novo:'
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">O anúncio <b>${esc(d.codigo)}</b> do <b>${site}</b> foi apagado, com as fotos, ao fim do prazo.</p>`,
+      `<p style="margin:0">${conta}</p>`,
+      botao(d.link, d.contaApagada ? 'Fazer um novo cadastro' : 'Fazer um novo anúncio'),
+    ].join(''),
+    `Você recebeu este e-mail porque anunciou no ${site}.`,
+  )
+  const texto = [`O anúncio ${d.codigo} do ${d.nomeSite} foi apagado, com as fotos, ao fim do prazo.`, '', conta, d.link].join('\n')
+  return { assunto: `${d.nomeSite} · anúncio ${d.codigo} apagado`, html, texto }
+}
+
+/**
+ * "Você já tem conta", SEM token: resposta do cadastro a um e-mail que já existe.
+ * Mandar link de acesso aí entregaria uma credencial a quem digitou o e-mail alheio.
+ */
+export function emailContaJaExiste(d: { nomeSite: string; urlEntrar: string; urlRecuperar: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Alguém tentou cadastrar este e-mail como anunciante no <b>${site}</b>, mas você já tem uma conta.</p>`,
+      '<p style="margin:0">Entre com o e-mail e a senha que você já usa:</p>',
+      botao(d.urlEntrar, 'Entrar'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      `Não lembra a senha? <a href="${esc(d.urlRecuperar)}" style="color:#6b7280">Crie uma nova aqui</a>.</p>`,
+    ].join(''),
+    'Se não foi você, ignore este e-mail: sua conta e sua senha continuam como estão.',
+  )
+  const texto = [
+    `Alguém tentou cadastrar este e-mail como anunciante no ${d.nomeSite}, mas você já tem uma conta.`,
+    '',
+    'Entre com o e-mail e a senha que você já usa:',
+    d.urlEntrar,
+    '',
+    `Não lembra a senha? Crie uma nova em ${d.urlRecuperar}`,
+    '',
+    'Se não foi você, ignore este e-mail: sua conta e sua senha continuam como estão.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · você já tem conta`, html, texto }
+}
+
+/**
+ * Cadastro recusado pelo Auth por senha fraca. A resposta HTTP do cadastro é a mesma de
+ * qualquer outro caso (anti-enumeração); quem fica sabendo do motivo é o dono do e-mail.
+ */
+export function emailSenhaFraca(d: { nomeSite: string; urlCadastro: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Não conseguimos criar sua conta de anunciante no <b>${site}</b> porque a senha é fraca demais.</p>`,
+      '<p style="margin:0">Tente de novo com uma senha mais forte (mais longa e menos comum):</p>',
+      botao(d.urlCadastro, 'Tentar de novo'),
+    ].join(''),
+    'Se não foi você, ignore este e-mail: nenhuma conta foi criada.',
+  )
+  const texto = [
+    `Não conseguimos criar sua conta de anunciante no ${d.nomeSite} porque a senha é fraca demais.`,
+    '',
+    'Tente de novo com uma senha mais forte (mais longa e menos comum):',
+    d.urlCadastro,
+    '',
+    'Se não foi você, ignore este e-mail: nenhuma conta foi criada.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · não criamos sua conta`, html, texto }
+}
+
+/**
+ * Aviso interno de item novo na fila de moderação. Só o tipo, a referência do anúncio e o link da tela: sem
+ * nome, e-mail nem WhatsApp do anunciante. O destinatário abre a tela, que exige login, para ver o resto.
+ * Quem escreve o corpo é o sistema; `esc` cobre o link por hábito.
+ */
+export function emailNovoNaFila(d: {
+  nomeSite: string
+  tipo: 'anuncio' | 'edicao' | 'denuncia'
+  propertyId: string
+  link: string
+}): CorpoEmail {
+  const oQue = { anuncio: 'um anúncio novo', edicao: 'uma edição de anúncio no ar', denuncia: 'uma denúncia' }[d.tipo]
+  const assuntoTipo = { anuncio: 'anúncio novo', edicao: 'edição', denuncia: 'denúncia' }[d.tipo]
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Há <b>${oQue}</b> esperando moderação no <b>${esc(d.nomeSite)}</b>.</p>`,
+      `<p style="margin:0 0 6px;color:#6b7280;font-size:13px">Referência: ${esc(d.propertyId)}</p>`,
+      botao(d.link, 'Abrir a moderação'),
+    ].join(''),
+    'Aviso interno: o conteúdo só aparece na tela de moderação, com login.',
+  )
+  const texto = [
+    `Há ${oQue} esperando moderação no ${d.nomeSite}.`,
+    `Referência: ${d.propertyId}`,
+    '',
+    'Abrir a moderação:',
+    d.link,
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · ${assuntoTipo} para moderar`, html, texto }
+}
+
+/**
+ * Anúncio aprovado. Só o código (público) e o link do painel do anunciante: sem nome da pessoa nem dado do imóvel,
+ * pelo mesmo motivo dos outros e-mails de classificados (nada digitado por terceiro no nosso domínio).
+ */
+export function emailAnuncioAprovado(d: { nomeSite: string; codigo: string; link: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Seu anúncio <b>${esc(d.codigo)}</b> foi aprovado e já está no ar no <b>${site}</b>.</p>`,
+      '<p style="margin:0">Ele fica no ar por 30 dias. Você pode acompanhar e editar por aqui:</p>',
+      botao(d.link, 'Ver meu anúncio'),
+    ].join(''),
+    `Você recebeu este e-mail porque anunciou no ${site}.`,
+  )
+  const texto = [
+    `Seu anúncio ${d.codigo} foi aprovado e já está no ar no ${d.nomeSite}.`,
+    '',
+    'Ele fica no ar por 30 dias. Você pode acompanhar e editar por aqui:',
+    d.link,
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · anúncio ${d.codigo} aprovado`, html, texto }
+}
+
+/**
+ * Anúncio (ou edição) recusado, com o motivo escrito por quem modera. O motivo é texto livre de uma pessoa da
+ * equipe e vai escapado no HTML; no texto puro não há o que escapar. `edicao` muda a frase: o anúncio segue no ar
+ * com a versão que já tinha, e quem lê precisa saber disso.
+ */
+export function emailAnuncioRecusado(d: { nomeSite: string; codigo: string; motivo: string; link: string; edicao?: boolean }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const frase = d.edicao
+    ? `A alteração que você pediu no anúncio <b>${esc(d.codigo)}</b> do <b>${site}</b> não foi aprovada. O anúncio continua no ar como estava.`
+    : `Seu anúncio <b>${esc(d.codigo)}</b> no <b>${site}</b> não foi aprovado.`
+  const fraseTexto = d.edicao
+    ? `A alteração que você pediu no anúncio ${d.codigo} do ${d.nomeSite} não foi aprovada. O anúncio continua no ar como estava.`
+    : `Seu anúncio ${d.codigo} no ${d.nomeSite} não foi aprovado.`
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">${frase}</p>`,
+      `<p style="margin:0 0 14px"><b>Motivo:</b> ${esc(d.motivo)}</p>`,
+      '<p style="margin:0">Você pode corrigir e enviar de novo:</p>',
+      botao(d.link, 'Abrir meu anúncio'),
+    ].join(''),
+    `Você recebeu este e-mail porque anunciou no ${site}.`,
+  )
+  const texto = [fraseTexto, '', `Motivo: ${d.motivo}`, '', 'Você pode corrigir e enviar de novo:', d.link].join('\n')
+  return { assunto: `${d.nomeSite} · anúncio ${d.codigo} não aprovado`, html, texto }
+}
+
+/**
+ * Recuperação de senha de anunciante. Texto próprio, e não o `emailRecuperacaoSenha`: aquele fala em "Área do
+ * Cliente", e quem anuncia nunca ouviu esse nome. Diz o que acontece se a pessoa não pediu, para ninguém concluir
+ * que a conta foi invadida.
+ */
+export function emailRecuperacaoSenhaAnunciante(d: { nomeSite: string; link: string }): CorpoEmail {
+  const site = esc(d.nomeSite)
+  const html = moldura(
+    [
+      `<p style="margin:0 0 14px">Recebemos um pedido para redefinir a senha da sua conta de anunciante no <b>${site}</b>.</p>`,
+      '<p style="margin:0">Para criar uma nova senha:</p>',
+      botao(d.link, 'Criar nova senha'),
+      '<p style="margin:0;color:#6b7280;font-size:13px">',
+      'O link vale uma vez só e por pouco tempo. Se o botão não funcionar, copie e cole este endereço no navegador:<br>',
+      `<span style="word-break:break-all">${esc(d.link)}</span></p>`,
+    ].join(''),
+    'Se você não pediu isso, ignore este e-mail: sua senha atual continua valendo.',
+  )
+  const texto = [
+    `Recebemos um pedido para redefinir a senha da sua conta de anunciante no ${d.nomeSite}.`,
+    '',
+    'Para criar uma nova senha:',
+    d.link,
+    '',
+    'O link vale uma vez só e por pouco tempo.',
+    'Se você não pediu isso, ignore este e-mail: sua senha atual continua valendo.',
+  ].join('\n')
+  return { assunto: `${d.nomeSite} · redefinir a senha de anunciante`, html, texto }
+}

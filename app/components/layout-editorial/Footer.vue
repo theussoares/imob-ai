@@ -57,6 +57,7 @@ const texto = computed(() => {
 const paginas = computed(() =>
   resolveFooterPages(STATIC_FOOTER_PAGES, tenant.value?.footerPages ?? {}, {
     about: tenant.value?.aboutEnabled === true,
+    classificados: tenant.value?.classificados === true,
   }).filter((p) => p.path !== '/privacidade'),
 )
 const links = computed(() => tenant.value?.footerLinks ?? [])

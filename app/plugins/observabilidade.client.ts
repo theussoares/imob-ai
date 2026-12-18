@@ -24,6 +24,11 @@ export default defineNuxtPlugin(() => {
   // `beforeSend`, e baixar o script para descartar tudo é custo sem retorno.
   if (isAdminHost(window.location.hostname)) return
 
+  // Tenant dos classificados: sem terceiro. Sair aqui, e não só pular os dois `inject`, porque o ouvinte de
+  // `wa.me` abaixo também não pode rodar: o clique vai pelo redirect do servidor (contagem sem expor o número),
+  // e o beacon de `/api/whatsapp-clicks` contaria duas vezes.
+  if (useTenant().value?.classificados) return
+
   injectAnalytics({ beforeSend: filtrarEvento })
   injectSpeedInsights({ beforeSend: filtrarEvento })
 

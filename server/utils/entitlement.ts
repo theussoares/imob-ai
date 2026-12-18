@@ -9,7 +9,7 @@ import { SITE_SECTIONS, SITE_SECTION_FEATURE, type SiteSectionFeature, type Site
  * uma linha que não existe com aquele nome.
  */
 export type RecursoOpcional =
-  | 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias'
+  | 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias' | 'classificados'
   | SiteSectionFeature
 
 /**
@@ -46,6 +46,18 @@ async function recursoLigado(tenantId: string, feature: RecursoOpcional): Promis
 }
 
 /**
+ * A leitura de `tenant_features` (a ÚNICA, ver aviso acima). Com `tenantId`, as linhas do tenant; sem ele, as de
+ * todos (só o cron de classificados, que precisa saber quem varrer). Quem chama decide o que fazer com o erro.
+ */
+function lerTenantFeatures(features: readonly RecursoOpcional[], tenantId?: string) {
+  const q = serviceSupabase()
+    .from('tenant_features')
+    .select('tenant_id, feature, enabled, grace_until')
+    .in('feature', [...features])
+  return tenantId ? q.eq('tenant_id', tenantId) : q
+}
+
+/**
  * Vários recursos numa leitura só, com o MESMO tratamento de erro de
  * `recursoLigado` (falha fechado e ruidosa). Existe para a resolução de tenant,
  * o caminho mais quente do site: uma ida ao banco por seção, em cache frio,
@@ -58,11 +70,7 @@ async function recursosLigados(
   const fechado = Object.fromEntries(features.map((f) => [f, false])) as Record<RecursoOpcional, boolean>
   if (features.length === 0) return fechado
   try {
-    const { data, error } = await serviceSupabase()
-      .from('tenant_features')
-      .select('feature, enabled, grace_until')
-      .eq('tenant_id', tenantId)
-      .in('feature', [...features])
+    const { data, error } = await lerTenantFeatures(features, tenantId)
 
     if (error) {
       logError('entitlement.leitura_falhou', { tenant: tenantId, feature: features.join(','), reason: error.message })
@@ -92,8 +100,18 @@ async function recursosLigados(
  * (0072). Uma consulta para todas as seções.
  */
 export async function secoesDoSiteLiberadas(tenantId: string): Promise<SiteSections> {
-  const lidos = await recursosLigados(tenantId, SITE_SECTIONS.map((s) => SITE_SECTION_FEATURE[s]))
-  return Object.fromEntries(SITE_SECTIONS.map((s) => [s, lidos[SITE_SECTION_FEATURE[s]] === true])) as SiteSections
+  return (await recursosDoSite(tenantId)).siteSections
+}
+
+/**
+ * O que a resolução de tenant precisa de `tenant_features` sem interruptor do cliente: as seções do site e a flag
+ * dos classificados, numa leitura só. Ler cada uma por conta própria punha mais uma ida ao banco em toda resolução
+ * com cache frio, inclusive nos tenants que nunca vão ter classificados.
+ */
+export async function recursosDoSite(tenantId: string): Promise<{ siteSections: SiteSections; classificados: boolean }> {
+  const lidos = await recursosLigados(tenantId, [...SITE_SECTIONS.map((s) => SITE_SECTION_FEATURE[s]), 'classificados'])
+  const siteSections = Object.fromEntries(SITE_SECTIONS.map((s) => [s, lidos[SITE_SECTION_FEATURE[s]] === true])) as SiteSections
+  return { siteSections, classificados: lidos.classificados === true }
 }
 
 /** A Área do Cliente está valendo para esta imobiliária? */
@@ -173,4 +191,34 @@ export function gestaoAtiva(tenantId: string): Promise<boolean> {
  */
 export function vistoriasAtiva(tenantId: string): Promise<boolean> {
   return recursoLigado(tenantId, 'vistorias')
+}
+
+/**
+ * O site de classificados (anúncios de proprietário, sem imobiliária) está valendo para este tenant? Flag
+ * própria (0076) porque o classificado é um tenant especial da plataforma: ligar só nele evita que qualquer
+ * imobiliária ganhe, no payload, o comportamento de "sem Vercel Analytics, WhatsApp pelo redirect".
+ */
+export function classificadosAtivo(tenantId: string): Promise<boolean> {
+  return recursoLigado(tenantId, 'classificados')
+}
+
+/**
+ * Imobiliárias com os classificados valendo, para o cron diário. Fica AQUI, e não no cron, porque este arquivo é a
+ * única leitura de `tenant_features` (ver aviso no topo) e a régua de carência é a de `recursoAtivo`. Diferente de
+ * `recursoLigado`, a falha LANÇA: o cron precisa saber que não varreu ninguém, e "lista vazia" esconderia isso.
+ */
+export async function tenantIdsComClassificados(): Promise<string[]> {
+  const { data, error } = await lerTenantFeatures(['classificados'])
+  if (error) throw error
+  return (data ?? []).filter((r) => recursoAtivo({ enabled: r.enabled, graceUntil: r.grace_until })).map((r) => r.tenant_id)
+}
+
+/**
+ * Recusa a rota de classificados de quem não tem o recurso. 404, como a rota que não existe: a flag vale no
+ * servidor e não só no menu, senão um membro de outra imobiliária chamaria a API direto.
+ */
+export async function exigirClassificados(tenantId: string): Promise<void> {
+  if (!(await classificadosAtivo(tenantId))) {
+    throw createError({ statusCode: 404, statusMessage: 'Classificados não está ativo para esta imobiliária.' })
+  }
 }

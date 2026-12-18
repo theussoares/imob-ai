@@ -19,7 +19,7 @@ type Client = SupabaseClient<Database>
 export async function assertSubmitRateLimit(
   client: Client,
   opts: {
-    table: 'leads' | 'portal_document_access' | 'gestao_eventos'
+    table: 'leads' | 'portal_document_access' | 'gestao_eventos' | 'classificados_tentativas'
     tenantId: string
     /** Coluna que identifica quem enviou (ex.: telefone). */
     column: string
@@ -34,14 +34,25 @@ export async function assertSubmitRateLimit(
     max?: number
     /** Mensagem do 429. O padrão fala de formulário, que não serve a todo caso. */
     message?: string
+    /**
+     * Leitura que falha vira 503 em vez de deixar passar. Para caminho que manda e-mail a um endereço digitado por
+     * qualquer um (cadastro e recuperação dos classificados): ali o limite é o que impede bombardear um terceiro, e
+     * "na dúvida, passa" com o banco degradado é exatamente quando a rajada chega.
+     */
+    failClosed?: boolean
   },
 ): Promise<void> {
   const windowMs = opts.windowMs ?? 10 * 60 * 1000
   const max = opts.max ?? 3
   const since = new Date(Date.now() - windowMs).toISOString()
 
-  let q = client
-    .from(opts.table)
+  // Sem o tipo `Database` só para `classificados_*`: entram nele depois de a migration ser aplicada. As demais
+  // tabelas seguem tipadas, para um nome ou coluna errado continuar quebrando o typecheck.
+  const origem =
+    opts.table === 'classificados_tentativas'
+      ? (client as unknown as SupabaseClient).from(opts.table)
+      : (client.from(opts.table) as unknown as ReturnType<SupabaseClient['from']>)
+  let q = origem
     .select('id', { count: 'exact', head: true })
     .eq('tenant_id', opts.tenantId)
     .eq(opts.column, opts.value)
@@ -57,6 +68,7 @@ export async function assertSubmitRateLimit(
       tenant: opts.tenantId,
       reason: error.message,
     })
+    if (opts.failClosed) throw createError({ statusCode: 503, statusMessage: 'Não foi possível concluir agora. Tente novamente em instantes.' })
     return
   }
   if ((count ?? 0) >= max) {
