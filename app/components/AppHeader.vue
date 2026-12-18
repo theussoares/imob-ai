@@ -1,7 +1,16 @@
 <script setup lang="ts">
+import type { Tenant } from "~~/shared/models/tenant";
 import { itensDoMenu } from "~~/shared/utils/header-menu";
+import { fundoDoCabecalho, logoPorFundo } from "~~/shared/utils/logo-por-fundo";
 
-const tenant = useTenant();
+/**
+ * `tenant` por prop só para a PRÉVIA do painel (/gestao/site): o componente real, alimentado pelo formulário em
+ * edição. Sem a prop, lê o tenant global, como sempre. Alternativa descartada: um cabeçalho "de mentira" no
+ * painel, que divergiria do site no primeiro ajuste de CSS.
+ */
+const props = defineProps<{ tenant?: Tenant | null }>();
+const tenantGlobal = useTenant();
+const tenant = computed(() => props.tenant ?? tenantGlobal.value);
 const { whatsappLink } = useContact();
 const route = useRoute();
 
@@ -12,6 +21,13 @@ const route = useRoute();
  * antes, sem deixar erro.
  */
 const itens = computed(() => itensDoMenu(tenant.value, whatsappLink(), route.path));
+
+/**
+ * Logo certa para o fundo do cabeçalho: a de fundo escuro nos estilos Marca e Escuro, quando existe.
+ * `sem-logo` e o nome escondido no celular seguem a logo EFETIVA, e não `tenant.logoUrl`: com só a logo escura
+ * enviada e o cabeçalho Claro não há logo a desenhar, e esconder o nome deixaria o topo sem identidade.
+ */
+const logo = computed(() => logoPorFundo(tenant.value, fundoDoCabecalho(tenant.value?.headerStyle)));
 
 const aberto = ref(false);
 const barra = ref<HTMLElement | null>(null);
@@ -51,17 +67,17 @@ onKeyStroke("Escape", () => { aberto.value = false });
         Escondido com `sr-only`, não `hidden`: o link continua se chamando pelo
         nome da imobiliária no leitor de tela, e não "Compra · Venda · Locação".
       -->
-      <NuxtLink class="brand" :class="{ 'sem-logo': !tenant?.logoUrl }" to="/">
+      <NuxtLink class="brand" :class="{ 'sem-logo': !logo }" to="/">
         <span class="mark" aria-hidden="true">
           <img
-            v-if="tenant?.logoUrl"
-            :src="tenant.logoUrl"
+            v-if="logo"
+            :src="logo"
             alt=""
           />
           <AppIcon v-else name="home" />
         </span>
         <span>
-          <b :class="tenant?.logoUrl ? 'sr-only md:not-sr-only md:flex' : ''">{{ tenant?.name || "Imóveis" }}</b>
+          <b :class="logo ? 'sr-only md:not-sr-only md:flex' : ''">{{ tenant?.name || "Imóveis" }}</b>
           <small v-if="tenant?.tagline">{{ tenant.tagline }}</small>
         </span>
       </NuxtLink>

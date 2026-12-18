@@ -15,8 +15,12 @@ interface Props {
   somenteLeitura?: boolean
   /** Resumo do bloco Fotos fechado (ex.: «3/20»). O bloco só existe quando a tela preenche o slot `fotos`. */
   resumoFotos?: string
+  /** Id do imóvel já cadastrado; `null` no cadastro. Vai para a geração de descrição por IA. */
+  imovelId?: string | null
+  /** Capa já enviada, para a IA enxergar o imóvel. No cadastro as fotos ainda não subiram. */
+  imagemUrl?: string | null
 }
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), { imovelId: null, imagemUrl: null })
 const emit = defineEmits<{ salvar: [] }>()
 const m = defineModel<NovoImovel>({ required: true })
 
@@ -107,6 +111,7 @@ const botaoTudo = 'min-h-9 cursor-pointer rounded-[10px] border border-[var(--li
       <label :class="rotulo" class="md:col-span-2">Descrição
         <textarea v-model="m.description" :class="campo" class="min-h-28 py-2" data-testid="imovel-descricao" />
       </label>
+      <GestaoDescricaoIa v-if="!somenteLeitura" v-model="m.description" :form="m" :imovel-id="imovelId" :imagem-url="imagemUrl" />
       <label :class="rotulo" class="md:col-span-2">Características (separe por vírgula)
         <input v-model="caracteristicas" :class="campo" autocomplete="off" placeholder="Churrasqueira, portaria 24h" data-testid="imovel-caracteristicas" />
       </label>
