@@ -5,7 +5,7 @@ Rascunho. Preços e limites marcados como 🔴 são hipótese e precisam de vali
 ## Motivo
 
 Hoje a landing vende dois planos: Corretor (R$ 149 com contrato, R$ 199 livre) e
-Imobiliária (R$ 530 com contrato, R$ 580 livre). Falta uma porta de entrada
+Imobiliária (R$ 530 com contrato, R$ 580 livre). Hoje há um cliente pagante, a R$ 500. Falta uma porta de entrada
 barata para o corretor que só quer anunciar, e falta um degrau entre o Corretor
 atual e a Imobiliária para a imobiliária pequena, que precisa de contratos mas
 não de Área do Cliente, vistoria e IA.
@@ -33,7 +33,7 @@ Quatro degraus:
 |---|---|---|
 | Corretor (novo) | R$ 39,90 na promoção de fim de ano, depois R$ 49,90 | Anunciar: postar, editar e remover imóveis, com página pública |
 | Imobiliária Essencial (o antigo Corretor) | R$ 239,90 | Imóveis e contratos, com limites e adicionais |
-| Imobiliária | R$ 530 (mantém) | Equipe, Área do Cliente, vistoria, IA |
+| Imobiliária | R$ 500 mensal, R$ 450 por mês no anual (baixou de R$ 530) | Equipe, Área do Cliente, vistoria, IA |
 | Sob medida | Sob consulta (mantém) | Redes e grandes carteiras |
 
 ### O que cada plano inclui
@@ -59,8 +59,9 @@ extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
 
 ## Fora do escopo por decisão
 
-- Plano anual com desconto. Hoje a landing tem contrato e mensalidade livre; não
-  entra um terceiro eixo de preço agora.
+- Plano anual no Corretor e no Essencial. O anual entra só na Imobiliária (R$ 450
+  contra R$ 500 mensal, 10%); o desconto dos outros dois planos fica para depois.
+  A distinção atual entre contrato e mensalidade livre sai: vira mensal e anual.
 - Tabela de planos no banco. Vale a decisão da spec da landing: preço é
   constante e muda raramente.
 - Cobrança automática, pagamento e fatura por plano. As tabelas financeiras
@@ -79,8 +80,9 @@ extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
 | Limite de imóveis ativos e de usuários como métrica de valor, com pacotes adicionais | Preço fixo sem limite | Jetimob e Kenlo escalam por imóveis, contratos e usuários; o cliente grande paga mais. |
 | Página pública no Corretor | Só painel, sem site | Decisão do dono: sem site o corretor não tem como mostrar o imóvel, e é o que justifica o preço mesmo abaixo do mercado. |
 | Funil de leads, feed de portais, domínio próprio e contratos fora do Corretor | Dar tudo no Corretor | É o que separa o Corretor do Essencial. Sem essa cerca, ninguém paga R$ 239,90. |
-| Área do Cliente, vistoria, IA e perfis só na Imobiliária | Levar para o Essencial | É o bloco que justifica R$ 530 contra R$ 239,90. |
-| Manter o preço atual (R$ 149 e R$ 199) dos clientes que já assinam o Corretor por 6 a 12 meses | Migrar todos para R$ 239,90 de uma vez | Aumento de 60% de uma vez gera churn. O prazo exato é decisão do dono. |
+| Área do Cliente, vistoria, IA e perfis só na Imobiliária | Levar para o Essencial | É o bloco que justifica R$ 500 contra R$ 239,90. |
+| Imobiliária a R$ 500 mensal e R$ 450 no anual (era R$ 530 e R$ 580), substituindo contrato e mensalidade livre | Manter R$ 530 | Hoje há um cliente pagante, a R$ 500. Fica no preço dele e o preço novo vale para quem entrar. Fica ao lado do Kenlo K (R$ 497) e do Jetimob Growth (R$ 479). |
+| Sem período de transição para o antigo Corretor | Preservar R$ 149 por 6 a 12 meses | Não há cliente nesse plano hoje, então não há base a proteger. |
 
 ## Riscos
 
@@ -104,7 +106,7 @@ extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
 2. Valor e tamanho do pacote adicional de imóveis do Essencial?
 3. Depois da promoção, o Corretor fica em R$ 49,90 ou sobe?
 4. Até quando vale a promoção de R$ 39,90, e por quantos meses quem entrar mantém o preço?
-5. Quanto tempo o cliente atual do Corretor mantém R$ 149?
+5. O desconto anual vale também para o Essencial e o Corretor?
 
 ## Arquivos que mudam na implementação (fora desta spec)
 
