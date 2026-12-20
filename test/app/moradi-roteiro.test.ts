@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { NO_INICIAL, PRECOS, montarRoteiro } from '~~/app/utils/moradi-roteiro'
+import { NO_INICIAL, PRECOS, brl, montarRoteiro } from '~~/app/utils/moradi-roteiro'
 
 // Duas ameaças. A primeira é o beco sem saída: um nó que responde e não
 // oferece nada, ou um botão que aponta para um nó que foi renomeado — no chat,
@@ -59,19 +59,39 @@ describe('roteiro do chat da landing', () => {
 
   test('o chat cita os mesmos preços da constante', () => {
     const texto = roteiro.precos!.falas.join(' ')
-    for (const plano of Object.values(PRECOS)) {
-      expect(texto).toContain(`R$ ${plano.contrato}`)
-      expect(texto).toContain(`R$ ${plano.livre}`)
+    const { corretor, essencial, imobiliaria } = PRECOS
+    for (const v of [corretor.promocao ?? corretor.mensal, essencial.mensal, essencial.anual, imobiliaria.mensal, imobiliaria.anual]) {
+      expect(texto).toContain(brl(v))
     }
   })
 
+  test('o preço sai com vírgula, e inteiro sem centavos', () => {
+    expect(brl(39.9)).toBe('R$ 39,90')
+    expect(brl(500)).toBe('R$ 500')
+    expect(brl(215.9)).toBe('R$ 215,90')
+  })
+
+  test('o Corretor não tem anual', () => {
+    expect(PRECOS.corretor).not.toHaveProperty('anual')
+  })
+
   test('a landing não tem preço digitado à mão', () => {
-    // Se alguém voltar a escrever "R$ 149" no template, o chat e o card deixam
+    // Se alguém voltar a escrever "R$ 500" no template, o chat e o card deixam
     // de ter uma fonte só.
-    for (const plano of Object.values(PRECOS)) {
-      for (const v of [plano.contrato, plano.livre]) {
-        expect(landing, `R$ ${v} literal na landing`).not.toMatch(new RegExp(`R\\$ ?${v}\\b`))
+    const valores = [
+      ...Object.values(PRECOS.corretor),
+      ...Object.values(PRECOS.essencial),
+      ...Object.values(PRECOS.imobiliaria),
+    ].filter((v): v is number => v !== null)
+    for (const v of valores) {
+      for (const texto of [brl(v), String(v).replace('.', ',')]) {
+        expect(landing, `${texto} literal na landing`).not.toContain(`R$ ${texto}`)
       }
     }
+  })
+
+  test('a landing não fala mais em contrato ou mensalidade livre como forma de pagar', () => {
+    expect(landing).not.toContain('Mensalidade livre')
+    expect(landing).not.toContain('Com contrato')
   })
 })
