@@ -14,7 +14,7 @@
  * login prometeria um cadastro que o produto não tem.
  */
 import { COTA_MENSAL_DESCRICAO } from "~~/shared/models/ai-generation";
-import { PRECOS, brl, precoCorretorAgora, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
+import { ADICIONAIS, LIMITES, PRECOS, brl, precoCorretorAgora, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
 
 const config = useRuntimeConfig();
 const builtByName = config.public.builtByName || "MA Tech";
@@ -181,6 +181,7 @@ const planos = [
     chave: "corretor" as const,
     para: "Para quem só quer anunciar",
     itens: [
+      `Até ${LIMITES.corretor.imoveis} imóveis ativos e ${LIMITES.corretor.usuarios} usuário`,
       "Postar, editar e remover imóveis",
       "Site com catálogo e busca",
       "Página própria por imóvel, pronta para o Google",
@@ -194,6 +195,7 @@ const planos = [
     chave: "essencial" as const,
     para: "Para a imobiliária que está começando",
     itens: [
+      `Até ${LIMITES.essencial.imoveis} imóveis ativos, ${LIMITES.essencial.usuarios} usuários e ${LIMITES.essencial.contratos} contratos ativos`,
       "Tudo do Corretor",
       "Funil de leads com retornos",
       "Feed para ZAP, Viva Real e OLX",
@@ -208,6 +210,7 @@ const planos = [
     chave: "imobiliaria" as const,
     para: "Para quem tem equipe, locação e carteira",
     itens: [
+      `Até ${LIMITES.imobiliaria.imoveis} imóveis ativos, ${LIMITES.imobiliaria.usuarios} usuários e ${LIMITES.imobiliaria.contratos} contratos ativos`,
       "Tudo do Essencial",
       `Descrição por IA, até ${COTA_MENSAL_DESCRICAO} por mês`,
       "Vários corretores, com perfil e leads atribuídos",
@@ -224,6 +227,7 @@ const planos = [
     chave: null,
     para: "Para redes e grandes carteiras",
     itens: [
+      "Limites combinados com você",
       "Tudo do Imobiliária",
       "Importação assistida dos imóveis",
       "Mais de um site ou domínio",
@@ -712,6 +716,7 @@ useOgCard(() => ({
               <a class="btn" :class="p.destaque ? 'primary' : 'light'" :href="waSite" target="_blank" rel="noopener"><AppIcon name="wa" />{{ p.cta }}</a>
             </div>
           </div>
+          <p class="plans-note">Passou do limite no Imobiliária Essencial ou no Imobiliária? Pacote de +{{ ADICIONAIS.pacoteImoveis.quantidade }} imóveis por {{ brl(ADICIONAIS.pacoteImoveis.preco) }}/mês e usuário extra por {{ brl(ADICIONAIS.usuarioExtra.preco) }}/mês. Imóvel ativo é o que está publicado no site.</p>
         </section>
 
         <!-- ============ DÚVIDAS ============ -->
@@ -1117,6 +1122,8 @@ em.s.ipe { color: var(--ipe); }
 .plan li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; }
 .plan li svg { width: 16px; height: 16px; margin-top: 4px; color: var(--ipe); }
 .plan .btn { width: 100%; margin-top: 8px; }
+/* `.lp` na frente: `.lp p` zera a margem e ganharia de uma classe sozinha. */
+.lp .plans-note { margin-top: 21px; color: #c9ccd0; font-size: 14.5px; max-width: 72ch; }
 
 /* ---------- dúvidas ---------- */
 .faq { display: flex; flex-wrap: wrap; gap: 55px; align-items: flex-start; }

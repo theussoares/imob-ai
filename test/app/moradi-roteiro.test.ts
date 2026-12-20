@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { NO_INICIAL, PRECOS, brl, montarRoteiro } from '~~/app/utils/moradi-roteiro'
+import { ADICIONAIS, LIMITES, NO_INICIAL, PRECOS, brl, montarRoteiro } from '~~/app/utils/moradi-roteiro'
 
 // Duas ameaças. A primeira é o beco sem saída: um nó que responde e não
 // oferece nada, ou um botão que aponta para um nó que foi renomeado — no chat,
@@ -71,6 +71,22 @@ describe('roteiro do chat da landing', () => {
     expect(brl(215.9)).toBe('R$ 215,90')
   })
 
+  test('o chat cita os limites da constante', () => {
+    const texto = roteiro.precos!.falas.join(' ')
+    for (const l of Object.values(LIMITES)) expect(texto).toContain(`${l.imoveis} imóveis`)
+    expect(texto).toContain(brl(ADICIONAIS.pacoteImoveis.preco))
+    expect(texto).toContain(brl(ADICIONAIS.usuarioExtra.preco))
+  })
+
+  test('o limite sobe a cada degrau', () => {
+    const { corretor, essencial, imobiliaria } = LIMITES
+    expect(corretor.imoveis).toBeLessThan(essencial.imoveis)
+    expect(essencial.imoveis).toBeLessThan(imobiliaria.imoveis)
+    expect(corretor.usuarios).toBeLessThan(essencial.usuarios)
+    expect(essencial.usuarios).toBeLessThan(imobiliaria.usuarios)
+    expect(essencial.contratos).toBeLessThan(imobiliaria.contratos)
+  })
+
   test('o Corretor não tem anual', () => {
     expect(PRECOS.corretor).not.toHaveProperty('anual')
   })
@@ -82,6 +98,8 @@ describe('roteiro do chat da landing', () => {
       ...Object.values(PRECOS.corretor),
       ...Object.values(PRECOS.essencial),
       ...Object.values(PRECOS.imobiliaria),
+      ADICIONAIS.pacoteImoveis.preco,
+      ADICIONAIS.usuarioExtra.preco,
     ].filter((v): v is number => v !== null)
     for (const v of valores) {
       for (const texto of [brl(v), String(v).replace('.', ',')]) {

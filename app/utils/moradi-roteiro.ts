@@ -26,6 +26,25 @@ export const PRECOS = {
   imobiliaria: { mensal: 500, anual: 450 },
 }
 
+/**
+ * Limites por plano, só para a página e o chat por enquanto: o sistema ainda
+ * não trava (próxima etapa). Imóvel "ativo" é o publicado no site. Valores de
+ * 20/12/2026, escolhidos olhando Jetimob Essential (250 imóveis, 2 usuários) e
+ * Kenlo Prime/K (2 e 7 usuários, 100 e 175 contratos); o Corretor é a porta de
+ * entrada, sem contratos.
+ */
+export const LIMITES = {
+  corretor: { imoveis: 30, usuarios: 1 },
+  essencial: { imoveis: 150, usuarios: 3, contratos: 50 },
+  imobiliaria: { imoveis: 500, usuarios: 8, contratos: 200 },
+}
+
+/** Adicionais do Essencial e da Imobiliária. O Corretor sobe de plano, não compra adicional. */
+export const ADICIONAIS = {
+  pacoteImoveis: { quantidade: 50, preco: 29.9 },
+  usuarioExtra: { preco: 39.9 },
+}
+
 /** "R$ 39,90", mas "R$ 500" quando o valor é inteiro. Sem `toLocaleString`: o servidor e o navegador podem divergir. */
 export function brl(valor: number): string {
   return `R$ ${Number.isInteger(valor) ? valor : valor.toFixed(2).replace('.', ',')}`
@@ -59,6 +78,7 @@ const voltar: AcaoRoteiro = { tipo: 'no', para: NO_INICIAL, rotulo: 'Voltar ao i
 
 export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<string, NoRoteiro> {
   const { corretor: c, essencial: e, imobiliaria: i } = PRECOS
+  const { corretor: lc, essencial: le, imobiliaria: li } = LIMITES
   const pessoa = (rotulo: string, mensagem: string): AcaoRoteiro => ({
     tipo: 'link',
     href: wa(mensagem),
@@ -86,9 +106,10 @@ export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<
       falas: [
         c.promocao === null
           ? `Corretor: ${brl(c.mensal)}/mês, para anunciar com página própria no ar.`
-          : `Corretor: ${brl(c.promocao)}/mês na promoção de fim de ano, depois ${brl(c.mensal)}. Você anuncia e o site fica no ar.`,
-        `Imobiliária Essencial: ${brl(e.mensal)}/mês, ou ${brl(e.anual)} por mês no anual. Soma funil de leads, portais, domínio próprio e contratos.`,
-        `Imobiliária: ${brl(i.mensal)}/mês, ou ${brl(i.anual)} por mês no anual. Inclui descrição por IA, vários corretores, gestão de vendas e locações, vistoria e Área do Cliente.`,
+          : `Corretor: ${brl(c.promocao)}/mês na promoção de fim de ano, depois ${brl(c.mensal)}. Até ${lc.imoveis} imóveis ativos e ${lc.usuarios} usuário.`,
+        `Imobiliária Essencial: ${brl(e.mensal)}/mês, ou ${brl(e.anual)} por mês no anual. Até ${le.imoveis} imóveis ativos, ${le.usuarios} usuários e ${le.contratos} contratos ativos, com funil de leads, portais e domínio próprio.`,
+        `Imobiliária: ${brl(i.mensal)}/mês, ou ${brl(i.anual)} por mês no anual. Até ${li.imoveis} imóveis ativos, ${li.usuarios} usuários e ${li.contratos} contratos ativos, com descrição por IA, gestão de vendas e locações, vistoria e Área do Cliente.`,
+        `Passou do limite no Essencial ou na Imobiliária? Pacote de +${ADICIONAIS.pacoteImoveis.quantidade} imóveis por ${brl(ADICIONAIS.pacoteImoveis.preco)}/mês e usuário extra por ${brl(ADICIONAIS.usuarioExtra.preco)}/mês.`,
         'Para redes e carteiras grandes, o plano Sob medida é combinado com você.',
       ],
       acoes: [

@@ -1,6 +1,6 @@
 # Planos: novo Corretor (entrada) e Imobiliária Essencial
 
-Rascunho. Preços e limites marcados como 🔴 são hipótese e precisam de validação antes de publicar.
+Rascunho. Limites e adicionais já estão na landing; a trava no sistema ainda não existe.
 
 ## Motivo
 
@@ -47,15 +47,23 @@ Quatro degraus:
 | Feed para ZAP, Viva Real e OLX | não | sim | sim |
 | Domínio próprio | não | sim | sim |
 | Contratos | não | sim | sim |
-| Mais de um usuário | não | até 3 🔴 | sim |
-| Limite de imóveis ativos | 🔴 a definir | 50 🔴 | a definir |
+| Usuários | 1 | 3 | 8 |
+| Imóveis ativos | 30 | 150 | 500 |
+| Contratos ativos | não tem | 50 | 200 |
 | Descrição por IA | não | não | sim |
 | Área do Cliente (inquilino, proprietário, fiador) | não | não | sim |
 | Vistoria digital | não | não | sim |
 | Perfis com permissões, vários corretores | não | não | sim |
 
-Adicionais do Essencial 🔴: pacote de 50 imóveis (hipótese R$ 29,90) e usuário
-extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
+Limites de 20/12/2026, publicados na landing e no chat (`LIMITES` em
+`moradi-roteiro.ts`) antes de o sistema travar: a trava é a próxima etapa.
+Imóvel ativo é o publicado no site. Referências: Jetimob Essential 250 imóveis e
+2 usuários a R$ 269; Kenlo Prime 2 usuários e 100 contratos a R$ 247, K 7 usuários
+e 175 contratos a R$ 497. O Corretor é porta de entrada e não tem contratos.
+
+Adicionais do Essencial e da Imobiliária (`ADICIONAIS`): pacote de +50 imóveis
+por R$ 29,90 e usuário extra por R$ 39,90 por mês. O Corretor sobe de plano em vez
+de comprar adicional. Referência de usuário extra: Kenlo R$ 57, Tecimob R$ 19,90.
 
 ## Fora do escopo por decisão
 
@@ -103,11 +111,10 @@ extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
 
 ## Perguntas em aberto
 
-1. Limite de imóveis ativos do Corretor de entrada?
-2. Valor e tamanho do pacote adicional de imóveis do Essencial?
-3. Depois da promoção, o Corretor fica em R$ 49,90 ou sobe?
-4. Até quando vale a promoção de R$ 39,90, e por quantos meses quem entrar mantém o preço?
-5. Quando o Corretor ganha plano anual, se ganhar?
+1. Os limites de imóveis, usuários e contratos precisam de revisão depois dos primeiros clientes reais?
+2. Depois da promoção, o Corretor fica em R$ 49,90 ou sobe?
+3. Até quando vale a promoção de R$ 39,90, e por quantos meses quem entrar mantém o preço?
+4. Quando o Corretor ganha plano anual, se ganhar?
 
 ## Arquivos que mudam na implementação (fora desta spec)
 
