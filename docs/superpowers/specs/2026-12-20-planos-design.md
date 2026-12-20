@@ -32,7 +32,7 @@ Quatro degraus:
 | Plano | Preço | Para quem |
 |---|---|---|
 | Corretor (novo) | R$ 39,90 na promoção de fim de ano, depois R$ 49,90 | Anunciar: postar, editar e remover imóveis, com página pública |
-| Imobiliária Essencial (o antigo Corretor) | R$ 239,90 | Imóveis e contratos, com limites e adicionais |
+| Imobiliária Essencial (o antigo Corretor) | R$ 239,90 mensal, R$ 215,90 por mês no anual | Imóveis e contratos, com limites e adicionais |
 | Imobiliária | R$ 500 mensal, R$ 450 por mês no anual (baixou de R$ 530) | Equipe, Área do Cliente, vistoria, IA |
 | Sob medida | Sob consulta (mantém) | Redes e grandes carteiras |
 
@@ -59,8 +59,8 @@ extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
 
 ## Fora do escopo por decisão
 
-- Plano anual no Corretor e no Essencial. O anual entra só na Imobiliária (R$ 450
-  contra R$ 500 mensal, 10%); o desconto dos outros dois planos fica para depois.
+- Plano anual no Corretor. O anual existe na Imobiliária (R$ 450 contra R$ 500) e
+  no Essencial (R$ 215,90 contra R$ 239,90), 10% nos dois; o Corretor é só mensal.
   A distinção atual entre contrato e mensalidade livre sai: vira mensal e anual.
 - Tabela de planos no banco. Vale a decisão da spec da landing: preço é
   constante e muda raramente.
@@ -83,6 +83,7 @@ extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
 | Área do Cliente, vistoria, IA e perfis só na Imobiliária | Levar para o Essencial | É o bloco que justifica R$ 500 contra R$ 239,90. |
 | Imobiliária a R$ 500 mensal e R$ 450 no anual (era R$ 530 e R$ 580), substituindo contrato e mensalidade livre | Manter R$ 530 | Hoje há um cliente pagante, a R$ 500. Fica no preço dele e o preço novo vale para quem entrar. Fica ao lado do Kenlo K (R$ 497) e do Jetimob Growth (R$ 479). |
 | Sem período de transição para o antigo Corretor | Preservar R$ 149 por 6 a 12 meses | Não há cliente nesse plano hoje, então não há base a proteger. |
+| Anual com 10% no Essencial e na Imobiliária, sem anual no Corretor | Anual em todos, ou desconto maior | O plano de R$ 39,90 a R$ 49,90 não comporta desconto sem sumir a margem, e o anual serve para travar quem já subiu de degrau. |
 
 ## Riscos
 
@@ -106,7 +107,7 @@ extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
 2. Valor e tamanho do pacote adicional de imóveis do Essencial?
 3. Depois da promoção, o Corretor fica em R$ 49,90 ou sobe?
 4. Até quando vale a promoção de R$ 39,90, e por quantos meses quem entrar mantém o preço?
-5. O desconto anual vale também para o Essencial e o Corretor?
+5. Quando o Corretor ganha plano anual, se ganhar?
 
 ## Arquivos que mudam na implementação (fora desta spec)
 
