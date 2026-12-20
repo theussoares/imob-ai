@@ -1,0 +1,114 @@
+# Planos: novo Corretor (entrada) e Imobiliária Essencial
+
+Rascunho. Preços e limites marcados como 🔴 são hipótese e precisam de validação antes de publicar.
+
+## Motivo
+
+Hoje a landing vende dois planos: Corretor (R$ 149 com contrato, R$ 199 livre) e
+Imobiliária (R$ 530 com contrato, R$ 580 livre). Falta uma porta de entrada
+barata para o corretor que só quer anunciar, e falta um degrau entre o Corretor
+atual e a Imobiliária para a imobiliária pequena, que precisa de contratos mas
+não de Área do Cliente, vistoria e IA.
+
+A concorrência com preço público (páginas oficiais, plano anual, consultadas em
+2026-12-20) cobra pelo limite de imóveis, contratos e usuários:
+
+| Concorrente | Plano | Preço/mês | Limites |
+|---|---|---|---|
+| Jetimob | Essential | R$ 269 | 250 imóveis, 2 usuários |
+| Jetimob | Growth | R$ 479 | n/d |
+| Jetimob | Aluguel Starter | R$ 190 | 50 contratos, 1 usuário |
+| Kenlo | Prime | R$ 247 | 2 usuários, 100 contratos (Locação) |
+| Kenlo | K | R$ 497 | 7 usuários, 175 contratos |
+| Kenlo | usuário extra (Prime) | R$ 57 | |
+
+Referências de terceiros, menos confiáveis 🟡: Tecimob R$ 129,90 com site e
+R$ 19,90 por corretor extra; Simbo R$ 79; Loft/CRM R$ 65 por usuário.
+
+## Escopo
+
+Quatro degraus:
+
+| Plano | Preço | Para quem |
+|---|---|---|
+| Corretor (novo) | R$ 39,90 na promoção de fim de ano, depois R$ 49,90 | Anunciar: postar, editar e remover imóveis, com página pública |
+| Imobiliária Essencial (o antigo Corretor) | R$ 239,90 | Imóveis e contratos, com limites e adicionais |
+| Imobiliária | R$ 530 (mantém) | Equipe, Área do Cliente, vistoria, IA |
+| Sob medida | Sob consulta (mantém) | Redes e grandes carteiras |
+
+### O que cada plano inclui
+
+| Recurso | Corretor | Essencial | Imobiliária |
+|---|---|---|---|
+| Painel: postar, editar, remover imóvel | sim | sim | sim |
+| Página pública do imóvel e catálogo | sim | sim | sim |
+| WhatsApp em cada anúncio | sim | sim | sim |
+| Funil de leads com retornos | não | sim | sim |
+| Feed para ZAP, Viva Real e OLX | não | sim | sim |
+| Domínio próprio | não | sim | sim |
+| Contratos | não | sim | sim |
+| Mais de um usuário | não | até 3 🔴 | sim |
+| Limite de imóveis ativos | 🔴 a definir | 50 🔴 | a definir |
+| Descrição por IA | não | não | sim |
+| Área do Cliente (inquilino, proprietário, fiador) | não | não | sim |
+| Vistoria digital | não | não | sim |
+| Perfis com permissões, vários corretores | não | não | sim |
+
+Adicionais do Essencial 🔴: pacote de 50 imóveis (hipótese R$ 29,90) e usuário
+extra (hipótese R$ 39,90; Kenlo cobra R$ 57, Tecimob R$ 19,90).
+
+## Fora do escopo por decisão
+
+- Plano anual com desconto. Hoje a landing tem contrato e mensalidade livre; não
+  entra um terceiro eixo de preço agora.
+- Tabela de planos no banco. Vale a decisão da spec da landing: preço é
+  constante e muda raramente.
+- Cobrança automática, pagamento e fatura por plano. As tabelas financeiras
+  (0041 e 0042) seguem vazias; a cobrança continua manual.
+- Cobrança de assinatura eletrônica por documento (o Jetimob cobra R$ 3,50).
+
+## Decisões
+
+| Decisão | Alternativa descartada | Motivo |
+|---|---|---|
+| Renomear o antigo Corretor para Imobiliária Essencial e reusar "Corretor" para o plano de entrada | Chamar o novo de "Anunciante" ou "Solo" e manter o Corretor | O cliente de entrada se descreve como corretor; o nome fica mais óbvio. Custo: quem assina hoje o Corretor precisa ser comunicado. |
+| Corretor a R$ 39,90 só na promoção e R$ 49,90 depois | Lançar direto a R$ 49,90 | A promoção tem prazo e motivo (fim de ano) e cria urgência. |
+| Preço único no Corretor, sem contrato e sem mensalidade livre | Repetir os dois preços (contrato e livre) | Em R$ 40 a R$ 50 a diferença entre modalidades é pequena e só complica a página. |
+| Teste de R$ 59,90 ou mais para quem entrar depois da promoção 🔴 | Fixar R$ 49,90 para sempre | O mercado com site vai de R$ 79 a R$ 130 (Simbo, Tecimob). R$ 49,90 é entrada, não preço de equilíbrio. A decisão é do dono do produto. |
+| Essencial a R$ 239,90 | Manter em R$ 149 | Fica logo abaixo do Kenlo Prime (R$ 247) e do Jetimob Essential (R$ 269), que cobram por limites parecidos. |
+| Limite de imóveis ativos e de usuários como métrica de valor, com pacotes adicionais | Preço fixo sem limite | Jetimob e Kenlo escalam por imóveis, contratos e usuários; o cliente grande paga mais. |
+| Página pública no Corretor | Só painel, sem site | Decisão do dono: sem site o corretor não tem como mostrar o imóvel, e é o que justifica o preço mesmo abaixo do mercado. |
+| Funil de leads, feed de portais, domínio próprio e contratos fora do Corretor | Dar tudo no Corretor | É o que separa o Corretor do Essencial. Sem essa cerca, ninguém paga R$ 239,90. |
+| Área do Cliente, vistoria, IA e perfis só na Imobiliária | Levar para o Essencial | É o bloco que justifica R$ 530 contra R$ 239,90. |
+| Manter o preço atual (R$ 149 e R$ 199) dos clientes que já assinam o Corretor por 6 a 12 meses | Migrar todos para R$ 239,90 de uma vez | Aumento de 60% de uma vez gera churn. O prazo exato é decisão do dono. |
+
+## Riscos
+
+- **Canibalização:** o Corretor tem página pública. Se o catálogo dele for
+  tão bom quanto o do Essencial, o cliente fica no mais barato. Mitigação: a
+  cerca de recursos acima e o limite de imóveis do Corretor.
+- **Limite sem trava no servidor:** hoje preço é só texto na landing e no chat.
+  Limite de imóveis e usuários exige checagem em `server/` (sempre por
+  `tenant_id`, nunca do corpo da requisição) e mensagem clara ao bater no limite.
+  É o maior item de trabalho.
+- **Preço desalinhado:** `PRECOS` em `app/utils/moradi-roteiro.ts` alimenta a
+  landing, o FAQ e o chat. Mudar um sem os outros deixa preços diferentes na
+  mesma página.
+- **Dados de terceiros:** os valores de Tecimob, Simbo e Loft são de
+  comparadores. Os de Jetimob e Kenlo vêm das páginas oficiais. Reconferir
+  antes de publicar.
+
+## Perguntas em aberto
+
+1. Limite de imóveis ativos do Corretor de entrada?
+2. Valor e tamanho do pacote adicional de imóveis do Essencial?
+3. Depois da promoção, o Corretor fica em R$ 49,90 ou sobe?
+4. Até quando vale a promoção de R$ 39,90, e por quantos meses quem entrar mantém o preço?
+5. Quanto tempo o cliente atual do Corretor mantém R$ 149?
+
+## Arquivos que mudam na implementação (fora desta spec)
+
+- `app/utils/moradi-roteiro.ts` (`PRECOS`, texto do chat)
+- `app/components/MoradiLanding.vue` (cartões de plano, FAQ)
+- Novo: limite de imóveis e usuários por plano no servidor, com testes.
+- `app/pages/privacidade.vue` não muda: nenhum dado novo é coletado.
