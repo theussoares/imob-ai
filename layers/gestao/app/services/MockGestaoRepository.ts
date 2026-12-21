@@ -11,7 +11,7 @@ import { aprovarAnaliseFinanceira, devolverAnaliseFinanceira, enviarAnaliseFinan
 import { marcarAdiantamentoPago, marcarMatriculaMae, registrarAdiantamento, removerAdiantamento, salvarConferenciaFinal, salvarFinanceiro, salvarImovel, salvarPessoa } from '../../domain/acoes-processo'
 import { configuracoesPadrao, type ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { SiteLayout } from '~~/shared/models/site-layout'
-import { proximoIdConsulta, realizarConsulta, type ConsultaFeita, type EntradaConsulta } from '../../domain/consulta'
+import { mascararDocumento, proximoIdConsulta, realizarConsulta, type ConsultaFeita, type ContaRedeBuscaVista, type EntradaConsulta, type Finalidade } from '../../domain/consulta'
 import { completarProcesso } from '../../domain/novo-processo'
 import { matrizPadrao } from '../../domain/permissions'
 import { CORRETORES, documentosSeedCompleto, processosSeed } from '../../domain/seed'
@@ -320,11 +320,41 @@ export class MockGestaoRepository implements GestaoRepository {
     return { ok: true, siteLayout }
   }
 
+  /**
+   * Demo: resultado simulado, mas a MESMA pergunta «já consultado?» do servidor, para a tela
+   * se comportar igual nos dois modos. Sem HMAC aqui, a repetição é a máscara + produto —
+   * colisão possível entre CPFs de mesmas pontas, aceitável numa demonstração.
+   */
   async consultar(entrada: EntradaConsulta): Promise<Resultado<{ consulta: ConsultaFeita }>> {
     const d = this.armazem.ler()
+    const produto = entrada.produto ?? null
+    if (!entrada.confirmarNova && produto !== null) {
+      const mascara = mascararDocumento(entrada.documento)
+      const existente = d.consultas.find((c) => c.produto === produto && c.documentoMascarado === mascara && c.status === 'concluida')
+      if (existente) return { ok: false, erro: 'Este documento já foi consultado.', consultaExistente: existente }
+    }
     const r = realizarConsulta(entrada, this.ator(), this.agora(), proximoIdConsulta(d.consultas))
     if (!r.ok) return r
-    return this.gravarParte({ consultas: [r.consulta, ...d.consultas] }) ? { ok: true, consulta: r.consulta } : { ok: false, erro: SEM_ESPACO }
+    const consulta = { ...r.consulta, produto }
+    return this.gravarParte({ consultas: [consulta, ...d.consultas] }) ? { ok: true, consulta } : { ok: false, erro: SEM_ESPACO }
+  }
+
+  async reutilizarConsulta(id: string, _p: { finalidade: Finalidade; contratoId: string | null }): Promise<Resultado<{ consulta: ConsultaFeita }>> {
+    const c = this.armazem.ler().consultas.find((x) => x.id === id)
+    return c ? { ok: true, consulta: c } : { ok: false, erro: 'Consulta não encontrada.' }
+  }
+
+  /** O demo simula a consulta: não há login da Rede Busca a configurar. */
+  async lerContaConsulta(): Promise<Resultado<{ conta: ContaRedeBuscaVista | null }>> {
+    return { ok: true, conta: null }
+  }
+
+  async salvarContaConsulta(_c: { login: string; senha?: string }): Promise<Resultado<{ conta: ContaRedeBuscaVista }>> {
+    return { ok: false, erro: 'Na demonstração a consulta é simulada: não há login da Rede Busca a configurar.' }
+  }
+
+  async removerContaConsulta(): Promise<Resultado> {
+    return { ok: true }
   }
 
   // ---- Vistorias (demo) ------------------------------------------------------

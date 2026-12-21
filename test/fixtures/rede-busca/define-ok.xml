@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PROVISÓRIO: substituir pelo exemplo da documentação WS v1.00 (Rede Define, 29). -->
+<retorno>
+  <erro><codigo>0</codigo><mensagem></mensagem></erro>
+  <consulta>
+    <restricoes></restricoes>
+  </consulta>
+</retorno>
