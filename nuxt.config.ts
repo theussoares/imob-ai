@@ -264,7 +264,17 @@ export default defineNuxtConfig({
        * docs/runbooks/lgpd-site-publico.md. Trocar esta região de volta para
        * fora do Brasil reabre essa lacuna.
        */
-      functions: { regions: ['gru1'] },
+      /*
+       * `maxDuration: 60`: a consulta cadastral espera a Rede Busca até 30 s
+       * (`TIMEOUT_MS`) e depois grava o resultado. O padrão da Vercel é menor que
+       * isso: a função morria antes, com a consulta talvez cobrada e a linha
+       * órfã, sem resultado nem XML. O teto é 60 s, e não mais, porque passado
+       * `RESERVA_EXPIRA_MS` (60 s) o servidor trata a reserva como de função
+       * morta e a encerra. Vale para a função inteira (o Nitro gera uma só): uma
+       * requisição travada em outra rota também pode levar até 60 s.
+       * `test/server/rede-busca.test.ts` amarra os dois limites.
+       */
+      functions: { regions: ['gru1'], maxDuration: 60 },
       config: {
         /**
          * Lembrete de leads parados, 12:00 UTC = 9h em Brasília: chega no

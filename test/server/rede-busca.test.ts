@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { RESERVA_EXPIRA_MS } from '~~/layers/gestao/domain/consulta'
 import { consultarRedeBusca, interpretarXml, TIMEOUT_MS } from '~~/server/services/consulta/rede-busca'
 
 /**
@@ -207,5 +208,20 @@ describe('consultarRedeBusca', () => {
     expect(r.tipo).toBe('erro')
     expect(fetch).toHaveBeenCalledTimes(1)
     nadaVazou()
+  })
+})
+
+describe('duração máxima da função na Vercel', () => {
+  // A chamada à Rede Busca espera até TIMEOUT_MS e depois ainda grava o resultado. Se a Vercel
+  // matar a função antes (o padrão do plano é menor que 30 s), a consulta pode ter sido cobrada
+  // e a linha fica órfã, sem resultado nem XML. O teto também tem limite: até RESERVA_EXPIRA_MS
+  // uma reserva `em-andamento` é tratada como viva; passou disso, a função tem de estar morta,
+  // senão o servidor encerraria como órfã uma chamada que ainda vai responder.
+  const config = readFileSync(join(process.cwd(), 'nuxt.config.ts'), 'utf8')
+  const segundos = Number(config.match(/maxDuration:\s*(\d+)/)?.[1])
+
+  test('passa do timeout da Rede Busca e não passa da expiração da reserva', () => {
+    expect(segundos * 1000).toBeGreaterThan(TIMEOUT_MS)
+    expect(segundos * 1000).toBeLessThanOrEqual(RESERVA_EXPIRA_MS)
   })
 })
