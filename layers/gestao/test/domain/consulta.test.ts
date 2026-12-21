@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mascararDocumento, proximoIdConsulta, realizarConsulta, simularConsulta, statusEfetivo, ROTULO_PRODUTO } from '../../domain/consulta'
+import { mascararDocumento, proximoIdConsulta, realizarConsulta, simularConsulta, statusEfetivo, rotuloResultado, temResultado, ROTULO_PRODUTO } from '../../domain/consulta'
 
 const CPF = '529.982.247-25'
 const CNPJ = '11.222.333/0001-81'
@@ -80,5 +80,31 @@ describe('statusEfetivo', () => {
 describe('produtos', () => {
   it('28 é Rede Acerta e 29 é Rede Define', () => {
     expect(ROTULO_PRODUTO).toEqual({ 28: 'Rede Acerta', 29: 'Rede Define' })
+  })
+})
+
+describe('rotuloResultado', () => {
+  // A tela e o histórico mostram a mesma coisa na coluna «Resultado»: a situação de crédito
+  // quando ela existe, senão o que aconteceu com a chamada. Um só lugar decide, para as duas
+  // telas não divergirem quando entrar um status novo.
+  it('com situação, mostra a situação de crédito', () => {
+    expect(rotuloResultado({ situacao: 'com-restricoes', status: 'concluida' })).toBe('Com restrições')
+  })
+  it('sem situação (erro, timeout, expurgada), mostra o status da chamada', () => {
+    expect(rotuloResultado({ situacao: null, status: 'nao-concluida' })).toBe('Consulta não concluída')
+    expect(rotuloResultado({ situacao: null, status: 'concluida' })).toBe('Concluída')
+  })
+})
+
+describe('temResultado', () => {
+  // Só a concluída ainda não expurgada tem score e restrições para mostrar. A expurgada é
+  // `concluida` também: sem o segundo critério a tela diria «Nenhuma restrição encontrada»
+  // para um resultado que foi APAGADO, o que é falso.
+  it('concluída e não expurgada: sim', () => {
+    expect(temResultado({ status: 'concluida', expurgada: false })).toBe(true)
+  })
+  it('expurgada ou não concluída: não', () => {
+    expect(temResultado({ status: 'concluida', expurgada: true })).toBe(false)
+    expect(temResultado({ status: 'erro', expurgada: false })).toBe(false)
   })
 })

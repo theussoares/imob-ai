@@ -4,11 +4,13 @@ import {
   FINALIDADES,
   PRODUTOS,
   ROTULO_PRODUTO,
-  ROTULO_SITUACAO_CONSULTA,
   ROTULO_STATUS_CONSULTA,
+  rotuloResultado,
+  temResultado,
   type ConsultaFeita,
   type Finalidade,
   type Produto,
+  type SituacaoConsulta,
 } from '../../../domain/consulta'
 import { CONSULTA_RETENCAO_MESES } from '~~/shared/models/consulta'
 
@@ -72,6 +74,11 @@ async function usarExistente() {
   if (r.ok) return mostrar(r.consulta)
   erro.value = r.erro
 }
+
+const showResultado = computed(() => !!resultado.value && temResultado(resultado.value))
+const CLASSE_SITUACAO: Record<SituacaoConsulta, string> = { 'com-restricoes': 'text-[#7f1d1d]', 'sem-restricoes': 'text-[#064e3b]' }
+// Sem situação (erro, timeout, expurgada) o rótulo é o status da chamada, na cor do texto.
+const classeSituacao = computed(() => (resultado.value?.situacao ? CLASSE_SITUACAO[resultado.value.situacao] : ''))
 
 /** `dd/mm/aaaa hh:mm` → `dd/mm/aaaa` */
 const soData = (quando: string) => quando.split(' ')[0]
@@ -149,11 +156,11 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
     <section v-if="resultado" :class="card" class="[display:grid] gap-3" aria-labelledby="res-titulo" data-testid="consulta-resultado">
       <h2 id="res-titulo" class="m-0 text-[length:var(--fs-title-sm)] font-bold">
         {{ resultado.documentoMascarado }}<template v-if="resultado.produto"> · {{ ROTULO_PRODUTO[resultado.produto] }}</template> ·
-        <span :class="resultado.situacao === 'com-restricoes' ? 'text-[#7f1d1d]' : resultado.situacao ? 'text-[#064e3b]' : ''" data-testid="consulta-situacao">
-          {{ resultado.situacao ? ROTULO_SITUACAO_CONSULTA[resultado.situacao] : ROTULO_STATUS_CONSULTA[resultado.status] }}
+        <span :class="classeSituacao" data-testid="consulta-situacao">
+          {{ rotuloResultado(resultado) }}
         </span>
       </h2>
-      <template v-if="resultado.status === 'concluida' && !resultado.expurgada">
+      <template v-if="showResultado">
         <p v-if="resultado.score !== null" class="m-0 text-[var(--ink-soft)]">
           Pontuação<template v-if="resultado.simulada"> de exemplo</template>: <strong class="text-[var(--ink)]" data-testid="consulta-score">{{ resultado.score }}</strong> de 1000.
         </p>
@@ -192,7 +199,7 @@ const td = 'px-3 py-2 align-top text-[length:var(--fs-ui)]'
               <td :class="td">{{ c.produto ? ROTULO_PRODUTO[c.produto] : '—' }}</td>
               <td :class="td">{{ c.finalidade }}</td>
               <td :class="td" class="font-bold">
-                {{ c.situacao ? ROTULO_SITUACAO_CONSULTA[c.situacao] : ROTULO_STATUS_CONSULTA[c.status] }}
+                {{ rotuloResultado(c) }}
                 <div v-if="c.expurgada" class="text-[length:var(--fs-caption)] font-normal text-[var(--ink-soft)]">resultado apagado após {{ CONSULTA_RETENCAO_MESES }} meses (LGPD)</div>
                 <div v-else-if="c.faturavel === 'indefinido'" class="text-[length:var(--fs-caption)] font-normal text-[var(--ink-soft)]">pode ter sido cobrada: conferir</div>
               </td>

@@ -189,4 +189,20 @@ export const ROTULO_SITUACAO_CONSULTA: Record<SituacaoConsulta, string> = {
   'com-restricoes': 'Com restrições',
 }
 
+/**
+ * O «Resultado» de uma consulta, igual no resultado da tela e no histórico: a situação de
+ * crédito quando existe, senão o que aconteceu com a chamada (erro, timeout, expurgo).
+ */
+export function rotuloResultado(c: Pick<ConsultaFeita, 'situacao' | 'status'>): string {
+  return c.situacao ? ROTULO_SITUACAO_CONSULTA[c.situacao] : ROTULO_STATUS_CONSULTA[c.status]
+}
+
+/**
+ * Há score e restrições para mostrar? A expurgada continua `concluida`: sem checar o expurgo
+ * a tela diria «Nenhuma restrição encontrada» sobre um resultado que foi apagado.
+ */
+export function temResultado(c: Pick<ConsultaFeita, 'status' | 'expurgada'>): boolean {
+  return c.status === 'concluida' && !c.expurgada
+}
+
 export { formatarDocumento }
