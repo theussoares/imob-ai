@@ -44,6 +44,11 @@ export type GestaoConsultaRow = z.infer<typeof consultaRowSchema>
 export const COLUNAS_CONSULTA =
   'id, documento_mascarado, tipo, finalidade, contrato_id, ator_nome, situacao, score, restricoes, quando, provedor, produto, status, codigo_retorno, mensagem_retorno, faturavel, expurgada_em'
 
+// O histórico vai a todo membro com `consulta` sem deixar rastro de quem abriu; o
+// resultado (score e restrições) só sai pela consulta e pelo «usar a já feita», que
+// gravam evento. Cortar no select, e não só no modelo, tira o dado do caminho inteiro.
+export const COLUNAS_HISTORICO = COLUNAS_CONSULTA.replace(', score, restricoes', '')
+
 const p = (n: number) => String(n).padStart(2, '0')
 
 /** ISO → `dd/mm/aaaa hh:mm` no fuso do painel. */
@@ -77,4 +82,13 @@ export function toConsultaModel(row: unknown, agora: Date = new Date()): Consult
     restricoes: r.restricoes,
     simulada: r.provedor === 'simulado',
   }
+}
+
+/**
+ * Linha do histórico: mesmo formato da consulta, com score nulo e restrições vazias, como
+ * no 409 de «já consultado». Os campos ficam no tipo para a tela não precisar de outro
+ * modelo; a situação continua, porque é a coluna «Resultado» da lista.
+ */
+export function toHistoricoModel(row: unknown, agora: Date = new Date()): ConsultaFeita {
+  return toConsultaModel({ ...(row as object), score: null, restricoes: [] }, agora)
 }

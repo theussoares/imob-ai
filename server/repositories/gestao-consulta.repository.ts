@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { ConsultaFeita, Faturavel, Finalidade, Produto, Restricao, SituacaoConsulta, StatusConsulta } from '~~/layers/gestao/domain/consulta'
 import { corteDeRetencaoDeConsultas } from '~~/shared/models/consulta'
-import { COLUNAS_CONSULTA, toConsultaModel } from '~~/server/mappers/gestao-consulta'
+import { COLUNAS_CONSULTA, COLUNAS_HISTORICO, toConsultaModel, toHistoricoModel } from '~~/server/mappers/gestao-consulta'
 
 /**
  * `gestao_consultas` (0063). Service role, sem RLS para salvar: `tenant_id` em toda
@@ -18,7 +18,7 @@ function falha(error: { message?: string } | null, o: string): never {
 export async function listarConsultas(db: SupabaseClient, tenantId: string): Promise<ConsultaFeita[]> {
   const { data, error } = await db
     .from('gestao_consultas')
-    .select(COLUNAS_CONSULTA)
+    .select(COLUNAS_HISTORICO)
     .eq('tenant_id', tenantId)
     .order('quando', { ascending: false })
     .limit(LIMITE_LISTA)
@@ -26,7 +26,7 @@ export async function listarConsultas(db: SupabaseClient, tenantId: string): Pro
   const feitas: ConsultaFeita[] = []
   for (const row of (data ?? []) as unknown[]) {
     try {
-      feitas.push(toConsultaModel(row))
+      feitas.push(toHistoricoModel(row))
     } catch {
       // Linha corrompida não derruba o histórico do tenant; só o id vai ao log.
       logError('gestao.consulta_invalida', { tenant: tenantId, id: (row as { id?: string })?.id })

@@ -7,6 +7,7 @@ import {
   existeEmAndamento,
   expurgarConsultas,
   finalizarConsulta,
+  listarConsultas,
   registrarResultadoNaoGravado,
   reservarConsulta,
 } from '~~/server/repositories/gestao-consulta.repository'
@@ -32,6 +33,21 @@ const linha = {
 }
 
 describe('ciclo da consulta', () => {
+  // A listagem vai inteira ao navegador de todo membro com `consulta`, e nenhum acesso a
+  // ela fica registrado: se trouxesse score e restrições, o histórico de crédito de cada
+  // documento estaria aberto sem rastro. O resultado só sai pela consulta e pelo «usar a
+  // já feita», que gravam evento. A situação fica: é a coluna «Resultado» da tela.
+  test('listarConsultas: do tenant, sem score nem restrições no select e no modelo', async () => {
+    const comRestricao = { ...linha, situacao: 'com-restricoes', score: 410, restricoes: [{ credor: 'Loja', valor: 980, desde: '2025-05-15' }] }
+    const { client, calls } = fakeSupabase({ gestao_consultas: { data: [comRestricao], error: null } })
+    const [c] = await listarConsultas(client, T)
+    expect(temTenant(calls, 'gestao_consultas')).toBe(true)
+    const colunas = String(calls.find((x) => x.method === 'select')?.args[0])
+    expect(colunas).not.toMatch(/\bscore\b|\brestricoes\b/)
+    expect(colunas).toMatch(/\bsituacao\b/)
+    expect(c).toMatchObject({ id: 'C-0007', situacao: 'com-restricoes', score: null, restricoes: [] })
+  })
+
   test('buscarReaproveitavel: do tenant, só concluída, não expurgada, dentro dos 6 meses, a mais recente', async () => {
     const { client, calls } = fakeSupabase({ gestao_consultas: { data: [linha], error: null } })
     const agora = new Date('2026-12-17T12:00:00Z')

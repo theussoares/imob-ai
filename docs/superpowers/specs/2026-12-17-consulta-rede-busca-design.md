@@ -112,7 +112,9 @@ Retornos:
 | Timeout / rede | `nao-concluida` | `indefinido` | "Consulta não concluída. Ela pode ter sido cobrada; não repita sem conferir." |
 
 O histórico mostra todas as linhas, com o produto e o status. Linha expurgada aparece como
-"resultado apagado após 6 meses (LGPD)".
+"resultado apagado após 6 meses (LGPD)". A lista do histórico leva só a situação (com ou sem
+restrições): score e restrições não saem dela, porque a listagem não registra quem a abriu.
+O resultado inteiro só sai na consulta e no "usar a já feita", que gravam evento.
 
 ## Dados (migration 0076)
 

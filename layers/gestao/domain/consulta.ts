@@ -86,7 +86,7 @@ export interface ConsultaFeita {
   expurgada: boolean
   /** só `concluida` tem resultado */
   situacao: SituacaoConsulta | null
-  /** 0..1000 */
+  /** 0..1000. Na lista do histórico vem nulo, e `restricoes` vazio: o resultado só sai na consulta e no «usar a já feita», que gravam evento. */
   score: number | null
   restricoes: Restricao[]
   simulada: boolean
