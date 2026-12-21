@@ -12,7 +12,7 @@ import type {
 import { toPropertyImageModel, type PropertyImageFields } from '~~/server/mappers/property.mapper'
 
 /**
- * Rows de `classificados_*` (0076) escritas à mão: `database.types.ts` é gerado
+ * Rows de `classificados_*` (0081) escritas à mão: `database.types.ts` é gerado
  * do banco e só ganha estas tabelas depois que a migration for aplicada (mesmo
  * motivo do repository de vistorias). O tipo da row é o contrato daqui.
  */
@@ -114,7 +114,7 @@ export function toAnuncio(row: AnuncioRow, prop: AnuncioPropertyRow, imagens: Pr
   }
 }
 
-/** `classificados_denuncias` (0076). Sem IP nem dado de quem denunciou: a tabela não os tem. */
+/** `classificados_denuncias` (0081). Sem IP nem dado de quem denunciou: a tabela não os tem. */
 export interface DenunciaRow {
   id: string
   tenant_id: string

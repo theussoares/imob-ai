@@ -7,6 +7,7 @@ import {
   DEFAULT_SITE_LAYOUT,
   SITE_LAYOUTS,
   SITE_LAYOUT_PRONTO,
+  layoutDaPrevia,
   layoutEfetivo,
   layoutValido,
 } from '~~/shared/models/site-layout'
@@ -75,5 +76,29 @@ describe('lista do código = constraint do banco', () => {
 
   test('o default da coluna é o site de antes dos layouts', () => {
     expect(sql).toMatch(/site_layout text not null default 'vitrine'/)
+  })
+})
+
+/**
+ * Prévia por `?layout=` (botão "Ver prévia" em Configurações, no gestão). Em
+ * produção a URL é pública: um layout em obra ali mostraria tela inacabada no
+ * domínio do cliente a quem descobrisse o parâmetro.
+ */
+describe('layoutDaPrevia', () => {
+  test('em produção só aceita layout pronto', () => {
+    for (const l of SITE_LAYOUTS) {
+      expect(layoutDaPrevia(l, false)).toBe(SITE_LAYOUT_PRONTO[l] ? l : null)
+    }
+  })
+
+  test('fora de produção aceita qualquer layout válido, pronto ou não', () => {
+    for (const l of SITE_LAYOUTS) expect(layoutDaPrevia(l, true)).toBe(l)
+  })
+
+  test('valor fora da lista não troca o layout do site (null, não Vitrine)', () => {
+    for (const q of ['neon', '', undefined, null, ['editorial'], 42]) {
+      expect(layoutDaPrevia(q, false)).toBeNull()
+      expect(layoutDaPrevia(q, true)).toBeNull()
+    }
   })
 })

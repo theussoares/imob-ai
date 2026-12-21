@@ -35,7 +35,7 @@ const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: 
  * O tenant vem do host; `tenantId` no corpo é ignorado. Termos aceitos = agora: quem
  * preenche o formulário marcou o aceite (400 sem ele).
  *
- * Limite de 3 por IP a cada 10 min, gravado e contado em `classificados_tentativas` (0078) e
+ * Limite de 3 por IP a cada 10 min, gravado e contado em `classificados_tentativas` (0083) e
  * aplicado a TODO corpo válido, e-mail novo ou existente: o caminho existente não grava
  * linha de anunciante, e sem a tentativa gravada ele seria uma máquina de mandar e-mail.
  * Sem IP identificável (`requestIpHash` nulo) o limite não roda, como nos outros

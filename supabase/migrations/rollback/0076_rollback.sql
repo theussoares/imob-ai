@@ -1,21 +1,31 @@
--- Desfaz a 0076: classificados.
--- Apaga as linhas da flag primeiro, senão a constraint antiga recusa a recriação.
--- ⚠️ Destrutivo: perde anunciantes, anúncios e denúncias. Os objetos do bucket
--- `classificados-pendentes` precisam ser removidos antes (o Supabase não deixa
--- apagar bucket com arquivo); as linhas de `properties` dos anúncios ficam.
-delete from public.tenant_features where feature = 'classificados';
+-- Rollback da 0076.
+--
+-- ⚠️ Apaga as credenciais da Rede Busca de todas as imobiliárias e, junto com as
+-- colunas, o registro de cobrança das consultas reais. Consultas reais que voltaram
+-- sem resultado (situação/score nulos) são apagadas: a 0063 não as comporta.
 
-drop table if exists public.classificados_denuncias;
-drop table if exists public.classificados_anuncios;
-drop table if exists public.classificados_anunciantes;
-drop table if exists public.classificados_config;
+drop table if exists public.gestao_rede_busca_conta;
 
-delete from storage.buckets where id = 'classificados-pendentes';
+drop index if exists public.gestao_consultas_repeticao_idx;
+drop index if exists public.gestao_consultas_reserva_uidx;
 
-alter table public.tenant_features drop constraint if exists tenant_features_feature_check;
-alter table public.tenant_features
-  add constraint tenant_features_feature_check
-  check (feature in (
-    'portal', 'about', 'ai', 'crm', 'cobranca', 'gestao', 'vistorias',
-    'destaques_editoriais', 'tour_fotos'
-  ));
+alter table public.gestao_consultas drop constraint if exists gestao_consultas_resultado_check;
+alter table public.gestao_consultas drop constraint if exists gestao_consultas_faturavel_check;
+alter table public.gestao_consultas drop constraint if exists gestao_consultas_status_check;
+alter table public.gestao_consultas drop constraint if exists gestao_consultas_produto_check;
+alter table public.gestao_consultas drop constraint if exists gestao_consultas_provedor_check;
+
+delete from public.gestao_consultas where situacao is null or score is null;
+alter table public.gestao_consultas alter column situacao set not null;
+alter table public.gestao_consultas alter column score set not null;
+
+alter table public.gestao_consultas
+  drop column if exists expurgada_em,
+  drop column if exists xml_cifrado,
+  drop column if exists documento_hmac,
+  drop column if exists faturavel,
+  drop column if exists mensagem_retorno,
+  drop column if exists codigo_retorno,
+  drop column if exists status,
+  drop column if exists produto,
+  drop column if exists provedor;

@@ -7,6 +7,7 @@ import { avisarFimDeAcesso } from '~~/server/utils/portal-aviso-fim-acesso'
 import { aplicarRetencaoPortal } from '~~/server/utils/portal-retencao'
 import { aplicarDecurso } from '~~/server/utils/vistoria-decurso'
 import { rodarCicloClassificados } from '~~/server/utils/classificados-ciclo'
+import { aplicarRetencaoConsultas } from '~~/server/utils/consulta-retencao'
 
 /**
  * Lembrete diário de leads parados, e a retenção dos cliques no WhatsApp e dos
@@ -94,11 +95,21 @@ export default defineEventHandler(async (event) => {
     logError('gestao.vistoria.decurso_falhou', { reason: errMessage(e) })
   }
 
+  // Consulta cadastral: o resultado some em CONSULTA_RETENCAO_MESES (prazo que a política de privacidade lê) e
+  // reserva órfã vira «não concluída, cobrança a conferir». Mesma regra dos blocos acima: a política promete o
+  // prazo, então a falha grita no log — sem esconder o lembrete. `null` = o bloco caiu inteiro.
+  let consultasExpurgadas: number | null = null
+  try {
+    consultasExpurgadas = (await aplicarRetencaoConsultas(serviceSupabase(), new Date())).expurgadas
+  } catch (e) {
+    logError('gestao.consulta_retencao_falhou', { reason: errMessage(e) })
+  }
+
   // Ciclo dos classificados (spec 2026-12-17): 30 dias no ar, mais 30 fora do ar, e a retenção do rastreio (sal do dia,
   // eventos de 180 dias, tentativas de 24 h). A política de privacidade e a promessa de que "os dias não se ligam"
   // dependem deste bloco, então a falha grita no log, sem esconder o lembrete. Fica ANTES do aviso de fim de
   // acesso, que é o último por mandar e-mails em série e poder ser cortado pelo tempo da função. `null` = o bloco
-  // caiu inteiro (ex.: migrations 0076-0078 sem aplicar); falha de um anúncio ou tenant só fica no log dele.
+  // caiu inteiro (ex.: migrations 0081-0083 sem aplicar); falha de um anúncio ou tenant só fica no log dele.
   let classificados: Awaited<ReturnType<typeof rodarCicloClassificados>> | null = null
   try {
     classificados = await rodarCicloClassificados(serviceSupabase(), new Date())
@@ -120,6 +131,6 @@ export default defineEventHandler(async (event) => {
     logError('portal.aviso_fim_acesso_falhou', { reason: errMessage(e) })
   }
 
-  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, avisosFimDeAcesso, vistoriasDecorridas, classificados }
+  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, avisosFimDeAcesso, vistoriasDecorridas, consultasExpurgadas, classificados }
 })
 

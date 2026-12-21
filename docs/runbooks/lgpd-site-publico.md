@@ -41,7 +41,7 @@ Verificado no código e no banco em 25/09.
 | Status de entrega do aviso de vistoria (aceito pelo servidor de destino ou devolvido) | id da mensagem na Resend, cliente destinatário (id, não o e-mail), data e, na devolução, o tipo de falha | webhook da Resend (`server/api/webhooks/email.post.ts`), assinado; gravado em `gestao_vistoria_eventos` (Supabase, São Paulo) | o mesmo da vistoria: 5 anos depois do encerramento da locação, salvo guarda suspensa |
 | Sessão, tema e atividades vistas da Área do Cliente | token de sessão, preferência de tema, ids de atividades já vistas | `localStorage` do navegador (`imob-portal-auth`, `gestao_tema`, `portal_atividades_vistas`); **não é cookie** | até o cliente limpar o navegador |
 | Estatísticas de visita | URL visitada (sem query exceto `utm_*`), país, navegador, dispositivo; visitante identificado por hash do request que **zera todo dia** | Vercel Web Analytics e Speed Insights | conforme a Vercel |
-| **Classificados** (só no tenant com `classificados`; migrations 0076, 0077, 0078): conta e anúncio | nome, e-mail, WhatsApp, data do aceite dos termos; no cadastro em nome do dono, `criado_por` e `consentimento_verbal_em`; campos do anúncio e fotos (privadas, bucket `classificados-pendentes`, enquanto pendentes) | `classificados_anunciantes`, `classificados_anuncios`, `properties` e Storage (Supabase, São Paulo) | anúncio: 30 dias no ar + 30 fora, apagado no dia 60 (recusado: 30 dias após a recusa); conta: apagada junto com o último anúncio que o ciclo diário apaga (e o login, se não serve a outro papel: `temOutroPapel`), ou antes, a pedido do titular (`conta.delete` ou pedido à imobiliária); conta que ainda não teve anúncio apagado não expira |
+| **Classificados** (só no tenant com `classificados`; migrations 0081, 0082, 0083): conta e anúncio | nome, e-mail, WhatsApp, data do aceite dos termos; no cadastro em nome do dono, `criado_por` e `consentimento_verbal_em`; campos do anúncio e fotos (privadas, bucket `classificados-pendentes`, enquanto pendentes) | `classificados_anunciantes`, `classificados_anuncios`, `properties` e Storage (Supabase, São Paulo) | anúncio: 30 dias no ar + 30 fora, apagado no dia 60 (recusado: 30 dias após a recusa); conta: apagada junto com o último anúncio que o ciclo diário apaga (e o login, se não serve a outro papel: `temOutroPapel`), ou antes, a pedido do titular (`conta.delete` ou pedido à imobiliária); conta que ainda não teve anúncio apagado não expira |
 | Classificados: WhatsApp do anúncio | número do anunciante, entregue só num 302 de `GET /api/classificados/contato/[codigo]`, nunca no HTML, JSON ou sitemap; o clique vira evento `clique_whatsapp` | `classificados_eventos` | 180 dias (`RETENCAO_EVENTOS_DIAS`) |
 | Classificados: rastreamento próprio, sem cookie | `visitante` = sha256(sal do dia : IP : user-agent); `chave_ip` = sha256(sal do dia : IP), sem o user-agent, só para o limite por IP; tipo, dia, anúncio, `origem` (slug de `?origem=`), host de quem indicou, filtros (lista fechada), resultados, caminho sem query. IP e user-agent nunca gravados | `classificados_eventos`, `classificados_sal` (sal por dia, sem tenant) | eventos: 180 dias; sal: apagado no dia seguinte pelo cron, e sem ele nenhum dos dois hashes se refaz. Contagem diária (`classificados_aparicoes`) e resumo `classificados_encerrados` (tipo, finalidade, bairro, faixa de preço, dias no ar, encerramento, pelo_site, contagens, dia sem hora) não têm dado pessoal nem prazo |
 | Classificados: limite de tentativas | hash do IP com `RATE_LIMIT_IP_SALT` (sal fixo, não o diário) e a ação (cadastro, denúncia, recuperação) | `classificados_tentativas` | até 48 horas: o cron diário apaga as de mais de 24 horas |
@@ -274,6 +274,29 @@ pedido do titular) e II (obrigação legal de guarda, no caso de contrato).
 expurgo definitivo da lixeira, e se o titular dessas partes recebe um aviso por
 outro canal (o contrato, por exemplo). Se ela decidir publicar isso na política,
 a seção entra em `privacidade.vue` no mesmo PR da decisão.
+
+## Painel de gestão: consulta cadastral (Rede Busca)
+
+Entrou em 17/12 (spec `docs/superpowers/specs/2026-12-17-consulta-rede-busca-design.md`,
+migration `0081`). Diferente dos documentos das partes acima, este **muda
+`privacidade.vue`**: é serviço externo novo que recebe dado de pessoa, e quem é
+consultado (inquilino, comprador, fiador) é cliente da Área do Cliente. A política ganhou a
+Rede Busca em "Com quem compartilhamos" e o prazo em "Por quanto tempo
+guardamos"; `test/server/privacidade-guardrail.test.ts` trava as duas coisas.
+
+| Dado | Onde fica | Por quanto tempo | Quem acessa |
+|---|---|---|---|
+| CPF/CNPJ consultado | vai à Rede Busca no POST; no banco só a máscara e um HMAC (`gestao_consultas.documento_hmac`), nunca o número inteiro | máscara: com o registro; HMAC: **6 meses** (`CONSULTA_RETENCAO_MESES`) | membros com a permissão `consulta` |
+| Resultado (score, situação, restrições) e XML bruto cifrado (AES-256-GCM, `NUXT_CONSULTA_ENCRYPTION_KEY`) | `gestao_consultas` (Supabase, São Paulo) | **6 meses**, apagado pelo cron diário (`aplicarRetencaoConsultas`) | membros com a permissão `consulta`; o XML não sai em nenhum endpoint |
+| Quem consultou, quando, finalidade, produto, código de retorno, se foi cobrada | `gestao_consultas` + `gestao_eventos` | **sem prazo**: é a trilha que a imobiliária confere com a fatura da Rede Busca | idem |
+| Login e senha da imobiliária na Rede Busca | `gestao_rede_busca_conta` (senha cifrada) | até a imobiliária remover | só `admin`; a senha nunca volta ao navegador |
+
+Papéis: a imobiliária é **controladora** (decide consultar, com o login e a
+conta dela); a Rede Busca é **operadora/fonte**. Base legal provável: art. 7º,
+X (proteção do crédito) e V (procedimento preliminar a contrato, a pedido do
+titular). **Pendente:** a Rede Busca não informou a origem dos dados ("questão
+comercial", e-mail de 14/12). Se o titular pedir a fonte (art. 18, VII), a
+resposta hoje é "Rede Busca"; cobrar dela a informação antes de escalar o uso.
 
 ## Ações, por dono
 

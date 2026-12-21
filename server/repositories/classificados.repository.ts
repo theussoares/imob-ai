@@ -26,7 +26,7 @@ import { createProperty, deleteProperty } from '~~/server/repositories/property.
 import { propertyPath } from '~~/shared/utils/property-url'
 
 /**
- * `classificados_*` (0076). Client sem o tipo `Database`: as tabelas só entram
+ * `classificados_*` (0081). Client sem o tipo `Database`: as tabelas só entram
  * em `database.types.ts` depois de a migration ser aplicada.
  *
  * Toda query leva `tenant_id` no where: o client é a service_role, que ignora
@@ -509,7 +509,7 @@ export async function listarParaCiclo(client: Client, tenantId: string): Promise
   return hidratar(client, tenantId, (data ?? []) as AnuncioRow[])
 }
 
-/** Apaga o imóvel; a lateral sai em cascata (FK da 0076). Fotos no Storage são de quem chama. */
+/** Apaga o imóvel; a lateral sai em cascata (FK da 0081). Fotos no Storage são de quem chama. */
 export async function apagarAnuncio(client: Client, tenantId: string, propertyId: string): Promise<void> {
   await deleteProperty(client as ClientTipado, tenantId, propertyId)
 }
@@ -665,7 +665,7 @@ export async function anuncioNuncaPublicado(client: Client, tenantId: string, pr
 
 /**
  * Denúncia pública. Grava só tenant, anúncio, motivo e texto: nada de IP, visitante
- * ou qualquer dado de quem denunciou (0076). O limite por IP mora em
+ * ou qualquer dado de quem denunciou (0081). O limite por IP mora em
  * `classificados_tentativas`, que guarda só o hash e nunca aponta para a denúncia.
  */
 export async function registrarDenuncia(
@@ -725,7 +725,7 @@ export async function resumirMetricasDoAnuncio(
 }
 
 /**
- * Resumo anônimo do anúncio que acabou (0077). O `id` é sorteado aqui e NÃO o do imóvel: com o id do imóvel
+ * Resumo anônimo do anúncio que acabou (0082). O `id` é sorteado aqui e NÃO o do imóvel: com o id do imóvel
  * a linha continuaria ligável ao anúncio (e ao anunciante) por quem tivesse um backup. Sem nome, contato, código,
  * título, descrição nem endereço. ⚠️ `bairro` é texto digitado pelo proprietário (não vem de lista fechada); fica
  * porque a estatística por bairro é o motivo da tabela, e o risco é baixo (um bairro, sem rua nem número).

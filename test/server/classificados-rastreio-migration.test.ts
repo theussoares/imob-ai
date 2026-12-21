@@ -4,16 +4,16 @@ import { describe, expect, test } from 'vitest'
 import { EVENTOS } from '~~/shared/models/classificados'
 
 /**
- * 0077: rastreio sem cookie. As tabelas guardam hash de visitante; sem o revoke de `authenticated`
+ * 0082: rastreio sem cookie. As tabelas guardam hash de visitante; sem o revoke de `authenticated`
  * qualquer login leria o funil pelo /rest/v1. Lido como texto.
  */
-const sql = readFileSync(join(process.cwd(), 'supabase', 'migrations', '0077_classificados_rastreio.sql'), 'utf8')
+const sql = readFileSync(join(process.cwd(), 'supabase', 'migrations', '0082_classificados_rastreio.sql'), 'utf8')
 const semComentario = sql.replace(/--.*$/gm, '')
 const comandos = semComentario.split(';').map((c) => c.replace(/\s+/g, ' ').trim().toLowerCase())
 
 const TABELAS = ['classificados_sal', 'classificados_eventos', 'classificados_aparicoes', 'classificados_encerrados']
 
-describe('migration 0077_classificados_rastreio', () => {
+describe('migration 0082_classificados_rastreio', () => {
   test.each(TABELAS)('%s: criada idempotente, RLS ligada e revoke de anon e authenticated', (t) => {
     expect(comandos.some((c) => c.startsWith(`create table if not exists public.${t} `))).toBe(true)
     expect(comandos).toContain(`alter table public.${t} enable row level security`)

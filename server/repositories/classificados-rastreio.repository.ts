@@ -3,7 +3,7 @@ import type { TipoEvento } from '~~/shared/models/classificados'
 import type { FiltrosBusca } from '~~/shared/utils/classificados-rastreio'
 
 /**
- * Eventos e aparições do rastreamento próprio (0077). Client sem o tipo
+ * Eventos e aparições do rastreamento próprio (0082). Client sem o tipo
  * `Database`, como o repository de anúncios. Toda query leva `tenant_id`: a
  * service_role ignora RLS (CLAUDE.md, invariante 2).
  */
@@ -27,7 +27,7 @@ export interface NovoEvento {
   caminho?: string
 }
 
-/** Só estes dois repetem no mesmo dia; o índice único parcial da 0077 os cobre. */
+/** Só estes dois repetem no mesmo dia; o índice único parcial da 0082 os cobre. */
 const UNICOS_NO_DIA: TipoEvento[] = ['abertura', 'clique_whatsapp']
 
 /** Origem da última visita do mesmo visitante no mesmo dia: o clique no WhatsApp não carrega `?origem=`. */
@@ -100,7 +100,7 @@ export async function desfazerCliqueWhatsapp(
   if (error) throw error
 }
 
-/** Soma 1 aparição do dia por anúncio (rpc da 0077, atômica e restrita ao tenant). No máximo 60 ids, sem repetição. */
+/** Soma 1 aparição do dia por anúncio (rpc da 0082, atômica e restrita ao tenant). No máximo 60 ids, sem repetição. */
 export async function somarAparicoes(db: Client, tenantId: string, dia: string, propertyIds: string[]): Promise<void> {
   const ids = [...new Set(propertyIds)].slice(0, APARICOES_MAX)
   if (!ids.length) return
@@ -194,7 +194,7 @@ export async function contarIpsDoAnuncio(db: Client, tenantId: string, propertyI
 }
 
 /**
- * `classificados_config.lancado_em` (0076): o dia em que o site foi ao ar, de onde as metas começam a contar.
+ * `classificados_config.lancado_em` (0081): o dia em que o site foi ao ar, de onde as metas começam a contar.
  * `null` enquanto não houver lançamento (ou linha de config).
  */
 export async function lerLancadoEm(db: Client, tenantId: string): Promise<string | null> {
@@ -265,7 +265,7 @@ export async function contarCliquesDesde(db: Client, tenantId: string, desdeDia:
   return count ?? 0
 }
 
-/** Contador diário de aparições de UM anúncio (a tabela agregada da 0077), de `desdeDia` em diante. */
+/** Contador diário de aparições de UM anúncio (a tabela agregada da 0082), de `desdeDia` em diante. */
 export async function listarAparicoesDoAnuncio(
   db: Client,
   tenantId: string,

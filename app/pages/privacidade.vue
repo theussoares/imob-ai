@@ -2,6 +2,7 @@
 import { canalDoTitular } from '~~/shared/utils/canal-titular'
 import { LEAD_RETENCAO_MESES } from '~~/shared/models/lead'
 import { DIAS_FORA_DO_AR, DIAS_NO_AR, RETENCAO_EVENTOS_DIAS } from '~~/shared/models/classificados'
+import { CONSULTA_RETENCAO_MESES } from '~~/shared/models/consulta'
 import {
   PORTAL_ACESSO_DIAS_APOS_FIM,
   PORTAL_AVISO_FIM_ACESSO_DIAS,
@@ -526,6 +527,17 @@ useHead(() => ({
         nome, o CPF ou CNPJ, o e-mail e o telefone de quem paga o aluguel,
         quando {{ nome }} cobra pelo sistema.
       </li>
+      <!--
+        Rede Busca (spec 2026-12-17-consulta-rede-busca): consulta cadastral
+        pedida pela equipe no painel, com o login DA imobiliária, que paga cada
+        consulta. A fonte dos dados da Rede Busca não foi informada por ela
+        ("questão comercial") — não afirmar aqui de onde vêm.
+      -->
+      <li>
+        <b>Rede Busca:</b> consulta cadastral (análise de crédito) de
+        inquilino, comprador ou fiador, quando {{ nome }} a faz antes de fechar
+        o negócio. Recebe o CPF ou CNPJ consultado. No Brasil.
+      </li>
     </ul>
     <!--
       Transferência internacional (LGPD art. 33): as funções rodam em `gru1`
@@ -551,6 +563,17 @@ useHead(() => ({
         {{ LEAD_RETENCAO_MESES }} meses sem nenhum andamento, a menos que tenham
         virado negócio ou tenham um retorno agendado. Você pode pedir a exclusão
         antes disso, a qualquer momento.
+      </li>
+      <!--
+        CONSULTA_RETENCAO_MESES é a constante que o cron diário aplica
+        (server/utils/consulta-retencao.ts). Passado o prazo o resultado é
+        apagado; fica só o registro de que a consulta houve (quem, quando,
+        para quê), que a imobiliária precisa para conferir a fatura.
+      -->
+      <li>
+        <b>Consulta cadastral:</b> o resultado é apagado
+        {{ CONSULTA_RETENCAO_MESES }} meses depois da consulta. Fica só o
+        registro de que ela foi feita, por quem, quando e para quê.
       </li>
       <li v-if="!tenant?.classificados">
         <b>Registros de clique no WhatsApp:</b> 90 dias. Depois disso são

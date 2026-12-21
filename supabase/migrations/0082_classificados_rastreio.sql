@@ -31,7 +31,7 @@
 -- Eventos brutos têm retenção de 180 dias (RETENCAO_EVENTOS_DIAS).
 --
 -- ⚠️ Nenhuma policy, `revoke all` de anon E authenticated em toda tabela
--- (padrão da 0059 e da 0076): acesso só pela service_role.
+-- (padrão da 0059 e da 0081): acesso só pela service_role.
 --
 -- Lista de tipos de evento copiada de EVENTOS em shared/models/classificados.ts,
 -- fonte única; mudou lá, muda aqui em migration nova.

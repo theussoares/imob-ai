@@ -2,7 +2,7 @@ import type { NovoProcesso } from '../../domain/acoes'
 import type { NovaLocacao, NovaLocacaoVigente } from '../../domain/acoes-locacao'
 import type { ConfiguracoesGestao } from '../../domain/configuracoes'
 import type { SiteLayout } from '~~/shared/models/site-layout'
-import type { ConsultaFeita, EntradaConsulta } from '../../domain/consulta'
+import type { ConsultaFeita, ContaRedeBuscaVista, EntradaConsulta, Finalidade } from '../../domain/consulta'
 import type { CategoriaDocumento, Corretor, Documento, EstadoVistoria, LaudoVistoria, Locacao, MatrizPermissoes, Processo, TipoVistoria } from '../../domain/types'
 import type { Resposta as RespostaFila } from '../../domain/fila-vistoria'
 import type { MidiaLocal } from './filaVistoriaIdb'
@@ -82,7 +82,15 @@ export interface GestaoRepository {
   salvarConfig(config: ConfiguracoesGestao): Promise<Resultado<{ config: ConfiguracoesGestao }>>
   /** Layout do site público (`tenants.site_layout`). `mock`: só confirma; o site do demo não lê o localStorage. */
   salvarLayoutSite(siteLayout: SiteLayout): Promise<Resultado<{ siteLayout: SiteLayout }>>
+  /** Falha com `consultaExistente` = já consultado em 6 meses: a tela oferece reaproveitar ou `confirmarNova`. */
   consultar(entrada: EntradaConsulta): Promise<Resultado<{ consulta: ConsultaFeita }>>
+  /** «Usar a consulta já feita»: não chama a Rede Busca nem cobra; registra a finalidade nova. */
+  reutilizarConsulta(id: string, p: { finalidade: Finalidade; contratoId: string | null }): Promise<Resultado<{ consulta: ConsultaFeita }>>
+  /** Login da Rede Busca da imobiliária (sem a senha). Só `admin`. */
+  lerContaConsulta(): Promise<Resultado<{ conta: ContaRedeBuscaVista | null }>>
+  /** Senha vazia/ausente mantém a atual. */
+  salvarContaConsulta(c: { login: string; senha?: string }): Promise<Resultado<{ conta: ContaRedeBuscaVista }>>
+  removerContaConsulta(): Promise<Resultado>
 
   // Vistorias (spec 2026-12-02). Não passam pelo `carregar`: a vistoria tem tabela própria e o vistoriador
   // não lê nenhuma das fatias. A `versao` vem na própria vistoria e volta na escrita (409 se outro gravou).

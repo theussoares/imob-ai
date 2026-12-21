@@ -195,7 +195,7 @@ export function vistoriasAtiva(tenantId: string): Promise<boolean> {
 
 /**
  * O site de classificados (anúncios de proprietário, sem imobiliária) está valendo para este tenant? Flag
- * própria (0076) porque o classificado é um tenant especial da plataforma: ligar só nele evita que qualquer
+ * própria (0081) porque o classificado é um tenant especial da plataforma: ligar só nele evita que qualquer
  * imobiliária ganhe, no payload, o comportamento de "sem Vercel Analytics, WhatsApp pelo redirect".
  */
 export function classificadosAtivo(tenantId: string): Promise<boolean> {

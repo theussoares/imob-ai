@@ -14,7 +14,7 @@ import {
 /**
  * Fotos de anúncio de classificados. Enquanto o anúncio espera moderação (ou a
  * edição de um anúncio no ar espera), a foto vive no bucket PRIVADO
- * `classificados-pendentes` (migration 0076), sem URL pública: foto de gente que
+ * `classificados-pendentes` (migration 0081), sem URL pública: foto de gente que
  * ainda ninguém conferiu não pode ser servida pelo domínio do Storage. Quem vê é
  * o dono do anúncio e o moderador, por URL assinada de poucos minutos.
  *

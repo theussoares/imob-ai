@@ -30,7 +30,7 @@ const h = vi.hoisted(() => ({
 let m: ReturnType<typeof memoriaSupabase>
 let chamadasRpc: { nome: string; args: any }[]
 
-/** A memória não conhece o índice único parcial nem a rpc: simulados aqui, como o banco da 0077 faz. */
+/** A memória não conhece o índice único parcial nem a rpc: simulados aqui, como o banco da 0082 faz. */
 function banco(inicial: Record<string, any[]> = {}) {
   m = memoriaSupabase(inicial)
   chamadasRpc = []

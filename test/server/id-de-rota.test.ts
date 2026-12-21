@@ -88,8 +88,9 @@ describe('varredura: todo endpoint com id de rota confere a forma', () => {
       // outro arquivo, e o texto do comentário bastava para passar aqui.
       const fonte = stripComments(readFileSync(caminho, 'utf8'))
       // `idDeVenda(`/`idDeLocacao(`: os ids do gestão são V-AAAA-NNNN e L-AAAA-NNNN
-      // (texto, não uuid), cada um com validador próprio; ver test/server/gestao-*.test.ts.
-      const confere = ['idDeRota(', 'ehUuid(', 'idDeVenda(', 'idDeLocacao(', 'ehIdDeLocacao('].some((f) => fonte.includes(f))
+      // (texto, não uuid), cada um com validador próprio; ver test/server/gestao-*.test.ts. `idDeConsulta(`:
+      // a consulta cadastral é C-NNNN.
+      const confere = ['idDeRota(', 'ehUuid(', 'idDeVenda(', 'idDeLocacao(', 'ehIdDeLocacao(', 'idDeConsulta('].some((f) => fonte.includes(f))
       expect(confere, `${rel}: id de rota vai ao banco sem conferir a forma`).toBe(true)
     })
   }

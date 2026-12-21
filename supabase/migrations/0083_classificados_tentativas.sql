@@ -3,7 +3,7 @@
 -- Problema: o cadastro, a recuperação de senha e a denúncia são formulários públicos sem login e precisam
 -- de limite de 3 por IP a cada 10 min. `assertSubmitRateLimit` conta LINHAS no
 -- banco, e aqui não havia linha para contar: o caminho "e-mail já registrado" do
--- cadastro não grava nada, e a denúncia não guarda IP de propósito (0076).
+-- cadastro não grava nada, e a denúncia não guarda IP de propósito (0081).
 -- Contador em memória não serve: na Vercel cada requisição pode cair em outra
 -- instância, então o limite só valeria para quem repetisse a mesma. Daí uma
 -- tabela própria, só de tentativa, que não carrega nome, e-mail, telefone nem
@@ -13,7 +13,7 @@
 -- limpeza diária é do cron de classificados (tarefa posterior); até lá a tabela
 -- só cresce, sem dado que identifique alguém sem o sal.
 --
--- Sem policy e com `revoke all` de anon e authenticated (padrão da 0059/0076): a
+-- Sem policy e com `revoke all` de anon e authenticated (padrão da 0059/0081): a
 -- anon key está no HTML de toda página, e quem escreve aqui é só o servidor.
 --
 -- NÃO aplicada por esta sessão: develop e produção dividem o banco.

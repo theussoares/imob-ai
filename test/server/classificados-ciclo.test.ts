@@ -227,7 +227,7 @@ describe('ciclo de 30/60 dias', () => {
     }
 
     expect(r).toMatchObject({ tiradosDoAr: 1, apagados: 1, salApagado: 1 })
-    // A lateral sai em cascata no banco (FK da 0076), o que o fake não simula: o imóvel apagado é o sinal.
+    // A lateral sai em cascata no banco (FK da 0081), o que o fake não simula: o imóvel apagado é o sinal.
     expect(m.tabelas.properties!.map((p) => p.id)).toEqual([P1])
     expect(erros.length).toBeGreaterThanOrEqual(2)
     expect(JSON.stringify(erros)).not.toContain(EMAIL)
@@ -457,7 +457,7 @@ describe('conta do anunciante some com o último anúncio', () => {
   const USER = 'user-a'
   const vencido = (id: string, extra: Record<string, unknown> = {}) => anuncio(id, { situacao: 'fora_do_ar', expira_em: dias(-40), saiu_do_ar_em: dias(-31), ...extra })
 
-  /** O banco apaga a lateral em cascata com o imóvel (FK da 0076) e o anunciante com o usuário; o fake não. */
+  /** O banco apaga a lateral em cascata com o imóvel (FK da 0081) e o anunciante com o usuário; o fake não. */
   function comAuthECascata(m: ReturnType<typeof memoriaSupabase>, deleteErro: unknown = null) {
     const deleteUser = vi.fn(async (id: string) => {
       if (deleteErro) return { error: deleteErro }

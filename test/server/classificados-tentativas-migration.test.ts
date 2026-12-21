@@ -3,14 +3,14 @@ import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 
 /**
- * 0078: tentativas para o limite por IP. Guarda hash de IP, então o revoke de `authenticated` importa
+ * 0083: tentativas para o limite por IP. Guarda hash de IP, então o revoke de `authenticated` importa
  * (a anon key está no HTML de toda página). Lido como texto.
  */
-const sql = readFileSync(join(process.cwd(), 'supabase', 'migrations', '0078_classificados_tentativas.sql'), 'utf8')
+const sql = readFileSync(join(process.cwd(), 'supabase', 'migrations', '0083_classificados_tentativas.sql'), 'utf8')
 const semComentario = sql.replace(/--.*$/gm, '')
 const comandos = semComentario.split(';').map((c) => c.replace(/\s+/g, ' ').trim().toLowerCase())
 
-describe('migration 0078_classificados_tentativas', () => {
+describe('migration 0083_classificados_tentativas', () => {
   test('tabela idempotente, RLS ligada e revoke de anon e authenticated', () => {
     expect(comandos.some((c) => c.startsWith('create table if not exists public.classificados_tentativas '))).toBe(true)
     expect(comandos).toContain('alter table public.classificados_tentativas enable row level security')

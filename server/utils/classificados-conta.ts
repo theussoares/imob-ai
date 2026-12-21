@@ -111,7 +111,7 @@ export async function temOutroPapel(db: Client, tenantId: string, userId: string
 
 /**
  * Exclusão de conta de anunciante (LGPD). É o caminho para o qual o comentário da
- * migration 0076 aponta: o cascade do banco não alcança `properties`, nem fotos
+ * migration 0081 aponta: o cascade do banco não alcança `properties`, nem fotos
  * públicas, nem o bucket privado, então tudo é apagado aqui, explicitamente.
  *
  * Ordem pensada para a nova tentativa funcionar se algo cair no meio: (1) decide

@@ -4,16 +4,16 @@ import { describe, expect, test } from 'vitest'
 import { MOTIVOS_DENUNCIA } from '~~/shared/models/classificados'
 
 /**
- * 0076: classificados. O anunciante loga no mesmo pool do Auth, então o papel `authenticated` dele
+ * 0081: classificados. O anunciante loga no mesmo pool do Auth, então o papel `authenticated` dele
  * existe: sem o revoke, leria WhatsApp e e-mail dos outros pelo /rest/v1. Lido como texto.
  */
-const sql = readFileSync(join(process.cwd(), 'supabase', 'migrations', '0076_classificados.sql'), 'utf8')
+const sql = readFileSync(join(process.cwd(), 'supabase', 'migrations', '0081_classificados.sql'), 'utf8')
 const semComentario = sql.replace(/--.*$/gm, '')
 const comandos = semComentario.split(';').map((c) => c.replace(/\s+/g, ' ').trim().toLowerCase())
 
 const TABELAS = ['classificados_config', 'classificados_anunciantes', 'classificados_anuncios', 'classificados_denuncias']
 
-describe('migration 0076_classificados', () => {
+describe('migration 0081_classificados', () => {
   test.each(TABELAS)('%s: criada idempotente, RLS ligada e revoke de anon e authenticated', (t) => {
     expect(comandos.some((c) => c.startsWith(`create table if not exists public.${t} `))).toBe(true)
     expect(comandos).toContain(`alter table public.${t} enable row level security`)

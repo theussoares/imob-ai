@@ -16,7 +16,7 @@ const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: 
  * Denúncia de anúncio, aberta a qualquer visitante (sem login).
  *
  * Grava só tenant, anúncio, motivo e texto. Nada de IP, visitante ou contato de
- * quem denunciou: a tabela não tem a coluna (0076), e esta é a razão de ela não
+ * quem denunciou: a tabela não tem a coluna (0081), e esta é a razão de ela não
  * ter. O texto é campo livre, então o formulário avisa para não colocar dado
  * pessoal e o limite é curto (500).
  *
@@ -24,7 +24,7 @@ const invalido = (msg: string) => createError({ statusCode: 400, statusMessage: 
  * MESMO 202, sem gravar e sem avisar a moderação. Um 404 aqui diria a quem testa
  * códigos quais anúncios existem, que é justo o que `/contato` também esconde.
  *
- * Limite de 3 por IP a cada 10 min, contado em `classificados_tentativas` (0078)
+ * Limite de 3 por IP a cada 10 min, contado em `classificados_tentativas` (0083)
  * e gravado para TODO corpo válido, antes de contar e de olhar o código: senão testar códigos
  * inexistentes seria de graça. Sem IP identificável (`requestIpHash` nulo) o
  * limite não roda, como nos outros formulários públicos.

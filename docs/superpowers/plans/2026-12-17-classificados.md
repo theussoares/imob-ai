@@ -20,7 +20,7 @@ spec inteira antes da primeira tarefa; este plano não repete os porquês.
 
 ## Global Constraints
 
-- Migrations **0076** e **0077** (0073/0074 estão reservadas em outra branch). Idempotentes, comentário de porquê no topo, rollback em `supabase/migrations/rollback/NNNN_rollback.sql`.
+- Migrations **0081** e **0082** (0073/0074 estão reservadas em outra branch). Idempotentes, comentário de porquê no topo, rollback em `supabase/migrations/rollback/NNNN_rollback.sql`.
 - Toda tabela nova: `enable row level security`, **sem policies**, `revoke all ... from anon, authenticated` (padrão da 0059).
 - `tenant_id` sempre de `useTenantContext(event)` / contexto de auth, **nunca** do body. Rotas do anunciante filtram também por `anunciante_id` da sessão.
 - Repository recebe o client como 1º argumento e devolve modelo de `shared/models/classificados.ts`, nunca row.
@@ -55,8 +55,8 @@ spec inteira antes da primeira tarefa; este plano não repete os porquês.
 shared/models/classificados.ts              tipos, listas fechadas, constantes, funções puras
 shared/utils/classificados-ciclo.ts         o que o cron faz hoje com cada anúncio (puro)
 shared/utils/classificados-rastreio.ts      robô, origem, filtros de busca (puro)
-supabase/migrations/0076_classificados.sql  recurso, anunciantes, anúncios, denúncias, config, bucket
-supabase/migrations/0077_classificados_rastreio.sql  eventos, aparições, sal, encerrados, rpc
+supabase/migrations/0081_classificados.sql  recurso, anunciantes, anúncios, denúncias, config, bucket
+supabase/migrations/0082_classificados_rastreio.sql  eventos, aparições, sal, encerrados, rpc
 server/mappers/classificados.mapper.ts
 server/repositories/classificados.repository.ts         anunciantes, anúncios, denúncias
 server/repositories/classificados-rastreio.repository.ts eventos, aparições, sal, métricas
@@ -144,12 +144,12 @@ docs/runbooks/classificados-lancamento.md
 
 ---
 
-### Task 2: Migration 0076 — recurso, anunciantes, anúncios, denúncias
+### Task 2: Migration 0081 — recurso, anunciantes, anúncios, denúncias
 
 Use o agente `migration-author`.
 
 **Files:**
-- Create: `supabase/migrations/0076_classificados.sql`, `supabase/migrations/rollback/0076_rollback.sql`
+- Create: `supabase/migrations/0081_classificados.sql`, `supabase/migrations/rollback/0081_rollback.sql`
 
 **Interfaces:**
 - Produces (tabelas, todas com `tenant_id uuid not null references tenants on delete cascade`):
@@ -164,16 +164,16 @@ Use o agente `migration-author`.
 - [ ] **Step 1: Escrever a migration e o rollback**, com o comentário de topo citando a spec e o motivo do `revoke` de `authenticated` (o anunciante loga no mesmo pool do Auth).
 - [ ] **Step 2: Aplicar duas vezes num banco local/branch** (`supabase db reset` ou SQL Editor) → a segunda execução não falha.
 - [ ] **Step 3: Conferir grants** — `select grantee, privilege_type from information_schema.role_table_grants where table_name like 'classificados_%' and grantee in ('anon','authenticated')` → zero linhas.
-- [ ] **Step 4: Commit** — `feat(classificados): migration 0076 com anúncios, anunciantes e denúncias`
+- [ ] **Step 4: Commit** — `feat(classificados): migration 0081 com anúncios, anunciantes e denúncias`
 
 ---
 
-### Task 3: Migration 0077 — rastreamento
+### Task 3: Migration 0082 — rastreamento
 
 Use o agente `migration-author`.
 
 **Files:**
-- Create: `supabase/migrations/0077_classificados_rastreio.sql`, `supabase/migrations/rollback/0077_rollback.sql`
+- Create: `supabase/migrations/0082_classificados_rastreio.sql`, `supabase/migrations/rollback/0082_rollback.sql`
 
 **Interfaces:**
 - Produces:
@@ -187,7 +187,7 @@ Use o agente `migration-author`.
 - [ ] **Step 1: Escrever a migration e o rollback.** O comentário explica por que o sal fica fora do tenant e por que a deduplicação é por índice único (atômica, sem leitura antes da escrita).
 - [ ] **Step 2: Aplicar duas vezes** → sem erro.
 - [ ] **Step 3: Testar a rpc no SQL Editor** — duas chamadas com o mesmo id → `total = 2`; um id de outro tenant → nenhuma linha.
-- [ ] **Step 4: Commit** — `feat(classificados): migration 0077 de rastreamento sem cookie`
+- [ ] **Step 4: Commit** — `feat(classificados): migration 0082 de rastreamento sem cookie`
 
 ---
 
@@ -377,7 +377,7 @@ Use o agente `migration-author`.
   - `salDoDia(db, dia: string): Promise<string>`: lê; se não existe, insere `randomBytes(32).toString('hex')` com `on conflict do nothing` e lê de novo
   - `visitanteDoDia(event, db, agora = new Date()): Promise<{ visitante: string; dia: string } | null>`: `sha256(sal + ':' + rateLimitIpKey(ip) + ':' + userAgent)`; `null` para robô
   - `registrarEvento(db, tenantId, e: { tipo: TipoEvento; dia: string; visitante: string | null; propertyId?: string; origem?: string | null; referencia?: string | null; filtros?: FiltrosBusca | null; resultados?: number; caminho?: string }): Promise<void>`: sem `origem`, herda a da última `visita` do mesmo visitante no mesmo dia; `abertura`/`clique_whatsapp` repetidos caem no índice único e são ignorados
-  - `somarAparicoes(db, tenantId, dia, propertyIds: string[]): Promise<void>` (rpc da 0077, no máximo 60 ids)
+  - `somarAparicoes(db, tenantId, dia, propertyIds: string[]): Promise<void>` (rpc da 0082, no máximo 60 ids)
   - `POST /api/classificados/eventos` → 204 sempre, num destes formatos:
     - `{ tipo: 'visita', caminho, origem?, referencia? }`
     - `{ tipo: 'busca', filtros, resultados }` (grava `busca_sem_resultado` quando `resultados === 0`)
@@ -535,7 +535,7 @@ Use o agente `migration-author`.
 
     Com o aviso no topo do arquivo: **pede revisão jurídica antes de ligar o recurso em produção**.
   - Runbook:
-    1. aplicar a 0076 e a 0077;
+    1. aplicar a 0081 e a 0082;
     2. criar o tenant `imoveis` (slug, nome "Moradi Imóveis", cidade Três Lagoas/MS, `site_layout = 'portal'`, cores provisórias café `#2B2420` / ipê `#F4B400` até a identidade fechar);
     3. ligar `gestao` e `classificados` em `tenant_features`;
     4. adicionar o membro moderador com segundo fator;

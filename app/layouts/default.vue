@@ -58,5 +58,6 @@ useHead(() => ({
     <LayoutEditorialFooter v-if="layout === 'editorial'" />
     <LayoutPortalFooter v-else-if="layout === 'portal'" />
     <AppFooter v-else />
+    <PreviaDoLayout />
   </div>
 </template>

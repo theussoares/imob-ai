@@ -120,6 +120,9 @@ describe('privacidade: o que a política afirma continua verdade', () => {
         // Cloudflare Turnstile — "Cloudflare (Turnstile)" na política (captcha do login do /gestao,
         // `server/utils/gestao-captcha.ts`; só o token e o IP vão no siteverify).
         'challenges.cloudflare.com',
+        // Rede Busca — "Rede Busca" na política (consulta cadastral pedida pela imobiliária no /gestao,
+        // `server/services/consulta/rede-busca.ts`; CPF/CNPJ do inquilino ou fiador, no Brasil).
+        'www.redebusca.com.br',
       ],
       sdks: [
         // Descrição por IA: recebe só dados do imóvel, nunca do visitante —
@@ -148,6 +151,21 @@ describe('privacidade: o que a política afirma continua verdade', () => {
     const retencao = ler('layers/gestao/domain/retencao-portal.ts')
     expect(retencao).toContain('PORTAL_ACESSO_DIAS_APOS_FIM')
     expect(retencao).toContain('PORTAL_RETENCAO_ANOS')
+  })
+
+  test('a consulta cadastral (Rede Busca) está na política com o prazo que o expurgo aplica', () => {
+    // A imobiliária manda o CPF/CNPJ de inquilino e fiador à Rede Busca e guarda o resultado (spec
+    // 2026-12-17-consulta-rede-busca). Essa pessoa lê a política da Área do Cliente: ela precisa achar ali
+    // quem recebe o documento e por quanto tempo o resultado fica. O prazo vem da constante que o cron
+    // aplica (`aplicarRetencaoConsultas`), como em LEAD_RETENCAO_MESES — "6 meses" à mão diverge no dia
+    // em que o prazo mudar.
+    const fonte = semComentarios(ler(POLITICA))
+    expect(fonte, 'Rede Busca fora de "Com quem compartilhamos".').toMatch(/<b>Rede Busca:<\/b>/)
+    // As finalidades incluem venda: o comprador consultado também lê esta frase sobre ele.
+    expect(fonte.match(/<b>Rede Busca:<\/b>[\s\S]*?<\/li>/)?.[0]).toMatch(/comprador/)
+    expect(fonte).toContain('{{ CONSULTA_RETENCAO_MESES }}')
+    expect(ler(POLITICA)).toMatch(/import \{[^}]*CONSULTA_RETENCAO_MESES[^}]*\} from '~~\/shared\/models\/consulta'/)
+    expect(ler('server/utils/consulta-retencao.ts')).toContain('corteDeRetencaoDeConsultas')
   })
 
   test('a Área do Cliente não grava endereço de internet (IP) de quem baixa ou envia', () => {
@@ -273,12 +291,12 @@ describe('privacidade: o que a política afirma continua verdade', () => {
       leads: ['ip_hash', 'lead_type', 'message', 'name', 'phone', 'property_id', 'source', 'tenant_id'].sort(),
       // "Quando você clica para conversar pelo WhatsApp" na política.
       whatsapp_clicks: ['broker_id', 'destination', 'ip_hash', 'origin', 'property_id', 'tenant_id'].sort(),
-      // Rastreamento próprio dos classificados (0077): visitante e chave_ip são hashes com sal do dia, sem IP.
+      // Rastreamento próprio dos classificados (0082): visitante e chave_ip são hashes com sal do dia, sem IP.
       // "Como contamos as visitas, sem cookie" na política (bloco dos classificados).
       classificados_eventos: ['caminho', 'chave_ip', 'dia', 'filtros', 'origem', 'property_id', 'referencia', 'resultados', 'tenant_id', 'tipo', 'visitante'].sort(),
       // "Quando você anuncia um imóvel" e "Conta criada em seu nome": o único lugar do código que grava o anunciante.
       classificados_anunciantes: ['consentimento_verbal_em', 'criado_por', 'email', 'nome', 'tenant_id', 'termos_aceitos_em', 'user_id', 'whatsapp'].sort(),
-      // "Quando você denuncia um anúncio": SEM coluna de quem denuncia, de propósito (0076). Coluna nova aqui que
+      // "Quando você denuncia um anúncio": SEM coluna de quem denuncia, de propósito (0081). Coluna nova aqui que
       // identifique o denunciante (IP, visitante, contato) falsifica a frase "não guardamos dado de quem denuncia".
       classificados_denuncias: ['motivo', 'property_id', 'tenant_id', 'texto'].sort(),
       // "Proteção contra abuso": só o hash do IP e a ação; o cron diário apaga os de mais de 24 h (até 48 h no total).

@@ -71,6 +71,23 @@ export function layoutEfetivo(v: unknown): SiteLayout {
   return SITE_LAYOUT_PRONTO[l] ? l : DEFAULT_SITE_LAYOUT
 }
 
+/**
+ * O layout pedido em `?layout=` que esta requisição aceita, ou `null` (vale o salvo).
+ *
+ * Fora de produção (`emConstrucao`) aceita qualquer válido: é como um layout em
+ * obra é revisado. Em produção, só os PRONTOS: é a prévia que o cliente abre de
+ * Configurações, no gestão, antes de aplicar. Um layout em obra exposto por URL
+ * pública mostraria tela inacabada a quem descobrisse o parâmetro.
+ *
+ * Valor fora da lista vira `null`, e não Vitrine: `?layout=xyz` num site que
+ * está no Editorial não pode trocá-lo de cara.
+ */
+export function layoutDaPrevia(q: unknown, emConstrucao: boolean): SiteLayout | null {
+  if (typeof q !== 'string' || !(SITE_LAYOUTS as readonly string[]).includes(q)) return null
+  const l = q as SiteLayout
+  return emConstrucao || SITE_LAYOUT_PRONTO[l] ? l : null
+}
+
 
 /**
  * O que a página de listagem (categoria `/imoveis/[categoria]` ou bairro

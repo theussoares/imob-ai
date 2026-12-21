@@ -41,7 +41,7 @@ const INTERNAL_PROPERTY_COLUMNS = [
   'address_zip',
   'address_street',
   'address_number',
-  // Lateral dos classificados (0076): o WhatsApp do anunciante só sai pelo 302 de /contato.
+  // Lateral dos classificados (0081): o WhatsApp do anunciante só sai pelo 302 de /contato.
   'whatsapp',
   'anunciante_id',
   'email',

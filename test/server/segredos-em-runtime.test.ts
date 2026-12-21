@@ -36,6 +36,8 @@ const SEGREDOS = [
   'useRuntimeConfig().supabaseServiceKey',
   'config.paymentsEncryptionKey',
   'useRuntimeConfig().paymentsEncryptionKey',
+  'config.consultaEncryptionKey',
+  'useRuntimeConfig().consultaEncryptionKey',
   'config.gestaoOtpPepper',
   'useRuntimeConfig().gestaoOtpPepper',
   'config.resendWebhookSecret',

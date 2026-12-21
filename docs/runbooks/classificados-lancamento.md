@@ -34,26 +34,26 @@ conferência no navegador também ficou para depois, com mocks.
       `shared/models/classificados.ts`; a sessão de identidade pode trocá-lo
       ("Direto com o dono", "Direto com o proprietário"). Só essa linha muda.
 
-## 1. Aplicar 0076, 0077 e 0078
+## 1. Aplicar 0081, 0082 e 0083
 
-Ordem: **0076, 0077, 0078** (a 0077 e a 0078 dependem das tabelas e do enum da
-0076). Os rollbacks estão em `supabase/migrations/rollback/`.
+Ordem: **0081, 0082, 0083** (a 0082 e a 0083 dependem das tabelas e do enum da
+0081). Os rollbacks estão em `supabase/migrations/rollback/`.
 
 Cada uma, **duas vezes seguidas** no banco de ensaio, sem erro na segunda:
 
 ```bash
 # psql contra o banco de ENSAIO (ou cole o arquivo no SQL Editor dele)
-psql "$DATABASE_URL_ENSAIO" -v ON_ERROR_STOP=1 -f supabase/migrations/0076_classificados.sql
-psql "$DATABASE_URL_ENSAIO" -v ON_ERROR_STOP=1 -f supabase/migrations/0076_classificados.sql   # idempotência
-# idem 0077 e 0078
+psql "$DATABASE_URL_ENSAIO" -v ON_ERROR_STOP=1 -f supabase/migrations/0081_classificados.sql
+psql "$DATABASE_URL_ENSAIO" -v ON_ERROR_STOP=1 -f supabase/migrations/0081_classificados.sql   # idempotência
+# idem 0082 e 0083
 ```
 
 Notas:
 
-- A 0076 e a 0078 foram **editadas no próprio arquivo antes de qualquer
+- A 0081 e a 0083 foram **editadas no próprio arquivo antes de qualquer
   aplicação**. Não há versão antiga rodando em lugar nenhum; **o arquivo do
   branch é a fonte da verdade**. Não procure um "diff entre versões".
-- A 0076 refaz a constraint `tenant_features_feature_check` com a lista da 0072
+- A 0081 refaz a constraint `tenant_features_feature_check` com a lista da 0072
   mais `classificados`. Se alguém tiver acrescentado outro recurso desde então
   (branch das 0073/0074, reservadas), **conferir a lista** no banco antes:
   recriar com lista menor derruba a migration (lição da 0056).

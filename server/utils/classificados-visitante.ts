@@ -11,7 +11,7 @@ import { clientIpFrom, rateLimitIpKey } from '~~/server/utils/request-ip'
  * Insert com `on conflict do nothing` e releitura, e não "ler e depois inserir":
  * duas requisições simultâneas na virada do dia gerariam dois sais, e cada
  * visitante ganharia dois hashes no mesmo dia. A PK em `dia` deixa um vencer e
- * as duas releem o mesmo. A tabela não tem `tenant_id` de propósito (0077).
+ * as duas releem o mesmo. A tabela não tem `tenant_id` de propósito (0082).
  */
 const cacheSal = new Map<string, string>()
 /** Só para teste: o cache vive no módulo e atravessaria bancos diferentes. */
@@ -58,7 +58,7 @@ async function salDoBanco(db: SupabaseClient, dia: string): Promise<string> {
  * Conta "pessoas por dia", não "pessoas".
  *
  * `chaveIp` é um segundo hash, sem o user-agent, só para o limite por IP: trocar
- * o user-agent muda o visitante, mas não a chave (ver 0077).
+ * o user-agent muda o visitante, mas não a chave (ver 0082).
  * Alternativa descartada: cookie ou storage (a política promete que nada fica no
  * aparelho). Custo: quem troca de rede no meio do dia conta duas vezes.
  *

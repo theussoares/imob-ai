@@ -22,7 +22,7 @@ const CAMINHO_DENUNCIAS = '/gestao/classificados/denuncias'
  * Avisa quem modera que entrou algo na fila: anúncio novo, edição de anúncio no ar
  * ou denúncia. Destinatários: os membros do tenant e o e-mail da imobiliária
  * (`destinatariosDoAviso`), o mesmo critério do aviso de lead; `classificados_config`
- * (0076) não tem campo de moderador. Alternativa descartada: uma variável de
+ * (0081) não tem campo de moderador. Alternativa descartada: uma variável de
  * ambiente com o endereço, que sairia do cadastro de membros e ficaria desatualizada.
  *
  * O e-mail leva só tipo, referência e link: nada do anunciante, que o moderador
