@@ -10,7 +10,9 @@ onde está cada pedaço.
 Enquanto a documentação do WS v1.00 não chega, o endereço, os campos do POST, o formato do
 XML e o código de credencial inválida são **provisórios** (procure `PENDENTE` em
 `server/services/consulta/rede-busca.ts`). O erro mais provável no primeiro uso é a resposta
-vir num formato que o parser não reconhece: código `-1`, «formato inesperado».
+vir num formato que o parser não reconhece: código `-1`, «formato inesperado». Essa linha
+fica com `faturavel = 'indefinido'`, não `'nao'`: com o esquema provisório, o mais provável é
+uma consulta concluída (e cobrada) num formato diferente.
 
 ## 1. O que a imobiliária viu
 
@@ -24,7 +26,7 @@ Filtre pelo evento. Nenhum deles leva senha, documento, XML ou corpo do POST.
 |---|---|---|
 | `rede_busca.retorno` | a Rede Busca respondeu, mas não com código 0 nem 811/855/899 | `tenantId`, `consultaId`, `produto`, `codigo`, `http`, `contentType`, `bytes`, `duracaoMs`, `mensagem` (sem CPF/CNPJ), `formato: 'inesperado'` quando o parser não reconheceu |
 | `rede_busca.nao_concluida` | timeout (30 s) ou falha de rede, **sem resposta** | `tenantId`, `consultaId`, `produto`, `motivo` (`timeout`/`rede`), `erro` (tipo), `causa` (ECONNRESET, UND_ERR_CONNECT_TIMEOUT…), `duracaoMs` |
-| `gestao.consulta_finalizar_falhou` | a Rede Busca respondeu e o banco recusou o resultado | `tenantId`, `consultaId`, `produto`, `status`, `codigo`, `faturavel`, `reason` (mensagem do Postgres) |
+| `gestao.consulta_finalizar_falhou` | a Rede Busca respondeu e o banco recusou o resultado. A linha vira `status = 'erro'` com a cobrança, o código e o XML cifrado | `tenantId`, `consultaId`, `produto`, `status`, `codigo`, `faturavel`, `xmlGuardado` (se essa segunda gravação deu certo), `reason` (mensagem do Postgres) |
 | `cofre.chave_ausente` | falta `NUXT_CONSULTA_ENCRYPTION_KEY` | `cofre` |
 | `gestao.consulta_retencao_falhou` | o expurgo de 6 meses do cron falhou | `reason` |
 

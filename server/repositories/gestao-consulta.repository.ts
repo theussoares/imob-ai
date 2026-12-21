@@ -201,6 +201,42 @@ export async function finalizarConsulta(
 }
 
 /**
+ * Segunda tentativa quando `finalizarConsulta` foi recusada (score fora da faixa, formato
+ * novo do WS…): grava só o que não depende do resultado — cobrança, código e o XML cifrado.
+ * Sem ela a reserva virava órfã «indefinida» e o XML, que é o que o runbook abre para
+ * entender a recusa, se perdia. Status `erro` e não `concluida`: o check da 0076 exige
+ * situação em toda `concluida`, e a situação é justamente o que não coube.
+ *
+ * Só sobre a reserva ainda `em-andamento`: se a primeira gravação passou e quem falhou foi
+ * a leitura de volta, o resultado já está lá e não pode ser apagado por esta.
+ */
+export async function registrarResultadoNaoGravado(
+  db: SupabaseClient,
+  tenantId: string,
+  id: string,
+  f: { faturavel: Faturavel; codigo: number | null; xmlCifrado: string | null },
+): Promise<boolean> {
+  const { data, error } = await db
+    .from('gestao_consultas')
+    .update({
+      status: 'erro',
+      faturavel: f.faturavel,
+      codigo_retorno: f.codigo,
+      mensagem_retorno: 'A Rede Busca respondeu, mas o resultado não pôde ser gravado. Fale com o suporte antes de repetir.',
+      situacao: null,
+      score: null,
+      restricoes: [],
+      xml_cifrado: f.xmlCifrado,
+    })
+    .eq('tenant_id', tenantId)
+    .eq('id', id)
+    .eq('status', 'em-andamento')
+    .select('id')
+  if (error) return false
+  return ((data ?? []) as unknown[]).length > 0
+}
+
+/**
  * Expurgo de `CONSULTA_RETENCAO_MESES` (cron, ENTRE tenants — por isso sem `tenant_id`).
  * Apaga o conteúdo de crédito e a impressão digital; a linha fica (quem, quando, para
  * quê, código e cobrança), que é o registro de accountability e a conferência da fatura.

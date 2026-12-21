@@ -14,7 +14,7 @@ import {
 import { tipoDeDocumento } from '~~/shared/utils/cpf-cnpj'
 import { corteDeRetencaoDeConsultas } from '~~/shared/models/consulta'
 import { cifrar, decifrar, hmacDeDocumento } from '~~/server/utils/cofre'
-import { consultarRedeBusca, type RespostaRedeBusca } from '~~/server/services/consulta/rede-busca'
+import { CODIGO_RESPOSTA_INVALIDA, consultarRedeBusca, type RespostaRedeBusca } from '~~/server/services/consulta/rede-busca'
 import { lerConta, lerContaPublica, removerConta, salvarConta, type ContaRedeBuscaPublica } from '~~/server/repositories/gestao-rede-busca-conta.repository'
 import { resumoDashboard, type ResumoDashboard } from '~~/layers/gestao/domain/dashboard'
 import {
@@ -32,6 +32,7 @@ import {
   existeEmAndamento,
   finalizarConsulta,
   listarConsultas,
+  registrarResultadoNaoGravado,
   reservarConsulta,
   ultimoIdConsulta,
 } from '~~/server/repositories/gestao-consulta.repository'
@@ -218,6 +219,12 @@ function desfecho(r: RespostaRedeBusca) {
     case 'credencial-invalida':
       return { status: 'credencial-invalida', faturavel: 'nao', codigo: r.codigo, mensagem: 'Revise o login da Rede Busca em Configurações.', situacao: null, score: null, restricoes: [], xml: r.xml } as const
     case 'erro':
+      // Resposta que o parser não leu: com o esquema ainda PROVISÓRIO, o caso mais provável é
+      // uma consulta concluída num formato diferente — e cobrada. Gravar «não» e mostrar só
+      // «formato inesperado» levava a pessoa a repetir e pagar de novo. É o timeout outra vez.
+      if (r.codigo === CODIGO_RESPOSTA_INVALIDA) {
+        return { status: 'erro', faturavel: 'indefinido', codigo: r.codigo, mensagem: 'A resposta da Rede Busca veio num formato que não conseguimos ler. A consulta pode ter sido cobrada; não repita sem conferir.', situacao: null, score: null, restricoes: [], xml: r.xml } as const
+      }
       return { status: 'erro', faturavel: 'nao', codigo: r.codigo, mensagem: r.mensagem, situacao: null, score: null, restricoes: [], xml: r.xml } as const
     case 'nao-concluida':
       return { status: 'nao-concluida', faturavel: 'indefinido', codigo: null, mensagem: 'Consulta não concluída. Ela pode ter sido cobrada; não repita sem conferir.', situacao: null, score: null, restricoes: [], xml: null } as const
@@ -289,18 +296,20 @@ export async function consultar(ctx: ContextoGestao, corpo: unknown): Promise<Co
   if (reservou === 'duplicada') throw createError({ statusCode: 409, statusMessage: 'Outra consulta foi feita ao mesmo tempo. Tente de novo.' })
 
   const d = desfecho(await consultarRedeBusca({ credencial: { login: conta.login, senha }, documento, produto, rastro: { tenantId, consultaId: id } }))
+  const xmlCifrado = d.xml ? cifrar(d.xml, 'consulta') : null
   let consulta: ConsultaFeita
   try {
     consulta = await finalizarConsulta(ctx.db, tenantId, id, {
       status: d.status, faturavel: d.faturavel, codigo: d.codigo, mensagem: d.mensagem,
-      situacao: d.situacao, score: d.score, restricoes: [...d.restricoes],
-      xmlCifrado: d.xml ? cifrar(d.xml, 'consulta') : null,
+      situacao: d.situacao, score: d.score, restricoes: [...d.restricoes], xmlCifrado,
     })
   } catch (e) {
-    // A Rede Busca já respondeu — e pode ter cobrado. Sem este log o único rastro seria a
-    // reserva órfã «indefinida», sem o código que voltou nem o motivo da recusa do banco.
+    // A Rede Busca já respondeu — e pode ter cobrado. Grava ao menos a cobrança e o XML
+    // (que o runbook abre para entender a recusa); o log diz se isso deu certo, com o código
+    // que voltou e o motivo da recusa do banco.
+    const xmlGuardado = await registrarResultadoNaoGravado(ctx.db, tenantId, id, { faturavel: d.faturavel, codigo: d.codigo, xmlCifrado }).catch(() => false)
     logError('gestao.consulta_finalizar_falhou', {
-      tenantId, consultaId: id, produto, status: d.status, codigo: d.codigo, faturavel: d.faturavel, reason: errMessage(e),
+      tenantId, consultaId: id, produto, status: d.status, codigo: d.codigo, faturavel: d.faturavel, xmlGuardado, reason: errMessage(e),
     })
     throw createError({
       statusCode: 500,

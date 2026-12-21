@@ -74,6 +74,27 @@ function jaConsultada(o: { tenant?: string; produto?: number; quando?: string; i
   })
 }
 
+/**
+ * O banco recusa a PRIMEIRA gravação em `gestao_consultas` depois da chamada à Rede Busca (o
+ * resultado; score fora da faixa da 0063, por exemplo) e aceita as seguintes normalmente.
+ */
+function dbQueRecusaOResultado() {
+  let gravacoes = 0
+  const recusa = { data: null, error: { message: 'new row violates check constraint "gestao_consultas_score_check"' } }
+  const cadeia: unknown = new Proxy(() => {}, {
+    get: (_a, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok(recusa) : () => cadeia),
+  })
+  return new Proxy(mem.db as object, {
+    get(alvo, k) {
+      if (k !== 'from') return Reflect.get(alvo, k)
+      return (t: string) => {
+        if (t === 'gestao_consultas' && redeBusca.consultar.mock.calls.length > 0 && ++gravacoes === 1) return cadeia
+        return (alvo as { from: (t: string) => unknown }).from(t)
+      }
+    },
+  })
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date('2026-11-17T12:05:00Z'), toFake: ['Date'] })
   vi.stubGlobal('useRuntimeConfig', () => ({ consultaEncryptionKey: CHAVE, paymentsEncryptionKey: '' }))
@@ -247,21 +268,7 @@ describe('consultar', () => {
     comConta()
     const logs: unknown[][] = []
     vi.stubGlobal('logError', (...a: unknown[]) => logs.push(a))
-    let leituras = 0
-    const recusa = { data: null, error: { message: 'new row violates check constraint "gestao_consultas_score_check"' } }
-    const cadeia: unknown = new Proxy(() => {}, {
-      get: (_a, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => ok(recusa) : () => cadeia),
-    })
-    const db = new Proxy(mem.db as object, {
-      get(alvo, k) {
-        if (k !== 'from') return Reflect.get(alvo, k)
-        return (t: string) => {
-          if (t === 'gestao_consultas' && redeBusca.consultar.mock.calls.length > 0 && ++leituras === 1) return cadeia
-          return (alvo as { from: (t: string) => unknown }).from(t)
-        }
-      },
-    })
-    const e = await erro(consultar(ctx('dono', null, db), { documento: CPF, finalidade: 'Venda', produto: 28 }))
+    const e = await erro(consultar(ctx('dono', null, dbQueRecusaOResultado()), { documento: CPF, finalidade: 'Venda', produto: 28 }))
     expect(e?.statusCode).toBe(500)
     expect(e?.statusMessage).toMatch(/C-0001[\s\S]*pode ter sido cobrada/)
     const [evento, d] = logs.at(-1) as [string, Record<string, unknown>]
@@ -270,6 +277,20 @@ describe('consultar', () => {
     expect(String(d.reason)).toContain('score_check')
     expect(JSON.stringify(logs)).not.toContain('52998224725')
     expect(JSON.stringify(logs)).not.toContain('<retorno>')
+  })
+
+  test('falha ao gravar o resultado: a linha ainda guarda a cobrança e o XML cifrado', async () => {
+    // Sem isto a reserva virava órfã «indefinida» e o XML — a única coisa que o runbook abre
+    // para entender a recusa — se perdia junto com o resultado de uma consulta já cobrada.
+    comConta()
+    const logs: unknown[][] = []
+    vi.stubGlobal('logError', (...a: unknown[]) => logs.push(a))
+    await erro(consultar(ctx('dono', null, dbQueRecusaOResultado()), { documento: CPF, finalidade: 'Venda', produto: 28 }))
+    const linha = mem.tabelas.gestao_consultas![0]!
+    expect(linha).toMatchObject({ status: 'erro', faturavel: 'sim', codigo_retorno: 0, situacao: null, score: null })
+    expect(String(linha.xml_cifrado)).toMatch(/^v1:/)
+    expect(String(linha.mensagem_retorno)).toMatch(/não pôde ser gravado/)
+    expect((logs.at(-1) as [string, Record<string, unknown>])[1]).toMatchObject({ xmlGuardado: true })
   })
 
   test('timeout: linha não concluída com cobrança indefinida, UMA chamada só', async () => {
@@ -286,6 +307,27 @@ describe('consultar', () => {
     redeBusca.consultar.mockResolvedValue({ tipo: 'sem-dados', codigo: 811, mensagem: 'Documento nao encontrado', xml: '<retorno/>' })
     const c = await consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda', produto: 28 })
     expect(c).toMatchObject({ status: 'sem-dados', faturavel: 'nao', situacao: null })
+  })
+
+  test('resposta ilegível (formato que o parser provisório não conhece): cobrança a conferir, não «não cobrada»', async () => {
+    // O esquema do XML é PROVISÓRIO até o WS v1.00. Se o formato real for outro, uma consulta
+    // concluída — e cobrada — chega aqui como código -1. Gravar `nao` e mostrar só «formato
+    // inesperado» convida a repetir e pagar de novo; é o mesmo caso do timeout: talvez cobrou.
+    comConta()
+    redeBusca.consultar.mockResolvedValue({ tipo: 'erro', codigo: -1, mensagem: 'Resposta da Rede Busca em formato inesperado.', xml: '<html>502</html>' })
+    const c = await consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda', produto: 28 })
+    expect(c).toMatchObject({ status: 'erro', faturavel: 'indefinido' })
+    expect(c.mensagem).toMatch(/pode ter sido cobrada/)
+    expect(mem.tabelas.gestao_consultas![0]).toMatchObject({ faturavel: 'indefinido', codigo_retorno: -1 })
+    // O XML fica, cifrado: é ele que o runbook abre para ajustar o parser.
+    expect(String(mem.tabelas.gestao_consultas![0]!.xml_cifrado)).toMatch(/^v1:/)
+  })
+
+  test('erro com código da própria Rede Busca: não faturável (só o código 0 é cobrado)', async () => {
+    comConta()
+    redeBusca.consultar.mockResolvedValue({ tipo: 'erro', codigo: 123, mensagem: 'Servico temporariamente indisponivel', xml: '<retorno/>' })
+    const c = await consultar(ctx('dono', null, mem.db), { documento: CPF, finalidade: 'Venda', produto: 28 })
+    expect(c).toMatchObject({ status: 'erro', faturavel: 'nao', mensagem: 'Servico temporariamente indisponivel' })
   })
 
   test('credencial inválida: não faturável, e a mensagem manda revisar Configurações', async () => {

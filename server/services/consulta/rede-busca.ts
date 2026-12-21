@@ -52,8 +52,12 @@ export type RespostaRedeBusca =
   | { tipo: 'sem-dados' | 'credencial-invalida' | 'erro'; codigo: number; mensagem: string; xml: string }
   | { tipo: 'nao-concluida'; motivo: 'timeout' | 'rede' }
 
-/** Código usado quando a resposta nem é o XML esperado (página de erro do proxy, corpo vazio). */
-const CODIGO_RESPOSTA_INVALIDA = -1
+/**
+ * Código usado quando a resposta nem é o XML esperado (página de erro do proxy, corpo vazio,
+ * ou o formato real do WS v1.00 diferente do provisório). Exportado porque, para a cobrança,
+ * ele NÃO é um erro comum: a Rede Busca pode ter concluído e cobrado (ver `desfecho`).
+ */
+export const CODIGO_RESPOSTA_INVALIDA = -1
 
 const parser = new XMLParser({
   ignoreAttributes: true,
@@ -82,6 +86,20 @@ function semDocumento(m: string): string {
   return m.replace(/\b(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{14}|\d{11})\b/g, '[documento]')
 }
 
+/**
+ * A coluna `score` é `integer check (score between 0 and 1000)` (0063). Um valor que ela
+ * recusa derrubava a gravação depois do código 0: consulta cobrada e resultado perdido.
+ * Decimal arredonda; fora da faixa vira «sem pontuação», porque com o esquema provisório
+ * um 1500 indica escala diferente, e não um número para cortar em 1000. O valor original
+ * continua no XML cifrado da linha.
+ */
+function pontuacao(v: unknown): number | null {
+  const n = numero(v)
+  if (n === null) return null
+  const inteiro = Math.round(n)
+  return inteiro >= 0 && inteiro <= 1000 ? inteiro : null
+}
+
 export function interpretarXml(xml: string): Exclude<RespostaRedeBusca, { tipo: 'nao-concluida' }> {
   let raiz: { retorno?: { erro?: { codigo?: unknown; mensagem?: unknown }; consulta?: { score?: unknown; restricoes?: { restricao?: unknown[] } | string } } }
   try {
@@ -108,7 +126,7 @@ export function interpretarXml(xml: string): Exclude<RespostaRedeBusca, { tipo: 
       tipo: 'concluida',
       codigo: 0,
       xml,
-      resultado: { situacao: restricoes.length ? 'com-restricoes' : 'sem-restricoes', score: numero(consulta?.score), restricoes },
+      resultado: { situacao: restricoes.length ? 'com-restricoes' : 'sem-restricoes', score: pontuacao(consulta?.score), restricoes },
     }
   }
   if ((CODIGOS_SEM_DADOS as readonly number[]).includes(codigo)) return { tipo: 'sem-dados', codigo, mensagem, xml }

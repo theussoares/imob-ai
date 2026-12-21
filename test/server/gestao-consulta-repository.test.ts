@@ -7,6 +7,7 @@ import {
   existeEmAndamento,
   expurgarConsultas,
   finalizarConsulta,
+  registrarResultadoNaoGravado,
   reservarConsulta,
 } from '~~/server/repositories/gestao-consulta.repository'
 import { lerConta, lerContaPublica, removerConta, salvarConta } from '~~/server/repositories/gestao-rede-busca-conta.repository'
@@ -87,6 +88,16 @@ describe('ciclo da consulta', () => {
     expect(temTenant(calls, 'gestao_consultas')).toBe(true)
     expect(calls.find((x) => x.method === 'update')!.args[0]).toMatchObject({ status: 'concluida', faturavel: 'sim', codigo_retorno: 0, xml_cifrado: 'v1:a:b:c' })
     expect(calls.filter((x) => x.method === 'eq').map((x) => x.args)).toEqual(expect.arrayContaining([['id', 'C-0009']]))
+  })
+
+  test('registrarResultadoNaoGravado: só a reserva em andamento do tenant — nunca apaga um resultado já gravado', async () => {
+    // Chamada quando `finalizarConsulta` falha. Se a falha foi só na leitura de volta, a linha
+    // já está `concluida` com o resultado; sem o filtro de status esta gravação o zeraria.
+    const { client, calls } = fakeSupabase({ gestao_consultas: { data: [{ id: 'C-0009' }], error: null } })
+    expect(await registrarResultadoNaoGravado(client, T, 'C-0009', { faturavel: 'sim', codigo: 0, xmlCifrado: 'v1:a:b:c' })).toBe(true)
+    expect(temTenant(calls, 'gestao_consultas')).toBe(true)
+    expect(calls.filter((x) => x.method === 'eq').map((x) => x.args)).toEqual(expect.arrayContaining([['id', 'C-0009'], ['status', 'em-andamento']]))
+    expect(calls.find((x) => x.method === 'update')!.args[0]).toMatchObject({ status: 'erro', faturavel: 'sim', codigo_retorno: 0, xml_cifrado: 'v1:a:b:c', situacao: null })
   })
 
   test('expurgarConsultas apaga o conteúdo de crédito e mantém a linha', async () => {

@@ -41,6 +41,21 @@ describe('interpretarXml', () => {
     })
   })
 
+  test.each([
+    ['550,5', 551],
+    ['612.4', 612],
+    ['1000', 1000],
+    ['0', 0],
+    ['1500', null],
+    ['-3', null],
+  ])('score %s vira %s: só inteiro de 0 a 1000 cabe na coluna (0063)', (bruto, esperado) => {
+    // A coluna é `integer check (score between 0 and 1000)`. Um score fora disso derrubava a
+    // gravação DEPOIS do código 0 — consulta cobrada, resultado perdido. O formato do score é
+    // PROVISÓRIO; fora da faixa ele não é confiável, e o XML cifrado guarda o valor original.
+    const r = interpretarXml(xml('acerta-ok.xml').replace('<score>720</score>', `<score>${bruto}</score>`))
+    expect(r).toMatchObject({ tipo: 'concluida', resultado: { score: esperado } })
+  })
+
   test.each([811, 855, 899])('código %i é «documento não disponível», grátis', (codigo) => {
     const r = interpretarXml(xml('sem-dados-811.xml').replace('<codigo>811<', `<codigo>${codigo}<`))
     expect(r).toMatchObject({ tipo: 'sem-dados', codigo })
