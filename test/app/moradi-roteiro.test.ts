@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { ADICIONAIS, LIMITES, NO_INICIAL, PRECOS, brl, montarRoteiro, precoCorretor } from '~~/app/utils/moradi-roteiro'
+import { ADICIONAIS, DURACAO_PROMOCAO, LIMITES, NO_INICIAL, PRECOS, brl, montarRoteiro, precoCorretor } from '~~/app/utils/moradi-roteiro'
 
 // Duas ameaças. A primeira é o beco sem saída: um nó que responde e não
 // oferece nada, ou um botão que aponta para um nó que foi renomeado — no chat,
@@ -83,6 +83,15 @@ describe('roteiro do chat da landing', () => {
     const depois = montar(DEPOIS).precos!.falas.join(' ')
     expect(depois).toContain('R$ 49,90/mês')
     expect(depois).not.toContain('39,90/mês na promoção')
+    expect(depois).not.toContain(DURACAO_PROMOCAO)
+  })
+
+  // "Depois, R$ 49,90" sem dizer por quanto tempo o preço dura deixa quem assina
+  // em janeiro sem saber quanto paga em fevereiro.
+  test('a duração do preço promocional aparece no chat, no cartão e nas dúvidas', () => {
+    expect(DURACAO_PROMOCAO).toContain('3 meses sem contrato, ou até o fim do contrato')
+    expect(roteiro.precos!.falas).toContain(DURACAO_PROMOCAO)
+    expect(landing.match(/\$\{DURACAO_PROMOCAO\}/g)).toHaveLength(2)
   })
 
   test('domínio próprio e portais aparecem já no Corretor', () => {

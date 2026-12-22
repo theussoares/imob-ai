@@ -82,7 +82,8 @@ de comprar adicional. Referência de usuário extra: Kenlo R$ 57, Tecimob R$ 19,
 |---|---|---|
 | Renomear o antigo Corretor para Imobiliária Essencial e reusar "Corretor" para o plano de entrada | Chamar o novo de "Anunciante" ou "Solo" e manter o Corretor | O cliente de entrada se descreve como corretor; o nome fica mais óbvio. Custo: quem assina hoje o Corretor precisa ser comunicado. |
 | Corretor a R$ 39,90 só na promoção e R$ 49,90 depois | Lançar direto a R$ 49,90 | A promoção tem prazo (31/01/2027, horário de Brasília) e cria urgência. O preço volta sozinho pela data em `PRECOS`, sem depender de deploy. |
-| Preço único no Corretor, sem contrato e sem mensalidade livre | Repetir os dois preços (contrato e livre) | Em R$ 40 a R$ 50 a diferença entre modalidades é pequena e só complica a página. |
+| Na promoção, o preço de R$ 39,90 vale por 3 meses sem contrato, ou até o fim do contrato | Preço promocional para sempre, ou reajuste de todos em 01/02/2027 | Decisão do dono em 22/12/2026. O contrato não muda o valor, só garante o preço por mais tempo. Prazo do contrato ainda a definir. |
+| Preço único no Corretor, com ou sem contrato | Repetir os dois preços (contrato e livre) | Em R$ 40 a R$ 50 a diferença entre modalidades é pequena e só complica a página. |
 | Teste de R$ 59,90 ou mais para quem entrar depois da promoção 🔴 | Fixar R$ 49,90 para sempre | O mercado com site vai de R$ 79 a R$ 130 (Simbo, Tecimob). R$ 49,90 é entrada, não preço de equilíbrio. A decisão é do dono do produto. |
 | Essencial a R$ 239,90 | Manter em R$ 149 | Fica logo abaixo do Kenlo Prime (R$ 247) e do Jetimob Essential (R$ 269), que cobram por limites parecidos. |
 | Limite de imóveis ativos e de usuários como métrica de valor, com pacotes adicionais | Preço fixo sem limite | Jetimob e Kenlo escalam por imóveis, contratos e usuários; o cliente grande paga mais. |
@@ -115,7 +116,7 @@ de comprar adicional. Referência de usuário extra: Kenlo R$ 57, Tecimob R$ 19,
 
 1. Os limites de imóveis, usuários e contratos precisam de revisão depois dos primeiros clientes reais?
 2. Depois da promoção, o Corretor fica em R$ 49,90 ou sobe?
-3. Por quantos meses quem entrar na promoção mantém os R$ 39,90?
+3. De quantos meses é o contrato do Corretor?
 4. Quando o Corretor ganha plano anual, se ganhar?
 
 ## Arquivos que mudam na implementação (fora desta spec)

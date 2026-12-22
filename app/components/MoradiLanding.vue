@@ -14,7 +14,7 @@
  * login prometeria um cadastro que o produto não tem.
  */
 import { COTA_MENSAL_DESCRICAO } from "~~/shared/models/ai-generation";
-import { ADICIONAIS, LIMITES, PRECOS, brl, precoCorretor, promocaoCorretor, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
+import { ADICIONAIS, DURACAO_PROMOCAO, LIMITES, PRECOS, brl, precoCorretor, promocaoCorretor, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
 
 const config = useRuntimeConfig();
 const builtByName = config.public.builtByName || "MA Tech";
@@ -249,7 +249,7 @@ function cartaoDePreco(chave: (typeof planos)[number]["chave"]): { valor: string
     const { mensal } = PRECOS.corretor;
     const promo = promocaoCorretor(agora);
     return promo
-      ? { valor: brl(promo.preco), nota: `Promoção até ${promo.ate}, depois ${brl(mensal)}. Só mensal.` }
+      ? { valor: brl(promo.preco), nota: `Promoção para quem assinar até ${promo.ate}; depois, ${brl(mensal)}. ${DURACAO_PROMOCAO}` }
       : { valor: brl(mensal), nota: "Só mensal" };
   }
   const { mensal, anual } = PRECOS[chave];
@@ -285,7 +285,7 @@ const faq = [
   },
   {
     q: "Como funciona o pagamento?",
-    a: `Depois do teste, você escolhe o plano. O Corretor é só mensal, a ${brl(precoCorretor(agora))}${promocaoCorretor(agora) ? ` na promoção até ${promocaoCorretor(agora)!.ate} e ${brl(PRECOS.corretor.mensal)} depois` : ""}. No Imobiliária Essencial (${brl(PRECOS.essencial.mensal)}) e no Imobiliária (${brl(PRECOS.imobiliaria.mensal)}), o plano anual tem 10% de desconto: ${brl(PRECOS.essencial.anual)} e ${brl(PRECOS.imobiliaria.anual)} por mês.`,
+    a: `Depois do teste, você escolhe o plano. O Corretor é só mensal, a ${brl(precoCorretor(agora))}${promocaoCorretor(agora) ? ` para quem assinar até ${promocaoCorretor(agora)!.ate}; depois, ${brl(PRECOS.corretor.mensal)}. ${DURACAO_PROMOCAO}` : "."} No Imobiliária Essencial (${brl(PRECOS.essencial.mensal)}) e no Imobiliária (${brl(PRECOS.imobiliaria.mensal)}), o plano anual tem 10% de desconto: ${brl(PRECOS.essencial.anual)} e ${brl(PRECOS.imobiliaria.anual)} por mês.`,
   },
   {
     q: "E se eu sair?",

@@ -11,7 +11,8 @@
  * Mensal ou anual, e não mais "com contrato" ou "mensalidade livre" (tabela de
  * 20/12/2026, spec 2026-12-20-planos-design.md). O anual dá 10% de desconto e
  * só existe no Essencial e na Imobiliária: o Corretor, a R$ 39,90 a R$ 49,90,
- * não comporta desconto e é só mensal.
+ * não comporta desconto e é só mensal. O contrato, nele, não muda o valor: só
+ * garante o preço da promoção até o fim.
  */
 export type PeriodoPlano = 'mensal' | 'anual'
 
@@ -23,7 +24,7 @@ export type PeriodoPlano = 'mensal' | 'anual'
  * porque o servidor roda em UTC e encerraria três horas antes.
  */
 export const PRECOS = {
-  corretor: { mensal: 49.9, promocao: { preco: 39.9, ate: '31/01/2027', fim: '2027-02-01T00:00:00-03:00' } },
+  corretor: { mensal: 49.9, promocao: { preco: 39.9, ate: '31/01/2027', fim: '2027-02-01T00:00:00-03:00', mesesSemContrato: 3 } },
   essencial: { mensal: 239.9, anual: 215.9 },
   imobiliaria: { mensal: 500, anual: 450 },
 }
@@ -57,6 +58,13 @@ export function promocaoCorretor(agora: Date) {
   const { promocao } = PRECOS.corretor
   return agora.getTime() < Date.parse(promocao.fim) ? promocao : null
 }
+
+/**
+ * Por quanto tempo quem assina na promoção mantém o preço. Num texto só, porque
+ * é condição de oferta: o cartão, as dúvidas e o chat não podem prometer prazos
+ * diferentes.
+ */
+export const DURACAO_PROMOCAO = `Quem assina na promoção mantém o preço por ${PRECOS.corretor.promocao.mesesSemContrato} meses sem contrato, ou até o fim do contrato.`
 
 /** Preço do Corretor que vale em `agora`: o da promoção, enquanto houver. */
 export function precoCorretor(agora: Date): number {
@@ -116,6 +124,7 @@ export function montarRoteiro({ wa, demoUrl, cotaIa, agora }: ContextoRoteiro): 
     precos: {
       falas: [
         `Corretor: ${promo ? `${brl(promo.preco)}/mês na promoção, até ${promo.ate}; depois, ${brl(c.mensal)}` : `${brl(c.mensal)}/mês`}. Até ${lc.imoveis} imóveis ativos e ${lc.usuarios} usuário, com domínio próprio e portais.`,
+        ...(promo ? [DURACAO_PROMOCAO] : []),
         `Imobiliária Essencial: ${brl(e.mensal)}/mês, ou ${brl(e.anual)} por mês no anual. Até ${le.imoveis} imóveis ativos, ${le.usuarios} usuários e ${le.contratos} contratos ativos, com funil de leads e gestão de vendas e locações.`,
         `Imobiliária: ${brl(i.mensal)}/mês, ou ${brl(i.anual)} por mês no anual. Até ${li.imoveis} imóveis ativos, ${li.usuarios} usuários e ${li.contratos} contratos ativos, com tudo do Essencial, descrição por IA, permissões por perfil, vistoria e Área do Cliente.`,
         `Passou do limite no Essencial ou na Imobiliária? Pacote de +${ADICIONAIS.pacoteImoveis.quantidade} imóveis por ${brl(ADICIONAIS.pacoteImoveis.preco)}/mês e usuário extra por ${brl(ADICIONAIS.usuarioExtra.preco)}/mês.`,
