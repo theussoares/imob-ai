@@ -124,8 +124,9 @@ export function useGestaoAuth() {
         codigos: [],
         contas: data.filter((m) => m.status === 'ativo').map((m) => ({ email: m.email, nome: m.nome, perfil: m.perfil, salt: '', senhaHash: '' })),
         // `token` é o id do registro: a revogação (`DELETE /membros/:id`) é por id, e o link nunca sai do servidor.
+        // O vencido vem junto: ele ocupa vaga do plano (0084) até ser cancelado, e a tela precisa mostrá-lo.
         convites: data
-          .filter((m) => m.status === 'pendente')
+          .filter((m) => m.status !== 'ativo')
           .map((m) => ({ token: m.id, email: m.email, perfil: m.perfil, criadoPor: m.convidadoPor, criadoEm: ms(m.criadoEm), expiraEm: ms(m.conviteExpiraEm), usadoEm: null, revogadoEm: null })),
       }
     } catch {

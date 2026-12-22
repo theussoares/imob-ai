@@ -20,6 +20,8 @@ const btn =
       </NuxtLink>
     </header>
 
+    <GestaoAvisoPlano recurso="imoveis" />
+
     <GestaoImoveisFiltros v-model:q="tela.q" :filtro="tela.filtro" @mudar="tela.mudar" />
 
     <p v-if="tela.resultado?.truncado" role="note" class="m-0 rounded-xl border border-[var(--line-2)] bg-[var(--paper)] p-3 text-[var(--ink-soft)]" data-testid="imovel-truncado">

@@ -7,6 +7,8 @@
  * docs/superpowers/specs/2026-09-27-chat-roteiro-landing-design.md.
  */
 
+import { ADICIONAIS, LIMITES } from '~~/shared/models/planos'
+
 /**
  * Mensal ou anual, e não mais "com contrato" ou "mensalidade livre" (tabela de
  * 20/12/2026, spec 2026-12-20-planos-design.md). O anual dá 10% de desconto e
@@ -29,24 +31,8 @@ export const PRECOS = {
   imobiliaria: { mensal: 500, anual: 450 },
 }
 
-/**
- * Limites por plano, só para a página e o chat por enquanto: o sistema ainda
- * não trava (próxima etapa). Imóvel "ativo" é o publicado no site. Valores de
- * 20/12/2026, escolhidos olhando Jetimob Essential (250 imóveis, 2 usuários) e
- * Kenlo Prime/K (2 e 7 usuários, 100 e 175 contratos); o Corretor é a porta de
- * entrada, sem contratos.
- */
-export const LIMITES = {
-  corretor: { imoveis: 30, usuarios: 1 },
-  essencial: { imoveis: 150, usuarios: 3, contratos: 50 },
-  imobiliaria: { imoveis: 500, usuarios: 8, contratos: 200 },
-}
-
-/** Adicionais do Essencial e da Imobiliária. O Corretor sobe de plano, não compra adicional. */
-export const ADICIONAIS = {
-  pacoteImoveis: { quantidade: 50, preco: 29.9 },
-  usuarioExtra: { preco: 39.9 },
-}
+// Moram em `shared/models/planos.ts`: a trava no servidor lê os mesmos números.
+export { ADICIONAIS, LIMITES }
 
 /** "R$ 39,90", mas "R$ 500" quando o valor é inteiro. Sem `toLocaleString`: o servidor e o navegador podem divergir. */
 export function brl(valor: number): string {

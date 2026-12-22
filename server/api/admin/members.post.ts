@@ -1,7 +1,8 @@
-import { inviteMember } from '~~/server/repositories/member.repository'
+import { inviteMember, podeJaContar } from '~~/server/repositories/member.repository'
 import { emailConvitePainel } from '~~/server/utils/email-templates'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { enviarEmail } from '~~/server/utils/mailer'
+import { erroDeLimite, recursoEsgotado } from '~~/server/utils/limites-plano'
 import { painelOrigin } from '~~/server/utils/portal-origin'
 
 /**
@@ -19,6 +20,15 @@ import { painelOrigin } from '~~/server/utils/portal-origin'
 export default defineEventHandler(async (event) => {
   const { tenant } = await requireTenantMember(event)
   const body = await readBody<{ email?: string }>(event)
+
+  // `inviteMember` cria a conta no Auth antes do vínculo, e o trigger da 0084 só
+  // desfaz o vínculo: sem conferir aqui, cada convite recusado deixaria uma conta
+  // órfã. Quem já tem conta ou convite no /gestao segue adiante, porque pode já
+  // contar como usuário; para esses, quem decide é o trigger.
+  const esgotado = await recursoEsgotado(tenant.id, 'usuarios')
+  if (esgotado && !(await podeJaContar(serviceSupabase(), tenant.id, body?.email || ''))) {
+    throw erroDeLimite(esgotado)
+  }
 
   // Do BANCO, não do header: desde que o link aponta direto para a nossa tela
   // (`linkDeAcesso`), a allowlist de Redirect URLs do Supabase não o filtra

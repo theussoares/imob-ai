@@ -9,7 +9,7 @@ import { SITE_SECTIONS, SITE_SECTION_FEATURE, type SiteSectionFeature, type Site
  * uma linha que não existe com aquele nome.
  */
 export type RecursoOpcional =
-  | 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias'
+  | 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias' | 'limites'
   | SiteSectionFeature
 
 /**
@@ -173,4 +173,16 @@ export function gestaoAtiva(tenantId: string): Promise<boolean> {
  */
 export function vistoriasAtiva(tenantId: string): Promise<boolean> {
   return recursoLigado(tenantId, 'vistorias')
+}
+
+/**
+ * A trava de limites por plano (0084) está valendo para esta imobiliária? Flag
+ * própria, além da linha em `tenant_planos`, para dar para registrar o plano de
+ * quem já paga e conferir o uso antes de travar.
+ *
+ * Aqui falhar fechado significa NÃO limitar: um erro de leitura não pode parar o
+ * trabalho da imobiliária. A recusa de verdade é do banco, que lê a mesma flag.
+ */
+export function limitesAtivos(tenantId: string): Promise<boolean> {
+  return recursoLigado(tenantId, 'limites')
 }
