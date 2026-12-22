@@ -159,8 +159,9 @@ export function montarRoteiro({ wa, demoUrl, cotaIa, agora }: ContextoRoteiro): 
 
     site: {
       falas: [
-        'Catálogo com busca, uma página por imóvel pronta para o Google, WhatsApp em cada anúncio e funil de leads.',
+        'Catálogo com busca, uma página por imóvel pronta para o Google, WhatsApp em cada anúncio e domínio próprio.',
         'Os imóveis vão também para ZAP, Viva Real e OLX, pelo feed do Canal Pro.',
+        'O funil de leads, com retornos agendados, vem a partir da Imobiliária Essencial.',
       ],
       acoes: [
         { tipo: 'link', href: demoUrl, rotulo: 'Ver o site de demonstração' },
