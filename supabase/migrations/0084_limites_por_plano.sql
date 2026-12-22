@@ -292,6 +292,10 @@ $$;
 
 -- O tenant vem sempre de NEW, a linha que está sendo gravada.
 
+-- Trocar o `tenant_id` conta como entrada nova na imobiliária de destino: a RLS
+-- aceita a troca de quem é membro das duas, e olhar só o status deixaria passar
+-- itens já ativos da conta sem limite para a que tem.
+
 create or replace function public.trava_limite_imovel()
 returns trigger
 language plpgsql
@@ -299,7 +303,8 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if new.status = 'active' and (tg_op = 'INSERT' or old.status <> 'active') then
+  if new.status = 'active'
+     and (tg_op = 'INSERT' or old.status <> 'active' or old.tenant_id <> new.tenant_id) then
     if public.entrar_na_trava(new.tenant_id) then
       perform public.recusar_se_cheio(new.tenant_id, 'imoveis');
     end if;
@@ -358,7 +363,7 @@ begin
   if new.status <> 'ativo' then
     return new;
   end if;
-  if tg_op = 'UPDATE' then
+  if tg_op = 'UPDATE' and old.tenant_id = new.tenant_id then
     if old.status = 'ativo' and old.property_id is not distinct from new.property_id then
       return new;
     end if;
@@ -369,7 +374,7 @@ begin
   end if;
 
   if public.entrar_na_trava(new.tenant_id) then
-    if tg_op = 'UPDATE' then
+    if tg_op = 'UPDATE' and old.tenant_id = new.tenant_id then
       if public.contrato_soma(old.tenant_id, old.status::text, old.property_id) then
         return new;
       end if;
@@ -419,7 +424,7 @@ end;
 $$;
 
 drop trigger if exists trg_limite_imovel on public.properties;
-create trigger trg_limite_imovel before insert or update of status on public.properties
+create trigger trg_limite_imovel before insert or update of status, tenant_id on public.properties
   for each row execute function public.trava_limite_imovel();
 
 drop trigger if exists trg_limite_membro_admin on public.tenant_members;
@@ -431,7 +436,7 @@ create trigger trg_limite_membro_gestao before insert on public.gestao_members
   for each row execute function public.trava_limite_membro_gestao();
 
 drop trigger if exists trg_limite_contrato on public.contracts;
-create trigger trg_limite_contrato before insert or update of status, property_id on public.contracts
+create trigger trg_limite_contrato before insert or update of status, property_id, tenant_id on public.contracts
   for each row execute function public.trava_limite_contrato();
 
 drop trigger if exists trg_limite_locacao on public.gestao_locacoes;

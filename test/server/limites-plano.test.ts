@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { createContract, updateContract } from '~~/server/repositories/contract.repository'
 import { inviteMember, podeJaContar } from '~~/server/repositories/member.repository'
@@ -144,4 +146,10 @@ test('convite pendente no /gestao conta só se for desta imobiliária', async ()
   expect(hadEq(calls, 'gestao_members', 'tenant_id')).toBe(true)
   const vazio = fakeSupabaseWithAuth({})
   expect(await podeJaContar(vazio.client, A, 'nova@exemplo.test')).toBe(false)
+})
+
+test('convite vencido chega à tela com «Cancelar»: ele conta no plano, e escondido prenderia a vaga', () => {
+  const ler = (...p: string[]) => readFileSync(join(process.cwd(), 'layers/gestao/app', ...p), 'utf8')
+  expect(ler('composables', 'useGestaoAuth.ts')).toContain(".filter((m) => m.status !== 'ativo')")
+  expect(ler('pages', 'gestao', 'usuarios.vue')).toMatch(/v-for="c in vencidos"[\s\S]*?@click="revogar\(c\)"/)
 })

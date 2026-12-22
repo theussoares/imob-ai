@@ -60,10 +60,10 @@ describe('tenant_planos e as funções só para o servidor', () => {
 
 describe('a trava', () => {
   test.each([
-    ['properties', 'insert or update of status'],
+    ['properties', 'insert or update of status, tenant_id'],
     ['tenant_members', 'insert'],
     ['gestao_members', 'insert'],
-    ['contracts', 'insert or update of status, property_id'],
+    ['contracts', 'insert or update of status, property_id, tenant_id'],
     ['gestao_locacoes', 'insert or update of status, arquivado, imovel_id'],
   ])('%s tem trigger antes de gravar', (tabela, eventos) => {
     expect(plano).toMatch(new RegExp(`create trigger \\w+ before ${eventos} on public\\.${tabela} for each row`))
@@ -117,7 +117,15 @@ describe('a trava', () => {
   })
 
   test('editar imóvel já ativo não passa pela trava', () => {
-    expect(funcao('trava_limite_imovel')).toContain("new.status = 'active' and (tg_op = 'insert' or old.status <> 'active')")
+    expect(funcao('trava_limite_imovel')).toContain(
+      "new.status = 'active' and (tg_op = 'insert' or old.status <> 'active' or old.tenant_id <> new.tenant_id)",
+    )
+  })
+
+  test('passar um item ativo para outra imobiliária é entrada nova: membro das duas furaria o limite', () => {
+    // As duas saídas antecipadas do contrato só valem dentro da mesma imobiliária.
+    expect(funcao('trava_limite_contrato').match(/if tg_op = 'update' and old\.tenant_id = new\.tenant_id then/g)).toHaveLength(2)
+    expect(funcao('trava_limite_contrato')).not.toContain("if tg_op = 'update' then")
   })
 
   test('toda contagem filtra por imobiliária', () => {

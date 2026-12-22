@@ -28,6 +28,7 @@ Confira também, com a flag ligada e a imobiliária no limite:
 - Usuário logado que não é membro dela tenta inserir imóvel com o `tenant_id` dela pela API: recebe o erro da RLS, sem plano nem uso.
 - Contrato isento (o imóvel tem locação viva no gestão) trocado para outro imóvel: recusado.
 - Contrato que já conta trocado de imóvel: aceito.
+- Membro de duas imobiliárias que troca o `tenant_id` de um imóvel ativo, ou de um contrato ativo, para a que está no limite: recusado.
 - Excluir um imóvel com contrato e locação: aceito.
 
 ## 2. Registrar um plano

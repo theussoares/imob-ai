@@ -34,13 +34,18 @@ const avisoPlano = ref<{ atualizar: () => Promise<void> } | null>(null)
 
 const agora = ref(Date.now())
 onMounted(() => {
-  // Atualiza o «expira em» e esconde convites que venceram com a tela aberta.
+  // Atualiza o «expira em» e o estado dos convites que venceram com a tela aberta.
   const t = setInterval(() => (agora.value = Date.now()), 30_000)
   onBeforeUnmount(() => clearInterval(t))
 })
 
 const pendentes = computed(() =>
   auth.estado.value.convites.filter((c) => statusConvite(c, agora.value) === 'pendente'),
+)
+// Só com servidor: vencido ainda conta como usuário do plano, e sem o «Cancelar» a vaga ficaria presa. No mock
+// não há plano, e o domínio recusa cancelar convite vencido.
+const vencidos = computed(() =>
+  auth.http ? auth.estado.value.convites.filter((c) => statusConvite(c, agora.value) === 'expirado') : [],
 )
 const contas = computed(() => auth.estado.value.contas)
 
@@ -239,6 +244,37 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
                 Cancelar
               </button>
             </div>
+          </li>
+        </ul>
+      </section>
+
+      <section v-if="vencidos.length" :class="card" aria-labelledby="vencidos-titulo">
+        <h2 id="vencidos-titulo" class="m-0 mb-1 text-[length:var(--fs-title-sm)] font-bold">
+          Convites vencidos ({{ vencidos.length }})
+        </h2>
+        <p class="m-0 mb-3 text-[var(--ink-soft)]">O link não funciona mais. Para renovar, convide o mesmo e-mail de novo. Onde o plano tem limite de usuários, o convite conta até ser cancelado.</p>
+        <ul class="m-0 flex list-none flex-col gap-2 p-0">
+          <li
+            v-for="c in vencidos"
+            :key="c.token"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] p-3"
+            data-testid="convite-vencido"
+          >
+            <div class="min-w-0">
+              <strong class="break-all">{{ c.email }}</strong>
+              <div class="text-[length:var(--fs-label)] text-[var(--ink-soft)]">
+                {{ PERFIS[c.perfil].nome }} · convidado por {{ c.criadoPor }}
+              </div>
+            </div>
+            <button
+              type="button"
+              class="min-h-11 cursor-pointer rounded-[10px] border border-[var(--danger-line)] bg-[var(--paper)] px-3.5 font-bold text-[var(--danger)] hover:bg-[var(--danger-ghost)]"
+              :aria-label="`Cancelar convite vencido de ${c.email}`"
+              data-testid="convite-vencido-revogar"
+              @click="revogar(c)"
+            >
+              Cancelar
+            </button>
           </li>
         </ul>
       </section>
