@@ -187,6 +187,35 @@ describe('criarLocacao', () => {
     expect(membro.calls.some((c) => c.method === 'insert')).toBe(false)
   })
 
+  test.each([
+    ['Aguardando documentação', /50 contratos ativos/],
+    ['Ativa', /pessoas do contrato/],
+  ])('no limite do plano, imóvel com locação «%s» no gestão', async (status, motivo) => {
+    // Só a locação ativa isenta, como na 0084. Se a proposta isentasse aqui, o
+    // trigger recusaria depois, com as pessoas já criadas na carteira.
+    vi.stubGlobal('logWarn', () => {})
+    vi.stubGlobal('logError', () => {})
+    vi.doMock('~~/server/repositories/gestao-locacao.repository', () => ({ locacoesAtivasDoImovel: async () => [{ status }] }))
+    const service = fakeSupabase(
+      {
+        properties: { data: { id: UUID, tenant_id: 't1', title: 'Casa', location: 'Rua', neighborhood: null }, error: null },
+        tenant_features: { data: [{ feature: 'limites', enabled: true, grace_until: null }], error: null },
+      },
+      { uso_do_plano: { data: [{ recurso: 'contratos', plano: 'essencial', limite: 50, uso: 50 }], error: null } },
+    )
+    vi.stubGlobal('serviceSupabase', () => service.client)
+    try {
+      const { criarLocacao } = await import('~~/server/utils/locacao')
+      const membro = fakeSupabase({ contracts: { data: [], error: null }, portal_users: { data: null, error: null } })
+      await expect(
+        criarLocacao(membro.client, tenant, { ...base, propertyId: UUID, inquilino: { id: UUID } } as never, 'u1'),
+      ).rejects.toMatchObject({ statusCode: 422, statusMessage: expect.stringMatching(motivo) })
+      expect(membro.calls.some((c) => c.method === 'insert')).toBe(false)
+    } finally {
+      vi.doUnmock('~~/server/repositories/gestao-locacao.repository')
+    }
+  })
+
   test('mesmo CPF já em outro cliente: o inquilino novo não vira um segundo cadastro', async () => {
     const criarLocacao = await carregar()
     const existente = { id: 'pu-antigo', name: 'Helena M.', doc: '529.982.247-25' }

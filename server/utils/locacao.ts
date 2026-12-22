@@ -74,11 +74,12 @@ export async function criarLocacao(
   await assertImovelLivreNoPeriodo(client, tenant.id, { propertyId: imovel?.id, startedOn: input.startedOn, endsOn })
 
   // Mesmo motivo: o trigger da 0084 recusaria só no contrato, com as pessoas já na
-  // carteira. Imóvel com locação viva no gestão passa, porque o contrato dele não
-  // soma de novo na conta.
+  // carteira. Imóvel com locação `Ativa` no gestão passa, porque o contrato dele não
+  // soma de novo na conta. Proposta em andamento não isenta: a 0084 só conta a ativa.
   const esgotado = await recursoEsgotado(tenant.id, 'contratos')
-  if (esgotado && !(imovel && (await locacoesAtivasDoImovel(serviceSupabase(), tenant.id, imovel.id)).length)) {
-    throw erroDeLimite(esgotado)
+  if (esgotado) {
+    const doImovel = imovel ? await locacoesAtivasDoImovel(serviceSupabase(), tenant.id, imovel.id) : []
+    if (!doImovel.some((l) => l.status === 'Ativa')) throw erroDeLimite(esgotado)
   }
 
   const inquilino = await resolverPessoa(client, tenant.id, input.inquilino)

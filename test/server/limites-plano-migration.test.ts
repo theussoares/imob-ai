@@ -102,6 +102,16 @@ describe('a trava', () => {
     }
   })
 
+  test('só a locação ativa conta: a proposta abandonada não pode ser encerrada e prenderia a vaga', () => {
+    expect(plano).not.toContain("'encerrada'")
+    expect(funcao('uso_do_plano').match(/not g\.arquivado and g\.status = 'ativa'/g)).toHaveLength(2)
+    expect(funcao('contrato_soma')).toContain("not g.arquivado and g.status = 'ativa'")
+    expect(funcao('locacao_soma')).toContain("select not p_arquivado and p_status = 'ativa' and not (")
+    // Sai cedo só quem já era ativa: a passagem de proposta para ativa tem de chegar à contagem.
+    expect(funcao('trava_limite_locacao')).toContain("if new.arquivado or new.status <> 'ativa' then return new;")
+    expect(funcao('trava_limite_locacao')).toContain("if not old.arquivado and old.status = 'ativa' then")
+  })
+
   test('nenhuma função de contagem é STABLE: ela usaria a fotografia de antes do lock', () => {
     expect(plano).not.toMatch(/\bstable\b/)
   })

@@ -26,7 +26,9 @@ imobiliária na sessão 2: ela não pode esperar.
 Confira também, com a flag ligada e a imobiliária no limite:
 
 - Usuário logado que não é membro dela tenta inserir imóvel com o `tenant_id` dela pela API: recebe o erro da RLS, sem plano nem uso.
-- Contrato isento (o imóvel tem locação viva no gestão) trocado para outro imóvel: recusado.
+- Contrato isento (o imóvel tem locação `Ativa` no gestão) trocado para outro imóvel: recusado.
+- Proposta de locação criada ou avançada sem virar `Ativa`: aceita, e o uso não muda. Ao virar `Ativa`: recusada.
+- Contrato `ativo` do `/admin` num imóvel cuja proposta vira `Ativa` no gestão: aceito, o uso não muda.
 - Contrato que já conta trocado de imóvel: aceito.
 - Membro de duas imobiliárias que troca o `tenant_id` de um imóvel ativo, ou de um contrato ativo, para a que está no limite: recusado.
 - Excluir um imóvel com contrato e locação: aceito.

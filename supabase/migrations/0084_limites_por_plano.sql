@@ -175,18 +175,22 @@ as $$
          (select count(*)::int from public.pessoas_do_tenant(p_tenant_id))
     from p
   union all
-  -- O contrato do /admin cujo imóvel já tem locação viva no gestão é o mesmo
+  -- Do gestão só conta a locação `Ativa`. Contar a proposta em andamento prenderia
+  -- a vaga da que foi abandonada: o domínio só encerra a ativa e só arquiva a
+  -- encerrada, então a imobiliária não teria como liberá-la.
+  --
+  -- O contrato do /admin cujo imóvel já tem locação ativa no gestão é o mesmo
   -- aluguel nas duas bases: conta uma vez.
   select 'contratos', p.plano, p.contratos,
          (select count(*)::int from public.gestao_locacoes g
-           where g.tenant_id = p_tenant_id and not g.arquivado and g.status <> 'Encerrada')
+           where g.tenant_id = p_tenant_id and not g.arquivado and g.status = 'Ativa')
          +
          (select count(*)::int from public.contracts c
            where c.tenant_id = p_tenant_id and c.status = 'ativo'
              and not exists (
                select 1 from public.gestao_locacoes g
                 where g.tenant_id = c.tenant_id and g.imovel_id = c.property_id
-                  and not g.arquivado and g.status <> 'Encerrada'))
+                  and not g.arquivado and g.status = 'Ativa'))
     from p;
 $$;
 
@@ -258,7 +262,7 @@ begin
 end;
 $$;
 
--- O contrato do /admin soma, a não ser que o imóvel dele tenha locação viva no gestão.
+-- O contrato do /admin soma, a não ser que o imóvel dele tenha locação ativa no gestão.
 create or replace function public.contrato_soma(p_tenant_id uuid, p_status text, p_imovel_id uuid)
 returns boolean
 language sql
@@ -268,7 +272,7 @@ as $$
   select p_status = 'ativo' and not exists (
     select 1 from public.gestao_locacoes g
      where g.tenant_id = p_tenant_id and g.imovel_id = p_imovel_id
-       and not g.arquivado and g.status <> 'Encerrada');
+       and not g.arquivado and g.status = 'Ativa');
 $$;
 
 -- A locação soma, a não ser que seja a primeira de um imóvel com contrato ativo no
@@ -280,14 +284,14 @@ language sql
 security definer
 set search_path = public, pg_temp
 as $$
-  select not p_arquivado and p_status <> 'Encerrada' and not (
+  select not p_arquivado and p_status = 'Ativa' and not (
     exists (
       select 1 from public.contracts c
        where c.tenant_id = p_tenant_id and c.property_id = p_imovel_id and c.status = 'ativo')
     and not exists (
       select 1 from public.gestao_locacoes g
        where g.tenant_id = p_tenant_id and g.imovel_id = p_imovel_id and g.id::text <> p_id
-         and not g.arquivado and g.status <> 'Encerrada'));
+         and not g.arquivado and g.status = 'Ativa'));
 $$;
 
 -- O tenant vem sempre de NEW, a linha que está sendo gravada.
@@ -394,11 +398,11 @@ security definer
 set search_path = public, pg_temp
 as $$
 begin
-  if new.arquivado or new.status = 'Encerrada' then
+  if new.arquivado or new.status <> 'Ativa' then
     return new;
   end if;
   if tg_op = 'UPDATE' then
-    if not old.arquivado and old.status <> 'Encerrada' then
+    if not old.arquivado and old.status = 'Ativa' then
       if old.imovel_id is not distinct from new.imovel_id then
         return new;
       end if;

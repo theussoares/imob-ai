@@ -28,12 +28,16 @@ já paga nem as imobiliárias que hoje não têm plano registrado.
 |---|---|---|
 | Imóvel | `properties.status = 'active'` | rascunho, vendido, alugado |
 | Usuário | cada pessoa com acesso ao `/admin` ou ao `/gestao`, **uma vez só** mesmo que use os dois; convite pendente também conta | cadastro de corretor (`brokers`) sem login; cliente da Área do Cliente |
-| Contrato | locação do gestão que não está `Encerrada` nem arquivada, mais contrato `ativo` do `/admin` | processo de **venda**; contrato encerrado |
+| Contrato | locação do gestão `Ativa` e não arquivada, mais contrato `ativo` do `/admin` | processo de **venda**; proposta de locação em andamento; contrato encerrado |
 
 - **Venda não conta**. A landing diz "contratos ativos" ao falar de vendas e
   locações, então o texto admite as duas leituras. Os planos concorrentes citados na spec de planos limitam
   contratos de locação, e na dúvida a trava deve errar a favor do cliente.
-- Contrato do `/admin` cujo imóvel já tem locação viva no gestão não soma de novo: os dois painéis têm bases
+- Proposta de locação só passa a contar quando vira `Ativa`, e a trava age nessa passagem. A primeira versão contava
+  toda locação não encerrada, mas proposta abandonada não pode ser encerrada nem arquivada, e prendia a vaga
+  (mudança aprovada em 2026-12-22). Consequência: no limite, a proposta avança até o contrato e só a última
+  conclusão é recusada.
+- Contrato do `/admin` cujo imóvel já tem locação `Ativa` no gestão não soma de novo: os dois painéis têm bases
   separadas, e o mesmo aluguel pode estar nas duas.
 - Convite pendente conta mesmo vencido, até ser removido. Sem isso, renovar convites vencidos furaria o limite.
 
