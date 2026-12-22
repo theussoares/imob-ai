@@ -14,6 +14,8 @@ import {
 } from '~~/server/repositories/contract.repository'
 import { replacePayoutDestination } from '~~/server/repositories/payout-destination.repository'
 import { convidarClientePortal } from '~~/server/repositories/portal-invite.repository'
+import { locacoesAtivasDoImovel } from '~~/server/repositories/gestao-locacao.repository'
+import { erroDeLimite, recursoEsgotado } from '~~/server/utils/limites-plano'
 import { remetenteDoTenant } from '~~/server/utils/mail-sender'
 import { portalOrigin, urlDefinirSenha, urlLoginPortal } from '~~/server/utils/portal-origin'
 import type { Tenant } from '~~/shared/models/tenant'
@@ -70,6 +72,14 @@ export async function criarLocacao(
   // Antes de criar qualquer pessoa: recusar aqui não deixa cadastro órfão.
   const endsOn = input.termMonths ? fimDoPrazo(input.startedOn, input.termMonths) : null
   await assertImovelLivreNoPeriodo(client, tenant.id, { propertyId: imovel?.id, startedOn: input.startedOn, endsOn })
+
+  // Mesmo motivo: o trigger da 0084 recusaria só no contrato, com as pessoas já na
+  // carteira. Imóvel com locação viva no gestão passa, porque o contrato dele não
+  // soma de novo na conta.
+  const esgotado = await recursoEsgotado(tenant.id, 'contratos')
+  if (esgotado && !(imovel && (await locacoesAtivasDoImovel(serviceSupabase(), tenant.id, imovel.id)).length)) {
+    throw erroDeLimite(esgotado)
+  }
 
   const inquilino = await resolverPessoa(client, tenant.id, input.inquilino)
   const proprietario = input.proprietario ? await resolverPessoa(client, tenant.id, input.proprietario) : null

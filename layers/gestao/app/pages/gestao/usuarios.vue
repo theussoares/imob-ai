@@ -30,6 +30,7 @@ const criando = ref(false)
 const ultimo = ref<Convite | null>(null)
 const emailEnviado = ref(true)
 const brokerId = ref('')
+const avisoPlano = ref<{ atualizar: () => Promise<void> } | null>(null)
 
 const agora = ref(Date.now())
 onMounted(() => {
@@ -61,6 +62,7 @@ async function criar() {
     erro.value = r.erro
     return
   }
+  void avisoPlano.value?.atualizar()
   ultimo.value = r.convite
   emailEnviado.value = !('emailEnviado' in r) || r.emailEnviado
   email.value = ''
@@ -90,6 +92,7 @@ async function revogar(c: Convite) {
   const r = await auth.revogar(c.token)
   if (!r.ok) return toast.error(r.erro)
   if (ultimo.value?.token === c.token) ultimo.value = null
+  void avisoPlano.value?.atualizar()
   toast.success('Convite cancelado.')
 }
 
@@ -107,6 +110,8 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
     </p>
 
     <template v-else>
+      <GestaoAvisoPlano ref="avisoPlano" recurso="usuarios" />
+
       <section :class="card" aria-labelledby="convidar-titulo">
         <h2 id="convidar-titulo" class="m-0 mb-1 text-[length:var(--fs-title-sm)] font-bold">Convidar por e-mail</h2>
         <p class="m-0 mb-3 text-[var(--ink-soft)]">

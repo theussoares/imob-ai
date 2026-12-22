@@ -47,6 +47,8 @@ const btn =
       </div>
     </header>
 
+    <GestaoAvisoPlano recurso="contratos" />
+
     <div class="flex flex-wrap items-end gap-3">
       <label class="[display:grid] min-w-56 flex-1 gap-1 text-[length:var(--fs-label)] font-semibold">
         Buscar

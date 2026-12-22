@@ -4,6 +4,7 @@ import type { MembroGestaoLista, Perfil } from '~~/layers/gestao/domain/types'
 import type { MembroGestao } from '~~/server/utils/gestao-auth'
 import { toMembroGestao, toMembroLista, toRegistroMembro, type RegistroMembro } from '~~/server/mappers/gestao-member.mapper'
 import { regraConvite } from '~~/server/utils/gestao-membros'
+import { recusarPorLimite } from '~~/server/utils/limites-plano'
 
 type Client = SupabaseClient<Database>
 
@@ -52,6 +53,13 @@ export async function buscarRegistroMembro(db: Client, tenantId: string, id: str
   const { data, error } = await db.from('gestao_members').select(COLUNAS).eq('tenant_id', tenantId).eq('id', id).maybeSingle()
   if (error) throw error
   return data ? toRegistroMembro(data) : null
+}
+
+/** Há conta ou convite deste e-mail (já em minúsculas) no painel de gestão da imobiliária? */
+export async function temRegistroNoGestao(db: Client, tenantId: string, email: string): Promise<boolean> {
+  const { data, error } = await db.from('gestao_members').select('id').eq('tenant_id', tenantId).eq('email', email).maybeSingle()
+  if (error) throw error
+  return !!data
 }
 
 export async function listarMembros(db: Client, tenantId: string, agora: number): Promise<MembroGestaoLista[]> {
@@ -143,6 +151,7 @@ export async function gravarConvite(db: Client, tenantId: string, d: DadosConvit
         .select(COLUNAS)
         .maybeSingle()
 
+  recusarPorLimite(gravado.error)
   if (gravado.error) {
     if ((gravado.error as { code?: string }).code === '23505') {
       throw createError({ statusCode: 409, statusMessage: 'Já existe um convite ou conta com este e-mail.' })

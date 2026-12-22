@@ -1,6 +1,6 @@
 # Trava de limites por plano
 
-Data: 2026-12-22 · Status: **aguardando aprovação** · Depende do PR 209, que cria `LIMITES` e `ADICIONAIS`.
+Data: 2026-12-22 · Status: **aprovada em 2026-12-22** · Depende do PR 209, que cria `LIMITES` e `ADICIONAIS`.
 
 ## Motivo
 
@@ -30,7 +30,7 @@ já paga nem as imobiliárias que hoje não têm plano registrado.
 | Usuário | cada pessoa com acesso ao `/admin` ou ao `/gestao`, **uma vez só** mesmo que use os dois; convite pendente também conta | cadastro de corretor (`brokers`) sem login; cliente da Área do Cliente |
 | Contrato | locação do gestão que não está `Encerrada` nem arquivada, mais contrato `ativo` do `/admin` | processo de **venda**; contrato encerrado |
 
-- **Venda não conta** (proposta, a confirmar pelo dono). A landing diz "contratos ativos" ao falar de vendas e
+- **Venda não conta**. A landing diz "contratos ativos" ao falar de vendas e
   locações, então o texto admite as duas leituras. Os planos concorrentes citados na spec de planos limitam
   contratos de locação, e na dúvida a trava deve errar a favor do cliente.
 - Contrato do `/admin` cujo imóvel já tem locação viva no gestão não soma de novo: os dois painéis têm bases
@@ -40,6 +40,8 @@ já paga nem as imobiliárias que hoje não têm plano registrado.
 ## Comportamento
 
 - **Sem plano registrado:** nada muda. Não bloqueia nem avisa.
+- **Olmi:** não terá limites (decisão do dono, 2026-12-22). Fica sem linha em `tenant_planos`, ou com `sob_medida` e os
+  três máximos vazios. Nunca registrar para ela um plano com número.
 - **Já acima do limite:** nada é despublicado, removido ou encerrado. Editar o que está ativo, despublicar e
   remover continuam livres. Só o próximo item novo é recusado, até o uso ficar abaixo do limite.
 - **De 80% até o limite:** aviso nas telas de imóveis, usuários e contratos, sem bloquear.
@@ -47,7 +49,7 @@ já paga nem as imobiliárias que hoje não têm plano registrado.
 
 Textos:
 
-> Você usa 25 dos 30 imóveis ativos do plano Corretor.
+> Você usa 25 de 30 imóveis ativos do plano Corretor.
 
 > Seu plano Corretor permite 30 imóveis ativos, e você já tem 30. Salve como rascunho, despublique outro
 > imóvel ou fale com a Moradi para ampliar o plano.
@@ -75,10 +77,10 @@ decidiu. O registro é feito por SQL pela Moradi, como já acontece com `tenant_
 ## Entrada em produção
 
 A trava e o aviso só valem para quem tem a flag `limites` em `tenant_features`. A migration não registra plano
-nem liga a flag para ninguém, então aplicá-la não muda nada para o cliente pagante.
+nem liga a flag para ninguém, então aplicá-la não muda nada para quem já usa o sistema.
 
-Ordem: aplicar a migration, registrar o plano da demo e ligar a flag nela, testar. Para o cliente pagante,
-registrar o plano, conferir o uso com a consulta que acompanha a migration, avisá-lo e só então ligar a flag.
+Ordem: aplicar a migration, registrar o plano da demo e ligar a flag nela, testar. Para cada cliente
+com limite, registrar o plano, conferir o uso com a consulta que acompanha a migration, avisá-lo e só então ligar a flag.
 
 ## Abordagens para a trava
 

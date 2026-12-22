@@ -2081,6 +2081,11 @@ export type Database = {
           tenant_id: string
         }[]
       }
+      /** 0084. Só a service_role executa. */
+      uso_do_plano: {
+        Args: { p_tenant_id: string }
+        Returns: { recurso: string; plano: string; limite: number | null; uso: number }[]
+      }
       reservar_geracao_ia: {
         Args: {
           p_tenant_id: string
