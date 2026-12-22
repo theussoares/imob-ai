@@ -14,7 +14,7 @@
  * login prometeria um cadastro que o produto não tem.
  */
 import { COTA_MENSAL_DESCRICAO } from "~~/shared/models/ai-generation";
-import { ADICIONAIS, LIMITES, PRECOS, brl, precoCorretorAgora, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
+import { ADICIONAIS, LIMITES, PRECOS, brl, precoCorretor, promocaoCorretor, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
 
 const config = useRuntimeConfig();
 const builtByName = config.public.builtByName || "MA Tech";
@@ -175,6 +175,9 @@ const passos = [
  * seletor também não o move.
  */
 const periodo = ref<PeriodoPlano>("mensal");
+// O instante vem do servidor pelo payload: com o relógio de cada lado, a virada
+// da promoção (ou um computador com a data errada) daria hydration mismatch.
+const agora = new Date(useState("lp-agora", () => Date.now()).value);
 const planos = [
   {
     nome: "Corretor",
@@ -186,6 +189,8 @@ const planos = [
       "Site com catálogo e busca",
       "Página própria por imóvel, pronta para o Google",
       "WhatsApp em cada anúncio",
+      "Domínio próprio",
+      "Feed para ZAP, Viva Real e OLX",
     ],
     cta: "Quero o Corretor",
     destaque: false,
@@ -198,8 +203,7 @@ const planos = [
       `Até ${LIMITES.essencial.imoveis} imóveis ativos, ${LIMITES.essencial.usuarios} usuários e ${LIMITES.essencial.contratos} contratos ativos`,
       "Tudo do Corretor",
       "Funil de leads com retornos",
-      "Feed para ZAP, Viva Real e OLX",
-      "Domínio próprio e app do painel",
+      "App do painel",
       "Contratos de venda e locação",
     ],
     cta: "Quero o Essencial",
@@ -242,10 +246,11 @@ const planos = [
 function cartaoDePreco(chave: (typeof planos)[number]["chave"]): { valor: string; nota: string } | null {
   if (chave === null) return null;
   if (chave === "corretor") {
-    const { mensal, promocao } = PRECOS.corretor;
-    return promocao === null
-      ? { valor: brl(mensal), nota: "Só mensal" }
-      : { valor: brl(promocao), nota: `Promoção de fim de ano, depois ${brl(mensal)}. Só mensal.` };
+    const { mensal } = PRECOS.corretor;
+    const promo = promocaoCorretor(agora);
+    return promo
+      ? { valor: brl(promo.preco), nota: `Promoção até ${promo.ate}, depois ${brl(mensal)}. Só mensal.` }
+      : { valor: brl(mensal), nota: "Só mensal" };
   }
   const { mensal, anual } = PRECOS[chave];
   return periodo.value === "anual"
@@ -272,7 +277,7 @@ const faq = [
   },
   {
     q: "Preciso ter domínio próprio?",
-    a: "Não. Durante o teste grátis o site roda em seunome.usemoradi.com.br, e no plano Corretor ele continua nesse endereço. A partir do Imobiliária Essencial, a gente compra o domínio para você, registrado no seu nome, e cuida de toda a configuração. Se você já tiver um, usamos o seu.",
+    a: "Não. Durante o teste grátis o site roda em seunome.usemoradi.com.br. Ao fechar, em qualquer plano, a gente compra o domínio para você, registrado no seu nome, e cuida de toda a configuração. Se você já tiver um, usamos o seu.",
   },
   {
     q: "Quem cadastra os imóveis?",
@@ -280,7 +285,7 @@ const faq = [
   },
   {
     q: "Como funciona o pagamento?",
-    a: `Depois do teste, você escolhe o plano. O Corretor é só mensal, a ${brl(precoCorretorAgora())}. No Imobiliária Essencial (${brl(PRECOS.essencial.mensal)}) e no Imobiliária (${brl(PRECOS.imobiliaria.mensal)}), o plano anual tem 10% de desconto: ${brl(PRECOS.essencial.anual)} e ${brl(PRECOS.imobiliaria.anual)} por mês.`,
+    a: `Depois do teste, você escolhe o plano. O Corretor é só mensal, a ${brl(precoCorretor(agora))}${promocaoCorretor(agora) ? ` na promoção até ${promocaoCorretor(agora)!.ate} e ${brl(PRECOS.corretor.mensal)} depois` : ""}. No Imobiliária Essencial (${brl(PRECOS.essencial.mensal)}) e no Imobiliária (${brl(PRECOS.imobiliaria.mensal)}), o plano anual tem 10% de desconto: ${brl(PRECOS.essencial.anual)} e ${brl(PRECOS.imobiliaria.anual)} por mês.`,
   },
   {
     q: "E se eu sair?",
@@ -383,7 +388,7 @@ useOgCard(() => ({
               <a class="btn outline" :href="demoUrl" target="_blank" rel="noopener">Ver um site no ar</a>
             </div>
             <div class="micro">
-              <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>A partir de {{ brl(precoCorretorAgora()) }}/mês</span>
+              <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>A partir de {{ brl(precoCorretor(agora)) }}/mês</span>
               <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>Domínio no seu nome</span>
               <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>3 dias de teste grátis</span>
             </div>
@@ -767,7 +772,7 @@ useOgCard(() => ({
       </footer>
     </div>
 
-    <MoradiChat :wa="wa" :demo-url="demoUrl" />
+    <MoradiChat :agora="agora" :wa="wa" :demo-url="demoUrl" />
   </div>
 </template>
 

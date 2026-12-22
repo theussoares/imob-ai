@@ -1,17 +1,21 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { ADICIONAIS, LIMITES, NO_INICIAL, PRECOS, brl, montarRoteiro } from '~~/app/utils/moradi-roteiro'
+import { ADICIONAIS, LIMITES, NO_INICIAL, PRECOS, brl, montarRoteiro, precoCorretor } from '~~/app/utils/moradi-roteiro'
 
 // Duas ameaças. A primeira é o beco sem saída: um nó que responde e não
 // oferece nada, ou um botão que aponta para um nó que foi renomeado — no chat,
 // isso é o visitante clicando e nada acontecendo. A segunda é o preço do chat
 // divergir do card de plano no primeiro reajuste.
 
-const roteiro = montarRoteiro({
+const NA_PROMOCAO = new Date('2027-01-31T23:59:59-03:00')
+const DEPOIS = new Date('2027-02-01T00:00:00-03:00')
+const montar = (agora: Date) => montarRoteiro({
   wa: (m) => `https://wa.me/5500000000000?text=${encodeURIComponent(m)}`,
   demoUrl: 'https://demo.usemoradi.com.br',
   cotaIa: 30,
+  agora,
 })
+const roteiro = montar(NA_PROMOCAO)
 const landing = readFileSync('app/components/MoradiLanding.vue', 'utf8')
 
 describe('roteiro do chat da landing', () => {
@@ -60,7 +64,7 @@ describe('roteiro do chat da landing', () => {
   test('o chat cita os mesmos preços da constante', () => {
     const texto = roteiro.precos!.falas.join(' ')
     const { corretor, essencial, imobiliaria } = PRECOS
-    for (const v of [corretor.promocao ?? corretor.mensal, essencial.mensal, essencial.anual, imobiliaria.mensal, imobiliaria.anual]) {
+    for (const v of [corretor.promocao.preco, corretor.mensal, essencial.mensal, essencial.anual, imobiliaria.mensal, imobiliaria.anual]) {
       expect(texto).toContain(brl(v))
     }
   })
@@ -71,8 +75,26 @@ describe('roteiro do chat da landing', () => {
     expect(brl(215.9)).toBe('R$ 215,90')
   })
 
-  test('o chat cita os limites da constante', () => {
-    const texto = roteiro.precos!.falas.join(' ')
+  // A oferta não pode sobreviver ao prazo por falta de deploy, nem acabar às 21h
+  // do último dia porque o servidor conta em UTC.
+  test('a promoção do Corretor vale até o fim de 31/01/2027 em Brasília', () => {
+    expect(precoCorretor(NA_PROMOCAO)).toBe(39.9)
+    expect(precoCorretor(DEPOIS)).toBe(49.9)
+    const depois = montar(DEPOIS).precos!.falas.join(' ')
+    expect(depois).toContain('R$ 49,90/mês')
+    expect(depois).not.toContain('39,90/mês na promoção')
+  })
+
+  test('domínio próprio e portais aparecem já no Corretor', () => {
+    const corretor = roteiro.precos!.falas.find((f) => f.startsWith('Corretor:'))
+    expect(corretor).toContain('domínio próprio e portais')
+    const card = landing.slice(landing.indexOf('nome: "Corretor"'), landing.indexOf('nome: "Imobiliária Essencial"'))
+    expect(card).toContain('Domínio próprio')
+    expect(card).toContain('Feed para ZAP')
+  })
+
+  test.each([NA_PROMOCAO, DEPOIS])('o chat cita os limites da constante (%s)', (quando) => {
+    const texto = montar(quando).precos!.falas.join(' ')
     for (const l of Object.values(LIMITES)) expect(texto).toContain(`${l.imoveis} imóveis`)
     expect(texto).toContain(brl(ADICIONAIS.pacoteImoveis.preco))
     expect(texto).toContain(brl(ADICIONAIS.usuarioExtra.preco))
@@ -95,12 +117,13 @@ describe('roteiro do chat da landing', () => {
     // Se alguém voltar a escrever "R$ 500" no template, o chat e o card deixam
     // de ter uma fonte só.
     const valores = [
-      ...Object.values(PRECOS.corretor),
+      PRECOS.corretor.mensal,
+      PRECOS.corretor.promocao.preco,
       ...Object.values(PRECOS.essencial),
       ...Object.values(PRECOS.imobiliaria),
       ADICIONAIS.pacoteImoveis.preco,
       ADICIONAIS.usuarioExtra.preco,
-    ].filter((v): v is number => v !== null)
+    ]
     for (const v of valores) {
       for (const texto of [brl(v), String(v).replace('.', ',')]) {
         expect(landing, `${texto} literal na landing`).not.toContain(`R$ ${texto}`)

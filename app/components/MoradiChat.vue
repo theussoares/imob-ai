@@ -21,12 +21,14 @@ import {
 const props = defineProps<{
   wa: (mensagem: string) => string;
   demoUrl: string;
+  agora: Date;
 }>();
 
 const roteiro = montarRoteiro({
   wa: props.wa,
   demoUrl: props.demoUrl,
   cotaIa: COTA_MENSAL_DESCRICAO,
+  agora: props.agora,
 });
 
 type Fala = { id: number; autor: "moradi" | "visitante"; texto: string };

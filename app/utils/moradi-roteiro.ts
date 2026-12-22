@@ -16,12 +16,14 @@
 export type PeriodoPlano = 'mensal' | 'anual'
 
 /**
- * Valores por mês, em reais. `promocao` é o preço de fim de ano do Corretor;
- * `null` quando a promoção acabar, e aí o card, o chat e o topo da página
- * passam todos a mostrar `mensal`, sem tocar em mais nada.
+ * Valores por mês, em reais. A promoção do Corretor carrega o próprio fim, em
+ * vez de um `null` trocado à mão: esquecer o deploy deixaria a página
+ * anunciando R$ 39,90 depois do prazo, e oferta publicada obriga a cumprir.
+ * `fim` é o primeiro instante FORA da promoção, com fuso de Brasília explícito,
+ * porque o servidor roda em UTC e encerraria três horas antes.
  */
 export const PRECOS = {
-  corretor: { mensal: 49.9, promocao: 39.9 as number | null },
+  corretor: { mensal: 49.9, promocao: { preco: 39.9, ate: '31/01/2027', fim: '2027-02-01T00:00:00-03:00' } },
   essencial: { mensal: 239.9, anual: 215.9 },
   imobiliaria: { mensal: 500, anual: 450 },
 }
@@ -50,9 +52,15 @@ export function brl(valor: number): string {
   return `R$ ${Number.isInteger(valor) ? valor : valor.toFixed(2).replace('.', ',')}`
 }
 
-/** Preço do Corretor que vale hoje: o da promoção, enquanto houver. */
-export function precoCorretorAgora(): number {
-  return PRECOS.corretor.promocao ?? PRECOS.corretor.mensal
+/** A promoção do Corretor, ou `null` depois do prazo. */
+export function promocaoCorretor(agora: Date) {
+  const { promocao } = PRECOS.corretor
+  return agora.getTime() < Date.parse(promocao.fim) ? promocao : null
+}
+
+/** Preço do Corretor que vale em `agora`: o da promoção, enquanto houver. */
+export function precoCorretor(agora: Date): number {
+  return promocaoCorretor(agora)?.preco ?? PRECOS.corretor.mensal
 }
 
 export type AcaoRoteiro =
@@ -70,14 +78,17 @@ export interface ContextoRoteiro {
   wa: (mensagem: string) => string
   demoUrl: string
   cotaIa: number
+  /** Decide se a promoção do Corretor ainda vale. */
+  agora: Date
 }
 
 export const NO_INICIAL = 'inicio'
 
 const voltar: AcaoRoteiro = { tipo: 'no', para: NO_INICIAL, rotulo: 'Voltar ao início' }
 
-export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<string, NoRoteiro> {
+export function montarRoteiro({ wa, demoUrl, cotaIa, agora }: ContextoRoteiro): Record<string, NoRoteiro> {
   const { corretor: c, essencial: e, imobiliaria: i } = PRECOS
+  const promo = promocaoCorretor(agora)
   const { corretor: lc, essencial: le, imobiliaria: li } = LIMITES
   const pessoa = (rotulo: string, mensagem: string): AcaoRoteiro => ({
     tipo: 'link',
@@ -104,10 +115,8 @@ export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<
 
     precos: {
       falas: [
-        c.promocao === null
-          ? `Corretor: ${brl(c.mensal)}/mês, para anunciar com página própria no ar.`
-          : `Corretor: ${brl(c.promocao)}/mês na promoção de fim de ano, depois ${brl(c.mensal)}. Até ${lc.imoveis} imóveis ativos e ${lc.usuarios} usuário.`,
-        `Imobiliária Essencial: ${brl(e.mensal)}/mês, ou ${brl(e.anual)} por mês no anual. Até ${le.imoveis} imóveis ativos, ${le.usuarios} usuários e ${le.contratos} contratos ativos, com funil de leads, portais e domínio próprio.`,
+        `Corretor: ${promo ? `${brl(promo.preco)}/mês na promoção, até ${promo.ate}; depois, ${brl(c.mensal)}` : `${brl(c.mensal)}/mês`}. Até ${lc.imoveis} imóveis ativos e ${lc.usuarios} usuário, com domínio próprio e portais.`,
+        `Imobiliária Essencial: ${brl(e.mensal)}/mês, ou ${brl(e.anual)} por mês no anual. Até ${le.imoveis} imóveis ativos, ${le.usuarios} usuários e ${le.contratos} contratos ativos, com funil de leads e contratos de venda e locação.`,
         `Imobiliária: ${brl(i.mensal)}/mês, ou ${brl(i.anual)} por mês no anual. Até ${li.imoveis} imóveis ativos, ${li.usuarios} usuários e ${li.contratos} contratos ativos, com descrição por IA, gestão de vendas e locações, vistoria e Área do Cliente.`,
         `Passou do limite no Essencial ou na Imobiliária? Pacote de +${ADICIONAIS.pacoteImoveis.quantidade} imóveis por ${brl(ADICIONAIS.pacoteImoveis.preco)}/mês e usuário extra por ${brl(ADICIONAIS.usuarioExtra.preco)}/mês.`,
         'Para redes e carteiras grandes, o plano Sob medida é combinado com você.',
@@ -122,8 +131,8 @@ export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<
 
     'qual-plano': {
       falas: [
-        'Só quer anunciar os seus imóveis? O Corretor resolve.',
-        'Quer funil de leads, portais, domínio próprio e contratos? Vá de Imobiliária Essencial.',
+        'Só quer anunciar os seus imóveis, no seu domínio e nos portais? O Corretor resolve.',
+        'Quer funil de leads, contratos e mais de um usuário? Vá de Imobiliária Essencial.',
         'Tem equipe, locação e carteira de contratos? Vá de Imobiliária.',
         'Mais de um site, rede ou muitos imóveis para importar? Sob medida.',
       ],
@@ -195,7 +204,7 @@ export function montarRoteiro({ wa, demoUrl, cotaIa }: ContextoRoteiro): Record<
 
     dominio: {
       falas: [
-        'No teste, o site roda em seunome.usemoradi.com.br. No Corretor ele continua nesse endereço. A partir da Imobiliária Essencial, compramos o domínio registrado no seu nome, ou usamos o que você já tem.',
+        'No teste, o site roda em seunome.usemoradi.com.br. Ao fechar, em qualquer plano, compramos o domínio registrado no seu nome, ou usamos o que você já tem.',
         'O pagamento é mensal. Na Imobiliária Essencial e na Imobiliária, o anual tem 10% de desconto. Se sair, imóveis, fotos e domínio continuam seus.',
       ],
       acoes: [
