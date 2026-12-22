@@ -64,7 +64,7 @@ export function promocaoCorretor(agora: Date) {
  * é condição de oferta: o cartão, as dúvidas e o chat não podem prometer prazos
  * diferentes.
  */
-export const DURACAO_PROMOCAO = `Quem assina na promoção mantém o preço por ${PRECOS.corretor.promocao.mesesSemContrato} meses sem contrato, ou até o fim do contrato.`
+export const DURACAO_PROMOCAO = `Quem assina na promoção mantém o preço por ${PRECOS.corretor.promocao.mesesSemContrato} meses sem contrato, ou até o fim do contrato, de 6 ou 12 meses.`
 
 /** Preço do Corretor que vale em `agora`: o da promoção, enquanto houver. */
 export function precoCorretor(agora: Date): number {

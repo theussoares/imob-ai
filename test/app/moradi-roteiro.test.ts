@@ -89,7 +89,7 @@ describe('roteiro do chat da landing', () => {
   // "Depois, R$ 49,90" sem dizer por quanto tempo o preço dura deixa quem assina
   // em janeiro sem saber quanto paga em fevereiro.
   test('a duração do preço promocional aparece no chat, no cartão e nas dúvidas', () => {
-    expect(DURACAO_PROMOCAO).toContain('3 meses sem contrato, ou até o fim do contrato')
+    expect(DURACAO_PROMOCAO).toContain('3 meses sem contrato, ou até o fim do contrato, de 6 ou 12 meses')
     expect(roteiro.precos!.falas).toContain(DURACAO_PROMOCAO)
     expect(landing.match(/\$\{DURACAO_PROMOCAO\}/g)).toHaveLength(2)
   })
