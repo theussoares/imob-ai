@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { ADICIONAIS, DURACAO_PROMOCAO, LIMITES, NO_INICIAL, PRECOS, brl, montarRoteiro, precoCorretor } from '~~/app/utils/moradi-roteiro'
+import { ADICIONAIS, DURACAO_PROMOCAO, LIMITES, NO_INICIAL, PRECOS, REGRA_ANUAL, brl, montarRoteiro, precoCorretor } from '~~/app/utils/moradi-roteiro'
 
 // Duas ameaças. A primeira é o beco sem saída: um nó que responde e não
 // oferece nada, ou um botão que aponta para um nó que foi renomeado — no chat,
@@ -126,6 +126,16 @@ describe('roteiro do chat da landing', () => {
     expect(roteiro.gestao!.falas[0]).toContain(`${LIMITES.essencial.contratos} contratos`)
     expect(landing).toContain('A partir do Essencial · Gestão de contratos')
     expect(landing).not.toContain('Plano Imobiliária · Gestão de contratos')
+  })
+
+  // Devolver o desconto é condição da oferta: quem só descobre ao sair foi enganado.
+  test('a página e o chat dizem como se paga o anual e o que acontece ao sair antes', () => {
+    expect(REGRA_ANUAL).toContain('mês a mês, por 12 meses')
+    expect(REGRA_ANUAL).toContain('devolve só o desconto')
+    expect(roteiro.precos!.falas).toContain(REGRA_ANUAL)
+    expect(roteiro.dominio!.falas.join(' ')).toContain(REGRA_ANUAL)
+    expect(landing).toContain('{{ REGRA_ANUAL }}')
+    expect(landing).toContain('${REGRA_ANUAL}')
   })
 
   test('o Corretor não tem anual', () => {

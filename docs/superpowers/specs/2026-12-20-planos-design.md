@@ -94,6 +94,7 @@ de comprar adicional. Referência de usuário extra: Kenlo R$ 57, Tecimob R$ 19,
 | Área do Cliente, vistoria, IA e perfis só na Imobiliária | Levar para o Essencial | É o bloco que justifica R$ 500 contra R$ 239,90. |
 | Imobiliária a R$ 500 mensal e R$ 450 no anual (era R$ 530 e R$ 580), substituindo contrato e mensalidade livre | Manter R$ 530 | Hoje há um cliente pagante, a R$ 500. Fica no preço dele e o preço novo vale para quem entrar. Fica ao lado do Kenlo K (R$ 497) e do Jetimob Growth (R$ 479). |
 | Sem período de transição para o antigo Corretor | Preservar R$ 149 por 6 a 12 meses | Não há cliente nesse plano hoje, então não há base a proteger. |
+| Anual pago mês a mês, por 12 meses; quem sai antes devolve só o desconto dos meses já pagos | Pagamento de uma vez, multa, ou saída sem custo | Decisão do dono em 22/12/2026. Pagar tudo de uma vez pesa para a imobiliária pequena; sem devolução, bastaria assinar o anual e sair no segundo mês para levar os 10%. |
 | Anual com 10% no Essencial e na Imobiliária, sem anual no Corretor | Anual em todos, ou desconto maior | O plano de R$ 39,90 a R$ 49,90 não comporta desconto sem sumir a margem, e o anual serve para travar quem já subiu de degrau. |
 
 ## Riscos
