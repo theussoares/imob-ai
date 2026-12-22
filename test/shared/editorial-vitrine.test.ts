@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import type { PropertyCard } from '~~/shared/models/property'
 import {
+  aberturaDaLista,
+  acomodarSemPreco,
   aplicarRecortes,
+  cidadeSeRepete,
   colecoesEditorial,
   corSobre,
   faixasDePreco,
@@ -9,6 +12,8 @@ import {
   fotoDoCard,
   horariosEmTexto,
   leadDaIntencao,
+  localDoCartao,
+  medidasDoCartao,
   mensagemDoAtendimento,
   numerosDaCarteira,
   recortesDaQuery,
@@ -130,6 +135,47 @@ describe('coleções', () => {
   })
 })
 
+/**
+ * A home mostrava a mesma piscina três vezes: no destaque principal e em duas
+ * coleções. Quem visita lê como acervo pobre, com mais de cem imóveis no ar.
+ */
+describe('fotos das coleções', () => {
+  test('não repete foto de destaque nem de outra coleção', () => {
+    const lista = varios(6, { type: 'casa', highStandard: true })
+    const fotos = colecoesEditorial(lista, [lista[0]!]).map((c) => c.foto)
+    expect(fotos).toHaveLength(3)
+    expect(fotos).not.toContain(fotoDoCard(lista[0]!))
+    expect(new Set(fotos).size).toBe(3)
+  })
+
+  test('sem alternativa, repete em vez de ficar sem foto', () => {
+    const lista = varios(3, { type: 'casa' })
+    const fotos = colecoesEditorial(lista, lista).map((c) => c.foto)
+    expect(fotos.length).toBeGreaterThan(0)
+    expect(fotos.every((f) => f !== null)).toBe(true)
+  })
+})
+
+/**
+ * Em produção há casa cadastrada com 3 suítes e 0 quartos. O cartão só olhava
+ * quartos e anunciava um imóvel de alto padrão como "3 banheiros".
+ */
+describe('medidas do cartão', () => {
+  const icones = (o: Partial<PropertyCard>) => medidasDoCartao(card(o)).map((m) => m.icon)
+
+  test('sem quartos, as suítes ocupam o lugar', () => {
+    expect(icones({ bedrooms: 0, suites: 3 })).toEqual(['suite', 'bath', 'area'])
+  })
+
+  test('com quartos, as suítes ficam para a ficha: quatro medidas quebram a 320px', () => {
+    expect(icones({ bedrooms: 3, suites: 1 })).toEqual(['bed', 'bath', 'area'])
+  })
+
+  test('terreno mostra só a área', () => {
+    expect(icones({ type: 'terreno', bedrooms: 0, suites: 0 })).toEqual(['area'])
+  })
+})
+
 describe('faixas de preço da busca', () => {
   test('sem faixa abaixo do mais barato e sem passar do teto que cobre o mais caro', () => {
     const f = faixasDePreco([card({ price: 250_000 }), card({ price: 700_000 })], 'venda')
@@ -209,5 +255,59 @@ describe('atendimento estruturado', () => {
       'Quer vender · Casa · Centro — urgente',
     )
     expect(mensagemDoAtendimento('comprar', { tipo: '', bairro: '' }, '')).toBe('Procura comprar')
+  })
+})
+
+describe('abertura da lista', () => {
+  /** Células que cada forma ocupa além da própria, numa grade de três colunas. */
+  const extra = { quadro: 3, linha: 2, comum: 0 }
+
+  test('fecha a última linha em três e em duas colunas', () => {
+    for (let k = 6; k <= 12; k++) {
+      const a = aberturaDaLista(k, true)
+      // `dupla` é uma linha própria com dois; o resto precisa fechar de três em três.
+      const celulas = a.tres === 'dupla' ? k - 2 : k + extra[a.tres]
+      expect(celulas % 3, `${k} imóveis, ${a.tres}`).toBe(0)
+      expect((k + (a.duas === 'linha' ? 1 : 0)) % 2, `${k} em duas colunas`).toBe(0)
+    }
+  })
+
+  test('"Ver mais" não muda a forma do topo', () => {
+    expect(aberturaDaLista(127, true)).toEqual(aberturaDaLista(12, true))
+    expect(aberturaDaLista(127, true).tres).toBe('quadro')
+  })
+
+  test('com ordem escolhida pela pessoa, ninguém se destaca', () => {
+    expect(aberturaDaLista(12, false)).toEqual({ tres: 'comum', duas: 'comum' })
+  })
+
+  test('um e dois imóveis preenchem a linha em qualquer ordem', () => {
+    expect(aberturaDaLista(1, false).tres).toBe('linha')
+    expect(aberturaDaLista(2, false).tres).toBe('dupla')
+    expect(aberturaDaLista(0, true)).toEqual({ tres: 'comum', duas: 'comum' })
+  })
+})
+
+describe('local do cartão', () => {
+  test('cidade igual em toda a lista some, menos em imóvel sem bairro', () => {
+    expect(cidadeSeRepete([card(), card({ city: 'campo grande ' })])).toBe(true)
+    expect(cidadeSeRepete([card(), card({ city: 'Dourados' })])).toBe(false)
+    expect(localDoCartao(card(), true)).toBe('Centro')
+    expect(localDoCartao(card({ neighborhood: null }), true)).toBe('Campo Grande')
+    expect(localDoCartao(card())).toBe('Centro, Campo Grande')
+  })
+})
+
+describe('imóvel sem preço', () => {
+  const lista = [card({ price: 0 }), card({ price: 100 }), card({ price: 200 })]
+  const precos = (f: { sort: string; maxPrice: number }) => acomodarSemPreco(lista, f).map((c) => c.price)
+
+  test('vai ao fim em "Menor preço" e sai quando há teto', () => {
+    expect(precos({ sort: 'menor', maxPrice: 0 })).toEqual([100, 200, 0])
+    expect(precos({ sort: 'rel', maxPrice: 500 })).toEqual([100, 200])
+  })
+
+  test('nas outras ordens, fica onde estava', () => {
+    expect(precos({ sort: 'rel', maxPrice: 0 })).toEqual([0, 100, 200])
   })
 })

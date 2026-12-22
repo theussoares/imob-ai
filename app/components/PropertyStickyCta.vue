@@ -63,7 +63,8 @@ useIntersectionObserver(
   <div class="sticky-cta" :class="{ hide: cardVisible }">
     <div class="sc-price">
       <span class="sc-label">{{ isRent ? 'Aluguel' : 'Valor' }}</span>
-      <strong>{{ formatBRL(property.price) }}<span v-if="isRent">/mês</span></strong>
+      <strong v-if="property.price > 0">{{ formatBRL(property.price) }}<span v-if="isRent">/mês</span></strong>
+      <strong v-else>Sob consulta</strong>
     </div>
     <a class="btn-wa sc-btn" :href="whatsappLink(property)" :data-imovel="property.code" data-wa-origem="barra_fixa" target="_blank" rel="noopener">
       <AppIcon name="wa" /> Tenho interesse

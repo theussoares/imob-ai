@@ -14,7 +14,7 @@ import { corSobre } from '~~/shared/utils/editorial-vitrine'
  *
  * O imóvel encerrado (410) continua o mesmo em todos os layouts.
  *
- * Reaproveitados sem alteração: `PropertyGallery` (galeria com tela cheia e
+ * Reaproveitados, só com cantos retos por variável: `PropertyGallery` (tela cheia e
  * navegação por teclado), `PropertyCaptador`, `LeadForm` e `PropertyStickyCta`
  * (a barra de contato fixa do celular).
  *
@@ -86,6 +86,7 @@ const mapSrc = neighborhoodMapsEmbedSrc(p)
  * lugar tem a mesma proporção, então a página não pula quando ele entra.
  */
 const mapaAberto = ref(false)
+const mapaPronto = ref(false)
 
 /** Passado à barra fixa, que se recolhe enquanto este cartão estiver à vista. */
 const contactCard = ref<HTMLElement | null>(null)
@@ -107,7 +108,7 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
         </span>
       </nav>
 
-      <PropertyGallery :images="p.images" :title="p.title" />
+      <PropertyGallery :images="p.images" :title="p.title" dissolve />
 
       <div class="ed-im-lay">
         <article>
@@ -120,7 +121,8 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
               {{ locality }}<template v-if="p.state"> · {{ p.state }}</template>
             </p>
             <p class="ed-tt-preco ed-d">
-              {{ formatBRL(p.price) }}<small v-if="isRent"> /mês</small>
+              <template v-if="p.price > 0">{{ formatBRL(p.price) }}<small v-if="isRent"> /mês</small></template>
+              <template v-else>Sob consulta</template>
             </p>
           </header>
 
@@ -153,18 +155,39 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
               Mapa do bairro. O endereço exato é informado pelo corretor.
             </p>
             <div v-if="mapSrc" class="ed-mapa">
+              <!-- Desenho genérico de ruas, não o bairro: por isso sem nome, sem
+                   alfinete e fora do leitor de tela. Fica por baixo até o mapa carregar. -->
+              <svg
+                class="ed-mapa-ruas"
+                viewBox="0 0 640 360"
+                preserveAspectRatio="xMidYMid slice"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <g class="ed-mapa-finas">
+                  <path d="M60-10 130 370M170-10 240 370M390-10 460 370M500-10 570 370M610-10 680 370" />
+                  <path d="M-10 62 650-8M-10 132 650 62M-10 272 650 202M-10 342 650 272" />
+                </g>
+                <g class="ed-mapa-largas">
+                  <path d="M280-10 350 370M-10 202 650 132" />
+                  <path d="M-10 330C120 300 190 240 316 184S520 60 650 40" />
+                </g>
+                <circle class="ed-mapa-area" cx="316" cy="180" r="92" />
+              </svg>
               <iframe
                 v-if="mapaAberto"
                 :src="mapSrc"
+                :class="{ pronto: mapaPronto }"
                 referrerpolicy="no-referrer-when-downgrade"
                 :title="`Mapa do bairro ${p.neighborhood}`"
+                @load="mapaPronto = true"
               />
               <div v-else class="ed-mapa-capa">
                 <button class="ed-btn ed-btn--dark" type="button" @click="mapaAberto = true">Ver mapa do bairro</button>
               </div>
             </div>
             <p class="ed-bairro-mais">
-              <NuxtLink class="ed-lnk" :to="crumbMeio.href">{{ crumbMeio.label }}</NuxtLink>
+              <NuxtLink class="ed-lnk ed-seta" :to="crumbMeio.href">{{ crumbMeio.label }}</NuxtLink>
             </p>
           </section>
         </article>
@@ -183,7 +206,13 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
             >
             <a v-if="tenant?.phone" class="ed-btn ed-btn--dark" :href="telLink()">Ligar para a imobiliária</a>
             <hr />
-            <LeadForm :property-code="p.code" source="property_page" :heading-level="2" secondary />
+            <LeadForm
+              :property-code="p.code"
+              source="property_page"
+              :heading-level="2"
+              ok-message="Recebemos seu contato! Retornaremos em breve."
+              secondary
+            />
           </div>
         </aside>
       </div>
@@ -194,7 +223,7 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
         <h2 id="ed-sim-t" class="ed-d">Imóveis parecidos</h2>
         <ul class="ed-sg">
           <li v-for="s in semelhantes" :key="s.id">
-            <LayoutEditorialCartao :property="s" />
+            <LayoutEditorialCartao :property="s" revela />
           </li>
         </ul>
       </div>
@@ -208,6 +237,54 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
 /* Espaço para a barra fixa do celular não cobrir o fim do conteúdo. */
 .ed-im {
   padding-bottom: 0;
+  /* Galeria, captador e barra fixa são compartilhados e arredondam por estas
+     variáveis. Zerá-las aqui deixa tudo reto sem tocar neles. */
+  --r-sm: 0px;
+  --r-md: 0px;
+  --r-lg: 0px;
+  --r-btn: 0px;
+  --r-pill: 0px;
+  --shadow: none;
+}
+.ed-im :deep(.cap-foto) {
+  border-radius: 0;
+}
+/* O botão sobe para o canto da foto, no lugar do ícone de ampliar (que fazia a mesma
+   coisa): abaixo dela ele empurrava título e preço para fora da primeira tela. */
+.ed-im :deep(.see-all) {
+  position: relative;
+  z-index: 1;
+  display: block;
+  margin: -56px 12px 12px auto;
+  border-color: transparent;
+  background: var(--ed-paper);
+  color: var(--ed-ink);
+  font-weight: 600;
+}
+.ed-im :deep(.see-all:hover) {
+  background: #fff;
+}
+.ed-im :deep(.gallery-zoom) {
+  display: none;
+}
+/* A primeira foto assenta, como a da capa da home. `:not`: a foto que sai na
+   dissolução nasce no meio da troca e não pode repetir a entrada. */
+@keyframes ed-ficha-assenta {
+  from {
+    scale: 1.04;
+  }
+}
+.ed-im :deep(.gallery-main:not(.gallery-anterior)) {
+  animation: ed-ficha-assenta 1200ms var(--ed-ease);
+}
+/* Em 16:10 na largura toda, a foto passava da altura da tela. Os 400px são o que
+   cabeçalho, trilha, título e preço ocupam: os dois ficam na primeira tela. A foto
+   inteira continua a um clique. */
+@media (min-width: 960px) {
+  .ed-im :deep(.gallery) {
+    aspect-ratio: auto;
+    height: clamp(420px, calc(100svh - 400px), 760px);
+  }
 }
 @media (max-width: 899px) {
   .ed-im {
@@ -356,15 +433,57 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   color: var(--ed-muted);
 }
 .ed-mapa {
+  position: relative;
   aspect-ratio: 16 / 9;
-  background: var(--ed-line);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--brand) 9%, #e4e5de);
 }
+.ed-mapa-ruas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+}
+.ed-mapa-finas {
+  stroke: var(--ed-paper);
+  stroke-width: 5;
+}
+.ed-mapa-largas {
+  stroke: #fff;
+  stroke-width: 13;
+}
+.ed-mapa-area {
+  fill: color-mix(in srgb, var(--brand) 14%, transparent);
+  stroke: var(--brand);
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: scale 0.6s var(--ed-ease);
+}
+@media (hover: hover) {
+  .ed-mapa:hover .ed-mapa-area {
+    scale: 1.14;
+  }
+}
+/* O mapa nasce transparente sobre o desenho e aparece quando carrega. `load`
+   dispara também em erro, então ele nunca fica escondido. */
 .ed-mapa iframe {
+  position: relative;
   width: 100%;
   height: 100%;
   border: 0;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+.ed-mapa iframe.pronto {
+  opacity: 1;
+}
+.ed-mapa-capa .ed-btn {
+  background-color: var(--ed-paper);
 }
 .ed-mapa-capa {
+  position: relative;
   height: 100%;
   display: flex;
   flex-wrap: wrap;

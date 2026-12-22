@@ -18,6 +18,12 @@ import type { PropertyImage } from "~~/shared/models/property";
 const props = defineProps<{
   images: PropertyImage[];
   title: string;
+  /**
+   * Dissolve uma foto na outra na página (não na tela cheia: lá as fotos têm
+   * proporções diferentes e a de baixo apareceria pelas bordas). Desligado por
+   * padrão: só o layout Editorial pede, e a galeria é a mesma nos outros.
+   */
+  dissolve?: boolean;
 }>();
 
 // Galeria controlada por índice (não por URL): é o que permite navegar
@@ -33,6 +39,18 @@ const {
   onImageLoad,
   bindImg,
 } = useImageCarousel(() => props.images, { full: true });
+
+/**
+ * A foto anterior fica por cima até a nova carregar, e só então some. Animar o
+ * próprio `<img>` não serve: ao trocar o `src` ele não tem mais a foto antiga.
+ */
+const anterior = ref<PropertyImage | null>(null);
+watch(activeImage, (_nova, velha) => {
+  if (props.dissolve) anterior.value = velha;
+});
+watch(imageLoading, (carregando) => {
+  if (!carregando) anterior.value = null;
+});
 
 const thumbStrip = ref<HTMLElement | null>(null);
 const lbStrip = ref<HTMLElement | null>(null);
@@ -168,6 +186,20 @@ function onGalleryClick() {
         @load="onImageLoad"
         @error="onImageLoad"
       />
+      <!-- `decoding="sync"`: a foto já está em cache, e decodificar depois
+           deixaria um quadro vazio no começo da troca. -->
+      <Transition name="dissolve">
+        <img
+          v-if="anterior"
+          :key="anterior.id"
+          :src="anterior.url"
+          :srcset="anterior.urlSm ? `${anterior.urlSm} 640w, ${anterior.url} 1600w` : undefined"
+          sizes="(min-width: 900px) 740px, 100vw"
+          alt=""
+          class="gallery-main gallery-anterior"
+          decoding="sync"
+        />
+      </Transition>
       <div
         class="img-spinner"
         :class="{ on: imageLoading }"
@@ -335,6 +367,16 @@ function onGalleryClick() {
 }
 .gallery:hover .gallery-main {
   transform: scale(1.03);
+}
+.gallery-anterior {
+  position: absolute;
+  inset: 0;
+}
+.dissolve-leave-active {
+  transition: opacity 0.45s ease;
+}
+.dissolve-leave-to {
+  opacity: 0;
 }
 .gallery-zoom {
   position: absolute;
@@ -722,6 +764,7 @@ function onGalleryClick() {
   .thumb,
   .see-all,
   .lb-thumb,
+  .dissolve-leave-active,
   .lb-enter-active,
   .lb-leave-active {
     transition: none;

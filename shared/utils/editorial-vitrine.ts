@@ -2,7 +2,9 @@ import type { PropertyCard, PropertyPurpose, PropertyType } from '~~/shared/mode
 import { PROPERTY_TYPE_REGISTRY } from '~~/shared/models/property-type'
 import { categorySlug, qualifyingCategories, CATEGORY_MIN_PROPERTIES } from '~~/shared/utils/category'
 import { qualifyingNeighborhoods, allNeighborhoods } from '~~/shared/utils/neighborhood'
+import { propertySpecs, type PropertySpec, type PropertySpecFields } from '~~/shared/utils/property-specs'
 import { slugify } from '~~/shared/utils/property-url'
+import { CARDS_POR_LOTE } from '~~/shared/utils/catalog-lote'
 import { luminancia } from '~~/shared/utils/contrast'
 
 /**
@@ -94,6 +96,89 @@ export function fotoDoCard(c: Pick<PropertyCard, 'images'>, grande = false): str
   return grande ? capa.url : capa.urlSm || capa.url
 }
 
+/**
+ * As medidas do cartão: quartos, banheiros e área, só as que existem. Vagas e
+ * suítes ficam para a ficha, porque com quatro medidas a linha quebra a 320px e
+ * a área (a medida que todo tipo tem) era a primeira a ser cortada.
+ *
+ * Exceção: sem quartos cadastrados, as suítes ocupam o lugar deles. Há casa em
+ * produção com 3 suítes e 0 quartos, e o cartão a anunciava como "3 banheiros".
+ * Somar suítes aos quartos foi descartado: cada imobiliária cadastra de um
+ * jeito, e a soma inventaria dormitório.
+ */
+export function medidasDoCartao(p: PropertySpecFields): PropertySpec[] {
+  const specs = propertySpecs(p)
+  const dormitorio = specs.some((m) => m.icon === 'bed') ? 'bed' : 'suite'
+  return specs.filter((m) => [dormitorio, 'bath', 'area'].includes(m.icon))
+}
+
+/**
+ * Como o primeiro imóvel abre a lista, em cada largura.
+ *
+ * - `quadro`: ocupa 2x2 na grade de três colunas;
+ * - `linha`: cartão horizontal na linha inteira;
+ * - `dupla`: os dois primeiros dividem a linha ao meio;
+ * - `comum`: ninguém se destaca.
+ */
+export type AberturaDaLista = 'quadro' | 'linha' | 'dupla' | 'comum'
+
+/**
+ * Escolhe a abertura que fecha a grade sem buraco na última linha.
+ *
+ * Conta o PRIMEIRO LOTE, não o que está visível: se contasse, "Ver mais" trocaria
+ * a forma do topo de uma lista que a pessoa já percorreu. O preço é que, depois
+ * do "Ver mais", a última linha pode ficar incompleta.
+ *
+ * `destaca` é falso quando a pessoa pediu uma ordem (menor preço, maior área):
+ * ali o tamanho diria "este importa mais" sobre um critério que é só dela. Um e
+ * dois imóveis ignoram isso, porque a forma ali só preenche a linha.
+ */
+export function aberturaDaLista(
+  total: number,
+  destaca: boolean,
+): { tres: AberturaDaLista; duas: AberturaDaLista } {
+  const n = Math.min(total, CARDS_POR_LOTE)
+  if (n === 1) return { tres: 'linha', duas: 'linha' }
+  if (n === 2) return { tres: 'dupla', duas: 'comum' }
+  if (!destaca) return { tres: 'comum', duas: 'comum' }
+  const duas = n % 2 ? 'linha' : 'comum'
+  if (n < 6) return { tres: 'comum', duas }
+  return { tres: (['quadro', 'linha', 'dupla'] as const)[n % 3]!, duas }
+}
+
+/**
+ * A cidade no cartão só informa quando varia. Numa lista toda da mesma cidade ela
+ * se repetia em cada cartão, ao lado do bairro, que é o que a pessoa compara.
+ */
+export function cidadeSeRepete(itens: readonly Pick<PropertyCard, 'city'>[]): boolean {
+  return new Set(itens.map((c) => slugify(c.city ?? ''))).size <= 1
+}
+
+export function localDoCartao(
+  p: Pick<PropertyCard, 'neighborhood' | 'city'>,
+  semCidade = false,
+): string {
+  const bairro = (p.neighborhood ?? '').trim()
+  const cidade = (p.city ?? '').trim()
+  if (semCidade && bairro) return bairro
+  return [bairro, cidade].filter(Boolean).join(', ')
+}
+
+/**
+ * Imóvel com preço 0 é "sob consulta", não de graça. Sem isto ele abria a ordem
+ * "Menor preço" e passava em qualquer "Preço até", as duas buscas de quem tem
+ * orçamento. Fica aqui, e não no `useCatalog`, que os outros layouts usam.
+ */
+export function acomodarSemPreco<T extends Pick<PropertyCard, 'price'>>(
+  itens: readonly T[],
+  f: { sort: string; maxPrice: number },
+): T[] {
+  const com = itens.filter((c) => c.price > 0)
+  if (f.maxPrice) return com
+  if (f.sort !== 'menor') return [...itens]
+  return [...com, ...itens.filter((c) => !(c.price > 0))]
+}
+
 export interface ColecaoEditorial {
   chave: string
   titulo: string
@@ -110,12 +195,16 @@ export const SELECAO_LABELS: Record<Selecao, string> = { 'alto-padrao': 'Alto pa
 
 const MAX_COLECOES = 3
 
-function primeiraFoto(itens: readonly PropertyCard[]): string | null {
-  for (const c of itens) {
-    const f = fotoDoCard(c)
-    if (f) return f
-  }
-  return null
+/**
+ * A primeira capa que ainda não está na tela. Se todas já estiverem, repete a
+ * primeira: coleção sem foto parece quebrada, foto repetida só parece repetida.
+ */
+function fotoInedita(itens: readonly PropertyCard[], vistas: Set<string>): string | null {
+  const comFoto = itens.filter((c) => c.images[0])
+  const c = comFoto.find((i) => !vistas.has(i.images[0]!.url)) ?? comFoto[0]
+  if (!c) return null
+  vistas.add(c.images[0]!.url)
+  return fotoDoCard(c)
 }
 
 function purposeDominante(itens: readonly PropertyCard[]): PropertyPurpose {
@@ -141,10 +230,18 @@ function purposeDominante(itens: readonly PropertyCard[]): PropertyPurpose {
  * mapper e no payload da home de todo cliente. Fica para a fase 2.
  *
  * A ordem alterna tipo e bairro para as três não serem do mesmo tipo.
+ *
+ * `jaNaTela` são os imóveis que a home já mostra nos destaques. A foto é
+ * escolhida só depois de saber quais coleções entram: decidir antes gastaria
+ * foto inédita com coleção que não vai aparecer.
  */
-export function colecoesEditorial(cards: readonly PropertyCard[]): ColecaoEditorial[] {
+export function colecoesEditorial(
+  cards: readonly PropertyCard[],
+  jaNaTela: readonly PropertyCard[] = [],
+): ColecaoEditorial[] {
+  type Candidata = Omit<ColecaoEditorial, 'foto'> & { itens: PropertyCard[] }
   const lista = [...cards]
-  const out: ColecaoEditorial[] = []
+  const out: Candidata[] = []
 
   const alto = lista.filter((c) => c.highStandard)
   if (alto.length >= CATEGORY_MIN_PROPERTIES) {
@@ -154,7 +251,7 @@ export function colecoesEditorial(cards: readonly PropertyCard[]): ColecaoEditor
       titulo: 'Alto padrão',
       descricao: `${alto.length} ${plural(alto.length, 'imóvel selecionado', 'imóveis selecionados')}`,
       href: `/imoveis/${categorySlug({ type: null, purpose: fin })}?selecao=alto-padrao`,
-      foto: primeiraFoto(alto),
+      itens: alto,
     })
   }
 
@@ -165,25 +262,25 @@ export function colecoesEditorial(cards: readonly PropertyCard[]): ColecaoEditor
       return { c, itens }
     })
     .sort((a, b) => b.itens.length - a.itens.length)
-    .map(({ c, itens }): ColecaoEditorial => {
+    .map(({ c, itens }): Candidata => {
       const tipo = PROPERTY_TYPE_REGISTRY[c.type as PropertyType]
       return {
         chave: `tipo-${categorySlug(c)}`,
         titulo: tipo.plural,
         descricao: `${itens.length} ${c.purpose === 'aluguel' ? 'para alugar' : 'à venda'}`,
         href: `/imoveis/${categorySlug(c)}`,
-        foto: primeiraFoto(itens),
+        itens,
       }
     })
 
-  const bairros = qualifyingNeighborhoods(lista).map((b): ColecaoEditorial => {
+  const bairros = qualifyingNeighborhoods(lista).map((b): Candidata => {
     const itens = lista.filter((i) => i.neighborhood && slugify(i.neighborhood) === b.slug)
     return {
       chave: `bairro-${b.slug}`,
       titulo: b.label,
       descricao: `${b.count} ${plural(b.count, 'imóvel', 'imóveis')}`,
       href: `/imoveis/bairro/${b.slug}`,
-      foto: primeiraFoto(itens),
+      itens,
     }
   })
 
@@ -191,7 +288,8 @@ export function colecoesEditorial(cards: readonly PropertyCard[]): ColecaoEditor
     if (tipos[i] && out.length < MAX_COLECOES) out.push(tipos[i]!)
     if (bairros[i] && out.length < MAX_COLECOES) out.push(bairros[i]!)
   }
-  return out
+  const vistas = new Set(jaNaTela.flatMap((c) => c.images[0]?.url ?? []))
+  return out.map(({ itens, ...c }) => ({ ...c, foto: fotoInedita(itens, vistas) }))
 }
 
 /**
