@@ -56,6 +56,8 @@ async function criar() {
   if (!sessao.value || !perfil.value || !email.value.trim()) return
   criando.value = true
   erro.value = ''
+  // Senão a faixa «Convite enviado» do anterior fica ao lado da recusa deste e parece que os dois valeram.
+  ultimo.value = null
   if (auth.http && perfil.value === 'corretor' && !brokerId.value) {
     erro.value = 'Escolha o corretor cadastrado desta pessoa.'
     criando.value = false
@@ -88,7 +90,10 @@ async function copiar(c: Convite) {
 async function revogar(c: Convite) {
   const ok = await askConfirm({
     title: `Cancelar o convite de ${c.email}?`,
-    description: 'O link deixa de funcionar na hora. Você pode enviar um convite novo depois.',
+    description:
+      statusConvite(c, agora.value) === 'expirado'
+        ? 'O link já venceu. Cancelar tira o convite da lista, e você pode enviar um novo depois.'
+        : 'O link deixa de funcionar na hora. Você pode enviar um convite novo depois.',
     confirmLabel: 'Cancelar convite',
     cancelLabel: 'Manter',
     danger: true,
