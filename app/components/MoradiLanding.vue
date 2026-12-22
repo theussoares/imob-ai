@@ -1118,7 +1118,9 @@ em.s.ipe { color: var(--ipe); }
 /* `.plan` na frente: `.lp p` zera a margem e ganharia de uma classe sozinha. */
 .plan .for { color: #c9ccd0; font-size: 15px; }
 .lp-price { display: flex; align-items: baseline; gap: 5px; font-family: var(--display); }
-.lp-price b { font-size: 44px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+/* 34px e sem quebra: o preço com centavos e o "/mês" precisam caber nos 220px úteis do
+   cartão estreito; maior que isso, o "R$" ficava sozinho na linha de cima. */
+.lp-price b { font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .plan.hi .lp-price b { font-size: 68px; letter-spacing: -0.05em; color: var(--ipe); }
 .lp-price span { color: #c9ccd0; font: 500 16px var(--body); }
 .plan .alt { font-size: 13.5px; color: #a3a8ad; }
