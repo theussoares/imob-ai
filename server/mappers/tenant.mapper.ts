@@ -70,6 +70,7 @@ export function toTenantModel(row: TenantPublicRow): Tenant {
     aboutEnabled: row.about_enabled ?? false,
     // Preenchido na resolução de tenant (`comLinksEfetivos`): não é coluna.
     siteSections: SITE_SECTIONS_OFF,
+    classificados: false,
     city: row.city,
     state: row.state,
     addressStreet: row.address_street,

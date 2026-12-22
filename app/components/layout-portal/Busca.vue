@@ -60,6 +60,34 @@ watch(
   { deep: true },
 )
 
+// ---- Rastreamento próprio (no-op fora do tenant dos classificados) ----
+// Aparições: só os cartões visíveis, que o visitante teve a chance de ver. A busca só conta quando há filtro
+// ativo: a lista pura da página não é uma busca. O composable faz o debounce e nunca guarda nada no aparelho.
+const rastreio = useClassificadosRastreio()
+onMounted(() => {
+  watch(
+    () => lote.value.visiveis.map((i) => i.code),
+    (codigos) => rastreio.aparicoes(codigos),
+    { immediate: true },
+  )
+  watch(
+    f,
+    () => {
+      if (!ativos.value) return
+      rastreio.busca(
+        {
+          purpose: props.categoria?.purpose ?? (f.value.finalidade || undefined),
+          type: f.value.tipos.length === 1 ? f.value.tipos[0] : undefined,
+          precoMax: f.value.precoMax || undefined,
+          quartosMin: f.value.quartos || undefined,
+        },
+        filtrados.value.length,
+      )
+    },
+    { deep: true },
+  )
+})
+
 // Todos os bairros da página (menu de filtro) e os do RESULTADO (visão por bairro).
 const bairrosDaPagina = computed(() => resumoPorBairro(props.itens))
 const bairrosDoResultado = computed(() =>

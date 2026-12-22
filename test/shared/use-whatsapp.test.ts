@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'vitest'
 import type { Property, PropertyCard } from '~~/shared/models/property'
 import { useContact } from '~~/app/composables/useWhatsApp'
 
-const tenantState = { value: { whatsapp: '55 (67) 99888-7777' } }
+const tenantState = { value: { whatsapp: '55 (67) 99888-7777', name: 'Imobiliária', classificados: false } as { whatsapp: string; name: string; classificados?: boolean } }
 
 Object.assign(globalThis, {
  useTenant: () => tenantState,
@@ -63,7 +63,7 @@ function makeCard(over: Partial<PropertyCard> = {}): PropertyCard {
 
 describe('useContact.whatsappLink', () => {
  beforeEach(() => {
-  tenantState.value.whatsapp = '55 (67) 99888-7777'
+  tenantState.value = { whatsapp: '55 (67) 99888-7777', name: 'Imobiliária', classificados: false }
  })
 
  // O captador aparece na página do imóvel, mas a conversa é com a imobiliária.
@@ -83,5 +83,26 @@ describe('useContact.whatsappLink', () => {
   const url = new URL(whatsappLink(makeCard()))
 
   expect(url.pathname).toBe('/5567998887777')
+ })
+})
+
+/**
+ * B2: no site de classificados o WhatsApp do cabeçalho e do rodapé é o da plataforma, não o de quem anuncia. A
+ * mensagem pronta "informações sobre os imóveis" fazia o visitante achar que falava com o dono e perguntar do imóvel
+ * a quem não o conhece. Nesse tenant ela vira dúvida sobre o site; nos outros, nada muda.
+ */
+describe('mensagem geral do WhatsApp (sem imóvel)', () => {
+ const texto = (href: string) => new URL(href).searchParams.get('text')
+
+ test('tenant de classificados: dúvida sobre o site de anúncios, com o nome', () => {
+  tenantState.value = { whatsapp: '5567998887777', name: 'Moradi Imóveis', classificados: true }
+  expect(texto(useContact().whatsappLink())).toBe('Olá! Tenho uma dúvida sobre o site de anúncios Moradi Imóveis.')
+ })
+
+ test('outros tenants: a mensagem de sempre', () => {
+  for (const classificados of [false, undefined]) {
+   tenantState.value = { whatsapp: '5567998887777', name: 'Imobiliária', classificados }
+   expect(texto(useContact().whatsappLink())).toBe('Olá! Vi o site e gostaria de mais informações sobre os imóveis.')
+  }
  })
 })

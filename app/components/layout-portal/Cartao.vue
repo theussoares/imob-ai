@@ -35,6 +35,8 @@ const local = computed(() =>
 const capa = computed(() => props.property.images[0])
 const selo = computed(() => cardQualifier(props.property))
 const caminho = computed(() => propertyPath(props.property))
+const tenant = useTenant()
+const classificados = computed(() => tenant.value?.classificados === true)
 
 const medidas = computed(() => {
   const p = props.property
@@ -61,6 +63,7 @@ const medidas = computed(() => {
       />
       <span v-else class="pl-c-sem" aria-hidden="true">{{ tipo }}</span>
       <span class="pl-c-selos">
+        <ClassificadosSeloAnuncio v-if="classificados" />
         <span class="pl-c-selo">{{ aluguel ? 'Aluguel' : 'Venda' }}</span>
         <span v-if="selo" class="pl-c-selo claro">{{ CARD_QUALIFIER_LABELS[selo] }}</span>
       </span>

@@ -34,10 +34,12 @@ function arquivosTs(dir: string): string[] {
 /**
  * `[code]` é o código do imóvel, escolhido pela imobiliária — texto, não uuid.
  * `[token]` é o token do convite do /gestao (64 hex), conferido pela forma em
- * `consultarConviteGestao` antes de ir ao banco. São os únicos parâmetros de
- * rota que não são id de tabela.
+ * `consultarConviteGestao` antes de ir ao banco. `[codigo]` é o código público de
+ * um anúncio dos classificados (7 caracteres, regex `CODIGO` no próprio endpoint,
+ * que responde 404 a qualquer outra forma antes da consulta). São os únicos
+ * parâmetros de rota que não são id de tabela.
  */
-const NAO_E_ID = /getRouterParam\(event, '(code|token)'\)/
+const NAO_E_ID = /getRouterParam\(event, '(code|token|codigo)'\)/
 
 describe('idDeRota', () => {
   test('devolve o uuid limpo', () => {

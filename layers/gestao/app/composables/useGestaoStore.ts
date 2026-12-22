@@ -566,6 +566,23 @@ export function useGestaoStore() {
     }
   }
 
+  /**
+   * `http`: o recurso de classificados está ligado (`tenant_features`)? Mesmo desenho de `vistoriasLigadas`. `mock`:
+   * desligado, ao contrário das vistorias: as telas de moderação falam direto com `/api/gestao/classificados/**` e não
+   * existe versão de demonstração delas, então o item de menu levaria a telas que só mostram erro.
+   */
+  const classificadosAtivos = useState<boolean | null>('gestao:classificados-ativos', () => null)
+  async function classificadosLigados(): Promise<boolean> {
+    if (!api) return false
+    if (classificadosAtivos.value !== null) return classificadosAtivos.value
+    try {
+      classificadosAtivos.value = (await api.get<{ ativo: boolean }>('/api/gestao/recursos/classificados')).ativo === true
+      return classificadosAtivos.value
+    } catch {
+      return false
+    }
+  }
+
   /** A flag como o servidor respondeu: `null` quando ainda não se sabe (sem rede). O mock responde ligado. */
   const vistoriasFlag = (): boolean | null => (api ? vistoriasAtivas.value : true)
 
@@ -804,6 +821,7 @@ export function useGestaoStore() {
     baixarDocumento,
     portalLigado,
     vistoriasLigadas,
+    classificadosLigados,
     vistoriasFlag,
     vistorias,
     acessosPortal,

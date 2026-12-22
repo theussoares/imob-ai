@@ -36,6 +36,8 @@ const props = defineProps<{
 }>()
 
 const { whatsappLink } = useContact()
+const tenant = useTenant()
+const classificados = computed(() => tenant.value?.classificados === true)
 
 const isRent = computed(() => props.property.purpose === 'aluguel')
 
@@ -66,7 +68,17 @@ useIntersectionObserver(
       <strong v-if="property.price > 0">{{ formatBRL(property.price) }}<span v-if="isRent">/mês</span></strong>
       <strong v-else>Sob consulta</strong>
     </div>
-    <a class="btn-wa sc-btn" :href="whatsappLink(property)" :data-imovel="property.code" data-wa-origem="barra_fixa" target="_blank" rel="noopener">
+    <!-- Classificados: só o redirect do servidor; o número do anunciante nunca entra no HTML. -->
+    <a
+      v-if="classificados"
+      class="btn-wa sc-btn"
+      :href="`/api/classificados/contato/${encodeURIComponent(property.code)}?o=barra_fixa`"
+      target="_blank"
+      rel="nofollow noopener"
+    >
+      <AppIcon name="wa" /> Falar com o dono
+    </a>
+    <a v-else class="btn-wa sc-btn" :href="whatsappLink(property)" :data-imovel="property.code" data-wa-origem="barra_fixa" target="_blank" rel="noopener">
       <AppIcon name="wa" /> Tenho interesse
     </a>
   </div>

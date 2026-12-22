@@ -265,16 +265,24 @@ describe('privacidade: o que a política afirma continua verdade', () => {
   test('nenhum campo novo gravado sobre o visitante', () => {
     const colunas = (arquivo: string, tabela: string) => {
       const src = semComentarios(ler(arquivo))
-      const m = src.match(new RegExp(`from\\('${tabela}'\\)\\.insert\\(\\{([\\s\\S]*?)\\}\\)`))
+      // `\s*` entre o `from()` e o `insert()`: os dos classificados quebram a linha ali.
+      const m = src.match(new RegExp(`from\\('${tabela}'\\)\\s*\\.insert\\(\\{([\\s\\S]*?)\\}\\)`))
       if (!m) throw new Error(`insert em ${tabela} não encontrado em ${arquivo}`)
-      // `chave: valor` ou a forma abreviada `chave,` — as duas gravam coluna.
-      return [...m[1]!.matchAll(/^\s*(\w+)\s*(?::|,|$)/gm)].map((c) => c[1]!).sort()
+      // `chave: valor` ou a forma abreviada `chave,` — as duas gravam coluna. O corpo pode estar numa linha só
+      // (`{ a: x, b: y }`): por isso a chave é achada depois de `{`, `,` ou do início da linha.
+      return [...`,${m[1]}`.matchAll(/(?:^|[,\n])\s*(\w+)\s*(?::|(?=[,}\n]|$))/g)].map((c) => c[1]!).sort()
     }
 
     expect(
       {
         leads: colunas('server/repositories/lead.repository.ts', 'leads'),
         whatsapp_clicks: colunas('server/repositories/whatsapp-click.repository.ts', 'whatsapp_clicks'),
+        classificados_eventos: colunas('server/repositories/classificados-rastreio.repository.ts', 'classificados_eventos'),
+        classificados_anunciantes: colunas('server/repositories/classificados.repository.ts', 'classificados_anunciantes'),
+        classificados_denuncias: colunas('server/repositories/classificados.repository.ts', 'classificados_denuncias'),
+        tentativas_cadastro: colunas('server/api/classificados/cadastro.post.ts', 'classificados_tentativas'),
+        tentativas_denuncia: colunas('server/api/classificados/denuncias.post.ts', 'classificados_tentativas'),
+        tentativas_recuperacao: colunas('server/api/classificados/recuperar-senha.post.ts', 'classificados_tentativas'),
       },
       `Campo novo coletado do visitante. Atualize "Neste site" em ${POLITICA} e a tabela ` +
         `"O que o site público trata" em ${PARECER}.`,
@@ -283,6 +291,194 @@ describe('privacidade: o que a política afirma continua verdade', () => {
       leads: ['ip_hash', 'lead_type', 'message', 'name', 'phone', 'property_id', 'source', 'tenant_id'].sort(),
       // "Quando você clica para conversar pelo WhatsApp" na política.
       whatsapp_clicks: ['broker_id', 'destination', 'ip_hash', 'origin', 'property_id', 'tenant_id'].sort(),
+      // Rastreamento próprio dos classificados (0082): visitante e chave_ip são hashes com sal do dia, sem IP.
+      // "Como contamos as visitas, sem cookie" na política (bloco dos classificados).
+      classificados_eventos: ['caminho', 'chave_ip', 'dia', 'filtros', 'origem', 'property_id', 'referencia', 'resultados', 'tenant_id', 'tipo', 'visitante'].sort(),
+      // "Quando você anuncia um imóvel" e "Conta criada em seu nome": o único lugar do código que grava o anunciante.
+      classificados_anunciantes: ['consentimento_verbal_em', 'criado_por', 'email', 'nome', 'tenant_id', 'termos_aceitos_em', 'user_id', 'whatsapp'].sort(),
+      // "Quando você denuncia um anúncio": SEM coluna de quem denuncia, de propósito (0081). Coluna nova aqui que
+      // identifique o denunciante (IP, visitante, contato) falsifica a frase "não guardamos dado de quem denuncia".
+      classificados_denuncias: ['motivo', 'property_id', 'tenant_id', 'texto'].sort(),
+      // "Proteção contra abuso": só o hash do IP e a ação; o cron diário apaga os de mais de 24 h (até 48 h no total).
+      tentativas_cadastro: ['acao', 'ip_hash', 'tenant_id'].sort(),
+      tentativas_denuncia: ['acao', 'ip_hash', 'tenant_id'].sort(),
+      tentativas_recuperacao: ['acao', 'ip_hash', 'tenant_id'].sort(),
     })
+  })
+})
+
+/**
+ * Site de classificados (tenant com `classificados` ligado). A política tem blocos `<template
+ * v-if="tenant?.classificados">`: só ali o texto dos classificados aparece, e para as outras imobiliárias a página é a
+ * de antes. Estes testes ligam cada ponto de entrada de dado do recurso a um trecho desses blocos.
+ *
+ * Por que três mapas (corpo, IP, e-mail) e não só o do corpo, como no portal: o dado do visitante dos classificados
+ * não entra só por formulário. O IP vira hash dentro do `eventos` e do redirect do WhatsApp, e o e-mail sai do cron e
+ * da moderação sem nenhum endpoint recebendo corpo. Cada mapa é fechado: arquivo novo cai no teste, e entrar na lista
+ * sem o trecho na política também cai.
+ */
+describe('privacidade: site de classificados', () => {
+  const blocos = (src: string) => [...src.matchAll(/<template v-if="tenant\?\.classificados">([\s\S]*?)<\/template>/g)].map((m) => m[1]!)
+  const fonte = semComentarios(ler(POLITICA))
+  const dosClassificados = blocos(fonte).join('\n').replace(/\s+/g, ' ')
+  const dosOutros = fonte.replace(/<template v-if="tenant\?\.classificados">[\s\S]*?<\/template>/g, '').replace(/\s+/g, ' ')
+
+  const ESCOPOS = ['server/api/classificados', 'server/api/gestao/classificados']
+  const doRecurso = (padrao: RegExp, extra: string[] = []) =>
+    [...ESCOPOS.flatMap((d) => arquivos(d)), ...extra]
+      .filter((f) => padrao.test(semComentarios(ler(f))))
+      .map((f) => relative(RAIZ, join(RAIZ, f)))
+      .sort()
+  const utilsDoRecurso = arquivos('server/utils').filter((f) => /\/classificados-[^/]*\.ts$/.test(f))
+
+  const ANUNCIAR = 'Quando você anuncia um imóvel'
+  const EM_NOME = 'Conta criada em seu nome'
+  const MODERACAO = 'Quem confere os anúncios'
+  const DENUNCIA = 'Quando você denuncia um anúncio'
+  const VISITAS = 'Como contamos as visitas, sem cookie'
+  const ABUSO = 'tentativas de cadastro, de denúncia e de recuperação de senha'
+  const EMAILS = 'confirmação de cadastro'
+
+  function confere(mapa: Record<string, string>, achados: string[], mensagem: string) {
+    expect(achados, mensagem).toEqual(Object.keys(mapa).sort())
+    for (const [arquivo, trecho] of Object.entries(mapa)) {
+      expect(dosClassificados, `${arquivo} aponta para "${trecho}", que não está nos blocos dos classificados de ${POLITICA}.`).toContain(trecho)
+    }
+  }
+
+  test('todo endpoint dos classificados que lê corpo está descrito na política', () => {
+    confere(
+      {
+        'server/api/classificados/anuncios.post.ts': ANUNCIAR,
+        'server/api/classificados/anuncios/[id].put.ts': ANUNCIAR,
+        'server/api/classificados/anuncios/[id]/acao.post.ts': ANUNCIAR,
+        'server/api/classificados/anuncios/[id]/fotos.post.ts': ANUNCIAR,
+        'server/api/classificados/cadastro.post.ts': ANUNCIAR,
+        'server/api/classificados/conta/assumir.post.ts': EM_NOME,
+        'server/api/classificados/denuncias.post.ts': DENUNCIA,
+        'server/api/classificados/eventos.post.ts': VISITAS,
+        'server/api/classificados/recuperar-senha.post.ts': 'recuperação de senha',
+        // Painel da equipe (atrás do login do /gestao): cadastro em nome do dono e moderação.
+        // Conferir e aprovar só recebem a assinatura do conteúdo que a fila mostrou (um hash), nenhum dado de pessoa.
+        'server/api/gestao/classificados/[id]/aprovar.post.ts': MODERACAO,
+        'server/api/gestao/classificados/[id]/conferir-numero.post.ts': MODERACAO,
+        'server/api/gestao/classificados/[id]/recusar.post.ts': MODERACAO,
+        'server/api/gestao/classificados/anunciantes.post.ts': EM_NOME,
+        'server/api/gestao/classificados/anunciantes/[id]/anuncios.post.ts': EM_NOME,
+        'server/api/gestao/classificados/anunciantes/[id]/anuncios/[propertyId].put.ts': EM_NOME,
+        'server/api/gestao/classificados/anunciantes/[id]/anuncios/[propertyId]/fotos.post.ts': EM_NOME,
+        'server/api/gestao/classificados/denuncias/[id]/resolver.post.ts': MODERACAO,
+      },
+      doRecurso(/\b(readBody|readValidatedBody|readMultipartFormData|readRawBody)\s*[<(]/),
+      `Endpoint dos classificados que recebe dado novo. Descreva o envio em ${POLITICA} (bloco dos classificados de "Neste site") ` +
+        `e na tabela de ${PARECER}, e só então acrescente o arquivo aqui, com o trecho.`,
+    )
+  })
+
+  test('todo código dos classificados que deriva dado do IP está descrito na política', () => {
+    confere(
+      {
+        'server/api/classificados/cadastro.post.ts': ABUSO,
+        'server/api/classificados/denuncias.post.ts': ABUSO,
+        'server/api/classificados/recuperar-senha.post.ts': ABUSO,
+        'server/api/classificados/eventos.post.ts': VISITAS,
+        'server/api/classificados/contato/[codigo].get.ts': VISITAS,
+        'server/utils/classificados-visitante.ts': VISITAS,
+      },
+      doRecurso(/\b(requestIpHash|visitanteDoDia|clientIpFrom|rateLimitIpKey)\b/, utilsDoRecurso),
+      `Dado derivado do IP em código novo dos classificados. A política (${POLITICA}, "Como contamos as visitas, sem cookie" e ` +
+        `"Proteção contra abuso") diz o que é guardado, por quanto tempo e que o IP em si não é. Atualize-a e a tabela de ${PARECER}.`,
+    )
+  })
+
+  test('todo e-mail que o site de classificados envia está descrito na política', () => {
+    confere(
+      {
+        'server/api/classificados/cadastro.post.ts': EMAILS,
+        'server/api/classificados/denuncias.post.ts': EMAILS,
+        'server/api/classificados/recuperar-senha.post.ts': EMAILS,
+        'server/utils/classificados-anuncios.ts': EMAILS,
+        'server/utils/classificados-aviso.ts': EMAILS,
+        'server/utils/classificados-ciclo.ts': EMAILS,
+        'server/utils/classificados-moderacao.ts': EMAILS,
+      },
+      doRecurso(/\b(enviarEmail|avisarModeracao)\b/, utilsDoRecurso),
+      `E-mail novo saindo dos classificados. Atualize "Com quem compartilhamos" (Resend) em ${POLITICA}: ela lista cada e-mail.`,
+    )
+  })
+
+  test('cada modelo de e-mail dos classificados tem a sua frase na política', () => {
+    // Por modelo, e não por arquivo: o mapa por arquivo deixava um modelo novo dentro de um arquivo já listado passar
+    // calado (o cadastro manda três e-mails, dois deles ao endereço digitado num formulário público, que pode não ser
+    // de quem digitou, e a política listava um). Fechado: modelo novo cai aqui.
+    const exportados = new Set([...ler('server/utils/email-templates.ts').matchAll(/export function (email\w+)/g)].map((m) => m[1]!))
+    const chamados = new Set<string>()
+    for (const f of [...ESCOPOS.flatMap((d) => arquivos(d)), ...utilsDoRecurso]) {
+      for (const m of semComentarios(ler(f)).matchAll(/\b(email[A-Z]\w*)\b/g)) if (exportados.has(m[1]!)) chamados.add(m[1]!)
+    }
+    const FRASES: Record<string, string> = {
+      emailConfirmarCadastroAnunciante: 'confirmação de cadastro',
+      emailContaJaExiste: 'aviso de que já existe conta',
+      emailConcluirCadastroAnunciante: 'pedido para concluir o cadastro',
+      emailSenhaFraca: 'aviso de senha fraca',
+      emailRecuperacaoSenhaAnunciante: 'recuperação de senha',
+      emailAssumirConta: 'convite para assumir a conta',
+      emailAnuncioAprovado: 'aviso de anúncio aprovado',
+      emailAnuncioRecusado: 'o de anúncio recusado',
+      emailAnuncioSaiuDoAr: 'saiu do ar depois de',
+      emailAnuncioApagado: 'o de anúncio apagado',
+      emailNovoNaFila: 'avisos de anúncio, edição ou denúncia na fila',
+    }
+    expect(
+      [...chamados].sort(),
+      `Modelo de e-mail novo nos classificados. Acrescente uma frase em "Com quem compartilhamos" (Resend) de ${POLITICA} e ` +
+        `só então a entrada aqui.`,
+    ).toEqual(Object.keys(FRASES).sort())
+    for (const [modelo, frase] of Object.entries(FRASES)) {
+      expect(dosClassificados, `${modelo} aponta para "${frase}", que não está nos blocos dos classificados de ${POLITICA}.`).toContain(frase)
+    }
+    expect(dosClassificados, 'Dois dos e-mails vão ao endereço digitado num formulário público: a política deve avisar que pode não ser de quem digitou.').toContain('pode não ser de quem o digitou')
+  })
+
+  test('para as outras imobiliárias a política não ganha texto, e a medição da Vercel só some nos classificados', () => {
+    for (const trecho of [ANUNCIAR, EM_NOME, MODERACAO, DENUNCIA, VISITAS, ABUSO, EMAILS]) {
+      expect(dosOutros, `"${trecho}" está fora do bloco dos classificados: vazaria para as outras imobiliárias.`).not.toContain(trecho)
+    }
+    // A Vercel não mede o tenant dos classificados (plugin `observabilidade.client.ts`); dizer que mede seria falso.
+    expect(fonte).toMatch(/<p v-if="!tenant\?\.classificados">\s*Medimos quantas pessoas/)
+    expect(fonte).toMatch(/<li v-if="!tenant\?\.classificados">\s*<b>Vercel:<\/b>/)
+    expect(fonte).toMatch(/<li v-if="tenant\?\.classificados">\s*<b>Vercel:<\/b>[^<]*hospedagem do site, no Brasil\./)
+    // E o plugin realmente sai antes de injetar, no tenant dos classificados.
+    const plugin = semComentarios(ler('app/plugins/observabilidade.client.ts'))
+    expect(plugin.indexOf('useTenant().value?.classificados')).toBeGreaterThan(-1)
+    expect(plugin.indexOf('useTenant().value?.classificados')).toBeLessThan(plugin.indexOf('injectAnalytics('))
+  })
+
+  test('os prazos que a política mostra são as constantes que o cron aplica', () => {
+    expect(ler(POLITICA)).toMatch(/import \{[^}]*RETENCAO_EVENTOS_DIAS[^}]*\} from '~~\/shared\/models\/classificados'/)
+    for (const expr of ['{{ DIAS_NO_AR }}', '{{ DIAS_NO_AR + DIAS_FORA_DO_AR }}', '{{ RETENCAO_EVENTOS_DIAS }}']) {
+      expect(dosClassificados, `A política dos classificados deve usar ${expr}, não o número escrito à mão.`).toContain(expr)
+    }
+    expect(dosClassificados, 'Prazo dos classificados escrito à mão: use a constante.').not.toMatch(/\b(30|60|180) dias\b/)
+    const ciclo = semComentarios(ler('server/utils/classificados-ciclo.ts'))
+    // O que a política promete apagar: eventos em cerca de 180 dias, sal no dia seguinte, tentativas em até 48 h (o cron diário apaga as de mais de 24 h).
+    expect(ciclo).toMatch(/apagarEventosAntes\([\s\S]{0,120}RETENCAO_EVENTOS_DIAS/)
+    expect(ciclo).toMatch(/apagarSalAntes\(db, diaBrasilia\(agora\)\)/)
+    expect(ciclo).toMatch(/apagarTentativasAntes\(db, tenant\.id, new Date\(agora\.getTime\(\) - DIA_MS\)/)
+    expect(ciclo).toMatch(/registrarEncerrado\(/)
+  })
+
+  test('a sessão do anunciante fica no localStorage e nada nos classificados grava cookie', () => {
+    const auth = semComentarios(ler('app/composables/useAnuncianteAuth.ts'))
+    expect(auth).toContain("storageKey: 'imob-anunciante-auth'")
+    expect(dosClassificados, `A política dos classificados deve dizer que a sessão fica no localStorage.`).toContain('localStorage')
+  })
+
+  test('os termos pedem revisão jurídica, só existem com o recurso e são linkados do rodapé', () => {
+    const termos = ler('app/pages/termos.vue')
+    expect(termos, 'O aviso de revisão jurídica sumiu do topo dos termos.').toMatch(/^<script setup lang="ts">[\s\S]{0,400}pede revisão jurídica antes de ligar o recurso em produção/)
+    expect(semComentarios(termos)).toMatch(/!tenant\.value\?\.classificados[\s\S]{0,80}statusCode: 404/)
+    expect(semComentarios(termos)).toMatch(/\{\{ LIMITE_ANUNCIOS \}\}[\s\S]*\{\{ DIAS_NO_AR \}\}/)
+    expect(semComentarios(ler('app/components/layout-portal/Footer.vue'))).toMatch(/<li v-if="tenant\?\.classificados"><NuxtLink to="\/termos">/)
   })
 })

@@ -1,0 +1,307 @@
+/*
+ * Estilos `.an-*` do painel do anunciante e do formulário de anúncio. Moram num arquivo só porque dois lugares os usam:
+ * a moldura de `/anunciar` e o cadastro em nome do proprietário no /gestao (`EstiloGestao`). Antes ficavam dentro da
+ * moldura, e o /gestao só os obtinha renderizando a moldura inteira (h1, 404 por flag pública, meta de cabeçalho).
+ */
+.an {
+  --an-primary: var(--pl-primary, var(--brand-primary, #2b2420));
+  --an-accent: var(--pl-accent, var(--brand-accent, #f4b400));
+  --an-ink: var(--pl-ink, #241e1a);
+  --an-ink2: var(--pl-ink2, #4a4039);
+  --an-ink3: var(--pl-ink3, #6b6158);
+  --an-line: var(--pl-line, #e6dccb);
+  --an-line2: var(--pl-line2, #d9ccb4);
+  --an-bg: var(--pl-bg, #faf6ee);
+  --an-sf: var(--pl-sf, #fff);
+  --an-erro: #b3261e;
+  --an-erro-bg: #f9e1de;
+  --an-ok: #2e7d4f;
+  --an-ok-bg: #e3f1e8;
+  --an-aviso: #a3540b;
+  --an-aviso-bg: #fbebd9;
+  background: var(--an-bg);
+  color: var(--an-ink);
+  min-height: 60vh;
+  padding: 20px 16px 96px;
+}
+.an-miolo {
+  max-width: 520px;
+  margin: 0 auto;
+}
+.an-miolo.an-larga {
+  max-width: 880px;
+}
+.an-h1 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 800;
+  color: var(--an-ink);
+}
+.an-h1:focus {
+  outline: none;
+}
+.an-h2 {
+  margin: 0 0 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.an-sub {
+  margin: 0 0 18px;
+  color: var(--an-ink2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.an-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--an-line);
+}
+.an-nav-link,
+.an-nav-sair {
+  min-height: 40px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--an-ink2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.an-nav-ativo {
+  background: color-mix(in srgb, var(--an-primary) 8%, #fff);
+  color: var(--an-ink);
+}
+.an-nav-sair {
+  margin-left: auto;
+}
+.an a:focus-visible,
+.an button:focus-visible,
+.an input:focus-visible,
+.an select:focus-visible,
+.an textarea:focus-visible,
+.an summary:focus-visible {
+  outline: 2px solid var(--an-primary);
+  outline-offset: 2px;
+}
+.an-card {
+  background: var(--an-sf);
+  border: 1px solid var(--an-line);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: var(--pl-sh, 0 1px 2px rgba(43, 36, 32, 0.06));
+}
+.an-lbl {
+  display: block;
+  margin: 14px 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--an-ink);
+}
+.an-dica {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--an-ink3);
+}
+.an-inp {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  border: 1px solid var(--an-line2);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--an-ink);
+  font: inherit;
+  /* 16px: abaixo disso o Safari do iPhone dá zoom ao focar o campo. */
+  font-size: 16px;
+}
+textarea.an-inp {
+  min-height: 140px;
+  padding: 10px 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.an-inp[aria-invalid='true'] {
+  border-color: var(--an-erro);
+}
+.an-grade {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 12px;
+}
+.an-erro-campo {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--an-erro);
+}
+.an-caixa {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.an-caixa p {
+  margin: 0;
+}
+.an-caixa-erro {
+  background: var(--an-erro-bg);
+  color: #7a1912;
+}
+.an-caixa-ok {
+  background: var(--an-ok-bg);
+  color: #1d5535;
+}
+.an-caixa-aviso {
+  background: var(--an-aviso-bg);
+  color: #6e3807;
+}
+.an-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  /* Café com texto branco: é a combinação do Portal para botão comum. */
+  background: var(--an-primary);
+  color: #fff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.an-btn:disabled,
+.an-btn[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+/* O ipê é o botão PRINCIPAL da tela, um só, com texto café. */
+.an-btn-ipe {
+  background: var(--an-accent);
+  color: var(--an-primary);
+}
+.an-btn-contorno {
+  background: transparent;
+  color: var(--an-ink);
+  border-color: var(--an-line2);
+}
+.an-btn-perigo {
+  background: transparent;
+  color: var(--an-erro);
+  border-color: var(--an-erro);
+}
+.an-acoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 20px;
+}
+.an-link {
+  color: var(--an-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.an-selo {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--an-line);
+  color: var(--an-ink);
+}
+.an-selo-ok {
+  background: var(--an-ok-bg);
+  color: #1d5535;
+}
+.an-selo-aviso {
+  background: var(--an-aviso-bg);
+  color: #6e3807;
+}
+.an-selo-erro {
+  background: var(--an-erro-bg);
+  color: #7a1912;
+}
+.an-vazio {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--an-ink2);
+}
+.an-check {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 16px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.an-check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--an-primary);
+}
+@media (min-width: 720px) {
+  .an {
+    padding-top: 36px;
+  }
+  .an-acoes {
+    flex-direction: row;
+  }
+  .an-acoes .an-btn {
+    width: auto;
+  }
+  .an-h1 {
+    font-size: 28px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .an-btn {
+    transition: filter 0.15s;
+  }
+  .an-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+}
+
+/*
+ * Dentro do /gestao (`.an-gestao`): sem o fundo e o respiro da página do anunciante, e com a cor primária do painel.
+ * O ipê é identidade do site de classificados e não entra no /gestao: o botão principal usa o primário do painel.
+ */
+.an.an-gestao {
+  --an-primary: var(--brand, #2b2420);
+  --an-ink: var(--ink, #241e1a);
+  --an-ink2: var(--ink-soft, #4a4039);
+  --an-ink3: var(--ink-soft, #6b6158);
+  --an-line: var(--line, #e6dccb);
+  --an-line2: var(--line-2, #d9ccb4);
+  --an-sf: var(--paper, #fff);
+  --an-graf-1: var(--grafico-1, var(--brand, #2b2420));
+  --an-graf-2: var(--grafico-2, #8a5a00);
+  --an-graf-3: var(--grafico-3, #2e7d4f);
+  background: transparent;
+  min-height: 0;
+  padding: 0;
+}
+.an-gestao .an-btn-ipe {
+  background: var(--brand, #2b2420);
+  color: var(--on-brand, #fff);
+}

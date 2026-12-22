@@ -38,6 +38,7 @@ const texto = computed(() => {
 const paginas = computed(() =>
   resolveFooterPages(STATIC_FOOTER_PAGES, tenant.value?.footerPages ?? {}, {
     about: tenant.value?.aboutEnabled === true,
+    classificados: tenant.value?.classificados === true,
   }),
 )
 const extras = computed(() => tenant.value?.footerLinks ?? [])
@@ -64,7 +65,8 @@ const ano = new Date().getFullYear()
         <ul>
           <li><NuxtLink to="/imoveis/a-venda">Comprar</NuxtLink></li>
           <li><NuxtLink to="/imoveis/para-alugar">Alugar</NuxtLink></li>
-          <li><NuxtLink to="/quero-vender">Anunciar meu imóvel</NuxtLink></li>
+          <li v-if="tenant?.classificados"><NuxtLink to="/anunciar">Anuncie grátis</NuxtLink></li>
+          <li v-else><NuxtLink to="/quero-vender">Anunciar meu imóvel</NuxtLink></li>
         </ul>
       </nav>
 
@@ -75,6 +77,8 @@ const ano = new Date().getFullYear()
           <li v-for="p in paginas" :key="p.path">
             <NuxtLink :to="p.path">{{ p.label }}</NuxtLink>
           </li>
+          <!-- Termos só existem no tenant dos classificados (a página dá 404 nos demais). -->
+          <li v-if="tenant?.classificados"><NuxtLink to="/termos">Termos de uso</NuxtLink></li>
           <li v-for="l in extras" :key="l.href + l.label">
             <NuxtLink v-if="interno(l.href)" :to="l.href">{{ l.label }}</NuxtLink>
             <a v-else :href="l.href" target="_blank" rel="noopener">{{ l.label }}</a>

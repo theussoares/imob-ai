@@ -81,6 +81,8 @@ export interface FakeAuthUser {
   id: string
   email: string
   email_confirmed_at?: string | null
+  /** Só o usuário que o `generateLink` acabou de criar ganha: é o que distingue conta nova de conta preexistente. */
+  created_at?: string
 }
 
 /**
@@ -105,6 +107,12 @@ export function fakeSupabaseWithAuth(opts: {
    * `action_link` antigo, como os testes anteriores esperam.
    */
   hashedToken?: string
+  /**
+   * O GoTrue de verdade só recusa `invite`/`signup` de e-mail CONFIRMADO. Para e-mail existente e não confirmado
+   * (anunciante dos classificados que não clicou na confirmação, convite pendente) devolve sucesso com o usuário
+   * DELE e troca o token. Opcional para não mudar o que os testes antigos esperam do fake.
+   */
+  naoConfirmadoDevolveUsuario?: boolean
 }) {
   const { client, calls } = fakeSupabase(opts.results ?? {})
   const users = opts.users ?? []
@@ -144,10 +152,22 @@ export function fakeSupabaseWithAuth(opts: {
             : { data: { user: null, properties: null }, error: { message: 'User not found' } }
         }
 
+        if (existing && opts.naoConfirmadoDevolveUsuario && !existing.email_confirmed_at) {
+          return {
+            data: {
+              user: existing,
+              properties: {
+                action_link: opts.link ?? 'https://exemplo/convite',
+                ...(opts.hashedToken ? { hashed_token: opts.hashedToken, verification_type: 'invite' } : {}),
+              },
+            },
+            error: null,
+          }
+        }
         if (existing) {
           return { data: { user: null, properties: null }, error: { message: 'User already registered' } }
         }
-        const user: FakeAuthUser = { id: 'novo-user', email: params.email, email_confirmed_at: null }
+        const user: FakeAuthUser = { id: 'novo-user', email: params.email, email_confirmed_at: null, created_at: new Date().toISOString() }
         users.push(user)
         return {
           data: {

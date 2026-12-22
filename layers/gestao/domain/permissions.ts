@@ -172,6 +172,10 @@ export type ChaveMenu =
   | 'usuarios'
   | 'config'
   | 'vistorias'
+  | 'classificados'
+  | 'classificadosFila'
+  | 'classificadosDenuncias'
+  | 'classificadosCadastrar'
 
 export const MENU: { chave: ChaveMenu; rotulo: string; rota: string; pronto: boolean }[] = [
   { chave: 'dashboard', rotulo: 'Dashboard', rota: '/gestao', pronto: true },
@@ -185,7 +189,14 @@ export const MENU: { chave: ChaveMenu; rotulo: string; rota: string; pronto: boo
   { chave: 'auditoria', rotulo: 'Histórico de alterações', rota: '/gestao/auditoria', pronto: true },
   { chave: 'usuarios', rotulo: 'Usuários e permissões', rota: '/gestao/usuarios', pronto: true },
   { chave: 'config', rotulo: 'Configurações', rota: '/gestao/config', pronto: true },
+  { chave: 'classificados', rotulo: 'Painel dos classificados', rota: '/gestao/classificados', pronto: true },
+  { chave: 'classificadosFila', rotulo: 'Fila de moderação', rota: '/gestao/classificados/fila', pronto: true },
+  { chave: 'classificadosDenuncias', rotulo: 'Denúncias', rota: '/gestao/classificados/denuncias', pronto: true },
+  { chave: 'classificadosCadastrar', rotulo: 'Cadastrar anunciante', rota: '/gestao/classificados/cadastrar', pronto: true },
 ]
+
+/** Chaves do grupo «Classificados»: dependem da flag do tenant além do perfil. */
+export const CHAVES_CLASSIFICADOS: ChaveMenu[] = ['classificados', 'classificadosFila', 'classificadosDenuncias', 'classificadosCadastrar']
 
 /** Item de menu visível para o perfil? Espelha `navOk` do protótipo. */
 export function menuVisivel(matriz: MatrizPermissoes, perfil: Perfil, chave: ChaveMenu): boolean {
@@ -210,9 +221,30 @@ export function menuVisivel(matriz: MatrizPermissoes, perfil: Perfil, chave: Cha
       return v('admin') || v('convidar')
     case 'config':
       return v('admin')
+    case 'classificados':
+    case 'classificadosFila':
+    case 'classificadosDenuncias':
+    case 'classificadosCadastrar':
+      // Mesma permissão que o servidor exige em toda rota de moderação (`exigirModeracao`): moderar é decidir o que vai
+      // ao ar e ver o contato dos anunciantes. Seguir `vistorias` mostraria o item à recepção e a tela daria 403.
+      return v('admin')
     default:
       return true
   }
+}
+
+/**
+ * Itens do menu para o perfil, já descontados os módulos que o tenant não contratou. Vistorias e classificados saem
+ * por flag em `tenant_features`: a permissão existe na matriz de todo tenant, mas sem a flag o item levaria a um
+ * aviso («não está ativo») ou a um 404. Fica aqui, e não no layout, para o teste cobrir a regra.
+ */
+export function itensDoMenu(matriz: MatrizPermissoes, perfil: Perfil, ligados: { vistorias: boolean; classificados: boolean }) {
+  return MENU.filter(
+    (m) =>
+      (m.chave !== 'vistorias' || ligados.vistorias) &&
+      (!CHAVES_CLASSIFICADOS.includes(m.chave) || ligados.classificados) &&
+      menuVisivel(matriz, perfil, m.chave),
+  )
 }
 
 /** Para onde a sessão vai ao entrar ou ao cair numa rota que não é dela. */

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { canalDoTitular } from '~~/shared/utils/canal-titular'
 import { LEAD_RETENCAO_MESES } from '~~/shared/models/lead'
+import { DIAS_FORA_DO_AR, DIAS_NO_AR, RETENCAO_EVENTOS_DIAS } from '~~/shared/models/classificados'
 import { CONSULTA_RETENCAO_MESES } from '~~/shared/models/consulta'
 import {
   PORTAL_ACESSO_DIAS_APOS_FIM,
@@ -27,6 +28,11 @@ import {
  * cookie) muda esta página no mesmo PR. Em especial: a seção "Cookies e
  * estatísticas" afirma que não há cookie de rastreamento, e é essa afirmação
  * que dispensa o banner — ver o runbook.
+ *
+ * Site de classificados (tenant com `classificados` ligado): os blocos `<template v-if="tenant?.classificados">`
+ * só aparecem ali, e o que só vale para as outras imobiliárias (clique no WhatsApp registrado pelo plugin, medição da
+ * Vercel) é escondido lá com `v-if="!tenant?.classificados"`. Para as outras imobiliárias a página é a de antes.
+ * O guardrail amarra cada endpoint dos classificados a um trecho destes blocos (seção "site de classificados").
  *
  * ⚠️ E a responsabilidade é da imobiliária: ela é CONTROLADORA e o imob-ai é
  * OPERADOR. Esta página é um modelo para ela, não uma política nossa.
@@ -86,6 +92,8 @@ useHead(() => ({
       cadastramos você em lista de e-mail nem enviamos propaganda.
     </p>
 
+    <!-- Nos classificados o plugin de observabilidade não roda: o clique vai pelo redirect do servidor (abaixo). -->
+    <template v-if="!tenant?.classificados">
     <h3>Quando você clica para conversar pelo WhatsApp</h3>
     <p>
       Nos botões de WhatsApp das páginas do site, registramos de qual imóvel partiu o clique e para qual número a conversa
@@ -94,6 +102,7 @@ useHead(() => ({
       WhatsApp dentro da Área do Cliente não passam por esse registro; veja
       “Segunda via do boleto pelo WhatsApp”, mais abaixo.
     </p>
+    </template>
 
     <h3>Proteção contra abuso</h3>
     <p>
@@ -101,6 +110,91 @@ useHead(() => ({
       embaralhada do seu endereço de internet (IP). Ela serve para perceber
       repetição, mas não permite recuperar o endereço original.
     </p>
+
+    <template v-if="tenant?.classificados">
+      <p>
+        No cadastro de anunciante, na denúncia de anúncio e no pedido de nova senha, o limite de tentativas por pessoa
+        usa o mesmo tipo de código: guardamos só a versão embaralhada do IP, com a ação e a hora, e nenhum nome, e-mail,
+        telefone ou texto. As tentativas de cadastro, de denúncia e de recuperação de senha são apagadas em até 48 horas:
+        a rotina roda uma vez por dia e apaga as que já passaram de 24 horas.
+      </p>
+
+      <h3>Quando você anuncia um imóvel</h3>
+      <p>
+        Para anunciar, guardamos o seu nome, e-mail e WhatsApp e a data em que você aceitou os termos. A senha fica com o
+        serviço de login (Supabase), que a guarda criptografada: nós não a vemos. De cada anúncio guardamos o que você
+        preenche (finalidade, tipo, bairro, preço, quartos, banheiros, vagas, área, descrição e WhatsApp do anúncio) e as
+        fotos. Enquanto o anúncio espera a conferência, e quando você edita um anúncio que já está no ar, as fotos novas
+        ficam em armazenamento privado, sem endereço público, até a aprovação.
+      </p>
+      <p>
+        O WhatsApp do anúncio é público por escolha sua, mas não está na página: o botão “Falar no WhatsApp” leva a um
+        endereço do nosso servidor que, só quando alguém clica, redireciona para a conversa. O número não vai no código
+        da página, no sitemap nem nas listagens. Usamos os seus dados para publicar e conferir o anúncio, avisar você por
+        e-mail e mostrar a você quantas pessoas viram o anúncio e clicaram. Você pode excluir a sua conta a qualquer
+        momento, na área do anunciante: apagamos os seus anúncios, as fotos e o cadastro (e o login, se ele não servir a
+        outro acesso).
+      </p>
+
+      <h3>Conta criada em seu nome</h3>
+      <p>
+        A equipe pode criar a conta e o anúncio em nome do proprietário, a pedido dele e com o consentimento dele dado
+        verbalmente. Nesse caso guardamos a data desse consentimento e quem da equipe criou a conta, além do nome,
+        e-mail e WhatsApp dele e do que ele pediu para anunciar. Ele recebe um e-mail com um link para assumir a conta,
+        definir a senha e aceitar os termos; até lá, a data de aceite fica em branco.
+      </p>
+
+      <h3>Quem confere os anúncios</h3>
+      <p>
+        Todo anúncio novo, e toda edição de um anúncio no ar (menos o preço, que vale na hora), é conferido à mão pela equipe antes de aparecer, e a
+        equipe confere também o número de WhatsApp informado. Para isso ela vê, atrás de login, os dados do anunciante e
+        as fotos ainda não publicadas. Se o anúncio é recusado, o motivo escrito pela equipe vai ao anunciante por e-mail.
+        Quando o anúncio é retirado por causa de uma denúncia, o motivo é um texto padrão, que não diz quem denunciou nem
+        o que foi escrito na denúncia.
+      </p>
+
+      <h3>Quando você pede o WhatsApp de um anúncio</h3>
+      <p>
+        Ao clicar em “Falar no WhatsApp”, registramos que houve um clique naquele anúncio e em qual botão, com o código
+        do visitante do dia (explicado abaixo). Não guardamos o seu nome nem o seu número, e o IP não é gravado em claro:
+        só a versão embaralhada usada contra abuso, explicada abaixo. O número do anunciante nunca vai para o registro.
+        Há um limite de anúncios por pessoa a cada 10 minutos, para impedir a coleta em massa de telefones, e robôs e
+        prévias de link não recebem o número. Quando um mesmo anúncio recebe cliques de muitas conexões diferentes no
+        mesmo intervalo, fica um registro de alerta, só com o código do anúncio e a quantidade, para a equipe verificar
+        se há coleta; ninguém deixa de receber o contato por isso.
+      </p>
+
+      <h3>Quando você denuncia um anúncio</h3>
+      <p>
+        Ao denunciar, guardamos o motivo, escolhido numa lista, o texto opcional (até 500 caracteres) e qual é o anúncio.
+        Não guardamos dado de quem denuncia junto da denúncia: nem nome, e-mail ou código de visitante, nem o IP em claro.
+        Para limitar denúncias em massa, guardamos à parte só a versão embaralhada do IP, com a ação e a hora, apagada em
+        até 48 horas. Peça para não escrever dado pessoal no texto. A equipe recebe um aviso por e-mail, sem o conteúdo, e a denúncia é apagada junto com o
+        anúncio.
+      </p>
+
+      <h3>Como contamos as visitas, sem cookie</h3>
+      <p>
+        Neste site não usamos o serviço de estatísticas da Vercel, nem qualquer ferramenta de terceiros para medir
+        visitas. Contamos nós mesmos, no nosso servidor, sem cookie e sem guardar nada no seu aparelho. Para saber quantas
+        pessoas viram um anúncio em um dia, calculamos um código a partir do seu endereço de internet (IP) e do seu
+        navegador, misturados com um sal (um valor secreto) que muda todo dia, no horário de Brasília. Só o código é
+        gravado, nunca o IP nem o navegador. A rotina diária apaga o sal do dia anterior: sem ele ninguém refaz o código,
+        e o código de hoje não se liga ao de ontem. Enquanto o sal existe, quem tivesse o banco e o sal poderia conferir
+        se um IP que já conhece gerou um código, e por isso ele é apagado. Contamos, portanto, “pessoas por dia”, não
+        pessoas.
+      </p>
+      <p>
+        Junto de cada evento guardamos uma segunda versão embaralhada, só do IP e com o mesmo sal do dia, usada para
+        limitar abuso, como quem tenta abrir centenas de anúncios para coletar telefones. Apagado o sal, ela também não
+        se refaz. De cada evento guardamos ainda: o tipo (visita, busca, anúncios que apareceram numa lista, anúncio
+        aberto, clique no WhatsApp, etapas do cadastro), o dia, o anúncio, a marca curta de campanha do link (a parte “origem” do endereço, quando existe), só o
+        endereço do site que indicou você, os filtros da busca (de uma lista fechada), o número de resultados e o caminho
+        da página, sem o que vem depois do “?”. No evento de lista não vai quais anúncios apareceram: cada um só soma um
+        num contador do dia, sem código de visitante. As páginas de anunciar e do painel não entram na contagem de
+        visitas.
+      </p>
+    </template>
 
     <h2>Cookies e estatísticas de visita</h2>
     <p>
@@ -138,7 +232,15 @@ useHead(() => ({
       é; o tema e as atividades vistas ficam só no seu aparelho. Limpar os dados
       do navegador apaga tudo isso.
     </p>
-    <p>
+    <template v-if="tenant?.classificados">
+      <p>
+        A área do anunciante também <b>não grava cookie</b>. A sua sessão fica no localStorage, a memória do próprio
+        navegador, para você continuar conectado; ela é enviada ao servidor a cada pedido, para provar quem você é, e sai
+        quando você sai da conta ou limpa os dados do navegador. As visitas ao site são contadas pelo nosso servidor,
+        sem cookie, como explicado em “Neste site”.
+      </p>
+    </template>
+    <p v-if="!tenant?.classificados">
       Medimos quantas pessoas visitam cada página sem cookies e sem um
       identificador que acompanhe você: a contagem usa um código que muda todo
       dia e não permite reconhecer você de um dia para o outro, nem em outros
@@ -340,6 +442,21 @@ useHead(() => ({
         tem base no interesse legítimo de {{ nome }} em saber quem acessou os
         documentos (art. 7º, IX).
       </li>
+      <template v-if="tenant?.classificados">
+        <li>
+          <b>Conta, anúncio e e-mails do anunciante:</b> para prestar o serviço que você pediu e cumprir os termos de uso
+          (art. 7º, V). Mostrar o WhatsApp do anúncio a quem clica faz parte do anúncio que você publica.
+        </li>
+        <li>
+          <b>Conta criada em seu nome:</b> o seu consentimento (art. 7º, I), dado verbalmente à equipe e registrado, e o
+          aceite dos termos quando você assume a conta.
+        </li>
+        <li>
+          <b>Contagem de visitas sem cookie, clique no WhatsApp, limite contra abuso e denúncia:</b> interesse legítimo
+          em saber como o site é usado, proteger os telefones dos anunciantes e manter os anúncios corretos, sem
+          identificar você (art. 7º, IX).
+        </li>
+      </template>
     </ul>
 
     <h2>Com quem compartilhamos</h2>
@@ -350,9 +467,12 @@ useHead(() => ({
     </p>
     <ul>
       <li><b>Supabase:</b> banco de dados e armazenamento de arquivos, no Brasil.</li>
-      <li>
+      <li v-if="!tenant?.classificados">
         <b>Vercel:</b> hospedagem do site, com o processamento no Brasil, e
         estatísticas de visita, nos Estados Unidos.
+      </li>
+      <li v-if="tenant?.classificados">
+        <b>Vercel:</b> hospedagem do site, no Brasil. Neste site ela não mede visitas.
       </li>
       <li>
         <b>Resend:</b> envio de e-mails, nos Estados Unidos: o aviso de contato
@@ -367,6 +487,20 @@ useHead(() => ({
         vistoria, o Resend nos informa se o servidor do seu e-mail aceitou a
         mensagem ou a devolveu, e guardamos essa resposta com a identificação
         da mensagem.
+        <template v-if="tenant?.classificados">
+          No site de classificados, o Resend envia também a confirmação de cadastro, o aviso de que já existe conta e o
+          aviso de senha fraca (estes dois, quando o e-mail digitado no cadastro já tem conta ou a senha é considerada
+          fraca), o pedido para concluir o cadastro (quando o e-mail digitado já começou um cadastro que não foi
+          confirmado), a recuperação de senha, o convite para assumir a conta, o aviso de anúncio aprovado, o de anúncio
+          recusado (com o motivo escrito pela equipe, ou um texto padrão quando a retirada vem de uma denúncia), o de anúncio que saiu do ar depois de {{ DIAS_NO_AR }} dias e o
+          de anúncio apagado, e, à equipe, os avisos de anúncio, edição ou denúncia na fila, só com o tipo e um link.
+          Como o cadastro e o pedido de nova senha são formulários abertos, o endereço de e-mail digitado pode não ser de
+          quem o digitou: o e-mail chega ao dono do endereço, que fica sabendo do pedido. A confirmação de cadastro traz um
+          link que confirma o e-mail, o pedido para concluir o cadastro, um link que confirma o e-mail e pede a senha, e a
+          recuperação de senha, um link para criar uma senha nova; quem recebeu sem ter
+          pedido deve ignorá-los: sem o clique o e-mail não é confirmado, nada é publicado e a senha não muda. Recebe o
+          endereço de e-mail de quem vai receber e o código do anúncio.
+        </template>
       </li>
       <li>
         <b>Cloudflare (Turnstile):</b> verificação “não sou um robô” na tela de
@@ -441,10 +575,37 @@ useHead(() => ({
         {{ CONSULTA_RETENCAO_MESES }} meses depois da consulta. Fica só o
         registro de que ela foi feita, por quem, quando e para quê.
       </li>
-      <li>
+      <li v-if="!tenant?.classificados">
         <b>Registros de clique no WhatsApp:</b> 90 dias. Depois disso são
         apagados automaticamente.
       </li>
+      <template v-if="tenant?.classificados">
+        <li>
+          <b>Anúncios:</b> ficam no ar por {{ DIAS_NO_AR }} dias, contados da última aprovação ou renovação. Depois saem do
+          ar e ficam mais {{ DIAS_FORA_DO_AR }} dias fora, sem aparecer, para você renovar se quiser. No dia
+          {{ DIAS_NO_AR + DIAS_FORA_DO_AR }} são apagados, com as fotos. Se você marca o anúncio como alugado, vendido ou
+          o encerra, ele é apagado {{ DIAS_FORA_DO_AR }} dias depois, e o recusado, {{ DIAS_FORA_DO_AR }} dias depois da
+          recusa. Se você tira o anúncio do ar, ele é apagado {{ DIAS_FORA_DO_AR }} dias depois, se não o renovar antes.
+          A denúncia segue o anúncio. Anúncio que espera a conferência não vence.
+        </li>
+        <li>
+          <b>Resumo anônimo do anúncio apagado:</b> guardamos, sem prazo, uma linha sem dado pessoal e sem ligação com o
+          anunciante: tipo, finalidade, bairro, faixa de preço, dias no ar, como acabou, se foi cadastrado pelo site, a
+          contagem de vezes que apareceu, foi aberto e teve clique no WhatsApp, e o dia em que acabou, sem a hora.
+        </li>
+        <li>
+          <b>Registros de visita e de clique:</b> cerca de {{ RETENCAO_EVENTOS_DIAS }} dias; a rotina diária apaga os que
+          passaram disso. O sal do dia é apagado no dia seguinte e as tentativas de cadastro, denúncia e recuperação de
+          senha, em até 48 horas.
+        </li>
+        <li>
+          <b>Cadastro do anunciante</b> (nome, e-mail, WhatsApp e data do aceite): fica enquanto a sua conta existir.
+          Quando a rotina diária apaga o seu último anúncio, apaga também a conta (e o login, se ele não servir a outro
+          acesso), e o e-mail que avisa do apagamento diz isso. Conta que ainda não teve anúncio apagado não é apagada
+          por esse motivo. Você pode excluí-la a qualquer momento, na área do anunciante, ou pedir a exclusão a
+          {{ nome }}.
+        </li>
+      </template>
       <!--
         Os dois prazos vêm de `shared/models/portal.ts`, as mesmas constantes que
         o cron diário aplica (server/utils/portal-retencao.ts, chamado por

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~~/shared/types/database.types'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
+import { criadoNestaChamada, marcoAntesDeCriar } from '~~/server/utils/classificados-conta'
 
 type Client = SupabaseClient<Database>
 
@@ -41,6 +42,16 @@ export interface InviteResult {
  * e-mail pertence a um membro de OUTRA imobiliária, quem convidou clicaria no
  * link e entraria como ele, enxergando os dados do outro cliente. Nesse caso
  * criamos só o vínculo; a pessoa entra pelo login normal, com a senha dela.
+ *
+ * ⚠️ O GoTrue só RECUSA e-mail confirmado. Para e-mail existente e NÃO
+ * confirmado (anunciante dos classificados que não clicou na confirmação, conta
+ * que a equipe criou em nome do proprietário, cliente que nunca ativou a Área do
+ * Cliente) ele devolve sucesso com o usuário DELE. Tratar isso como conta nova
+ * entregava o link a quem convidou, que definia a senha e entrava como a vítima
+ * em outro tenant (auditoria de 17/12, A1). Esse caso responde 409 e não grava
+ * vínculo: não há link para dar, e vincular sem link deixaria no painel uma
+ * conta que a pessoa nem sabe que tem. O "já é membro" vem antes, para o convite
+ * repetido de quem já está pendente aqui continuar respondendo como sempre.
  */
 export async function inviteMember(
   service: Client,
@@ -54,7 +65,9 @@ export async function inviteMember(
   }
 
   // Tentar criar já responde as duas perguntas (existe? qual o id?) numa chamada
-  // só — o GoTrue recusa e-mail cadastrado, e é esse erro que distingue os casos.
+  // só — o GoTrue recusa e-mail confirmado, e é esse erro que distingue os casos;
+  // o não confirmado volta como sucesso e quem separa é o `created_at` (ver acima).
+  const marco = marcoAntesDeCriar()
   const { data, error } = await service.auth.admin.generateLink({
     type: 'invite',
     email,
@@ -64,6 +77,7 @@ export async function inviteMember(
   let userId: string
   let inviteLink: string | null = null
   let alreadyRegistered = false
+  let pendenteDeOutroLugar = false
 
   if (error || !data?.user) {
     alreadyRegistered = true
@@ -76,9 +90,13 @@ export async function inviteMember(
       })
     }
     userId = found
-  } else {
+  } else if (criadoNestaChamada(data.user, marco)) {
     userId = data.user.id
     inviteLink = linkDeAcesso(redirectTo, data.properties)
+  } else {
+    userId = data.user.id
+    alreadyRegistered = true
+    pendenteDeOutroLugar = !data.user.email_confirmed_at
   }
 
   const { data: existing } = await service
@@ -90,6 +108,15 @@ export async function inviteMember(
 
   if (existing) {
     return { inviteLink: null, alreadyRegistered, alreadyMember: true, email }
+  }
+
+  if (pendenteDeOutroLugar) {
+    // Mensagem neutra de propósito: não diz em que produto ou imobiliária o
+    // cadastro está, porque quem convida pode ser de outro cliente.
+    throw createError({
+      statusCode: 409,
+      statusMessage: 'Este e-mail já tem um cadastro pendente; peça para a pessoa confirmar o e-mail ou use outro.',
+    })
   }
 
   const { error: insertError } = await service.from('tenant_members').insert({ tenant_id: tenantId, user_id: userId })

@@ -4,7 +4,7 @@
  * Mesma chave de `tenant_features.feature`, e isso é de propósito: quem lê o
  * registro precisa achar a linha no banco sem tradução no meio.
  */
-export type FooterPageFeature = 'about'
+export type FooterPageFeature = 'about' | 'classificados'
 
 /** Quais recursos estão ligados para esta imobiliária. */
 export type FooterPageFeatures = Partial<Record<FooterPageFeature, boolean>>
@@ -25,6 +25,12 @@ export interface FooterPage {
    * do ar com um clique, sem saber o que isso significa.
    */
   obrigatoria?: boolean
+  /**
+   * Destino no site de classificados. Lá quem vende anuncia sozinho: a página de captação para corretor levaria o
+   * proprietário a um serviço que o site não presta. O ajuste do cliente continua indexado pelo `path`, então rótulo
+   * e "esconder" valem igual; só o destino do link muda.
+   */
+  noClassificados?: string
 }
 
 /** O que o cliente ajustou numa página. Ausente = padrão. */
@@ -48,7 +54,7 @@ const LABEL_MAX = 40
  * é visível, e esconder é escolha do cliente.
  */
 export const STATIC_FOOTER_PAGES: FooterPage[] = [
-  { path: '/quero-vender', label: 'Quero vender ou alugar' },
+  { path: '/quero-vender', label: 'Quero vender ou alugar', noClassificados: '/anunciar' },
   // O Quem somos é o único que depende de recurso. Sem a marca, ele volta ao
   // rodapé de TODA imobiliária — e três das quatro têm `about_content` vazio,
   // ou seja, receberiam um link para uma página em branco.
@@ -93,7 +99,8 @@ export function resolveFooterPages(
     const label = ajuste?.label?.trim()
     // Rótulo apagado volta ao padrão: link em branco no rodapé é pior que o
     // texto que o cliente não gostou.
-    out.push({ path: page.path, label: label || page.label })
+    const path = features.classificados === true && page.noClassificados ? page.noClassificados : page.path
+    out.push({ path, label: label || page.label })
   }
   return out
 }

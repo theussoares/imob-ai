@@ -357,12 +357,14 @@ export async function getPropertyEncerradoByCode(
 ): Promise<{
   imovel: PropertyEncerrado
   referencia: Pick<PropertyCard, 'code' | 'purpose' | 'type' | 'neighborhood' | 'price'>
+  /** Uso interno de quem chama (ex.: checar a lateral dos classificados); não vai para a resposta. */
+  propertyId: string
 } | null> {
   // `%` e `_` são curingas no ilike: sem escapar, /casa-3-quartos-centro/% casaria com tudo.
   const safeCode = code.replace(/[\\%_]/g, '\\$&')
   const { data, error } = await client
     .from('properties')
-    .select('code, status, purpose, type, bedrooms, neighborhood, city, price')
+    .select('id, code, status, purpose, type, bedrooms, neighborhood, city, price')
     .eq('tenant_id', tenantId)
     .in('status', ['sold', 'rented', 'draft'])
     .ilike('code', safeCode)
@@ -373,6 +375,7 @@ export async function getPropertyEncerradoByCode(
   const imovel = toPropertyEncerrado(row)
   return {
     imovel,
+    propertyId: row.id,
     referencia: {
       code: row.code,
       purpose: row.purpose,

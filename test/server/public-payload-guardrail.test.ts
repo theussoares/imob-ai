@@ -41,6 +41,12 @@ const INTERNAL_PROPERTY_COLUMNS = [
   'address_zip',
   'address_street',
   'address_number',
+  // Lateral dos classificados (0081): o WhatsApp do anunciante só sai pelo 302 de /contato.
+  'whatsapp',
+  'anunciante_id',
+  'email',
+  'situacao',
+  'pendencia',
 ]
 const INTERNAL_MODEL_KEYS = [
   'location',
@@ -52,6 +58,11 @@ const INTERNAL_MODEL_KEYS = [
   'addressZip',
   'addressStreet',
   'addressNumber',
+  'whatsapp',
+  'anuncianteId',
+  'email',
+  'situacao',
+  'pendencia',
 ]
 
 /** Row de imóvel COM todas as colunas internas preenchidas — o pior caso. */
@@ -87,6 +98,12 @@ function fullPropertyRow(over: Record<string, unknown> = {}) {
     owner_name: 'Dono Silva',
     owner_phone: '5567999990000',
     updated_by: 'uuid-do-funcionario',
+    // Colunas da lateral dos classificados, como se um select largo as trouxesse: o mapper precisa descartá-las.
+    whatsapp: '5567999998888',
+    anunciante_id: 'an1',
+    email: 'dono@exemplo.com',
+    situacao: 'no_ar',
+    pendencia: { campos: { whatsapp: '5567999998888' } },
     property_images: [],
     ...over,
   }
@@ -245,7 +262,7 @@ function functionsUsingSelectAll(source: string): string[] {
 }
 
 describe('leitura pública não usa select(*)', () => {
-  const repos = ['property', 'broker', 'tenant', 'lead', 'member', 'portal-feed']
+  const repos = ['property', 'broker', 'tenant', 'lead', 'member', 'portal-feed', 'classificados', 'classificados-rastreio']
 
   for (const repo of repos) {
     test(`${repo}.repository: todo select(*) é declarado`, () => {
@@ -313,7 +330,7 @@ describe('imóvel encerrado (vendido, alugado, rascunho)', () => {
     expect(calls).toContainEqual({ table: 'properties', method: 'in', args: ['status', ['sold', 'rented', 'draft']] })
     expect(calls).toContainEqual({ table: 'properties', method: 'ilike', args: ['code', 'a\\%b\\_c'] })
     const select = calls.find((c) => c.method === 'select')
-    expect(select?.args[0]).toBe('code, status, purpose, type, bedrooms, neighborhood, city, price')
+    expect(select?.args[0]).toBe('id, code, status, purpose, type, bedrooms, neighborhood, city, price')
   })
 
   test('sem linha devolve null', async () => {
