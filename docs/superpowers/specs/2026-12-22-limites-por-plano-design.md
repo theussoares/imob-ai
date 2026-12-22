@@ -125,7 +125,7 @@ O servidor também confere **antes** em dois fluxos que têm efeito colateral an
 - Isolamento: o uso de uma imobiliária não altera o da outra, e `tenantId` no corpo é ignorado.
 - Guardrails: números do SQL iguais aos do TypeScript; triggers presentes em cada tabela; RLS e `revoke` na tabela nova.
 - Simultaneidade: exige Postgres de verdade, que a suíte não tem. Vai um roteiro SQL para rodar em duas sessões
-  num banco que não seja o de produção. Até ser rodado, a corrida fica coberta por desenho, não por teste executado.
+  num banco que não seja o de produção. Rodado em 2026-12-22 em Docker; resultado no runbook.
 
 ## Arquivos
 

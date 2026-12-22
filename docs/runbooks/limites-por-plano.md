@@ -7,8 +7,10 @@ ninguém. A trava só vale com as **duas** coisas, linha em `tenant_planos` e fl
 
 ## 1. Testar num banco que não seja o de produção
 
-A 0084 ainda não foi executada em nenhum Postgres. Rode-a antes num projeto Supabase de teste com todas as
-migrations, duas vezes seguidas (é idempotente), e faça o teste de simultaneidade.
+Feito em 2026-12-22 num Postgres 17 local, em Docker, montado a partir das migrations e com as mesmas tabelas e
+colunas de produção. A 0084 rodou duas vezes seguidas, e o rollback e a reaplicação também passaram. Com 20 conexões
+disputando 3 vagas entraram 3, em imóveis, usuários e contratos; sem a fila entraram as 20. Não foram comparados com
+produção as policies, os grants, os índices nem os triggers. Se a 0084 mudar, repita o roteiro abaixo.
 
 Prepare uma imobiliária de teste no Corretor com 29 imóveis ativos e dois rascunhos, com a flag ligada. Depois,
 em duas sessões:
