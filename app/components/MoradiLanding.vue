@@ -14,7 +14,7 @@
  * login prometeria um cadastro que o produto não tem.
  */
 import { COTA_MENSAL_DESCRICAO } from "~~/shared/models/ai-generation";
-import { PRECOS, type ModalidadePlano } from "~~/app/utils/moradi-roteiro";
+import { ADICIONAIS, DURACAO_PROMOCAO, LIMITES, PRECOS, brl, precoCorretor, promocaoCorretor, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
 
 const config = useRuntimeConfig();
 const builtByName = config.public.builtByName || "MA Tech";
@@ -95,7 +95,7 @@ const recursos = [
 const telasGestao = [
   { img: "/moradi/gestao-vendas.webp", t: "Contratos de venda", d: "Cada venda na sua etapa, da proposta ao registro, com a pendência de documento no próprio card.", alt: "Lista de contratos de venda do painel de demonstração, com etapa, comprador, vendedor e pendências de cada processo" },
   { img: "/moradi/gestao-locacao.webp", t: "Locação do começo ao fim", d: "Documentos, garantia e contrato por etapas, com aviso de aluguel em atraso e de fim de contrato.", alt: "Detalhe de uma locação no painel de demonstração, com avisos de atraso, barra de progresso e as etapas" },
-  { img: "/moradi/gestao-historico.webp", t: "Histórico de alterações", d: "Quem fez o quê e quando, em cada contrato. Corretor, recepção, jurídico e dono, cada um com o seu acesso.", alt: "Histórico de alterações do painel de demonstração, com data, pessoa, ação e contrato" },
+  { img: "/moradi/gestao-historico.webp", t: "Histórico de alterações", d: "Quem fez o quê e quando, em cada contrato. No plano Imobiliária, corretor, recepção, jurídico e dono têm cada um o seu acesso.", alt: "Histórico de alterações do painel de demonstração, com data, pessoa, ação e contrato" },
 ];
 
 /**
@@ -164,42 +164,61 @@ const temaSel = computed(() => temas[temaAtivo.value]!);
 const passos = [
   { t: "A gente conversa", d: "Pelo WhatsApp, você conta como trabalha, quantos imóveis tem e se já possui domínio.", nota: "Uma conversa" },
   { t: "Você testa grátis por 3 dias", d: "Liberamos o seu acesso ao painel. Cadastre imóveis, veja o site e o funil de leads funcionando.", nota: "3 dias, sem custo" },
-  { t: "Seu site vai ao ar", d: "Gostou? Fechamos o contrato, registramos o domínio no seu nome, configuramos a marca, e você assume o painel.", nota: "Com contrato ou mensalidade livre" },
+  { t: "Seu site vai ao ar", d: "Gostou? Você escolhe o plano, configuramos a marca e o endereço do site, e você assume o painel.", nota: "Mensal ou anual" },
 ];
 
 /**
  * Preço em constante e não em tabela: só a landing mostra, e muda raramente.
  * Ver a tabela de decisões da spec. A constante mora em `moradi-roteiro.ts`
- * porque o chat também cita os valores. `null` é "sob consulta" — o seletor de
- * modalidade não mexe nesse plano.
+ * porque o chat também cita os valores. `chave: null` é "sob consulta": o
+ * seletor de período não mexe nesse plano. O Corretor não tem anual, então o
+ * seletor também não o move.
  */
-type Modalidade = ModalidadePlano;
-const modalidade = ref<Modalidade>("contrato");
+const periodo = ref<PeriodoPlano>("mensal");
+// O instante vem do servidor pelo payload: com o relógio de cada lado, a virada
+// da promoção (ou um computador com a data errada) daria hydration mismatch.
+const agora = new Date(useState("lp-agora", () => Date.now()).value);
 const planos = [
   {
     nome: "Corretor",
-    para: "Para quem vende por conta própria",
-    preco: PRECOS.corretor as Record<Modalidade, number> | null,
+    chave: "corretor" as const,
+    para: "Para quem só quer anunciar",
     itens: [
+      `Até ${LIMITES.corretor.imoveis} imóveis ativos e ${LIMITES.corretor.usuarios} usuário`,
+      "Postar, editar e remover imóveis",
       "Site com catálogo e busca",
       "Página própria por imóvel, pronta para o Google",
       "WhatsApp em cada anúncio",
-      "Funil de leads com retornos",
+      "Domínio próprio",
       "Feed para ZAP, Viva Real e OLX",
-      "Domínio próprio e app do painel",
     ],
     cta: "Quero o Corretor",
     destaque: false,
   },
   {
-    nome: "Imobiliária",
-    para: "Para quem tem equipe, locação e carteira",
-    preco: PRECOS.imobiliaria as Record<Modalidade, number> | null,
+    nome: "Imobiliária Essencial",
+    chave: "essencial" as const,
+    para: "Para a imobiliária que está começando",
     itens: [
+      `Até ${LIMITES.essencial.imoveis} imóveis ativos e ${LIMITES.essencial.usuarios} usuários`,
       "Tudo do Corretor",
+      "Funil de leads com retornos",
+      "App do painel",
+      `Painel de gestão de vendas e locações, até ${LIMITES.essencial.contratos} contratos`,
+    ],
+    cta: "Quero o Essencial",
+    destaque: false,
+  },
+  {
+    nome: "Imobiliária",
+    chave: "imobiliaria" as const,
+    para: "Para quem tem equipe, locação e carteira",
+    itens: [
+      `Até ${LIMITES.imobiliaria.imoveis} imóveis ativos, ${LIMITES.imobiliaria.usuarios} usuários e ${LIMITES.imobiliaria.contratos} contratos ativos`,
+      "Tudo do Essencial",
       `Descrição por IA, até ${COTA_MENSAL_DESCRICAO} por mês`,
       "Vários corretores, com perfil e leads atribuídos",
-      "Gestão de vendas e locações, com permissões por perfil",
+      "Permissões por perfil na gestão",
       "Área do Cliente para inquilino, proprietário e fiador",
       "Vistoria digital, com app de campo",
       "Página Quem somos",
@@ -209,9 +228,10 @@ const planos = [
   },
   {
     nome: "Sob medida",
+    chave: null,
     para: "Para redes e grandes carteiras",
-    preco: null as Record<Modalidade, number> | null,
     itens: [
+      "Limites combinados com você",
       "Tudo do Imobiliária",
       "Importação assistida dos imóveis",
       "Mais de um site ou domínio",
@@ -221,6 +241,22 @@ const planos = [
     destaque: false,
   },
 ];
+
+/** O que o cartão mostra: valor grande e a linha de baixo, conforme o período escolhido. */
+function cartaoDePreco(chave: (typeof planos)[number]["chave"]): { valor: string; nota: string } | null {
+  if (chave === null) return null;
+  if (chave === "corretor") {
+    const { mensal } = PRECOS.corretor;
+    const promo = promocaoCorretor(agora);
+    return promo
+      ? { valor: brl(promo.preco), nota: `Promoção para quem assinar até ${promo.ate}; depois, ${brl(mensal)}. ${DURACAO_PROMOCAO}` }
+      : { valor: brl(mensal), nota: "Só mensal" };
+  }
+  const { mensal, anual } = PRECOS[chave];
+  return periodo.value === "anual"
+    ? { valor: brl(anual), nota: `no plano anual, 10% menos que os ${brl(mensal)} do mensal` }
+    : { valor: brl(mensal), nota: `ou ${brl(anual)}/mês no plano anual, 10% menos` };
+}
 const recursoDestaque = recursos[0]!;
 const recursosResto = recursos.slice(1);
 
@@ -229,8 +265,6 @@ const recursosResto = recursos.slice(1);
  * do outro, e não em bloco. Índice 0 não atrasa.
  */
 const atraso = ["", "rv2", "rv3", "rv5", "rv5"];
-
-const outraModalidade = computed<Modalidade>(() => (modalidade.value === "contrato" ? "livre" : "contrato"));
 
 const faq = [
   {
@@ -243,15 +277,15 @@ const faq = [
   },
   {
     q: "Preciso ter domínio próprio?",
-    a: "Não. Durante o teste grátis o site roda em seunome.usemoradi.com.br. Ao fechar o contrato, a gente compra o domínio para você, registrado no seu nome, e cuida de toda a configuração. Se você já tiver um, usamos o seu.",
+    a: "Não. Durante o teste grátis o site roda em seunome.usemoradi.com.br. Ao fechar, em qualquer plano, a gente compra o domínio para você, registrado no seu nome, e cuida de toda a configuração. Se você já tiver um, usamos o seu.",
   },
   {
     q: "Quem cadastra os imóveis?",
     a: "Você, pelo painel, no computador ou no celular. Se preferir, fazemos a carga inicial junto com você.",
   },
   {
-    q: "Como funciona o contrato?",
-    a: `Depois do teste, você escolhe. Com contrato, a mensalidade tem desconto: R$ ${PRECOS.corretor.contrato} no Corretor e R$ ${PRECOS.imobiliaria.contrato} no Imobiliária. Na mensalidade livre, sem contrato, fica R$ ${PRECOS.corretor.livre} e R$ ${PRECOS.imobiliaria.livre}.`,
+    q: "Como funciona o pagamento?",
+    a: `Depois do teste, você escolhe o plano. O Corretor é só mensal, a ${brl(precoCorretor(agora))}${promocaoCorretor(agora) ? ` para quem assinar até ${promocaoCorretor(agora)!.ate}; depois, ${brl(PRECOS.corretor.mensal)}. ${DURACAO_PROMOCAO}` : "."} No Imobiliária Essencial (${brl(PRECOS.essencial.mensal)}) e no Imobiliária (${brl(PRECOS.imobiliaria.mensal)}), o plano anual tem 10% de desconto: ${brl(PRECOS.essencial.anual)} e ${brl(PRECOS.imobiliaria.anual)} por mês.`,
   },
   {
     q: "E se eu sair?",
@@ -354,7 +388,7 @@ useOgCard(() => ({
               <a class="btn outline" :href="demoUrl" target="_blank" rel="noopener">Ver um site no ar</a>
             </div>
             <div class="micro">
-              <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>A partir de R$ {{ PRECOS.corretor.contrato }}/mês</span>
+              <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>A partir de {{ brl(precoCorretor(agora)) }}/mês</span>
               <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>Domínio no seu nome</span>
               <span><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>3 dias de teste grátis</span>
             </div>
@@ -523,14 +557,15 @@ useOgCard(() => ({
 
         <!-- ============ GESTÃO ============ -->
         <!-- Separada de "recursos": lá está o painel do site (imóveis, leads,
-             tema), que os dois planos têm; aqui, a gestão de contratos do plano
-             Imobiliária, o que justifica o preço dele. Misturar as duas faria o
-             Corretor parecer levar a gestão. -->
+             tema); aqui, a gestão de contratos, que começa no Essencial.
+             Misturar as duas faria o Corretor parecer levar a gestão. Área do
+             Cliente e permissões aparecem aqui, mas são só do Imobiliária, e
+             por isso cada frase diz o plano. -->
         <section id="gestao" class="section noite bleed">
           <div class="head">
-            <span class="lp-eyebrow">Plano Imobiliária · Gestão de contratos</span>
+            <span class="lp-eyebrow">A partir do Essencial · Gestão de contratos</span>
             <h2>Da proposta à chave entregue, cada contrato num lugar só.</h2>
-            <p>Vendas e locações andam por etapas, com documentos, prazos e pendências à vista. E o seu cliente acompanha pela Área do Cliente, sem ligar para perguntar.</p>
+            <p>Vendas e locações andam por etapas, com documentos, prazos e pendências à vista. No plano Imobiliária, o seu cliente também acompanha pela Área do Cliente, sem ligar para perguntar.</p>
           </div>
           <div class="gestao-stage">
             <div class="tela-pc grow"><img src="/moradi/gestao-dashboard.webp" alt="Dashboard do painel de gestão de demonstração, com vendas em andamento, locações ativas, aluguéis em atraso e a lista do que precisa de atenção" width="1400" height="875" loading="lazy" decoding="async"></div>
@@ -558,7 +593,7 @@ useOgCard(() => ({
         </section>
 
         <!-- ============ VISTORIA ============ -->
-        <!-- Logo depois da gestão porque é o mesmo plano e a mesma locação: a
+        <!-- Logo depois da gestão porque é a mesma locação: a
              vistoria de entrada sai do contrato e a de saída o encerra. Cada
              frase da ciência é regra do servidor (spec 2026-12-02-vistorias),
              não promessa: o prazo de 5 dias corridos e o silêncio como aceite
@@ -661,10 +696,10 @@ useOgCard(() => ({
             <div class="copy">
               <span class="lp-eyebrow">Planos</span>
               <h2 class="big">A chave <em class="s ipe">fica com você.</em></h2>
-              <p class="lp-lead">Os imóveis, as fotos e o domínio são seus. Se um dia sair, nada fica preso aqui. E o preço está à vista, antes de qualquer conversa: primeiro você testa grátis por 3 dias; gostou, escolhe com contrato, com desconto, ou a mensalidade livre, sem contrato.</p>
-              <div class="term" role="group" aria-label="Forma de contratação">
-                <button type="button" :class="{ 'is-on': modalidade === 'contrato' }" :aria-pressed="modalidade === 'contrato'" @click="modalidade = 'contrato'">Com contrato</button>
-                <button type="button" :class="{ 'is-on': modalidade === 'livre' }" :aria-pressed="modalidade === 'livre'" @click="modalidade = 'livre'">Mensalidade livre</button>
+              <p class="lp-lead">Os imóveis, as fotos e o domínio são seus. Se um dia sair, nada fica preso aqui. E o preço está à vista, antes de qualquer conversa: primeiro você testa grátis por 3 dias; gostou, escolhe o plano, mensal ou anual.</p>
+              <div class="term" role="group" aria-label="Período de pagamento">
+                <button type="button" :class="{ 'is-on': periodo === 'mensal' }" :aria-pressed="periodo === 'mensal'" @click="periodo = 'mensal'">Mensal</button>
+                <button type="button" :class="{ 'is-on': periodo === 'anual' }" :aria-pressed="periodo === 'anual'" @click="periodo = 'anual'">Anual, 10% menos</button>
               </div>
             </div>
           </div>
@@ -674,12 +709,12 @@ useOgCard(() => ({
               <h3>{{ p.nome }}</h3>
               <p class="for">{{ p.para }}</p>
               <div class="lp-price" aria-live="polite">
-                <template v-if="p.preco"><b>R$ {{ p.preco[modalidade] }}</b><span>/mês</span></template>
+                <template v-if="cartaoDePreco(p.chave)"><b>{{ cartaoDePreco(p.chave)!.valor }}</b><span>/mês</span></template>
                 <b v-else>Consulte</b>
               </div>
               <p class="alt">
-                <template v-if="p.preco">ou R$ {{ p.preco[outraModalidade] }}/mês {{ outraModalidade === "livre" ? "na mensalidade livre, sem contrato" : "com contrato" }}</template>
-                <template v-else>Contrato e valor combinados com você</template>
+                <template v-if="cartaoDePreco(p.chave)">{{ cartaoDePreco(p.chave)!.nota }}</template>
+                <template v-else>Valor combinado com você</template>
               </p>
               <ul>
                 <li v-for="it in p.itens" :key="it"><svg aria-hidden="true"><use href="#lp-i-tick" /></svg>{{ it }}</li>
@@ -687,6 +722,7 @@ useOgCard(() => ({
               <a class="btn" :class="p.destaque ? 'primary' : 'light'" :href="waSite" target="_blank" rel="noopener"><AppIcon name="wa" />{{ p.cta }}</a>
             </div>
           </div>
+          <p class="plans-note">Passou do limite no Imobiliária Essencial ou no Imobiliária? Pacote de +{{ ADICIONAIS.pacoteImoveis.quantidade }} imóveis por {{ brl(ADICIONAIS.pacoteImoveis.preco) }}/mês e usuário extra por {{ brl(ADICIONAIS.usuarioExtra.preco) }}/mês. Imóvel ativo é o que está publicado no site.</p>
         </section>
 
         <!-- ============ DÚVIDAS ============ -->
@@ -737,7 +773,7 @@ useOgCard(() => ({
       </footer>
     </div>
 
-    <MoradiChat :wa="wa" :demo-url="demoUrl" />
+    <MoradiChat :agora="agora" :wa="wa" :demo-url="demoUrl" />
   </div>
 </template>
 
@@ -1075,16 +1111,18 @@ em.s.ipe { color: var(--ipe); }
 /* Centro alinhado e não esticado: o Imobiliária, mais alto, sobra para cima e
    para baixo dos outros dois — é ele que a página quer que a pessoa leia. */
 .plans { display: flex; flex-wrap: wrap; gap: 13px; align-items: center; }
-.plan { flex: 1 1 260px; padding: 34px; border-radius: var(--r-lg); background: #2a2e33; display: flex; flex-direction: column; gap: 13px; position: relative; }
-.plan.hi { flex: 1.618 1 340px; padding: 55px 34px; background: var(--ink); box-shadow: 0 0 0 2px var(--ipe), 0 0 55px -8px rgba(244, 180, 0, 0.55); }
+.plan { flex: 1 1 220px; padding: 28px; border-radius: var(--r-lg); background: #2a2e33; display: flex; flex-direction: column; gap: 13px; position: relative; }
+.plan.hi { flex: 1.3 1 280px; padding: 44px 28px; background: var(--ink); box-shadow: 0 0 0 2px var(--ipe), 0 0 55px -8px rgba(244, 180, 0, 0.55); }
 .lp-badge { align-self: flex-start; background: var(--ipe); color: var(--ink); font: 700 12.5px var(--body); letter-spacing: 0.04em; text-transform: uppercase; padding: 4px 11px; border-radius: 99px; }
 .plan h3 { font-size: 22px; font-weight: 700; }
 .plan.hi h3 { font-size: 26px; }
 /* `.plan` na frente: `.lp p` zera a margem e ganharia de uma classe sozinha. */
 .plan .for { color: #c9ccd0; font-size: 15px; }
 .lp-price { display: flex; align-items: baseline; gap: 5px; font-family: var(--display); }
-.lp-price b { font-size: 55px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
-.plan.hi .lp-price b { font-size: 89px; letter-spacing: -0.05em; color: var(--ipe); }
+/* 34px e sem quebra: o preço com centavos e o "/mês" precisam caber nos 220px úteis do
+   cartão estreito; maior que isso, o "R$" ficava sozinho na linha de cima. */
+.lp-price b { font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan.hi .lp-price b { font-size: 68px; letter-spacing: -0.05em; color: var(--ipe); }
 .lp-price span { color: #c9ccd0; font: 500 16px var(--body); }
 .plan .alt { font-size: 13.5px; color: #a3a8ad; }
 .plan ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 15px; color: var(--stone-2); }
@@ -1092,6 +1130,8 @@ em.s.ipe { color: var(--ipe); }
 .plan li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; }
 .plan li svg { width: 16px; height: 16px; margin-top: 4px; color: var(--ipe); }
 .plan .btn { width: 100%; margin-top: 8px; }
+/* `.lp` na frente: `.lp p` zera a margem e ganharia de uma classe sozinha. */
+.lp .plans-note { margin-top: 21px; color: #c9ccd0; font-size: 14.5px; max-width: 72ch; }
 
 /* ---------- dúvidas ---------- */
 .faq { display: flex; flex-wrap: wrap; gap: 55px; align-items: flex-start; }
@@ -1252,6 +1292,6 @@ em.s.ipe { color: var(--ipe); }
   .float { max-width: 200px; font-size: 12.5px; }
   .etapas li > div { grid-template-columns: 1fr; gap: 2px; }
   .casa-btn svg { max-width: 72px; max-height: 72px; }
-  .plan.hi .lp-price b { font-size: 68px; }
+  .plan.hi .lp-price b { font-size: 56px; }
 }
 </style>
