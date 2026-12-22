@@ -49,8 +49,23 @@ const local = computed(() => localDoCartao(p.value, props.semCidade))
 const tipo = computed(() => PROPERTY_TYPE_LABELS[p.value.type])
 const medidas = computed(() => medidasDoCartao(p.value))
 const foto = computed(() => fotoDoCard(p.value, props.grande))
-/** A derivada de 1600px, só para a abertura e só onde ela é desenhada grande. */
-const fotoGrande = computed(() => (props.abertura ? p.value.images[0]?.url : null))
+/**
+ * A derivada de 1600px, só para a abertura e só nas larguras em que ela é desenhada
+ * grande. O primeiro cartão sempre recebe `abertura`, mas a forma pode ser `comum`
+ * (lista ordenada por preço, por exemplo): ali a de 640px basta.
+ */
+const fontesGrandes = computed(() => {
+  const grande = p.value.images[0]?.url
+  const a = props.abertura
+  if (!a || !grande) return []
+  const srcset = `${foto.value} 640w, ${grande} 1600w`
+  const out: { media: string; sizes: string; srcset: string }[] = []
+  if (a.tres !== 'comum')
+    out.push({ media: '(min-width: 1100px)', sizes: a.tres === 'dupla' ? '590px' : '800px', srcset })
+  if (a.duas !== 'comum')
+    out.push({ media: '(min-width: 700px) and (max-width: 1099.98px)', sizes: '60vw', srcset })
+  return out
+})
 
 /**
  * A segunda foto só entra no DOM quando o mouse passa pela primeira vez: são até
@@ -79,10 +94,11 @@ function chegou(e: PointerEvent) {
         <!-- Abaixo de 700px a abertura é um cartão comum: a de 640px basta. Com
              `srcset` direto no `<img>`, tela de densidade 3 baixaria a de 1600px. -->
         <source
-          v-if="fotoGrande"
-          media="(min-width: 700px)"
-          :srcset="`${foto} 640w, ${fotoGrande} 1600w`"
-          sizes="(min-width: 1100px) 800px, 60vw"
+          v-for="f in fontesGrandes"
+          :key="f.media"
+          :media="f.media"
+          :srcset="f.srcset"
+          :sizes="f.sizes"
         />
         <img
           class="ed-pc-capa"

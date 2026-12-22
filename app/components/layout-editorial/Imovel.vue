@@ -264,7 +264,8 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
 .ed-im :deep(.see-all:hover) {
   background: #fff;
 }
-.ed-im :deep(.gallery-zoom) {
+/* Só quando o botão existe: com uma foto só, o ícone é a única dica de que ela amplia. */
+.ed-im :deep(.gallery:has(+ .see-all) .gallery-zoom) {
   display: none;
 }
 /* A primeira foto assenta, como a da capa da home. `:not`: a foto que sai na

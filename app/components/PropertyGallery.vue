@@ -43,10 +43,13 @@ const {
 /**
  * A foto anterior fica por cima até a nova carregar, e só então some. Animar o
  * próprio `<img>` não serve: ao trocar o `src` ele não tem mais a foto antiga.
+ *
+ * `??=`: em cliques seguidos com rede lenta, a foto que "saiu" por último nem
+ * chegou a carregar. Trocar por ela cobriria com um vazio a que está à vista.
  */
 const anterior = ref<PropertyImage | null>(null);
 watch(activeImage, (_nova, velha) => {
-  if (props.dissolve) anterior.value = velha;
+  if (props.dissolve) anterior.value ??= velha;
 });
 watch(imageLoading, (carregando) => {
   if (!carregando) anterior.value = null;
