@@ -200,7 +200,9 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   background: linear-gradient(var(--ed-ink), var(--ed-ink)) 0 0 / 0 100% no-repeat;
 }
 /* Seta em máscara, e não o caractere "→": texto em `content` é lido em voz alta
-   por alguns leitores de tela, e a máscara herda a cor do botão. */
+   por alguns leitores de tela, e a máscara herda a cor do botão. O `-webkit-` não é
+   enfeite: Chrome e Samsung Internet só aceitam `mask` puro desde o fim de 2023, e
+   antes disso a seta virava um bloco cheio. */
 [data-layout='editorial'] .ed-seta::after {
   content: '';
   flex: none;
@@ -209,6 +211,7 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   height: 12px;
   margin-left: 10px;
   background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 12' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M0 6h14M9.5 1.2 14.3 6l-4.8 4.8'/%3E%3C/svg%3E") center / contain no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 12' fill='none' stroke='%23000' stroke-width='1.6'%3E%3Cpath d='M0 6h14M9.5 1.2 14.3 6l-4.8 4.8'/%3E%3C/svg%3E") center / contain no-repeat;
   transition: translate 0.3s var(--ed-ease);
 }
@@ -291,6 +294,16 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
 }
 [data-layout='editorial'] .ed-seg :is(input:checked + span, a[aria-current]) {
   color: #fff;
+}
+/* Sem `:has()` (Firefox até a versão 120) o fundo não sabe para onde deslizar, e
+   "Alugar" marcado ficava branco no branco. Ali cada opção pinta o próprio fundo. */
+@supports not selector(:has(a)) {
+  [data-layout='editorial'] .ed-seg::before {
+    content: none;
+  }
+  [data-layout='editorial'] .ed-seg :is(input:checked + span, a[aria-current]) {
+    background: var(--brand);
+  }
 }
 [data-layout='editorial'] .ed-seg input:focus-visible + span {
   outline: 3px solid var(--ed-ink);
@@ -410,6 +423,7 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
 }
 [data-layout='editorial'] .lead .lead-ok::after {
   background: #fff;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='m5 12.5 4.7 4.7L19 7.5'/%3E%3C/svg%3E") center / 30px no-repeat;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2'%3E%3Cpath d='m5 12.5 4.7 4.7L19 7.5'/%3E%3C/svg%3E") center / 30px no-repeat;
   animation: ed-ok-traco 0.45s ease-out 0.2s backwards;
 }
