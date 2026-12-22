@@ -95,7 +95,7 @@ const recursos = [
 const telasGestao = [
   { img: "/moradi/gestao-vendas.webp", t: "Contratos de venda", d: "Cada venda na sua etapa, da proposta ao registro, com a pendência de documento no próprio card.", alt: "Lista de contratos de venda do painel de demonstração, com etapa, comprador, vendedor e pendências de cada processo" },
   { img: "/moradi/gestao-locacao.webp", t: "Locação do começo ao fim", d: "Documentos, garantia e contrato por etapas, com aviso de aluguel em atraso e de fim de contrato.", alt: "Detalhe de uma locação no painel de demonstração, com avisos de atraso, barra de progresso e as etapas" },
-  { img: "/moradi/gestao-historico.webp", t: "Histórico de alterações", d: "Quem fez o quê e quando, em cada contrato. Corretor, recepção, jurídico e dono, cada um com o seu acesso.", alt: "Histórico de alterações do painel de demonstração, com data, pessoa, ação e contrato" },
+  { img: "/moradi/gestao-historico.webp", t: "Histórico de alterações", d: "Quem fez o quê e quando, em cada contrato. No plano Imobiliária, corretor, recepção, jurídico e dono têm cada um o seu acesso.", alt: "Histórico de alterações do painel de demonstração, com data, pessoa, ação e contrato" },
 ];
 
 /**
@@ -200,11 +200,11 @@ const planos = [
     chave: "essencial" as const,
     para: "Para a imobiliária que está começando",
     itens: [
-      `Até ${LIMITES.essencial.imoveis} imóveis ativos, ${LIMITES.essencial.usuarios} usuários e ${LIMITES.essencial.contratos} contratos ativos`,
+      `Até ${LIMITES.essencial.imoveis} imóveis ativos e ${LIMITES.essencial.usuarios} usuários`,
       "Tudo do Corretor",
       "Funil de leads com retornos",
       "App do painel",
-      "Contratos de venda e locação",
+      `Painel de gestão de vendas e locações, até ${LIMITES.essencial.contratos} contratos`,
     ],
     cta: "Quero o Essencial",
     destaque: false,
@@ -218,7 +218,7 @@ const planos = [
       "Tudo do Essencial",
       `Descrição por IA, até ${COTA_MENSAL_DESCRICAO} por mês`,
       "Vários corretores, com perfil e leads atribuídos",
-      "Gestão de vendas e locações, com permissões por perfil",
+      "Permissões por perfil na gestão",
       "Área do Cliente para inquilino, proprietário e fiador",
       "Vistoria digital, com app de campo",
       "Página Quem somos",
@@ -557,14 +557,15 @@ useOgCard(() => ({
 
         <!-- ============ GESTÃO ============ -->
         <!-- Separada de "recursos": lá está o painel do site (imóveis, leads,
-             tema), que os dois planos têm; aqui, a gestão de contratos do plano
-             Imobiliária, o que justifica o preço dele. Misturar as duas faria o
-             Corretor parecer levar a gestão. -->
+             tema); aqui, a gestão de contratos, que começa no Essencial.
+             Misturar as duas faria o Corretor parecer levar a gestão. Área do
+             Cliente e permissões aparecem aqui, mas são só do Imobiliária, e
+             por isso cada frase diz o plano. -->
         <section id="gestao" class="section noite bleed">
           <div class="head">
-            <span class="lp-eyebrow">Plano Imobiliária · Gestão de contratos</span>
+            <span class="lp-eyebrow">A partir do Essencial · Gestão de contratos</span>
             <h2>Da proposta à chave entregue, cada contrato num lugar só.</h2>
-            <p>Vendas e locações andam por etapas, com documentos, prazos e pendências à vista. E o seu cliente acompanha pela Área do Cliente, sem ligar para perguntar.</p>
+            <p>Vendas e locações andam por etapas, com documentos, prazos e pendências à vista. No plano Imobiliária, o seu cliente também acompanha pela Área do Cliente, sem ligar para perguntar.</p>
           </div>
           <div class="gestao-stage">
             <div class="tela-pc grow"><img src="/moradi/gestao-dashboard.webp" alt="Dashboard do painel de gestão de demonstração, com vendas em andamento, locações ativas, aluguéis em atraso e a lista do que precisa de atenção" width="1400" height="875" loading="lazy" decoding="async"></div>
@@ -592,7 +593,7 @@ useOgCard(() => ({
         </section>
 
         <!-- ============ VISTORIA ============ -->
-        <!-- Logo depois da gestão porque é o mesmo plano e a mesma locação: a
+        <!-- Logo depois da gestão porque é a mesma locação: a
              vistoria de entrada sai do contrato e a de saída o encerra. Cada
              frase da ciência é regra do servidor (spec 2026-12-02-vistorias),
              não promessa: o prazo de 5 dias corridos e o silêncio como aceite

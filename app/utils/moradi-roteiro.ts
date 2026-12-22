@@ -116,8 +116,8 @@ export function montarRoteiro({ wa, demoUrl, cotaIa, agora }: ContextoRoteiro): 
     precos: {
       falas: [
         `Corretor: ${promo ? `${brl(promo.preco)}/mês na promoção, até ${promo.ate}; depois, ${brl(c.mensal)}` : `${brl(c.mensal)}/mês`}. Até ${lc.imoveis} imóveis ativos e ${lc.usuarios} usuário, com domínio próprio e portais.`,
-        `Imobiliária Essencial: ${brl(e.mensal)}/mês, ou ${brl(e.anual)} por mês no anual. Até ${le.imoveis} imóveis ativos, ${le.usuarios} usuários e ${le.contratos} contratos ativos, com funil de leads e contratos de venda e locação.`,
-        `Imobiliária: ${brl(i.mensal)}/mês, ou ${brl(i.anual)} por mês no anual. Até ${li.imoveis} imóveis ativos, ${li.usuarios} usuários e ${li.contratos} contratos ativos, com descrição por IA, gestão de vendas e locações, vistoria e Área do Cliente.`,
+        `Imobiliária Essencial: ${brl(e.mensal)}/mês, ou ${brl(e.anual)} por mês no anual. Até ${le.imoveis} imóveis ativos, ${le.usuarios} usuários e ${le.contratos} contratos ativos, com funil de leads e gestão de vendas e locações.`,
+        `Imobiliária: ${brl(i.mensal)}/mês, ou ${brl(i.anual)} por mês no anual. Até ${li.imoveis} imóveis ativos, ${li.usuarios} usuários e ${li.contratos} contratos ativos, com tudo do Essencial, descrição por IA, permissões por perfil, vistoria e Área do Cliente.`,
         `Passou do limite no Essencial ou na Imobiliária? Pacote de +${ADICIONAIS.pacoteImoveis.quantidade} imóveis por ${brl(ADICIONAIS.pacoteImoveis.preco)}/mês e usuário extra por ${brl(ADICIONAIS.usuarioExtra.preco)}/mês.`,
         'Para redes e carteiras grandes, o plano Sob medida é combinado com você.',
       ],
@@ -133,7 +133,7 @@ export function montarRoteiro({ wa, demoUrl, cotaIa, agora }: ContextoRoteiro): 
       falas: [
         'Só quer anunciar os seus imóveis, no seu domínio e nos portais? O Corretor resolve.',
         'Quer funil de leads, contratos e mais de um usuário? Vá de Imobiliária Essencial.',
-        'Tem equipe, locação e carteira de contratos? Vá de Imobiliária.',
+        'Tem equipe com vários perfis e quer Área do Cliente, vistoria e IA? Vá de Imobiliária.',
         'Mais de um site, rede ou muitos imóveis para importar? Sob medida.',
       ],
       acoes: [
@@ -172,15 +172,15 @@ export function montarRoteiro({ wa, demoUrl, cotaIa, agora }: ContextoRoteiro): 
     },
 
     // Nó próprio, e não uma frase a mais em "site": quem tem locação pergunta
-    // pelo painel de contratos antes do preço, e é ele que justifica o reajuste
-    // do plano Imobiliária. A vistoria diz o mesmo que a seção #vistoria da
+    // pelo painel de contratos antes do preço. O painel começa no Essencial; Área
+    // do Cliente e vistoria, só na Imobiliária, e cada fala diz o plano. A vistoria diz o mesmo que a seção #vistoria da
     // página, nem mais nem menos: o chat não pode prometer o que a página não
     // mostra.
     gestao: {
       falas: [
-        'No plano Imobiliária, vendas e locações andam por etapas no painel, com documentos, prazos e pendências à vista, e um histórico de quem fez o quê.',
-        'Inquilino, proprietário e fiador entram na Área do Cliente com login próprio e veem só a sua parte: boleto, repasses ou a situação do contrato.',
-        'A vistoria digital também vem no plano: o vistoriador faz pelo celular, com foto, e o inquilino aceita ou contesta pela Área do Cliente.',
+        `A partir da Imobiliária Essencial, com até ${le.contratos} contratos ativos, vendas e locações andam por etapas no painel, com documentos, prazos e pendências à vista, e um histórico de quem fez o quê.`,
+        'No plano Imobiliária, inquilino, proprietário e fiador entram na Área do Cliente com login próprio e veem só a sua parte: boleto, repasses ou a situação do contrato.',
+        'A vistoria digital também é do plano Imobiliária: o vistoriador faz pelo celular, com foto, e o inquilino aceita ou contesta pela Área do Cliente.',
       ],
       acoes: [
         { tipo: 'secao', id: 'gestao', rotulo: 'Ver as telas do painel' },

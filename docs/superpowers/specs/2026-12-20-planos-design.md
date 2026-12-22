@@ -46,7 +46,7 @@ Quatro degraus:
 | Funil de leads com retornos | não | sim | sim |
 | Feed para ZAP, Viva Real e OLX | sim | sim | sim |
 | Domínio próprio | sim | sim | sim |
-| Contratos | não | sim | sim |
+| Painel de gestão de vendas e locações | não | sim | sim |
 | Usuários | 1 | 3 | 8 |
 | Imóveis ativos | 30 | 150 | 500 |
 | Contratos ativos | não tem | 50 | 200 |
@@ -88,6 +88,7 @@ de comprar adicional. Referência de usuário extra: Kenlo R$ 57, Tecimob R$ 19,
 | Limite de imóveis ativos e de usuários como métrica de valor, com pacotes adicionais | Preço fixo sem limite | Jetimob e Kenlo escalam por imóveis, contratos e usuários; o cliente grande paga mais. |
 | Página pública no Corretor | Só painel, sem site | Decisão do dono: sem site o corretor não tem como mostrar o imóvel, e é o que justifica o preço mesmo abaixo do mercado. |
 | Domínio próprio e feed de portais em todos os planos | Reservar os dois ao Essencial | Decisão do dono em 22/12/2026. Custo: a cerca do Essencial fica menor, e o registro do domínio pesa mais na mensalidade de R$ 39,90. |
+| Painel de gestão no Essencial, com até 50 contratos | Gestão só na Imobiliária | Decisão do dono em 22/12/2026: o cartão já prometia contratos, e contrato sem o painel não entrega nada. A Imobiliária se separa por Área do Cliente, vistoria, IA, permissões e limites. |
 | Funil de leads e contratos fora do Corretor | Dar tudo no Corretor | Com os limites de imóveis e usuários, é o que separa o Corretor do Essencial. |
 | Área do Cliente, vistoria, IA e perfis só na Imobiliária | Levar para o Essencial | É o bloco que justifica R$ 500 contra R$ 239,90. |
 | Imobiliária a R$ 500 mensal e R$ 450 no anual (era R$ 530 e R$ 580), substituindo contrato e mensalidade livre | Manter R$ 530 | Hoje há um cliente pagante, a R$ 500. Fica no preço dele e o preço novo vale para quem entrar. Fica ao lado do Kenlo K (R$ 497) e do Jetimob Growth (R$ 479). |

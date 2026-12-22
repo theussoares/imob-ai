@@ -109,6 +109,16 @@ describe('roteiro do chat da landing', () => {
     expect(essencial.contratos).toBeLessThan(imobiliaria.contratos)
   })
 
+  // O cartão prometia contratos no Essencial enquanto a seção de gestão e o chat
+  // diziam que o painel era só da Imobiliária: quem comprasse pelo cartão não
+  // saberia o que ia receber.
+  test('a gestão de contratos começa no Essencial na página e no chat', () => {
+    expect(roteiro.gestao!.falas[0]).toContain('Imobiliária Essencial')
+    expect(roteiro.gestao!.falas[0]).toContain(`${LIMITES.essencial.contratos} contratos`)
+    expect(landing).toContain('A partir do Essencial · Gestão de contratos')
+    expect(landing).not.toContain('Plano Imobiliária · Gestão de contratos')
+  })
+
   test('o Corretor não tem anual', () => {
     expect(PRECOS.corretor).not.toHaveProperty('anual')
   })
