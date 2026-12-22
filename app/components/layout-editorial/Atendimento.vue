@@ -117,6 +117,7 @@ const horarios = computed(() => horariosEmTexto(tenant.value?.openingHours ?? []
             :intro="intro"
             :note-placeholder="notaPlaceholder"
             submit-label="Enviar"
+            ok-message="Recebemos seu contato! Retornaremos em breve."
             :build-message="compor"
             :heading-level="3"
           />
@@ -182,6 +183,12 @@ const horarios = computed(() => horariosEmTexto(tenant.value?.openingHours ?? []
     align-items: start;
   }
 }
+/* Item de grade e `<fieldset>` não encolhem abaixo do conteúdo por padrão: a 320px
+   a coluna passava da tela e a home inteira rolava de lado. */
+.ed-at-grade > *,
+.ed-at-intencao {
+  min-width: 0;
+}
 .ed-at-intencao {
   border: 0;
   margin: 0 0 18px;
@@ -217,6 +224,15 @@ const horarios = computed(() => horariosEmTexto(tenant.value?.openingHours ?? []
   font-weight: 600;
   cursor: pointer;
   text-align: center;
+  transition:
+    background-color 0.2s,
+    border-color 0.2s,
+    color 0.2s;
+}
+@media (hover: hover) {
+  .ed-at-opcoes label:hover span {
+    border-color: var(--ed-ink);
+  }
 }
 .ed-at-opcoes input:checked + span {
   border-color: var(--brand);
@@ -251,7 +267,7 @@ const horarios = computed(() => horariosEmTexto(tenant.value?.openingHours ?? []
   padding: 0 12px;
   border: 1px solid var(--ed-field);
   border-radius: 0;
-  background: #fff;
+  background-color: #fff;
   font: inherit;
 }
 .ed-at-painel {

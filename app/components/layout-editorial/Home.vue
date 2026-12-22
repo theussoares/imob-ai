@@ -52,6 +52,8 @@ const { data: corretores } = await useAsyncData(
 const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandAccent) }))
 
 // ---- Capa ----
+/** Cabeçalho claro não flutua sobre a foto (ver `Header.vue`): a capa começa abaixo dele. */
+const barraClara = computed(() => tenant.value?.headerStyle === 'claro')
 const fotoDaCapa = computed(() => tenant.value?.heroImage || null)
 /** Mesma escala de larguras do `Hero` da Vitrine, para o servidor de imagens reaproveitar o cache. */
 const capaSrcset = computed(() => {
@@ -104,7 +106,7 @@ const verTodos = computed(() =>
 )
 
 // ---- Coleções e bairros ----
-const colecoes = computed(() => colecoesEditorial(cards.value))
+const colecoes = computed(() => colecoesEditorial(cards.value, destaques.value.itens))
 const guiaDeBairros = computed(() =>
   qualifyingNeighborhoods(cards.value)
     .slice(0, 6)
@@ -130,7 +132,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
 </script>
 
 <template>
-  <div class="ed-home" :style="estilo">
+  <div class="ed-home" :class="{ 'ed-home--barra-clara': barraClara }" :style="estilo">
     <section class="ed-capa ed-escuro" aria-label="Capa">
       <div class="ed-ph ed-capa-foto">
         <img
@@ -181,7 +183,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
               <option v-for="f in faixas" :key="f" :value="f">{{ formatBRL(f) }}</option>
             </select>
           </div>
-          <button class="ed-btn ed-btn--accent" type="submit">Buscar</button>
+          <button class="ed-btn ed-btn--accent ed-seta" type="submit">Buscar</button>
         </form>
       </div>
     </div>
@@ -210,7 +212,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
           />
         </div>
         <p class="ed-mais">
-          <NuxtLink class="ed-lnk" :to="verTodos.to">{{ verTodos.label }}</NuxtLink>
+          <NuxtLink class="ed-lnk ed-seta" :to="verTodos.to">{{ verTodos.label }}</NuxtLink>
         </p>
       </div>
     </section>
@@ -225,7 +227,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
               <span class="ed-ph ed-col-foto"><img v-if="c.foto" :src="c.foto" alt="" loading="lazy" decoding="async" /></span>
               <span class="ed-col-t">
                 <b class="ed-d">{{ c.titulo }}</b>
-                <small>{{ c.descricao }}</small>
+                <small class="ed-seta">{{ c.descricao }}</small>
               </span>
             </NuxtLink>
           </li>
@@ -239,7 +241,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
         <p class="ed-lead">Cada bairro com os imóveis disponíveis agora.</p>
         <ul class="ed-bl">
           <li v-for="b in guiaDeBairros" :key="b.slug">
-            <NuxtLink :to="`/imoveis/bairro/${b.slug}`">
+            <NuxtLink class="ed-seta" :to="`/imoveis/bairro/${b.slug}`">
               <span class="ed-ph ed-bl-th"><img v-if="b.foto" :src="b.foto" alt="" loading="lazy" decoding="async" /></span>
               <b class="ed-d">{{ b.label }}</b>
               <small>{{ b.count }} {{ b.count === 1 ? 'imóvel' : 'imóveis' }}</small>
@@ -268,7 +270,7 @@ const intencao = ref<IntencaoEditorial>('comprar')
           <h2 id="ed-t-eq" class="ed-d">{{ corretor.name }}</h2>
           <p v-if="corretor.creci" class="ed-eq-papel">CRECI {{ corretor.creci }}</p>
           <p v-if="corretor.bio" class="ed-eq-bio">{{ corretor.bio }}</p>
-          <NuxtLink v-if="tenant?.aboutEnabled" class="ed-btn ed-btn--dark" to="/quem-somos">
+          <NuxtLink v-if="tenant?.aboutEnabled" class="ed-btn ed-btn--dark ed-seta" to="/quem-somos">
             Conheça a nossa história
           </NuxtLink>
           <ul v-if="equipe.length" class="ed-team" aria-label="Equipe">
@@ -346,6 +348,42 @@ const intencao = ref<IntencaoEditorial>('comprar')
     padding-bottom: calc(var(--ed-sobe) + 56px);
   }
 }
+/* Com a barra clara acima, a capa perde a altura dela (senão a busca sai da
+   primeira tela) e dispensa o respiro que existia para o cabeçalho flutuante. */
+.ed-home--barra-clara .ed-capa {
+  min-height: calc(clamp(380px, 62svh, 560px) - var(--ed-hh));
+}
+.ed-home--barra-clara .ed-capa-in {
+  padding-top: 40px;
+}
+@media (min-width: 960px) {
+  .ed-home--barra-clara .ed-capa {
+    min-height: calc(clamp(520px, 80svh, 860px) - var(--ed-hh));
+  }
+}
+
+/* Entrada da capa: a foto assenta e o texto sobe. Só `scale` e `translate`, sem
+   opacidade: elemento que nasce invisível não conta como LCP, e a foto da capa é
+   o LCP da home. `backwards` segura o texto embaixo durante o atraso. */
+@keyframes ed-assenta {
+  from {
+    scale: 1.04;
+  }
+}
+@keyframes ed-sobe {
+  from {
+    translate: 0 16px;
+  }
+}
+.ed-capa-foto img {
+  animation: ed-assenta 1200ms var(--ed-ease);
+}
+.ed-capa h1 {
+  animation: ed-sobe 400ms var(--ed-ease);
+}
+.ed-capa-sub {
+  animation: ed-sobe 400ms var(--ed-ease) 80ms backwards;
+}
 .ed-capa h1 {
   margin: 0;
   max-width: 16ch;
@@ -410,37 +448,8 @@ const intencao = ref<IntencaoEditorial>('comprar')
   padding: 0 12px;
   border: 1px solid var(--ed-field);
   border-radius: 0;
-  background: #fff;
+  background-color: #fff;
   font: inherit;
-}
-.ed-seg {
-  display: flex;
-  border: 1px solid var(--ed-ink);
-}
-.ed-seg label {
-  position: relative;
-  flex: 1;
-}
-.ed-seg input {
-  position: absolute;
-  opacity: 0;
-}
-.ed-seg span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 46px;
-  padding: 0 22px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.ed-seg input:checked + span {
-  background: var(--brand);
-  color: #fff;
-}
-.ed-seg input:focus-visible + span {
-  outline: 3px solid var(--ed-ink);
-  outline-offset: 2px;
 }
 @media (min-width: 960px) {
   .ed-sb-form {
@@ -455,9 +464,6 @@ const intencao = ref<IntencaoEditorial>('comprar')
   }
   .ed-sb-form > .ed-campo:nth-child(2):nth-last-child(2) {
     grid-column: auto;
-  }
-  .ed-seg span {
-    min-height: 48px;
   }
 }
 
@@ -538,6 +544,9 @@ const intencao = ref<IntencaoEditorial>('comprar')
   display: block;
   aspect-ratio: 4 / 3;
   overflow: hidden;
+  /* Painel escuro por baixo: a foto se revela por cima dele, e o título branco lê
+     desde o primeiro instante. */
+  background: color-mix(in srgb, var(--brand) 45%, #0a0e0c);
   color: #fff;
   text-decoration: none;
 }
@@ -552,10 +561,36 @@ const intencao = ref<IntencaoEditorial>('comprar')
   background: linear-gradient(180deg, transparent 35%, rgba(8, 12, 10, 0.82));
 }
 .ed-col-foto img {
-  transition: transform 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.9s var(--ed-ease);
 }
-.ed-col:hover .ed-col-foto img {
-  transform: scale(1.04);
+@media (hover: hover) {
+  .ed-col:hover .ed-col-foto img {
+    transform: scale(1.04);
+  }
+  .ed-col:hover .ed-seta::after {
+    translate: 6px 0;
+  }
+}
+/* Mesma revelação da lista de venda (ver `Cartao.vue`): só a foto, só desktop. */
+@supports (animation-timeline: view()) {
+  @media (min-width: 900px) and (prefers-reduced-motion: no-preference) {
+    @keyframes ed-revela-colecao {
+      from {
+        clip-path: inset(0 0 55% 0);
+      }
+      to {
+        clip-path: inset(0);
+      }
+    }
+    .ed-col {
+      view-timeline: --ed-colecao block;
+    }
+    .ed-col-foto {
+      animation: ed-revela-colecao linear both;
+      animation-timeline: --ed-colecao;
+      animation-range: entry 20% cover 45%;
+    }
+  }
 }
 .ed-col-t {
   position: absolute;
@@ -611,13 +646,29 @@ const intencao = ref<IntencaoEditorial>('comprar')
 }
 .ed-bl a {
   display: grid;
-  grid-template-columns: 84px 1fr;
+  grid-template-columns: 84px minmax(0, 1fr) auto;
   gap: 4px 18px;
   align-items: center;
   padding: 22px 0;
-  border-top: 1px solid #bfc0b8;
+  /* Dois fios no mesmo lugar, como em `.ed-lnk`: o escuro se desenha sobre o claro. */
+  background:
+    linear-gradient(currentColor, currentColor) 0 0 / 0 1px no-repeat,
+    linear-gradient(#bfc0b8, #bfc0b8) 0 0 / 100% 1px no-repeat;
   color: inherit;
   text-decoration: none;
+  transition: background-size 0.5s var(--ed-ease);
+}
+.ed-bl a::after {
+  grid-column: 3;
+  grid-row: 1 / 3;
+  margin: 0 8px 0 0;
+}
+.ed-bl :is(b, small) {
+  grid-column: 2;
+  transition: translate 0.4s var(--ed-ease);
+}
+.ed-bl-th img {
+  transition: transform 0.6s var(--ed-ease);
 }
 .ed-bl-th {
   grid-row: 1 / 3;
@@ -632,9 +683,31 @@ const intencao = ref<IntencaoEditorial>('comprar')
   color: var(--ed-muted);
   font-size: 14px;
 }
-.ed-bl a:hover b {
-  text-decoration: underline;
-  text-underline-offset: 6px;
+/* Com mouse a seta só aparece na linha apontada; no toque ela fica sempre à vista,
+   porque é a única dica de que a linha abre. */
+@media (hover: hover) {
+  .ed-bl a::after {
+    opacity: 0;
+    translate: -10px 0;
+    transition:
+      opacity 0.25s,
+      translate 0.4s var(--ed-ease);
+  }
+  .ed-bl a:is(:hover, :focus-visible) {
+    background-size:
+      100% 1px,
+      100% 1px;
+  }
+  .ed-bl a:is(:hover, :focus-visible)::after {
+    opacity: 1;
+    translate: none;
+  }
+  .ed-bl a:hover :is(b, small) {
+    translate: 8px 0;
+  }
+  .ed-bl a:hover .ed-bl-th img {
+    transform: scale(1.1);
+  }
 }
 
 /* ---------- Corretor ---------- */
