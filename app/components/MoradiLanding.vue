@@ -14,7 +14,7 @@
  * login prometeria um cadastro que o produto não tem.
  */
 import { COTA_MENSAL_DESCRICAO } from "~~/shared/models/ai-generation";
-import { ADICIONAIS, DURACAO_PROMOCAO, LIMITES, PRECOS, brl, precoCorretor, promocaoCorretor, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
+import { ADICIONAIS, DURACAO_PROMOCAO, LIMITES, PRECOS, REGRA_ANUAL, brl, precoCorretor, promocaoCorretor, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
 
 const config = useRuntimeConfig();
 const builtByName = config.public.builtByName || "MA Tech";
@@ -285,7 +285,7 @@ const faq = [
   },
   {
     q: "Como funciona o pagamento?",
-    a: `Depois do teste, você escolhe o plano. O Corretor é só mensal, a ${brl(precoCorretor(agora))}${promocaoCorretor(agora) ? ` para quem assinar até ${promocaoCorretor(agora)!.ate}; depois, ${brl(PRECOS.corretor.mensal)}. ${DURACAO_PROMOCAO}` : "."} No Imobiliária Essencial (${brl(PRECOS.essencial.mensal)}) e no Imobiliária (${brl(PRECOS.imobiliaria.mensal)}), o plano anual tem 10% de desconto: ${brl(PRECOS.essencial.anual)} e ${brl(PRECOS.imobiliaria.anual)} por mês.`,
+    a: `Depois do teste, você escolhe o plano. O Corretor é só mensal, a ${brl(precoCorretor(agora))}${promocaoCorretor(agora) ? ` para quem assinar até ${promocaoCorretor(agora)!.ate}; depois, ${brl(PRECOS.corretor.mensal)}. ${DURACAO_PROMOCAO}` : "."} No Imobiliária Essencial (${brl(PRECOS.essencial.mensal)}) e no Imobiliária (${brl(PRECOS.imobiliaria.mensal)}), o plano anual tem 10% de desconto: ${brl(PRECOS.essencial.anual)} e ${brl(PRECOS.imobiliaria.anual)} por mês. ${REGRA_ANUAL}`,
   },
   {
     q: "E se eu sair?",
@@ -722,7 +722,7 @@ useOgCard(() => ({
               <a class="btn" :class="p.destaque ? 'primary' : 'light'" :href="waSite" target="_blank" rel="noopener"><AppIcon name="wa" />{{ p.cta }}</a>
             </div>
           </div>
-          <p class="plans-note">Passou do limite no Imobiliária Essencial ou no Imobiliária? Pacote de +{{ ADICIONAIS.pacoteImoveis.quantidade }} imóveis por {{ brl(ADICIONAIS.pacoteImoveis.preco) }}/mês e usuário extra por {{ brl(ADICIONAIS.usuarioExtra.preco) }}/mês. Imóvel ativo é o que está publicado no site.</p>
+          <p class="plans-note">{{ REGRA_ANUAL }} Passou do limite no Imobiliária Essencial ou no Imobiliária? Pacote de +{{ ADICIONAIS.pacoteImoveis.quantidade }} imóveis por {{ brl(ADICIONAIS.pacoteImoveis.preco) }}/mês e usuário extra por {{ brl(ADICIONAIS.usuarioExtra.preco) }}/mês. Imóvel ativo é o que está publicado no site.</p>
         </section>
 
         <!-- ============ DÚVIDAS ============ -->

@@ -66,6 +66,13 @@ export function promocaoCorretor(agora: Date) {
  */
 export const DURACAO_PROMOCAO = `Quem assina na promoção mantém o preço por ${PRECOS.corretor.promocao.mesesSemContrato} meses sem contrato, ou até o fim do contrato, de 6 ou 12 meses.`
 
+/**
+ * Condições do plano anual, num texto só pelo mesmo motivo. "Anual" sozinho
+ * deixa o cliente achar que paga 12 meses de uma vez, e a devolução do desconto
+ * precisa ser dita antes da assinatura, não na hora de sair.
+ */
+export const REGRA_ANUAL = 'O plano anual é pago mês a mês, por 12 meses. Quem sai antes devolve só o desconto dos meses já pagos.'
+
 /** Preço do Corretor que vale em `agora`: o da promoção, enquanto houver. */
 export function precoCorretor(agora: Date): number {
   return promocaoCorretor(agora)?.preco ?? PRECOS.corretor.mensal
@@ -127,6 +134,7 @@ export function montarRoteiro({ wa, demoUrl, cotaIa, agora }: ContextoRoteiro): 
         ...(promo ? [DURACAO_PROMOCAO] : []),
         `Imobiliária Essencial: ${brl(e.mensal)}/mês, ou ${brl(e.anual)} por mês no anual. Até ${le.imoveis} imóveis ativos, ${le.usuarios} usuários e ${le.contratos} contratos ativos, com funil de leads e gestão de vendas e locações.`,
         `Imobiliária: ${brl(i.mensal)}/mês, ou ${brl(i.anual)} por mês no anual. Até ${li.imoveis} imóveis ativos, ${li.usuarios} usuários e ${li.contratos} contratos ativos, com tudo do Essencial, descrição por IA, permissões por perfil, vistoria e Área do Cliente.`,
+        REGRA_ANUAL,
         `Passou do limite no Essencial ou na Imobiliária? Pacote de +${ADICIONAIS.pacoteImoveis.quantidade} imóveis por ${brl(ADICIONAIS.pacoteImoveis.preco)}/mês e usuário extra por ${brl(ADICIONAIS.usuarioExtra.preco)}/mês.`,
         'Para redes e carteiras grandes, o plano Sob medida é combinado com você.',
       ],
@@ -215,7 +223,8 @@ export function montarRoteiro({ wa, demoUrl, cotaIa, agora }: ContextoRoteiro): 
     dominio: {
       falas: [
         'No teste, o site roda em seunome.usemoradi.com.br. Ao fechar, em qualquer plano, compramos o domínio registrado no seu nome, ou usamos o que você já tem.',
-        'O pagamento é mensal. Na Imobiliária Essencial e na Imobiliária, o anual tem 10% de desconto. Se sair, imóveis, fotos e domínio continuam seus.',
+        `O pagamento é mensal. Na Imobiliária Essencial e na Imobiliária, o anual tem 10% de desconto. ${REGRA_ANUAL}`,
+        'Se sair, imóveis, fotos e domínio continuam seus.',
       ],
       acoes: [
         pessoa('Tirar uma dúvida sobre o meu domínio', 'Olá! Tenho uma dúvida sobre domínio na Moradi.'),
