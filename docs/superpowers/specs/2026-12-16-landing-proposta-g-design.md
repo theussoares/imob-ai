@@ -128,3 +128,18 @@ Foi a escolhida.
   - a troca de modalidade dos planos.
 - **Ainda não conferido renderizado:** o modo `prefers-reduced-motion: reduce` e
   o Firefox. Pelo CSS, os dois caem na página parada.
+
+## Acréscimo de 28/12/2026: seção "Escolha a planta"
+
+Os layouts Editorial e Portal foram ao ar (#198) e a landing só mostrava os temas.
+Entrou a seção `#layouts`, logo antes de "Fachadas": três botões com a miniatura da
+estrutura, o print no computador e no celular, e o link "ver ao vivo", que abre a
+demo com `?layout=`. As fachadas não mudaram.
+
+| Decisão | Alternativa descartada | Motivo |
+|---|---|---|
+| Seção própria, antes das fachadas | Juntar layouts e temas num seletor só | O tema troca a pele e o layout troca a estrutura. Seis opções numa fileira fariam parecer que se escolhe um ou outro. |
+| Nome, resumo e lista vindos de `site-layout.ts` | Textos próprios da landing | A landing e o seletor do painel não podem descrever o mesmo layout de dois jeitos. |
+| Print do Editorial no computador começa nos destaques | Topo da página | Com capa, o topo da Vitrine e o do Editorial ficam parecidos. Os destaques grandes só o Editorial tem, e a capa aparece no print do celular. |
+| Foto de capa cadastrada na demo, na posição "fundo" | Injetar a foto só na captura; ou posição "à direita" | Injetada, o "ver ao vivo" não bateria com o print. À direita, a busca da Vitrine saía da primeira tela no computador. |
+| Ressalva "a partir do plano Imobiliária Essencial" | Não falar de plano | O seletor fica no painel de gestão, que o Corretor não tem. |

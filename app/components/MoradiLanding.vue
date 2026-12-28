@@ -14,6 +14,7 @@
  * login prometeria um cadastro que o produto não tem.
  */
 import { COTA_MENSAL_DESCRICAO } from "~~/shared/models/ai-generation";
+import { SITE_LAYOUTS, SITE_LAYOUT_LABELS, SITE_LAYOUT_PRONTO, SITE_LAYOUT_RESUMO, type SiteLayout } from "~~/shared/models/site-layout";
 import { ADICIONAIS, DURACAO_PROMOCAO, LIMITES, PRECOS, REGRA_ANUAL, brl, precoCorretor, promocaoCorretor, type PeriodoPlano } from "~~/app/utils/moradi-roteiro";
 
 const config = useRuntimeConfig();
@@ -125,6 +126,42 @@ const temas = [
   { nome: "Alto padrão", sub: "marinho e dourado", cores: ["#1b2a4a", "#c9a24a"], img: "/moradi/tema-alto-padrao.webp", alt: "O mesmo site no tema Alto padrão, com cabeçalho escuro e a marca em azul-marinho e dourado" },
   { nome: "Acolhedor", sub: "vinho e areia", cores: ["#6d1f2f", "#e0b48a"], img: "/moradi/tema-acolhedor.webp", alt: "O mesmo site no tema Acolhedor, com o cabeçalho na cor vinho da marca" },
 ];
+
+/**
+ * Os layouts, em seção própria e não como mais três fachadas: o tema troca a
+ * pele e o layout troca a estrutura (ver shared/models/site-layout.ts), e uma
+ * fileira só com seis opções faria parecer que se escolhe um OU outro.
+ *
+ * Nome, resumo e lista vêm do modelo, os mesmos do seletor do painel. Aqui fica
+ * só o `alt` do print, num `Record` de propósito: layout novo sem `alt` não
+ * compila, e sem o arquivo cai em test/app/landing-layouts.test.ts. Os prints
+ * saem de `SO=layouts node scripts/prints-landing.mjs`.
+ */
+const layoutAlt: Record<SiteLayout, { pc: string; celular: string }> = {
+  vitrine: {
+    pc: "Site de demonstração no layout Vitrine, com a foto de capa e a busca logo abaixo",
+    celular: "O layout Vitrine no celular, com a foto de capa, a busca e os filtros",
+  },
+  editorial: {
+    pc: "O mesmo site no layout Editorial, com um imóvel em foto grande ao lado de quatro menores",
+    celular: "O layout Editorial no celular, com a foto de capa em tela cheia, o título grande e a busca sobre a borda",
+  },
+  portal: {
+    pc: "O mesmo site no layout Portal, com a busca completa, atalhos por bairro e a contagem de imóveis de cada um",
+    celular: "O layout Portal no celular, com a busca por bairro, tipo, quartos e preço",
+  },
+};
+const layouts = SITE_LAYOUTS.filter((l) => SITE_LAYOUT_PRONTO[l]).map((l) => ({
+  chave: l,
+  nome: SITE_LAYOUT_LABELS[l],
+  resumo: SITE_LAYOUT_RESUMO[l],
+  alt: layoutAlt[l],
+  // `?layout=` vale em produção para layout pronto (`layoutDaPrevia`): o
+  // visitante confere o print navegando na demo de verdade.
+  url: `${demoUrl.replace(/\/$/, "")}/?layout=${l}`,
+}));
+const layoutAtivo = ref(0);
+const layoutSel = computed(() => layouts[layoutAtivo.value]!);
 
 /**
  * Um dia na rotina de quem usa, em vez de mais uma lista de recursos: cada hora
@@ -632,6 +669,47 @@ useOgCard(() => ({
           </p>
         </section>
 
+        <!-- ============ PLANTAS (LAYOUTS) ============ -->
+        <!-- Antes das fachadas porque é a ordem da escolha: primeiro como a
+             casa é por dentro, depois a cor dela. -->
+        <section id="layouts" class="section">
+          <div class="head">
+            <span class="lp-eyebrow">Layouts do site</span>
+            <h2 class="big">Primeiro, <em class="s">escolha a planta.</em></h2>
+            <p>O layout muda a estrutura do site: o que aparece primeiro, como se busca e o tamanho das fotos. Imóveis, cores e textos continuam os mesmos.</p>
+          </div>
+          <div class="plantas" role="group" aria-label="Layouts do site">
+            <button
+              v-for="(l, k) in layouts"
+              :key="l.chave"
+              type="button"
+              class="planta-btn"
+              :aria-pressed="layoutAtivo === k"
+              @click="layoutAtivo = k"
+            >
+              <svg viewBox="0 0 89 55" aria-hidden="true">
+                <g v-if="l.chave === 'vitrine'"><rect x="0" y="0" width="55" height="8" /><rect class="ac" x="0" y="13" width="89" height="13" /><rect x="0" y="31" width="27" height="24" /><rect x="31" y="31" width="27" height="24" /><rect x="62" y="31" width="27" height="24" /></g>
+                <g v-else-if="l.chave === 'editorial'"><rect class="ac" x="0" y="0" width="42" height="55" /><rect x="46" y="0" width="19.5" height="25.5" /><rect x="69.5" y="0" width="19.5" height="25.5" /><rect x="46" y="29.5" width="19.5" height="25.5" /><rect x="69.5" y="29.5" width="19.5" height="25.5" /></g>
+                <g v-else><rect class="ac" x="0" y="0" width="89" height="21" /><rect x="0" y="25" width="19.5" height="13" /><rect x="23.2" y="25" width="19.5" height="13" /><rect x="46.3" y="25" width="19.5" height="13" /><rect x="69.5" y="25" width="19.5" height="13" /><rect x="0" y="42" width="19.5" height="13" /><rect x="23.2" y="42" width="19.5" height="13" /><rect x="46.3" y="42" width="19.5" height="13" /><rect x="69.5" y="42" width="19.5" height="13" /></g>
+              </svg>
+              <span><b>{{ l.nome }}</b><small>{{ l.resumo }}</small></span>
+            </button>
+          </div>
+          <figure class="planta-preview lift">
+            <div class="planta-telas">
+              <div class="tela-pc"><img :key="layoutSel.chave" :src="`/moradi/layout-${layoutSel.chave}-pc.webp`" :alt="layoutSel.alt.pc" width="1400" height="875" loading="lazy" decoding="async"></div>
+              <div class="phone"><img :key="layoutSel.chave" :src="`/moradi/layout-${layoutSel.chave}-celular.webp`" :alt="layoutSel.alt.celular" width="700" height="1400" loading="lazy" decoding="async"></div>
+            </div>
+            <figcaption>
+              <span aria-live="polite">Layout <b>{{ layoutSel.nome }}</b>, no computador e no celular</span>
+              <a class="btn outline sm" :href="layoutSel.url" target="_blank" rel="noopener">Ver o {{ layoutSel.nome }} ao vivo<svg aria-hidden="true"><use href="#lp-i-arrow" /></svg></a>
+            </figcaption>
+          </figure>
+          <!-- O seletor mora no painel de gestão, que o Corretor não tem: sem a
+               ressalva, a seção prometeria a ele uma troca que ele não acha. -->
+          <p class="fine">A troca é feita no painel de gestão, com prévia antes de publicar, a partir do plano Imobiliária Essencial.</p>
+        </section>
+
         <!-- ============ FACHADAS ============ -->
         <!-- Botões de verdade, e não três celulares lado a lado: escolher a
              fachada é o gesto que o cliente faz no painel, e o clique conta
@@ -1075,6 +1153,28 @@ em.s.ipe { color: var(--ipe); }
 .fill.ipe { background: var(--ipe); }
 .telas-3 { margin-top: 89px; }
 
+/* ---------- plantas (layouts) ---------- */
+.plantas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px; }
+.planta-btn { display: flex; align-items: center; gap: 21px; min-width: 0; padding: 21px; border: 0; border-radius: var(--r-md); background: var(--stone); box-shadow: inset 0 0 0 1px transparent; cursor: pointer; text-align: left; font: 15px/1.45 var(--body); color: var(--ink); transition: background-color 0.21s ease, box-shadow 0.21s ease; }
+.planta-btn:hover { background: var(--stone-2); }
+.planta-btn[aria-pressed="true"] { background: #fff; box-shadow: inset 0 0 0 2px var(--ink); }
+.planta-btn svg { flex: none; width: 89px; height: 55px; fill: #c4c1b8; }
+.planta-btn .ac { fill: var(--muted); }
+.planta-btn[aria-pressed="true"] .ac { fill: var(--ipe); }
+.planta-btn > span { display: grid; gap: 3px; min-width: 0; }
+.planta-btn b { font: 700 18px var(--display); letter-spacing: -0.01em; }
+.planta-btn small { font-size: 14.5px; color: var(--ink-2); }
+.planta-preview { margin: 34px 0 0; display: grid; gap: 34px; }
+.planta-telas { position: relative; padding-bottom: 34px; }
+.planta-telas .tela-pc { width: 89%; }
+/* Proporção reservada no CSS: a troca monta um <img> novo, e sem ela a página
+   daria um pulo até o print seguinte chegar. */
+.lp .planta-telas .tela-pc img { aspect-ratio: 1400 / 875; object-fit: cover; object-position: top; }
+.planta-telas .phone { position: absolute; right: 0; bottom: 0; width: 21%; min-width: 110px; padding: 6px; border-radius: 26px; }
+.lp .planta-telas .phone img { border-radius: 20px; }
+.planta-preview figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 13px 21px; color: var(--ink-2); }
+.planta-preview figcaption b { color: var(--ink); }
+
 /* ---------- fachadas ---------- */
 .fachada { display: flex; flex-wrap: wrap; gap: 55px; align-items: center; }
 .fachada .copy { flex: 1.618 1 440px; }
@@ -1256,7 +1356,7 @@ em.s.ipe { color: var(--ipe); }
   .nav-links { display: none; }
   .head.sticky { position: static; }
   .notes { max-width: none; }
-  .telas, .papeis, .steps { grid-template-columns: 1fr; }
+  .telas, .papeis, .steps, .plantas { grid-template-columns: 1fr; }
   .bento { grid-template-columns: 1fr 1fr; }
   .foot { grid-template-columns: 1fr 1fr; }
   .section { padding-top: 89px; }
@@ -1276,6 +1376,8 @@ em.s.ipe { color: var(--ipe); }
   .gestao-stage .tela-pc { width: 100%; }
   .gestao-stage .phone { position: relative; top: auto; width: 45%; margin: -55px 8px 0 auto; }
   .casas { gap: 21px; }
+  .planta-telas .tela-pc { width: 100%; }
+  .planta-telas { padding-bottom: 89px; }
   .bleed { padding-inline: 21px; }
   .dstage { padding-inline: 21px; }
   .moms { left: 21px; right: 21px; }
