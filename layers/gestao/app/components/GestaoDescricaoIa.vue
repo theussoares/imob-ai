@@ -40,6 +40,11 @@ const dicas = ref('')
 const gerando = ref(false)
 const erro = ref('')
 const falta = computed(() => faltaParaGerar(props.form))
+const semSaldo = computed(() => restantes.value === 0)
+// O pedido de preencher título, tipo ou finalidade some assim que a pessoa preenche.
+watch(falta, (_agora, antes) => {
+  if (erro.value === antes) erro.value = ''
+})
 
 /**
  * O texto gerado fica numa PRÉVIA até a pessoa aceitar. Gerar não toca na descrição atual: dá para comparar,
@@ -54,6 +59,8 @@ const aceito = ref<string | null>(null)
 const podeDesfazer = computed(() => anterior.value !== null && descricao.value === aceito.value)
 
 async function gerar() {
+  // O Enter nas dicas também chega aqui, e nele não há botão desabilitado para barrar.
+  if (gerando.value || semSaldo.value) return
   if (falta.value) {
     erro.value = falta.value
     return
@@ -107,6 +114,7 @@ const botaoPrimario =
     <p class="m-0 text-[length:var(--fs-caption)] text-[var(--ink-soft)]">
       Tom: <strong>{{ AI_TONE_LABELS[recurso.tom] }}</strong>. Nada vai ao site sem você ler e salvar.
     </p>
+    <!-- O campo mora dentro do <form> do imóvel: sem barrar o Enter, quem digita uma dica publica o imóvel sem descrição. -->
     <label class="[display:grid] gap-1 text-[length:var(--fs-label)] font-semibold">Dicas para a IA (opcional)
       <input
         v-model="dicas"
@@ -115,14 +123,16 @@ const botaoPrimario =
         placeholder="Quintal grande, rua tranquila, reformado em 2024"
         class="min-h-11 w-full rounded-[10px] border border-[var(--line-2)] bg-[var(--paper)] px-3 text-[length:var(--fs-ui)] font-normal text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--brand)]"
         data-testid="ia-dicas"
+        @keydown.enter.prevent="gerar"
       />
     </label>
     <div class="flex flex-wrap gap-2">
-      <button type="button" :class="botaoPrimario" :disabled="gerando || restantes === 0" data-testid="ia-gerar" @click="gerar">
+      <button type="button" :class="botaoPrimario" :disabled="gerando || semSaldo" data-testid="ia-gerar" @click="gerar">
         {{ gerando ? 'Gerando…' : sugestao !== null ? 'Gerar outra' : descricao.trim() ? 'Melhorar com IA' : 'Gerar com IA' }}
       </button>
       <button v-if="podeDesfazer && sugestao === null" type="button" :class="botao" :disabled="gerando" data-testid="ia-desfazer" @click="desfazer">Desfazer</button>
     </div>
+    <p v-if="semSaldo" class="m-0 text-[length:var(--fs-caption)] text-[var(--ink-soft)]" data-testid="ia-sem-saldo">As gerações deste mês acabaram. O saldo volta no dia 1º.</p>
     <p v-if="erro" role="alert" class="m-0 text-[length:var(--fs-label)] font-semibold text-[var(--danger)]" data-testid="ia-erro">{{ erro }}</p>
     <!-- aria-live: a prévia nasce depois do clique; sem o anúncio, quem usa leitor de tela não sabe que o texto chegou. -->
     <div aria-live="polite">

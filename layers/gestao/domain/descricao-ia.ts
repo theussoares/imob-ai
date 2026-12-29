@@ -1,4 +1,5 @@
 import type { NovoImovel } from './imoveis-acoes.ts'
+import { temQuartos } from '~~/shared/models/property-type'
 
 /**
  * O que o formulário precisa ter preenchido para a IA ter do que falar. Espelha as exigências do servidor
@@ -21,6 +22,9 @@ export function faltaParaGerar(m: Pick<NovoImovel, 'title' | 'type' | 'purpose'>
  * informação discordar.
  */
 export function corpoGeracaoDescricao(m: NovoImovel, dicas: string, imagemUrl: string | null) {
+  // Trocar «Casa» por «Terreno» esconde estes campos sem apagar o valor. Salvar zera (`validarImovel`); sem zerar
+  // aqui também, a IA receberia «3 quartos» como fato de um terreno.
+  const comQuartos = !m.type || temQuartos(m.type)
   return {
     title: m.title,
     type: m.type,
@@ -28,10 +32,10 @@ export function corpoGeracaoDescricao(m: NovoImovel, dicas: string, imagemUrl: s
     neighborhood: m.neighborhood,
     city: m.city,
     state: m.state,
-    bedrooms: m.bedrooms,
-    suites: m.suites,
-    bathrooms: m.bathrooms,
-    parking: m.parking,
+    bedrooms: comQuartos ? m.bedrooms : 0,
+    suites: comQuartos ? m.suites : 0,
+    bathrooms: comQuartos ? m.bathrooms : 0,
+    parking: comQuartos ? m.parking : 0,
     area: m.area,
     highStandard: m.highStandard,
     features: m.features,

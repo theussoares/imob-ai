@@ -19,6 +19,12 @@ describe('descrição por IA — o que o formulário manda', () => {
     expect(mensagemDeFalha(429, 'Limite de 100 gerações deste mês atingido.')).toBe('Limite de 100 gerações deste mês atingido.')
   })
 
+  it('terreno que já foi casa no formulário não leva os quartos que ficaram escondidos', () => {
+    const m = { ...formImovelVazio('c1'), title: 'Lote', type: 'casa' as const, purpose: 'venda' as const, bedrooms: 3, suites: 1, bathrooms: 2, parking: 2 }
+    expect(corpoGeracaoDescricao(m, '', null)).toMatchObject({ bedrooms: 3, suites: 1, bathrooms: 2, parking: 2 })
+    expect(corpoGeracaoDescricao({ ...m, type: 'terreno' }, '', null)).toMatchObject({ bedrooms: 0, suites: 0, bathrooms: 0, parking: 0 })
+  })
+
   it('título só com espaços não vale', () => {
     expect(faltaParaGerar({ title: '   ', type: 'casa', purpose: 'venda' })).toMatch(/título/i)
   })

@@ -121,11 +121,16 @@ describe('em nome de qual imobiliária', () => {
 })
 
 describe('o que sai', () => {
-  test('devolve o texto e nunca grava no imóvel: publicar depende de alguém ler e salvar', async () => {
-    montar({ usadas: 40 })
+  // Os dois caminhos: só com imóvel já cadastrado existe linha onde gravar por engano.
+  test.each([['imóvel novo', 'novo'], ['imóvel cadastrado', IMOVEL]])('%s: devolve o texto e nunca grava, publicar depende de alguém ler e salvar', async (_n, rota) => {
+    montar({ usadas: 40, imovel: { id: IMOVEL, tenant_id: TA, title: 'Casa', type: 'casa', purpose: 'venda', status: 'active', property_images: [] } })
+    id = rota
     expect(await gerar()).toEqual({ texto: 'Casa clara no Centro.', restanteNoMes: 60 })
-    for (const m of ['update', 'insert', 'upsert', 'delete']) {
-      expect(calls.some((c) => c.table === 'properties' && c.method === m), m).toBe(false)
+    expect(touched(calls, 'properties')).toBe(rota === IMOVEL)
+    for (const tabela of ['properties', 'property_images']) {
+      for (const m of ['update', 'insert', 'upsert', 'delete']) {
+        expect(calls.some((c) => c.table === tabela && c.method === m), `${tabela}.${m}`).toBe(false)
+      }
     }
   })
 
