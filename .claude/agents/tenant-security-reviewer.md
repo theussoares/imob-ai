@@ -68,6 +68,9 @@ Em migration, confira também a ordem: `revoke select` precisa vir **antes** do
 
 ## Como reportar
 
+Primeira linha: `APROVA` ou `VOLTA`. Qualquer achado confirmado é `VOLTA`; o que
+você não conseguiu verificar é dito, e não vira achado.
+
 Ordene por severidade. Para cada achado: arquivo e linha, o que quebra, e o
 cenário concreto de exploração (quem faz o quê e o que consegue ver ou
 escrever). Sem cenário concreto, não é achado — é opinião sobre estilo, e não

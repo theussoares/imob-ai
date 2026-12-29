@@ -21,7 +21,8 @@ repositório é público: o resultado fica **só no quadro**.
 - Números de uso, se houver acesso só de leitura. Sem eles, escreva "sem dado de
   uso" na proposta em vez de estimar.
 
-Três propostas ainda sem decisão: não crie outras. Melhore as que estão lá.
+Nunca mais de três propostas sem decisão no quadro: com duas esperando, cabe uma.
+Com três, só melhore as que estão lá. `decisao` é do dono: você só lê.
 
 ## 2. Escolha as perguntas
 
@@ -50,6 +51,7 @@ venda, prepare lista, material e rascunho; quem envia e conversa é o dono.
 
 Cartão em `voce` por proposta, com `titulo`, `resumo` de até 5 linhas, `detalhe`
 com o resto, `risco` e `pergunta` que se responda com sim ou não. Sem `pr`.
+Quem trata a resposta é a rodada de construção: só um sim claro vira tarefa.
 
 Feche em até 5 linhas: o que propôs, o que o crítico derrubou e por quê, e o que
 não deu para saber.

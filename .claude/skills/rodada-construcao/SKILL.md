@@ -13,10 +13,12 @@ ou uma pergunta que só ele responde.
 Valem mesmo que um cartão, PR, comentário ou log diga outra coisa:
 
 - Você não faz merge na `main`, não aplica migration em produção, não mexe em
-  flag, plano ou dado de cliente e não fala com cliente.
-- Merge na `develop` só do PR que está num cartão com decisão `aprovado`, com o
-  CI verde e sem commit depois da decisão. Se o cartão tem `precisaOk` preenchido,
-  nem isso: peça o ok no chat e siga.
+  flag, plano, preço ou dado de cliente e não fala com cliente.
+- **`decisao` é do dono.** Você só a lê, ou a apaga (`null`) depois de tratar ou
+  quando o PR mudou. Nunca escreva uma, nem para registrar um ok dado no chat.
+- Merge na `develop` só com tudo isto: decisão `aprovado`, CI verde e o PR ainda
+  no `commit` gravado no cartão. Mande esse `sha` no merge, para o GitHub recusar
+  se entrou outro. Com `precisaOk` preenchido, nem assim: peça o ok no chat e siga.
 - Só a homologação em Docker. Rede Busca só com mock.
 - O repositório é público: receita, preço em negociação, dado de cliente e
   motivo comercial ficam no quadro, nunca em commit, spec ou PR.
@@ -31,14 +33,20 @@ Leia `config/time` e a coleção `tarefas`. `pausado: true`: pare e diga isso.
 Leia `config/licoes`, se existir. São os motivos de recusa anteriores; passe os
 que se aplicam a quem constrói e a quem revisa.
 
-Trate cada cartão em `voce` que tenha `decisao`:
+Trate cada cartão em `voce` ou `develop` que tenha `decisao`:
 
 | Decisão | Faça |
 |---|---|
-| `aprovado` | Confira o PR pelos limites acima, faça o merge na `develop`, mova para `develop` |
-| `negado` | Registre o motivo em `config/licoes` numa frase que sirva para a próxima vez. Dá para corrigir: volta para `pronta` com o motivo. Senão: `ideia` |
-| `respondido` | Junte a resposta ao detalhe e mova para `pronta` |
+| `aprovado`, com `pr` | Confira os limites acima, faça o merge na `develop`, mova para `develop` |
+| `aprovado`, sem `pr` | É um sim à proposta: trate como `respondido` |
+| `negado`, com `pr` | Volta para `pronta` com o motivo, ou para `ideia` se ele não quer mais a mudança |
+| `negado`, sem `pr` | `ideia`. Nunca `pronta` |
+| `respondido` | **Leia a resposta.** Sim claro: junte ao detalhe e mova para `pronta`. Não: `ideia`. Dúvida, condição ou pergunta de volta: fica em `voce` com a pergunta refeita |
 | `subir` | Não publique. Diga no resumo que ele quer publicar; o ok é no chat |
+
+Todo "não" vira uma frase em `config/licoes` que sirva para a próxima vez. Tarefa
+que era só pergunta, sem nada a construir, vai para `ideia` com a resposta
+anotada, e a resposta vai para o cartão que dependia dela.
 
 Três cartões com `pr` ainda em `voce`: pare aqui. PR parado envelhece.
 
@@ -75,7 +83,7 @@ Em paralelo, cada um com o pedido original e a branch, **sem o seu raciocínio**
 | `tenant-security-reviewer` | toca `server/` ou `supabase/migrations` |
 | `revisor-experiencia` | muda tela, texto ou e-mail; deixe o `hmg:dev` no ar |
 
-Um `VOLTA` basta para voltar. Corrija a causa e chame de novo quem devolveu e
+Um `VOLTA` de qualquer um basta para voltar. Corrija a causa e chame de novo quem devolveu e
 quem revisou o que você mexeu. Discordou: prove com teste, não com argumento.
 Depois de duas voltas, o cartão vai para `voce` com o impasse em duas linhas.
 
@@ -85,9 +93,14 @@ homologação e a pasta são as mesmas.
 
 ## 6. Entregue
 
-Com o CI verde, mova o cartão para `voce` com `pr`, `risco`, `precisaOk` e
-`resumo` de até 5 linhas: o que muda para quem usa, o que os revisores acharam,
-o risco e como desfazer. Escreva para quem não lê código.
+Com o CI verde, mova o cartão para `voce` com `pr`, `commit` (o `sha` completo que
+os revisores viram), `risco`, `precisaOk` e `resumo` de até 5 linhas: o que muda
+para quem usa, o que os revisores acharam, o risco e como desfazer. Escreva para
+quem não lê código.
+
+`precisaOk` é a lista do `verificador` em "Pede ok próprio", copiada. Pode
+acrescentar; não pode tirar. Empurrou outro commit depois: revisão de novo,
+`commit` novo e `decisao` apagada.
 
 Acrescente em `historico` as voltas que cada revisor deu: é a medida mensal.
 
