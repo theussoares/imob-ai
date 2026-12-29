@@ -14,7 +14,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "test:css-inline": "NITRO_PRESET=node-server nuxt build && node scripts/css-inline.mjs",
+    "verify": "node scripts/verify.mjs",
+    "hmg": "node hmg/hmg.mjs",
+    "hmg:dev": "nuxt dev --dotenv .env.hmg --port 3100",
+    "test:css-inline": "NITRO_PRESET=node-server nuxt build --dotenv .env.hmg && node scripts/css-inline.mjs",
     "dev:gestao": "NUXT_MOCKER_SERVER_ENABLED=true NUXT_PUBLIC_GESTAO_ENABLED=true NUXT_PUBLIC_GESTAO_DEMO=true nuxt dev"
   },
   "dependencies": {

@@ -10,7 +10,11 @@ ninguém. A trava só vale com as **duas** coisas, linha em `tenant_planos` e fl
 Feito em 2026-12-22 num Postgres 17 local, em Docker, montado a partir das migrations e com as mesmas tabelas e
 colunas de produção. A 0084 rodou duas vezes seguidas, e o rollback e a reaplicação também passaram. Com 20 conexões
 disputando 3 vagas entraram 3, em imóveis, usuários e contratos; sem a fila entraram as 20. Não foram comparados com
-produção as policies, os grants, os índices nem os triggers. Se a 0084 mudar, repita o roteiro abaixo.
+produção as policies, os grants, os índices nem os triggers.
+
+Desde 2026-12-29 a homologação (`docs/runbooks/homologacao-docker.md`) compara tudo isso, e `pnpm hmg subir` já
+deixa a `hmg-corretor` pronta para o roteiro. Nela, a 0084 aplicou duas vezes, e com duas publicações simultâneas na
+última vaga entrou uma só. Se a 0084 mudar, repita o roteiro abaixo.
 
 Prepare uma imobiliária de teste no Corretor com 29 imóveis ativos e dois rascunhos, com a flag ligada. Depois,
 em duas sessões:

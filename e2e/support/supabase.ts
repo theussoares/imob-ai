@@ -1,20 +1,20 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { exigirLocal } from '../../hmg/local.mjs'
 
 /**
- * Client de service role para o provisionamento.
+ * Client de service role para o provisionamento, só na homologação local.
  *
- * ⚠️ Este é o MESMO projeto Supabase de produção — dev e produção dividem
- * `eixzfjmmcocuxnprqskf`. Tudo aqui escreve no banco dos clientes reais, e é por
- * isso que cada função abaixo é escopada por um tenant `e2e-*` e nunca por id
- * solto. Um `delete` sem `where` de slug aqui apaga cliente de verdade.
+ * Até 29/12/2026 isto escrevia no projeto de produção. `exigirLocal` se repete
+ * aqui, além do `playwright.config.ts`, porque é este client que apaga: quem o
+ * importar de outro script passa pela mesma trava.
  */
 export function service(): SupabaseClient {
   const url = process.env.SUPABASE_URL
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !key) {
     throw new Error(
-      'SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY precisam estar no .env para o E2E rodar.',
+      'SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY precisam estar no .env.hmg. Rode `pnpm hmg subir`.',
     )
   }
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  return createClient(exigirLocal(url), key, { auth: { persistSession: false, autoRefreshToken: false } })
 }
