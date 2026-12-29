@@ -80,9 +80,9 @@ esse ok.
 
 ## Ordem de entrega
 
-1. Homologação em Docker e trava do E2E.
-2. Verify, verificador e CI; proteção da `main` exigindo o CI (o dono liga).
-3. Limites por plano: testar a 0084 no Docker pelo runbook, aplicar em produção
+1. **Feita.** Homologação em Docker e trava do E2E.
+2. **Feita.** Verify, verificador e CI; proteção da `main` exigindo o CI (o dono liga).
+3. **Feita em 2026-12-29.** Limites por plano: testar a 0084 no Docker pelo runbook, aplicar em produção
    com ok, ligar na demo. O código já está na `main`.
 4. Tarefa agendada e primeira fila.
 

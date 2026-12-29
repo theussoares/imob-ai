@@ -81,3 +81,4 @@
 0075_layout_da_vitrine.sql
 0076_gestao_consulta_rede_busca.sql
 0080_property_type_loft.sql
+0084_limites_por_plano.sql
