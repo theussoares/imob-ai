@@ -1,0 +1,32 @@
+{
+  // Homologação local. Fica em hmg/, e não na supabase/ da raiz, porque a
+  // integração do Supabase com o GitHub lê supabase/config.* e poderia levar
+  // estes valores de teste para o projeto de produção.
+  "$schema": "https://supabase.com/schemas/config/v1.json",
+  "project_id": "imob-ai-hmg",
+  "api": { "enabled": true, "port": 54321, "schemas": ["public", "graphql_public"], "max_rows": 1000 },
+  "db": {
+    "port": 54322,
+    "shadow_port": 54320,
+    "major_version": 17,
+    // Quem monta o banco é hmg/hmg.mjs: a pasta de migrations não reproduz a
+    // produção (ver supabase/migrations/README.md).
+    "migrations": { "enabled": false },
+    "seed": { "enabled": false }
+  },
+  // O funil de contatos do /admin escuta `leads` em tempo real.
+  "realtime": { "enabled": true },
+  "studio": { "enabled": false },
+  "local_smtp": { "enabled": true, "port": 54324 },
+  "storage": { "enabled": true, "file_size_limit": "50MiB" },
+  "auth": {
+    "enabled": true,
+    "site_url": "http://localhost:3100",
+    "additional_redirect_urls": ["http://localhost:3100/**"],
+    // O E2E entra e cria conta dezenas de vezes do mesmo IP; no padrão de 30
+    // por 5 minutos a suíte falharia por limite, e não por defeito.
+    "rate_limit": { "sign_in_sign_ups": 1000, "token_refresh": 1000, "token_verifications": 1000 },
+    "email": { "enabled": true, "enable_confirmations": false }
+  },
+  "analytics": { "enabled": false }
+}

@@ -28,7 +28,7 @@ import { apagarAmbiente, criarAmbiente, type Ambiente } from './support/tenant'
  */
 test.describe.configure({ mode: 'serial' })
 
-const BASE = 'http://localhost:3000'
+const BASE = 'http://localhost:3100'
 const MB = 1024 * 1024
 
 /** Os primeiros bytes bastam: o servidor confere a família pela assinatura, não decodifica a imagem. */
