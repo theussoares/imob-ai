@@ -44,7 +44,7 @@ async function restaurarDados() {
 // Grupos do menu. Item sem grupo conhecido cai em Administração, para uma
 // chave nova nunca sumir do menu.
 const GRUPOS: { nome: string; chaves: string[] }[] = [
-  { nome: 'Operação', chaves: ['dashboard', 'imoveis', 'vendas', 'locacao', 'vistorias'] },
+  { nome: 'Operação', chaves: ['dashboard', 'imoveis', 'vendas', 'locacao', 'vistorias', 'site'] },
   { nome: 'Financeiro', chaves: ['financeiro', 'consulta'] },
 ]
 // Fixos no rodapé, junto da conta: Configurações é o que se abre de vez em quando, não no dia a dia, e
@@ -70,6 +70,7 @@ const ICONES: Record<string, string> = {
   arquivados: 'M4 5h16v4H4V5Zm1 4v11h14V9M10 13h4',
   auditoria: 'M12 7v5l3 2M3 12a9 9 0 1 0 3-6.7L3 8m0-4v4h4',
   usuarios: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6 9a6 6 0 0 1 12 0M17 11a3 3 0 1 0 0-6m2 8a5 5 0 0 1 3 5',
+  site: 'M3 5h18v14H3V5Zm0 4h18M7 7h.01M10 7h.01M7 13h6',
   config: 'M4 7h10m4 0h2M4 17h2m4 0h10M16 4v6M8 14v6',
 }
 

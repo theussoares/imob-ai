@@ -122,6 +122,8 @@ const card = 'rounded-xl border border-[var(--line)] bg-[var(--paper)] p-4 shado
       rotulo-salvar="Salvar alterações"
       :somente-leitura="!permissoes.editar"
       :resumo-fotos="`${imovel.images.length}/${FOTOS_IMOVEL_MAX}`"
+      :imovel-id="imovel.id"
+      :imagem-url="(imovel.images.find((f) => f.isCover) ?? imovel.images[0])?.url ?? null"
       @salvar="salvar"
     >
       <template #fotos>

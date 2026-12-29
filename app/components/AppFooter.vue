@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { Tenant } from "~~/shared/models/tenant";
 import {
   resolveFooterPages,
   STATIC_FOOTER_PAGES,
@@ -9,7 +10,14 @@ import {
   googleMapsLink,
   hasStructuredAddress,
 } from "~~/shared/utils/address";
-const tenant = useTenant();
+/**
+ * `tenant` por prop só para a PRÉVIA do painel (/gestao/site): o componente real, alimentado pelo formulário em
+ * edição. Sem a prop, lê o tenant global, como sempre. Alternativa descartada: um cabeçalho "de mentira" no
+ * painel, que divergiria do site no primeiro ajuste de CSS.
+ */
+const props = defineProps<{ tenant?: Tenant | null }>();
+const tenantGlobal = useTenant();
+const tenant = computed(() => props.tenant ?? tenantGlobal.value);
 const { whatsappLink } = useContact();
 
 const address = computed(() =>
@@ -96,8 +104,20 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
   <footer class="site-footer">
     <div class="foot-in">
       <div>
+        <!--
+          Só com a logo de fundo escuro enviada: o rodapé nunca mostrou logo, e desenhar a clara aqui (traço
+          escuro sobre #14181c) mudaria o site de todo cliente para pior. Com a escura, a logo ocupa o lugar
+          do nome; o nome segue no `alt` para o leitor de tela e para o rastreador.
+        -->
         <div class="foot-brand">
-          {{ tenant?.name || "Imóveis" }}
+          <img
+            v-if="tenant?.logoDarkUrl"
+            class="foot-logo"
+            :src="tenant.logoDarkUrl"
+            :alt="tenant?.name || 'Imóveis'"
+            loading="lazy"
+          />
+          <template v-else>{{ tenant?.name || "Imóveis" }}</template>
         </div>
         <p>{{ footerText }}</p>
       </div>

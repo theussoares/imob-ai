@@ -60,6 +60,7 @@ export const DEFINICOES_PERMISSAO: { chave: PermChave; rotulo: string; estados: 
   { chave: 'admin', rotulo: 'Usuários, permissões e configurações', estados: ['sim', 'nao'] },
   { chave: 'vistorias', rotulo: 'Vistorias: criar, atribuir, revisar, publicar e responder contestação', estados: ['sim', 'nao'] },
   { chave: 'publicarVistoria', rotulo: 'Publicar vistoria sem passar pela revisão', estados: ['sim', 'nao'] },
+  { chave: 'site', rotulo: 'Editar o site (aparência, logos, textos e contato)', estados: ['sim', 'nao'] },
 ]
 
 const linha = (corretor: PermValor, recepcao: PermValor, juridico: PermValor, dono: PermValor, vistoriador: PermValor = 'nao') => ({
@@ -91,6 +92,8 @@ export function matrizPadrao(): MatrizPermissoes {
     vistorias: linha('nao', 'sim', 'sim', 'sim'),
     // Quem já revisa pode publicar direto; o vistoriador começa sem, e a imobiliária liga para quem confia.
     publicarVistoria: linha('nao', 'sim', 'sim', 'sim'),
+    // Quem atende e cuida do cadastro mexe no site; corretor não: o que o visitante vê é da imobiliária, não de cada um.
+    site: linha('nao', 'sim', 'sim', 'sim'),
   }
 }
 
@@ -120,6 +123,8 @@ export interface Capacidades {
   vistorias: boolean
   /** Publica sem a revisão da imobiliária. */
   publicarVistoria: boolean
+  /** Edita o site público: aparência, logos, hero, contato e rodapé. */
+  site: boolean
 }
 
 /**
@@ -157,6 +162,7 @@ export function capacidades(matriz: MatrizPermissoes, sessao: Sessao, processo: 
     admin: v('admin') === 'sim',
     vistorias: v('vistorias') === 'sim',
     publicarVistoria: v('publicarVistoria') === 'sim',
+    site: v('site') === 'sim',
   }
 }
 
@@ -172,6 +178,7 @@ export type ChaveMenu =
   | 'usuarios'
   | 'config'
   | 'vistorias'
+  | 'site'
 
 export const MENU: { chave: ChaveMenu; rotulo: string; rota: string; pronto: boolean }[] = [
   { chave: 'dashboard', rotulo: 'Dashboard', rota: '/gestao', pronto: true },
@@ -179,6 +186,7 @@ export const MENU: { chave: ChaveMenu; rotulo: string; rota: string; pronto: boo
   { chave: 'vendas', rotulo: 'Contratos de venda', rota: '/gestao/vendas', pronto: true },
   { chave: 'locacao', rotulo: 'Contratos de locação', rota: '/gestao/locacao', pronto: true },
   { chave: 'vistorias', rotulo: 'Vistorias', rota: '/gestao/vistorias', pronto: true },
+  { chave: 'site', rotulo: 'Site', rota: '/gestao/site', pronto: true },
   { chave: 'financeiro', rotulo: 'Financeiro', rota: '/gestao/financeiro', pronto: true },
   { chave: 'consulta', rotulo: 'Consulta cadastral', rota: '/gestao/consulta', pronto: true },
   { chave: 'arquivados', rotulo: 'Arquivados', rota: '/gestao/arquivados', pronto: true },
@@ -196,6 +204,8 @@ export function menuVisivel(matriz: MatrizPermissoes, perfil: Perfil, chave: Cha
   switch (chave) {
     case 'vistorias':
       return v('vistorias')
+    case 'site':
+      return v('site')
     case 'financeiro':
       // Quem só cobra o aluguel precisa de porta de entrada, mas a tela esconde comissão e repasse de quem não tem `valores`.
       return v('valores') || v('cobrancasAluguel')

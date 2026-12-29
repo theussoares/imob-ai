@@ -34,7 +34,7 @@ export const TENANT_PUBLIC_COLUMNS = [
   'portal_enabled', 'about_enabled',
   'city', 'state', 'address_street', 'address_number', 'address_complement', 'address_neighborhood', 'address_zip',
   'latitude', 'longitude',
-  'brand_primary', 'brand_accent', 'whatsapp_button_color', 'logo_url', 'favicon_url',
+  'brand_primary', 'brand_accent', 'whatsapp_button_color', 'logo_url', 'logo_dark_url', 'favicon_url',
   'alternate_names', 'footer_text', 'footer_links', 'footer_pages', 'about_content',
   'seo_pages', 'opening_hours', 'google_business_url',
 ] as const satisfies readonly (keyof TenantRow)[]
@@ -83,6 +83,7 @@ export function toTenantModel(row: TenantPublicRow): Tenant {
     brandAccent: row.brand_accent,
     whatsappButtonColor: row.whatsapp_button_color,
     logoUrl: row.logo_url,
+    logoDarkUrl: row.logo_dark_url,
     faviconUrl: row.favicon_url,
     instagram: row.instagram,
     website: row.website,
@@ -138,6 +139,7 @@ export function toTenantUpdateRow(input: TenantSettingsInput): TenantUpdate {
   if (input.brandAccent !== undefined) row.brand_accent = input.brandAccent
   if (input.whatsappButtonColor !== undefined) row.whatsapp_button_color = input.whatsappButtonColor
   if (input.logoUrl !== undefined) row.logo_url = input.logoUrl
+  if (input.logoDarkUrl !== undefined) row.logo_dark_url = input.logoDarkUrl
   if (input.faviconUrl !== undefined) row.favicon_url = input.faviconUrl
   if (input.instagram !== undefined) row.instagram = input.instagram
   if (input.website !== undefined) row.website = input.website

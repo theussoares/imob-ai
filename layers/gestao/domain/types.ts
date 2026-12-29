@@ -31,6 +31,7 @@ export type PermChave =
   | 'admin'
   | 'vistorias'
   | 'publicarVistoria'
+  | 'site'
 
 export type MatrizPermissoes = Record<PermChave, Record<Perfil, PermValor>>
 
