@@ -12,6 +12,7 @@ Precisa só de Docker ligado e Node 22.
 |---|---|
 | `pnpm hmg subir` | Sobe, confere contra o retrato da produção, aplica as migrations pendentes, semeia e grava `.env.hmg` |
 | `pnpm hmg:dev` | App em `http://localhost:3100`, ligado nesse banco |
+| `pnpm hmg:ver demo / /admin` | Com o app no ar: print no celular e no computador em `.verify/telas/`, e o que está fora do lugar |
 | `pnpm test:e2e` | E2E nesse banco. Recusa qualquer endereço que não seja local |
 | `pnpm hmg zerar` | Remonta do início. Use depois de criar ou mudar uma migration |
 | `pnpm hmg derrubar` | Desliga e apaga tudo |
