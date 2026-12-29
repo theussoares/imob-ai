@@ -85,6 +85,56 @@ CREATE TYPE public.property_type AS ENUM (
 
 ALTER TYPE public.property_type OWNER TO postgres;
 
+CREATE FUNCTION public.chave_de_pessoa(p_user_id uuid, p_email text) RETURNS text
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select coalesce(
+    p_user_id::text,
+    (select u.id::text from auth.users u where lower(u.email) = lower(p_email) order by u.created_at limit 1),
+    'email:' || lower(p_email)
+  );
+$$;
+
+ALTER FUNCTION public.chave_de_pessoa(p_user_id uuid, p_email text) OWNER TO postgres;
+
+CREATE FUNCTION public.contrato_soma(p_tenant_id uuid, p_status text, p_imovel_id uuid) RETURNS boolean
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select p_status = 'ativo' and not exists (
+    select 1 from public.gestao_locacoes g
+     where g.tenant_id = p_tenant_id and g.imovel_id = p_imovel_id
+       and not g.arquivado and g.status = 'Ativa');
+$$;
+
+ALTER FUNCTION public.contrato_soma(p_tenant_id uuid, p_status text, p_imovel_id uuid) OWNER TO postgres;
+
+CREATE FUNCTION public.entrar_na_trava(p_tenant_id uuid) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  -- Mesma régua de `recursoAtivo` (shared/utils/portal-access.ts).
+  if not exists (
+    select 1 from public.tenant_features f
+     where f.tenant_id = p_tenant_id and f.feature = 'limites'
+       and (f.enabled or coalesce(f.grace_until, '-infinity'::date) >= current_date)
+  ) then
+    return false;
+  end if;
+
+  if auth.uid() is not null and not public.is_tenant_member(p_tenant_id) then
+    return false;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('limite_plano'), hashtext(p_tenant_id::text));
+  return true;
+end;
+$$;
+
+ALTER FUNCTION public.entrar_na_trava(p_tenant_id uuid) OWNER TO postgres;
+
 CREATE FUNCTION public.gestao_eventos_append_only() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO ''
@@ -313,6 +363,37 @@ $$;
 
 ALTER FUNCTION public.lead_tasks_sincroniza_lead() OWNER TO postgres;
 
+CREATE FUNCTION public.limites_do_plano(p_plano text) RETURNS TABLE(imoveis integer, usuarios integer, contratos integer, imoveis_por_pacote integer)
+    LANGUAGE sql IMMUTABLE
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select l.imoveis, l.usuarios, l.contratos, 50
+    from (values
+      ('corretor', 30, 1, 0),
+      ('essencial', 150, 3, 50),
+      ('imobiliaria', 500, 8, 200)
+    ) as l(plano, imoveis, usuarios, contratos)
+   where l.plano = p_plano;
+$$;
+
+ALTER FUNCTION public.limites_do_plano(p_plano text) OWNER TO postgres;
+
+CREATE FUNCTION public.locacao_soma(p_tenant_id uuid, p_id text, p_status text, p_arquivado boolean, p_imovel_id uuid) RETURNS boolean
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select not p_arquivado and p_status = 'Ativa' and not (
+    exists (
+      select 1 from public.contracts c
+       where c.tenant_id = p_tenant_id and c.property_id = p_imovel_id and c.status = 'ativo')
+    and not exists (
+      select 1 from public.gestao_locacoes g
+       where g.tenant_id = p_tenant_id and g.imovel_id = p_imovel_id and g.id::text <> p_id
+         and not g.arquivado and g.status = 'Ativa'));
+$$;
+
+ALTER FUNCTION public.locacao_soma(p_tenant_id uuid, p_id text, p_status text, p_arquivado boolean, p_imovel_id uuid) OWNER TO postgres;
+
 CREATE FUNCTION public.orphan_property_images(grace_hours integer DEFAULT 24) RETURNS TABLE(name text)
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO 'public', 'storage'
@@ -350,6 +431,17 @@ CREATE FUNCTION public.orphan_sweep_token_valid(candidate text) RETURNS boolean
 $$;
 
 ALTER FUNCTION public.orphan_sweep_token_valid(candidate text) OWNER TO postgres;
+
+CREATE FUNCTION public.pessoas_do_tenant(p_tenant_id uuid) RETURNS SETOF text
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  select m.user_id::text from public.tenant_members m where m.tenant_id = p_tenant_id
+  union
+  select public.chave_de_pessoa(g.user_id, g.email) from public.gestao_members g where g.tenant_id = p_tenant_id;
+$$;
+
+ALTER FUNCTION public.pessoas_do_tenant(p_tenant_id uuid) OWNER TO postgres;
 
 CREATE FUNCTION public.portal_can_read_doc_path(p_path text) RETURNS boolean
     LANGUAGE sql STABLE SECURITY DEFINER
@@ -443,6 +535,28 @@ $$;
 
 ALTER FUNCTION public.proximo_corretor_da_roleta(p_tenant_id uuid) OWNER TO postgres;
 
+CREATE FUNCTION public.recusar_se_cheio(p_tenant_id uuid, p_recurso text) RETURNS void
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+declare
+  v record;
+begin
+  select u.plano, u.limite, u.uso into v
+    from public.uso_do_plano(p_tenant_id) u
+   where u.recurso = p_recurso;
+
+  if found and v.limite is not null and v.uso >= v.limite then
+    raise exception 'limite do plano atingido (%)', p_recurso
+      using errcode = 'LP001',
+            detail = json_build_object(
+              'recurso', p_recurso, 'plano', v.plano, 'limite', v.limite, 'uso', v.uso)::text;
+  end if;
+end;
+$$;
+
+ALTER FUNCTION public.recusar_se_cheio(p_tenant_id uuid, p_recurso text) OWNER TO postgres;
+
 CREATE FUNCTION public.reservar_geracao_ia(p_tenant_id uuid, p_created_by uuid, p_property_id uuid, p_kind text, p_model text, p_cota_mes integer, p_cota_minuto integer) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public'
@@ -506,6 +620,167 @@ end;
 $$;
 
 ALTER FUNCTION public.set_updated_at() OWNER TO postgres;
+
+CREATE FUNCTION public.trava_limite_contrato() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  if new.status <> 'ativo' then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' and old.tenant_id = new.tenant_id then
+    if old.status = 'ativo' and old.property_id is not distinct from new.property_id then
+      return new;
+    end if;
+    if new.property_id is null and old.property_id is not null and old.status = 'ativo'
+       and not exists (select 1 from public.properties p where p.id = old.property_id) then
+      return new;
+    end if;
+  end if;
+
+  if public.entrar_na_trava(new.tenant_id) then
+    if tg_op = 'UPDATE' and old.tenant_id = new.tenant_id then
+      if public.contrato_soma(old.tenant_id, old.status::text, old.property_id) then
+        return new;
+      end if;
+    end if;
+    if public.contrato_soma(new.tenant_id, new.status::text, new.property_id) then
+      perform public.recusar_se_cheio(new.tenant_id, 'contratos');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION public.trava_limite_contrato() OWNER TO postgres;
+
+CREATE FUNCTION public.trava_limite_imovel() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  if new.status = 'active'
+     and (tg_op = 'INSERT' or old.status <> 'active' or old.tenant_id <> new.tenant_id) then
+    if public.entrar_na_trava(new.tenant_id) then
+      perform public.recusar_se_cheio(new.tenant_id, 'imoveis');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION public.trava_limite_imovel() OWNER TO postgres;
+
+CREATE FUNCTION public.trava_limite_locacao() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  if new.arquivado or new.status <> 'Ativa' then
+    return new;
+  end if;
+  if tg_op = 'UPDATE' then
+    if not old.arquivado and old.status = 'Ativa' then
+      if old.imovel_id is not distinct from new.imovel_id then
+        return new;
+      end if;
+      if new.imovel_id is null
+         and not exists (select 1 from public.properties p where p.id = old.imovel_id) then
+        return new;
+      end if;
+    end if;
+  end if;
+
+  if public.entrar_na_trava(new.tenant_id) then
+    if tg_op = 'UPDATE' then
+      if public.locacao_soma(old.tenant_id, old.id::text, old.status, old.arquivado, old.imovel_id) then
+        return new;
+      end if;
+    end if;
+    if public.locacao_soma(new.tenant_id, new.id::text, new.status, new.arquivado, new.imovel_id) then
+      perform public.recusar_se_cheio(new.tenant_id, 'contratos');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION public.trava_limite_locacao() OWNER TO postgres;
+
+CREATE FUNCTION public.trava_limite_membro_admin() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  if public.entrar_na_trava(new.tenant_id) then
+    if new.user_id::text not in (select public.pessoas_do_tenant(new.tenant_id)) then
+      perform public.recusar_se_cheio(new.tenant_id, 'usuarios');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION public.trava_limite_membro_admin() OWNER TO postgres;
+
+CREATE FUNCTION public.trava_limite_membro_gestao() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+begin
+  if public.entrar_na_trava(new.tenant_id) then
+    if public.chave_de_pessoa(new.user_id, new.email) not in (select public.pessoas_do_tenant(new.tenant_id)) then
+      perform public.recusar_se_cheio(new.tenant_id, 'usuarios');
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+ALTER FUNCTION public.trava_limite_membro_gestao() OWNER TO postgres;
+
+CREATE FUNCTION public.uso_do_plano(p_tenant_id uuid) RETURNS TABLE(recurso text, plano text, limite integer, uso integer)
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  with p as (
+    select t.plano,
+           coalesce(t.imoveis_max, l.imoveis + t.pacotes_imoveis * l.imoveis_por_pacote) as imoveis,
+           coalesce(t.usuarios_max, l.usuarios + t.usuarios_extras) as usuarios,
+           coalesce(t.contratos_max, l.contratos) as contratos
+      from public.tenant_planos t
+      left join lateral public.limites_do_plano(t.plano) l on true
+     where t.tenant_id = p_tenant_id
+  )
+  select 'imoveis', p.plano, p.imoveis,
+         (select count(*)::int from public.properties i where i.tenant_id = p_tenant_id and i.status = 'active')
+    from p
+  union all
+  select 'usuarios', p.plano, p.usuarios,
+         (select count(*)::int from public.pessoas_do_tenant(p_tenant_id))
+    from p
+  union all
+  -- Do gestão só conta a locação `Ativa`. Contar a proposta em andamento prenderia
+  -- a vaga da que foi abandonada: o domínio só encerra a ativa e só arquiva a
+  -- encerrada, então a imobiliária não teria como liberá-la.
+  --
+  -- O contrato do /admin cujo imóvel já tem locação ativa no gestão é o mesmo
+  -- aluguel nas duas bases: conta uma vez.
+  select 'contratos', p.plano, p.contratos,
+         (select count(*)::int from public.gestao_locacoes g
+           where g.tenant_id = p_tenant_id and not g.arquivado and g.status = 'Ativa')
+         +
+         (select count(*)::int from public.contracts c
+           where c.tenant_id = p_tenant_id and c.status = 'ativo'
+             and not exists (
+               select 1 from public.gestao_locacoes g
+                where g.tenant_id = c.tenant_id and g.imovel_id = c.property_id
+                  and not g.arquivado and g.status = 'Ativa'))
+    from p;
+$$;
+
+ALTER FUNCTION public.uso_do_plano(p_tenant_id uuid) OWNER TO postgres;
 
 SET default_tablespace = '';
 
@@ -1337,7 +1612,7 @@ CREATE TABLE public.tenant_features (
     enabled_at timestamp with time zone,
     notes text,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT tenant_features_feature_check CHECK ((feature = ANY (ARRAY['portal'::text, 'about'::text, 'ai'::text, 'crm'::text, 'cobranca'::text, 'gestao'::text, 'vistorias'::text, 'mcmv'::text, 'avaliacoes'::text, 'corretor_home'::text, 'guia_bairros'::text, 'header_flutuante'::text, 'hero_tela_cheia'::text, 'faixa_numeros'::text, 'destaques_editoriais'::text, 'busca_bairro'::text, 'tour_fotos'::text, 'atendimento_form'::text, 'rodape_completo'::text])))
+    CONSTRAINT tenant_features_feature_check CHECK ((feature = ANY (ARRAY['portal'::text, 'about'::text, 'ai'::text, 'crm'::text, 'cobranca'::text, 'gestao'::text, 'vistorias'::text, 'mcmv'::text, 'avaliacoes'::text, 'corretor_home'::text, 'guia_bairros'::text, 'header_flutuante'::text, 'hero_tela_cheia'::text, 'faixa_numeros'::text, 'destaques_editoriais'::text, 'busca_bairro'::text, 'tour_fotos'::text, 'atendimento_form'::text, 'rodape_completo'::text, 'limites'::text])))
 );
 
 ALTER TABLE public.tenant_features OWNER TO postgres;
@@ -1392,6 +1667,29 @@ CREATE TABLE public.tenant_payment_accounts (
 ALTER TABLE public.tenant_payment_accounts OWNER TO postgres;
 
 COMMENT ON TABLE public.tenant_payment_accounts IS 'Conta de cobrança da imobiliária (Asaas). Chave CIFRADA pela aplicação; só service_role. Ver 0051.';
+
+CREATE TABLE public.tenant_planos (
+    tenant_id uuid NOT NULL,
+    plano text NOT NULL,
+    pacotes_imoveis integer DEFAULT 0 NOT NULL,
+    usuarios_extras integer DEFAULT 0 NOT NULL,
+    imoveis_max integer,
+    usuarios_max integer,
+    contratos_max integer,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT tenant_planos_contratos_max_check CHECK ((contratos_max >= 0)),
+    CONSTRAINT tenant_planos_corretor_sem_adicional CHECK (((plano <> 'corretor'::text) OR ((pacotes_imoveis = 0) AND (usuarios_extras = 0)))),
+    CONSTRAINT tenant_planos_imoveis_max_check CHECK ((imoveis_max >= 0)),
+    CONSTRAINT tenant_planos_pacotes_imoveis_check CHECK ((pacotes_imoveis >= 0)),
+    CONSTRAINT tenant_planos_plano_check CHECK ((plano = ANY (ARRAY['corretor'::text, 'essencial'::text, 'imobiliaria'::text, 'sob_medida'::text]))),
+    CONSTRAINT tenant_planos_usuarios_extras_check CHECK ((usuarios_extras >= 0)),
+    CONSTRAINT tenant_planos_usuarios_max_check CHECK ((usuarios_max >= 0))
+);
+
+ALTER TABLE public.tenant_planos OWNER TO postgres;
+
+COMMENT ON TABLE public.tenant_planos IS 'Plano contratado por imobiliária. Só service role. Sem linha = sem limite. Ver 0084.';
 
 CREATE TABLE public.tenant_reviews (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -1694,6 +1992,9 @@ ALTER TABLE ONLY public.tenant_payment_accounts
 ALTER TABLE ONLY public.tenant_payment_accounts
     ADD CONSTRAINT tenant_payment_accounts_webhook_id_key UNIQUE (webhook_id);
 
+ALTER TABLE ONLY public.tenant_planos
+    ADD CONSTRAINT tenant_planos_pkey PRIMARY KEY (tenant_id);
+
 ALTER TABLE ONLY public.tenant_reviews
     ADD CONSTRAINT tenant_reviews_pkey PRIMARY KEY (id);
 
@@ -1892,6 +2193,16 @@ CREATE TRIGGER trg_lead_tasks_updated BEFORE UPDATE ON public.lead_tasks FOR EAC
 
 CREATE TRIGGER trg_leads_updated BEFORE UPDATE ON public.leads FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
+CREATE TRIGGER trg_limite_contrato BEFORE INSERT OR UPDATE OF status, property_id, tenant_id ON public.contracts FOR EACH ROW EXECUTE FUNCTION public.trava_limite_contrato();
+
+CREATE TRIGGER trg_limite_imovel BEFORE INSERT OR UPDATE OF status, tenant_id ON public.properties FOR EACH ROW EXECUTE FUNCTION public.trava_limite_imovel();
+
+CREATE TRIGGER trg_limite_locacao BEFORE INSERT OR UPDATE OF status, arquivado, imovel_id ON public.gestao_locacoes FOR EACH ROW EXECUTE FUNCTION public.trava_limite_locacao();
+
+CREATE TRIGGER trg_limite_membro_admin BEFORE INSERT ON public.tenant_members FOR EACH ROW EXECUTE FUNCTION public.trava_limite_membro_admin();
+
+CREATE TRIGGER trg_limite_membro_gestao BEFORE INSERT ON public.gestao_members FOR EACH ROW EXECUTE FUNCTION public.trava_limite_membro_gestao();
+
 CREATE TRIGGER trg_portal_documents_caminho BEFORE INSERT OR UPDATE OF storage_path, tenant_id, contract_id ON public.portal_documents FOR EACH ROW EXECUTE FUNCTION public.portal_documents_valida_caminho();
 
 CREATE TRIGGER trg_portal_users_updated BEFORE UPDATE ON public.portal_users FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
@@ -1901,6 +2212,8 @@ CREATE TRIGGER trg_properties_updated BEFORE UPDATE ON public.properties FOR EAC
 CREATE TRIGGER trg_tenant_features_updated BEFORE UPDATE ON public.tenant_features FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 CREATE TRIGGER trg_tenant_mail_sender_updated BEFORE UPDATE ON public.tenant_mail_sender FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+CREATE TRIGGER trg_tenant_planos_updated BEFORE UPDATE ON public.tenant_planos FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 CREATE TRIGGER trg_tenants_updated BEFORE UPDATE ON public.tenants FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
@@ -2189,6 +2502,9 @@ ALTER TABLE ONLY public.tenant_members
 ALTER TABLE ONLY public.tenant_payment_accounts
     ADD CONSTRAINT tenant_payment_accounts_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY public.tenant_planos
+    ADD CONSTRAINT tenant_planos_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY public.tenant_reviews
     ADD CONSTRAINT tenant_reviews_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE CASCADE;
 
@@ -2403,6 +2719,8 @@ CREATE POLICY tenant_members_self_read ON public.tenant_members FOR SELECT TO au
 
 ALTER TABLE public.tenant_payment_accounts ENABLE ROW LEVEL SECURITY;
 
+ALTER TABLE public.tenant_planos ENABLE ROW LEVEL SECURITY;
+
 ALTER TABLE public.tenant_reviews ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE public.tenants ENABLE ROW LEVEL SECURITY;
@@ -2419,10 +2737,20 @@ CREATE POLICY whatsapp_clicks_member_update ON public.whatsapp_clicks FOR UPDATE
    FROM public.leads l
   WHERE ((l.id = whatsapp_clicks.lead_id) AND (l.tenant_id = whatsapp_clicks.tenant_id)))))));
 
+REVOKE USAGE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO postgres;
 GRANT USAGE ON SCHEMA public TO anon;
 GRANT USAGE ON SCHEMA public TO authenticated;
 GRANT USAGE ON SCHEMA public TO service_role;
+
+REVOKE ALL ON FUNCTION public.chave_de_pessoa(p_user_id uuid, p_email text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.chave_de_pessoa(p_user_id uuid, p_email text) TO service_role;
+
+REVOKE ALL ON FUNCTION public.contrato_soma(p_tenant_id uuid, p_status text, p_imovel_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.contrato_soma(p_tenant_id uuid, p_status text, p_imovel_id uuid) TO service_role;
+
+REVOKE ALL ON FUNCTION public.entrar_na_trava(p_tenant_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.entrar_na_trava(p_tenant_id uuid) TO service_role;
 
 REVOKE ALL ON FUNCTION public.gestao_eventos_append_only() FROM PUBLIC;
 GRANT ALL ON FUNCTION public.gestao_eventos_append_only() TO service_role;
@@ -2459,11 +2787,20 @@ GRANT ALL ON FUNCTION public.lead_tasks_sincroniza_lead() TO anon;
 GRANT ALL ON FUNCTION public.lead_tasks_sincroniza_lead() TO authenticated;
 GRANT ALL ON FUNCTION public.lead_tasks_sincroniza_lead() TO service_role;
 
+REVOKE ALL ON FUNCTION public.limites_do_plano(p_plano text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.limites_do_plano(p_plano text) TO service_role;
+
+REVOKE ALL ON FUNCTION public.locacao_soma(p_tenant_id uuid, p_id text, p_status text, p_arquivado boolean, p_imovel_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.locacao_soma(p_tenant_id uuid, p_id text, p_status text, p_arquivado boolean, p_imovel_id uuid) TO service_role;
+
 REVOKE ALL ON FUNCTION public.orphan_property_images(grace_hours integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.orphan_property_images(grace_hours integer) TO service_role;
 
 REVOKE ALL ON FUNCTION public.orphan_sweep_token_valid(candidate text) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.orphan_sweep_token_valid(candidate text) TO service_role;
+
+REVOKE ALL ON FUNCTION public.pessoas_do_tenant(p_tenant_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.pessoas_do_tenant(p_tenant_id uuid) TO service_role;
 
 GRANT ALL ON FUNCTION public.portal_can_read_doc_path(p_path text) TO anon;
 GRANT ALL ON FUNCTION public.portal_can_read_doc_path(p_path text) TO authenticated;
@@ -2480,12 +2817,33 @@ GRANT ALL ON FUNCTION public.portal_my_parties() TO service_role;
 REVOKE ALL ON FUNCTION public.proximo_corretor_da_roleta(p_tenant_id uuid) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.proximo_corretor_da_roleta(p_tenant_id uuid) TO service_role;
 
+REVOKE ALL ON FUNCTION public.recusar_se_cheio(p_tenant_id uuid, p_recurso text) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.recusar_se_cheio(p_tenant_id uuid, p_recurso text) TO service_role;
+
 REVOKE ALL ON FUNCTION public.reservar_geracao_ia(p_tenant_id uuid, p_created_by uuid, p_property_id uuid, p_kind text, p_model text, p_cota_mes integer, p_cota_minuto integer) FROM PUBLIC;
 GRANT ALL ON FUNCTION public.reservar_geracao_ia(p_tenant_id uuid, p_created_by uuid, p_property_id uuid, p_kind text, p_model text, p_cota_mes integer, p_cota_minuto integer) TO service_role;
 
 GRANT ALL ON FUNCTION public.set_updated_at() TO anon;
 GRANT ALL ON FUNCTION public.set_updated_at() TO authenticated;
 GRANT ALL ON FUNCTION public.set_updated_at() TO service_role;
+
+REVOKE ALL ON FUNCTION public.trava_limite_contrato() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trava_limite_contrato() TO service_role;
+
+REVOKE ALL ON FUNCTION public.trava_limite_imovel() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trava_limite_imovel() TO service_role;
+
+REVOKE ALL ON FUNCTION public.trava_limite_locacao() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trava_limite_locacao() TO service_role;
+
+REVOKE ALL ON FUNCTION public.trava_limite_membro_admin() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trava_limite_membro_admin() TO service_role;
+
+REVOKE ALL ON FUNCTION public.trava_limite_membro_gestao() FROM PUBLIC;
+GRANT ALL ON FUNCTION public.trava_limite_membro_gestao() TO service_role;
+
+REVOKE ALL ON FUNCTION public.uso_do_plano(p_tenant_id uuid) FROM PUBLIC;
+GRANT ALL ON FUNCTION public.uso_do_plano(p_tenant_id uuid) TO service_role;
 
 GRANT ALL ON TABLE public.ai_generations TO service_role;
 
@@ -2690,6 +3048,8 @@ GRANT ALL ON TABLE public.tenant_members TO authenticated;
 GRANT ALL ON TABLE public.tenant_members TO service_role;
 
 GRANT ALL ON TABLE public.tenant_payment_accounts TO service_role;
+
+GRANT ALL ON TABLE public.tenant_planos TO service_role;
 
 GRANT ALL ON TABLE public.tenant_reviews TO service_role;
 

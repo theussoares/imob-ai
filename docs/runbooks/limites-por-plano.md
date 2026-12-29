@@ -2,6 +2,9 @@
 
 Spec: `docs/superpowers/specs/2026-12-22-limites-por-plano-design.md` · Migration: `0084_limites_por_plano.sql`.
 
+**Em produção desde 2026-12-29**, ligada só na `demo`, no plano `imobiliaria`. As outras imobiliárias não têm linha em
+`tenant_planos` nem a flag, então seguem sem limite.
+
 Desenvolvimento e produção dividem o banco. A 0084 não registra plano nem liga a flag: aplicá-la não bloqueia
 ninguém. A trava só vale com as **duas** coisas, linha em `tenant_planos` e flag `limites`.
 
