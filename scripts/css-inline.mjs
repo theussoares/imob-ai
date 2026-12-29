@@ -19,7 +19,7 @@
  * a causa: o módulo de fontes mudando de comportamento numa atualização, a
  * landing deixando de ser lazy, uma regra `@font-face` escrita num componente.
  *
- * ⚠️ Cuidado com o host ao medir à mão: no `.env` de dev,
+ * ⚠️ Cuidado com o host ao medir à mão: no `.env.hmg`,
  * NUXT_PLATFORM_DOMAIN=localhost, então `http://localhost:3000/` É a landing
  * da raiz, não um cliente. Uma medição de 25/09 contou as 11 regras da landing
  * achando que eram do site de um cliente. Aqui o cliente vai por
@@ -29,7 +29,7 @@
  *
  *   pnpm test:css-inline                     # build + verificação
  *   node scripts/css-inline.mjs              # só a verificação, sobre o .output que existir
- *   TENANT=olmi node scripts/css-inline.mjs  # outro cliente (padrão: demo)
+ *   TENANT=hmg-corretor node scripts/css-inline.mjs  # outra imobiliária (padrão: demo)
  *
  * O `.output` precisa ser `NITRO_PRESET=node-server` — o preset `vercel` do
  * nuxt.config.ts não gera um servidor que se possa subir com `node`.
@@ -38,7 +38,12 @@ import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import http from 'node:http'
 
-process.loadEnvFile('.env')
+// Homologação, e não o `.env`: roda no CI, que não tem (nem deve ter) chave de produção.
+if (!existsSync('.env.hmg')) {
+  console.error('Falta o .env.hmg. Rode `pnpm hmg subir`.')
+  process.exit(1)
+}
+process.loadEnvFile('.env.hmg')
 
 const PORT = Number(process.env.CSS_INLINE_PORT || 3111)
 const TENANT = process.env.TENANT || 'demo'
@@ -148,7 +153,7 @@ try {
     if (!home.familias.has(f)) falhas.push(`${CLIENTE}/: nenhum @font-face de ${f} — o tema padrão ficaria na fonte de sistema`)
   }
   if (!/Moradi/.test(raiz.titulo)) {
-    falhas.push(`${RAIZ}/ não abriu a landing (título "${raiz.titulo}"). Confira NUXT_PLATFORM_DOMAIN no .env.`)
+    falhas.push(`${RAIZ}/ não abriu a landing (título "${raiz.titulo}"). Confira NUXT_PLATFORM_DOMAIN no .env.hmg.`)
   }
   for (const f of FONTES_LANDING) {
     if (!raiz.familias.has(f)) falhas.push(`${RAIZ}/: nenhum @font-face de ${f} — a landing ficaria na fonte de sistema`)
