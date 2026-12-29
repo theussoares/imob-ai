@@ -75,6 +75,9 @@ A primeira de `pronta` por `ordem`. Mova para `fazendo`. Se já houver uma em
 Gravação exige a versão atual do documento. Recusou, leia de novo: o dono pode
 ter mexido. Nunca passe por cima.
 
+Toda mudança de coluna e todo "não" entram no `historico`, com data e quem fez. É
+por ele que a próxima rodada sabe o que o dono já recusou.
+
 ## 3. Planeje
 
 Cabe num PR óbvio: siga. Não cabe: chame `tech-lead` e grave as entregas como
