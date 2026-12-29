@@ -26,7 +26,7 @@ gravando no banco de produção durante um teste.
 | Verify | Um comando e a skill que o interpreta | `.claude/skills/verify/` |
 | CI | Typecheck, testes, E2E no Docker e build em todo PR | `.github/workflows/` |
 | Princípios | O `CLAUDE.md`, com uma seção curta sobre o fluxo | raiz |
-| Backlog e fila | Lista privada, fora deste repositório | ClickUp |
+| Backlog e fila | Quadro privado, fora deste repositório, com só os campos que o fluxo usa | Artefato do Claude |
 
 O repositório é público: preço em negociação, dado de cliente e prioridade
 comercial não entram em spec, PR nem commit.
