@@ -48,18 +48,24 @@ os schemas `auth` e `storage` e os papéis `anon`, `authenticated` e
 - **Dados fictícios:** uma imobiliária demo e uma por plano.
 - **O E2E recusa rodar fora de `localhost`.** Hoje ele grava em produção; a
   trava fica no código porque instrução em texto um agent pode não seguir.
-- **O preview da Vercel não é homologação:** usa o banco de produção. Serve para
-  o dono olhar a tela. Agent não grava por ele; prints e fluxos saem do Docker.
+- **O preview da Vercel não é homologação:** usa o banco de produção. Agent não
+  grava por ele; prints e fluxos saem do Docker.
+- **A conferência final do dono é em `dev.usemoradi.com.br`** (branch `develop`),
+  só na imobiliária demo. O código ali é o novo, o banco é o de produção: o que
+  depende de migration só funciona depois dela aplicada, com ok próprio.
+  Descartado um segundo projeto Supabase só para o preview: mais um banco para
+  manter igual à produção, sem cobrir nada que o Docker e a demo não cubram.
 
 ## Fluxo
 
 1. O dono prioriza a lista.
 2. O orquestrador pega o próximo item. Dúvida de requisito, preço ou promessa a
    cliente volta para a fila, e ele segue para o item seguinte.
-3. O construtor abre PR com testes, evidência, risco e como reverter.
+3. O construtor abre PR para a `develop` com testes, evidência, risco e como reverter.
 4. O verificador roda o verify e lê o diff. Falhou, volta, no máximo duas vezes.
-5. A fila recebe até 5 linhas por PR, com link do preview e prints.
-6. O dono faz o merge, que publica em produção. **Migration, cobrança, login e
+5. A fila recebe até 5 linhas por PR, com prints do Docker.
+6. O dono faz o merge na `develop`, confere na demo em `dev.usemoradi.com.br` e
+   leva para a `main`, que publica em produção. **Migration, cobrança, login e
    dado de cliente pedem um ok próprio, separado do merge.**
 
 Nenhum agent faz merge, aplica migration em produção ou liga flag de cliente sem
