@@ -5,10 +5,16 @@ import {
   emitirCodigoGestao,
   enviarCodigoGestao,
   exigirLimiteLogin,
+  montarContexto,
   registrarFalhaLogin,
+  resolverAcessoGestao,
+  respostaSessao,
+  sessionIdDoJwt,
 } from '~~/server/utils/gestao-auth'
 import { exigirCaptcha } from '~~/server/utils/gestao-captcha'
 import { gravarRefreshGestao } from '~~/server/utils/gestao-cookie'
+import { podeDispensarSegundoFator } from '~~/server/utils/gestao-homologacao'
+import { marcarSessaoVerificada } from '~~/server/repositories/gestao-acesso.repository'
 import { buscarMembroPorUsuario } from '~~/server/repositories/gestao-member.repository'
 
 /**
@@ -48,6 +54,34 @@ export default defineEventHandler(async (event) => {
     // Senha certa de quem não é membro daqui: a sessão aberta não serve para nada.
     if (data?.session) await db.auth.admin.signOut(data.session.access_token).catch(() => {})
     throw createError({ statusCode: 401, statusMessage: ERRO_LOGIN })
+  }
+
+  // Fora do servidor de desenvolvimento o build troca `import.meta.dev` por `false` e este bloco some.
+  if (import.meta.dev) {
+    const dispensa = podeDispensarSegundoFator({
+      dev: import.meta.dev,
+      variavel: process.env.NUXT_GESTAO_SEM_SEGUNDO_FATOR,
+      supabaseUrl: process.env.SUPABASE_URL,
+    })
+    if (dispensa) {
+      const sessionId = sessionIdDoJwt(data.session.access_token)
+      if (!sessionId) throw createError({ statusCode: 401, statusMessage: ERRO_LOGIN })
+      await marcarSessaoVerificada(db, tenant.id, membro.userId, sessionId)
+      gravarRefreshGestao(event, data.session.refresh_token)
+      return {
+        accessToken: data.session.access_token,
+        expiresAt: data.session.expires_at ?? null,
+        // Refaz a autenticação completa em vez de confiar no atalho: se a marca acima não valesse, daria 401 aqui.
+        pronto: respostaSessao(
+          await montarContexto(
+            await resolverAcessoGestao(
+              { db, tenant, token: data.session.access_token, recursoAtivo: gestaoAtiva },
+              { segundoFator: true },
+            ),
+          ),
+        ),
+      }
+    }
   }
 
   const envio = await emitirCodigoGestao(db, {

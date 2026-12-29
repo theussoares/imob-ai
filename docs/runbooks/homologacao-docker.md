@@ -18,11 +18,15 @@ Precisa só de Docker ligado e Node 22.
 
 Imobiliárias, em `http://localhost:3100/?tenant=<slug>`: `demo` (sem plano),
 `hmg-corretor` (29 de 30 imóveis, dois rascunhos), `hmg-essencial` e
-`hmg-imobiliaria`. No `/admin`: `admin@<slug>.invalid`, senha `homologacao-local`.
+`hmg-imobiliaria`. No `/admin` e no `/gestao`: `admin@<slug>.invalid`, senha `homologacao-local`.
 
-E-mail, IA, captcha e pagamento ficam desligados. Por isso o `/gestao` com
-backend real não passa do segundo fator, que chega por e-mail; as telas dele
-rodam no modo demonstração (`pnpm dev:gestao`, ou o próprio E2E).
+E-mail, IA, captcha e pagamento ficam desligados. Como o código do `/gestao` vai
+por e-mail, aqui o login entra direto com a senha. Isso só vale no servidor de
+desenvolvimento ligado a um banco local (`server/utils/gestao-homologacao.ts`);
+o build de produção não contém o atalho.
+
+O E2E abre o `/gestao` em modo demonstração, com servidor próprio: feche o
+`pnpm hmg:dev` antes de rodá-lo.
 
 ## De onde vem a estrutura
 
@@ -37,7 +41,8 @@ Em 2026-12-29, as migrations da pasta deixavam de fora, em relação à produç�
 - `tenants.instagram`, `website` e `alternate_names`, o índice
   `idx_brokers_tenant` e o trigger `trg_brokers_updated`, criados direto no banco;
 - `0072_bairros_canonicos`, `0073_site_premium` e `0074_site_tema`, aplicadas a
-  partir da branch `claude/olmi-imoveis-seo-ui-4xohfo`, que não foi mesclada.
+  partir da branch `claude/olmi-imoveis-seo-ui-4xohfo`, que não foi mesclada. O SQL
+  delas agora está em `supabase/migrations/aplicadas-em-producao/`.
 
 O cron de imagens órfãs não entra no retrato: ele chama a produção por URL fixa.
 

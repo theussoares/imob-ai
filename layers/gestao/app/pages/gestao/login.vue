@@ -35,7 +35,7 @@ async function enviar() {
     senha.value = ''
     return
   }
-  await navigateTo('/gestao/verificar')
+  await navigateTo('direto' in r && r.direto ? '/gestao/vendas' : '/gestao/verificar')
 }
 
 // --- Acesso rápido (só demo): pula senha e 2º fator ---

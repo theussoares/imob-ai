@@ -54,6 +54,6 @@ export default defineConfig({
     // acesso rápido pula senha e 2º fator e o seed mora no localStorage. Não vale
     // para um dev server já aberto (`reuseExistingServer`): quem roda local sem
     // as variáveis abaixo cai no 404 do `/gestao`.
-    env: { NUXT_PUBLIC_GESTAO_ENABLED: 'true', NUXT_PUBLIC_GESTAO_DEMO: 'true' },
+    env: { NUXT_PUBLIC_GESTAO_ENABLED: 'true', NUXT_PUBLIC_GESTAO_DEMO: 'true', NUXT_PUBLIC_GESTAO_BACKEND: 'mock' },
   },
 })
