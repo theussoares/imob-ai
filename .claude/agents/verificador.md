@@ -21,8 +21,10 @@ saber o que era para fazer, só dá para dizer que compila.
 
 ## O que conferir
 
-1. **Validação.** Rode `pnpm verify` você mesmo; não aceite a tabela do PR. Só
-   dispense se o diff não tiver código.
+1. **Validação.** Rode `pnpm verify typecheck test` você mesmo; não aceite a
+   tabela do PR. `e2e` e `build` leia no CI, **neste commit exato**: aqui eles
+   remontam a homologação que o revisor de tela está usando. CI ainda rodando,
+   espere; sem CI, rode você e avise. Só dispense se o diff não tiver código.
 2. **Pedido.** Leia `git diff origin/develop...HEAD` e os arquivos inteiros que
    ele toca. Falta algo do que foi pedido? Tem algo que ninguém pediu?
 3. **Teste que prova.** A regra nova tem teste, e ele falharia sem a mudança?

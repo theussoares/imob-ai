@@ -20,7 +20,11 @@ gravando no banco de produção durante um teste.
 | Papel | O que é | Onde mora |
 |---|---|---|
 | Orquestrador | Sessão agendada na nuvem: pega o próximo item, escreve a spec curta, monta a fila | Tarefa agendada, criada só depois do verify pronto |
-| Construtor | A mesma sessão, uma tarefa por vez, em branch própria | — |
+| Construtor | A mesma sessão, uma tarefa por vez, em branch própria | `.claude/skills/rodada-construcao/` |
+| Produto | Sessão semanal que traz até 3 propostas | `.claude/skills/rodada-produto/` |
+| Pesquisador e crítico | Um busca fatos com fonte; o outro tenta derrubar a proposta | `.claude/agents/` |
+| Tech lead | Divide o que foi aprovado em entregas e separa a dúvida que é do dono | `.claude/agents/tech-lead.md` |
+| Revisores de código e de experiência | Um procura defeito; o outro usa a tela na homologação | `.claude/agents/` |
 | Verificador | Subagent sem ferramenta de edição, com contexto limpo | `.claude/agents/verificador.md` |
 | Segurança | `tenant-security-reviewer`, já existente | `.claude/agents/` |
 | Verify | Um comando e a skill que o interpreta | `.claude/skills/verify/` |
@@ -71,6 +75,15 @@ os schemas `auth` e `storage` e os papéis `anon`, `authenticated` e
 Nenhum agent faz merge, aplica migration em produção ou liga flag de cliente sem
 esse ok.
 
+## Prova dos revisores
+
+Revisor que aprova tudo parece bom até o dia do problema. Antes de valer, cada um
+recebe às cegas um PR com erros plantados e um PR limpo: tem de devolver o
+primeiro pelo motivo certo e aprovar o segundo. Repetir quando o roteiro de um
+revisor ou o modelo por trás dele mudar.
+
+O gabarito não fica neste repositório: os revisores leem a pasta inteira.
+
 ## Tetos do piloto
 
 - 3 execuções por semana, 1 PR por execução.
@@ -111,4 +124,6 @@ Cada entrega é um PR ou mais, dentro do teto de linhas.
 | Retrato da estrutura | Rodar as migrations do zero | A pasta não reproduz o banco real |
 | Verificador não edita | Mesmo agent constrói e confere | Quem escreveu tende a confirmar o próprio raciocínio |
 | Princípios no `CLAUDE.md` | Documento novo | Duas fontes divergem, e ele já é lido em toda sessão |
+| Quatro revisores com papéis separados | Um revisor geral | Tela e isolamento entre clientes pedem um olhar só para isso. Verificador e código se sobrepuseram bastante na prova; depois de um mês, ver se compensa manter os dois |
+| Crítico antes do dono | O dono filtra as propostas | O gasto a evitar é a atenção dele, e a proposta errada mais cara é a que já existe pronta |
 | Parar com 3 PRs na fila | Seguir produzindo | PR parado envelhece, conflita e aumenta a leitura |

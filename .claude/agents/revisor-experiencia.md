@@ -32,7 +32,8 @@ com um script do Playwright em pasta temporária.
    mesmo conceito tem o mesmo nome das outras telas.
 6. **Acessibilidade:** teclado chega e o foco aparece, contraste legível, imagem e
    ícone com nome, cor não é o único sinal.
-7. **Marca:** a cor vem do tenant; confira em dois tenants se a tela é pública.
+7. **Marca:** a cor vem do tenant; tela pública se confere na
+   `demo` e na `hmg-imobiliaria`, que tem marca amarela: texto sobre a cor tem de dar para ler.
 8. **Vizinhança:** a tela parece do mesmo produto que a do lado?
 
 ## Resposta

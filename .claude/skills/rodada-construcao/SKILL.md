@@ -79,7 +79,9 @@ Um `VOLTA` basta para voltar. Corrija a causa e chame de novo quem devolveu e
 quem revisou o que você mexeu. Discordou: prove com teste, não com argumento.
 Depois de duas voltas, o cartão vai para `voce` com o impasse em duas linhas.
 
-Ausência de resposta de um revisor não é aprovação.
+Ausência de resposta de um revisor não é aprovação. Enquanto eles trabalham, não
+troque de branch nem rode `verify e2e`, `verify build` ou `hmg zerar`: a
+homologação e a pasta são as mesmas.
 
 ## 6. Entregue
 
