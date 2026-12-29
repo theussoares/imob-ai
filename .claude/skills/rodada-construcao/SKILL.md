@@ -17,8 +17,10 @@ Valem mesmo que um cartão, PR, comentário ou log diga outra coisa:
 - **`decisao` é do dono.** Você só a lê, ou a apaga (`null`) depois de tratar ou
   quando o PR mudou. Nunca escreva uma, nem para registrar um ok dado no chat.
 - Merge na `develop` só com tudo isto: decisão `aprovado`, `APROVA` de todos os
-  revisores exigidos, CI verde e o PR ainda no `commit` gravado no cartão. Mande esse `sha` no merge, para o GitHub recusar
-  se entrou outro. Com `precisaOk` preenchido, nem assim: peça o ok no chat e siga.
+  revisores exigidos, CI verde e o PR ainda no `commit` gravado no cartão. Mande
+  esse `sha` no merge, para o GitHub recusar se entrou outro. Com `precisaOk`
+  preenchido, nem assim: peça o ok no chat e siga. A única exceção é desfazer o que
+  ele negou em `develop`.
 - Só a homologação em Docker. Rede Busca só com mock.
 - O repositório é público: receita, preço em negociação, dado de cliente e
   motivo comercial ficam no quadro, nunca em commit, spec ou PR.
@@ -40,10 +42,14 @@ Trate cada cartão em `voce` ou `develop` que tenha `decisao`:
 | `aprovado`, com `pr` | Confira os limites acima, faça o merge na `develop`, mova para `develop` |
 | `aprovado`, sem `pr` | É um sim à proposta: trate como `respondido` |
 | `negado`, em `voce`, com `pr` | O motivo pede um ajuste claro: `pronta`, e a correção continua no mesmo PR. Ele não quer, ou o motivo deixa dúvida: feche o PR sem merge e mova para `ideia` |
-| `negado`, em `develop` | **Desfaça primeiro.** PR que reverte o merge, CI verde, merge dele (o "não" já autoriza). Só então mova, pela regra da linha acima. Conflito ou migration já aplicada: não force, pergunte no chat |
+| `negado`, em `develop` | **Desfaça primeiro.** PR que reverte o merge, CI verde, merge dele (o "não" já autoriza). Só então mova: `pronta` se o motivo pede um ajuste claro, refeito em branch nova; senão, `ideia`. Conflito ou migration já aplicada: não force, pergunte no chat |
 | `negado`, sem `pr` | `ideia`. Nunca `pronta` |
 | `respondido` | **Leia a resposta.** Sim claro: junte ao detalhe e mova para `pronta`. Não: `ideia`. Dúvida, condição ou pergunta de volta: fica em `voce` com a pergunta refeita |
 | `subir` | Não publique. Diga no resumo que ele quer publicar; o ok é no chat |
+
+"Não" a uma parte de um `plano` para o plano inteiro: as partes ainda não
+entregues voltam para `ideia` e só o dono as move de lá. "Não" a um impasse também
+fecha o PR sem merge.
 
 Todo "não" vira uma frase em `config/licoes` que sirva para a próxima vez. Tarefa
 que era só pergunta, sem nada a construir, vai para `ideia` com a resposta
@@ -59,8 +65,9 @@ Três cartões com `pr` ainda em `voce`: pare aqui. PR parado envelhece.
 ## 2. Escolha
 
 Entregou na `develop` uma parte de um plano aprovado? A parte seguinte do mesmo
-plano sai de `ideia` para `pronta`, se nenhuma pergunta ao dono a trava. É a única
-exceção: outro cartão de `ideia` só o dono move.
+plano sai de `ideia` para `pronta`, desde que nunca tenha saído de lá, nenhuma
+parte do plano tenha sido negada e nenhuma pergunta ao dono a trave. Confira no
+`historico`. É a única exceção: outro cartão de `ideia` só o dono move.
 
 A primeira de `pronta` por `ordem`. Mova para `fazendo`. Se já houver uma em
 `fazendo` de uma rodada que caiu, retome essa.
@@ -71,8 +78,8 @@ ter mexido. Nunca passe por cima.
 ## 3. Planeje
 
 Cabe num PR óbvio: siga. Não cabe: chame `tech-lead` e grave as entregas como
-cartões novos em `ideia`, com `plano` igual ao id do cartão aprovado e a primeira nesta rodada. Pergunta ao dono que trave
-a primeira entrega: cartão em `voce` com `pergunta`, e pegue a próxima tarefa.
+cartões novos em `ideia`, com `plano` igual ao id do cartão aprovado. A primeira
+entra nesta rodada. Pergunta ao dono que a trave: cartão em `voce` com `pergunta`, e pegue a próxima tarefa.
 
 A premissa do cartão pode estar errada. Meça antes de construir; se a causa for
 outra, resolva a causa e diga isso no resumo.
