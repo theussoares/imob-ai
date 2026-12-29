@@ -49,3 +49,7 @@ pnpm-debug.log*
 /test-results
 /playwright-report
 /e2e/.auth
+
+# Homologação em Docker (estado do CLI do Supabase)
+hmg/supabase/.temp/
+hmg/supabase/.branches/

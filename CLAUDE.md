@@ -12,7 +12,9 @@ Tailwind v4 · TypeScript · Vitest.
 pnpm dev          # http://localhost:3000 (site) | /admin (painel)
 pnpm typecheck    # vue-tsc — roda antes de dar qualquer coisa por pronta
 pnpm test         # vitest, Node puro, sem subir o Nuxt (segundos)
-pnpm test:e2e     # Playwright, sobe o app — minutos, não segundos. Roda sob demanda.
+pnpm hmg subir    # Supabase local em Docker, igual à produção e sem dado dela
+pnpm hmg:dev      # app em http://localhost:3100 ligado nesse banco
+pnpm test:e2e     # Playwright sobre a homologação — minutos, não segundos. Roda sob demanda.
 pnpm test:css-inline  # build de produção + @font-face inline no HTML. Sob demanda,
                       # ao mexer em fonte, CSS de componente ou @nuxt/fonts.
 ```
@@ -165,8 +167,12 @@ Teste o que tem regra: lógica pura em `shared/`, repositories com
 
 Além disso existe `e2e/` (Playwright), fora do `pnpm test` de propósito: sobe o
 Nuxt de verdade e leva minutos, não segundos — rodar em toda suíte faria
-ninguém rodar o `pnpm test`. Cada execução cria e apaga um tenant `e2e-*` no
-MESMO projeto Supabase de produção (ver `e2e/support/tenant.ts`).
+ninguém rodar o `pnpm test`. Roda só na homologação em Docker
+(`docs/runbooks/homologacao-docker.md`) e recusa qualquer `SUPABASE_URL` que não
+seja local.
+
+**O `.env` comum e o preview da Vercel usam o banco dos clientes.** Teste que
+grava, print de tela e migration nova vão na homologação, nunca neles.
 
 ## Estilo de comentário
 

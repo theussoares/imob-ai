@@ -13,6 +13,21 @@ const hashBuild = hashCurtoDoBuild(process.env, () =>
   execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(),
 )
 
+/**
+ * Libera no CSP o Supabase da homologação em Docker; sem isso o navegador
+ * bloqueia o login do painel e as fotos. Só aceita http em máquina local: em
+ * produção a URL é https e o CSP sai idêntico ao que está escrito abaixo.
+ *
+ * Por fora, e não interpolado nas diretivas, porque o guardrail de privacidade
+ * lê aquelas linhas como texto para acusar terceiro novo.
+ */
+function cspComSupabaseLocal(csp: string): string {
+  const local = /^http:\/\/((?:localhost|127\.0\.0\.1):\d+)/.exec(process.env.SUPABASE_URL || '')?.[1]
+  if (!local) return csp
+  const extra: Record<string, string> = { img: ` http://${local}`, connect: ` http://${local} ws://${local}` }
+  return csp.split('; ').map((d) => d + (extra[d.split('-src ')[0]!] ?? '')).join('; ')
+}
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   // Painel de gestão de contratos. Ver docs/superpowers/specs/2026-11-15-painel-gestao-design.md
@@ -312,7 +327,7 @@ export default defineNuxtConfig({
           // img-src é permissivo em https: de propósito: o painel deixa cadastrar
           // imagem colando URL de qualquer origem, então restringir a domínios
           // fixos quebraria imóveis já cadastrados.
-          'Content-Security-Policy': [
+          'Content-Security-Policy': cspComSupabaseLocal([
             "default-src 'self'",
             // va.vercel-scripts.com: o @vercel/speed-insights injeta esse script
             // em runtime (não aparece no HTML inicial — só o navegador revela).
@@ -339,7 +354,7 @@ export default defineNuxtConfig({
             "base-uri 'self'", // bloqueia injeção de <base> pra sequestrar URLs relativas
             "form-action 'self'",
             "object-src 'none'",
-          ].join('; '),
+          ].join('; ')),
         },
       },
     },

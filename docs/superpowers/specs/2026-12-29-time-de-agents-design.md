@@ -1,6 +1,7 @@
 # Time de agents: do backlog ao PR pronto para aprovar
 
-Status: aguardando aprovação do dono.
+Status: aprovada em 2026-12-29. Entrega 1 (homologação) feita; ver
+`docs/runbooks/homologacao-docker.md`.
 
 ## Motivo
 
