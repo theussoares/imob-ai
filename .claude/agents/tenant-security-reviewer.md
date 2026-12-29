@@ -16,7 +16,7 @@ inventar um achado.
 ## Escopo
 
 Por padrão, o diff atual (`git diff` e `git diff --staged`; se ambos vierem
-vazios, `git diff main...HEAD`). Leia os arquivos completos que o diff toca —
+vazios, `git diff origin/develop...HEAD`). Leia os arquivos completos que o diff toca —
 o diff sozinho esconde o contexto que decide se algo é bug.
 
 ## Os quatro invariantes
@@ -67,6 +67,9 @@ Em migration, confira também a ordem: `revoke select` precisa vir **antes** do
 `grant select (colunas)`, ou o revoke apaga o grant.
 
 ## Como reportar
+
+Primeira linha: `APROVA` ou `VOLTA`. Qualquer achado confirmado é `VOLTA`; o que
+você não conseguiu verificar é dito, e não vira achado.
 
 Ordene por severidade. Para cada achado: arquivo e linha, o que quebra, e o
 cenário concreto de exploração (quem faz o quê e o que consegue ver ou

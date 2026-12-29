@@ -20,7 +20,11 @@ gravando no banco de produção durante um teste.
 | Papel | O que é | Onde mora |
 |---|---|---|
 | Orquestrador | Sessão agendada na nuvem: pega o próximo item, escreve a spec curta, monta a fila | Tarefa agendada, criada só depois do verify pronto |
-| Construtor | A mesma sessão, uma tarefa por vez, em branch própria | — |
+| Construtor | A mesma sessão, uma tarefa por vez, em branch própria | `.claude/skills/rodada-construcao/` |
+| Produto | Sessão semanal que traz até 3 propostas | `.claude/skills/rodada-produto/` |
+| Pesquisador e crítico | Um busca fatos com fonte; o outro tenta derrubar a proposta | `.claude/agents/` |
+| Tech lead | Divide o que foi aprovado em entregas e separa a dúvida que é do dono | `.claude/agents/tech-lead.md` |
+| Revisores de código e de experiência | Um procura defeito; o outro usa a tela na homologação | `.claude/agents/` |
 | Verificador | Subagent sem ferramenta de edição, com contexto limpo | `.claude/agents/verificador.md` |
 | Segurança | `tenant-security-reviewer`, já existente | `.claude/agents/` |
 | Verify | Um comando e a skill que o interpreta | `.claude/skills/verify/` |
@@ -64,12 +68,24 @@ os schemas `auth` e `storage` e os papéis `anon`, `authenticated` e
 3. O construtor abre PR para a `develop` com testes, evidência, risco e como reverter.
 4. O verificador roda o verify e lê o diff. Falhou, volta, no máximo duas vezes.
 5. A fila recebe até 5 linhas por PR, com prints do Docker.
-6. O dono faz o merge na `develop`, confere na demo em `dev.usemoradi.com.br` e
-   leva para a `main`, que publica em produção. **Migration, cobrança, login e
-   dado de cliente pedem um ok próprio, separado do merge.**
+6. O dono aprova no quadro, e o agent faz o merge na `develop` **daquele commit**;
+   commit novo derruba a aprovação. O dono confere na demo em
+   `dev.usemoradi.com.br` e autoriza no chat a ida para a `main`, que publica em
+   produção. **Migration, cobrança, login, permissão, flag e dado de cliente pedem
+   um ok próprio, no chat, antes até do merge na `develop`.**
 
-Nenhum agent faz merge, aplica migration em produção ou liga flag de cliente sem
-esse ok.
+Nenhum agent leva para a `main`, aplica migration em produção ou liga flag de
+cliente por conta própria. O quadro é gravável pelo agent, então a aprovação nele
+vale por regra, não por trava: por isso ela só alcança a `develop`.
+
+## Prova dos revisores
+
+Revisor que aprova tudo parece bom até o dia do problema. Antes de valer, cada um
+recebe às cegas um PR com erros plantados e um PR limpo: tem de devolver o
+primeiro pelo motivo certo e aprovar o segundo. Repetir quando mudar o que um
+revisor procura ou o modelo por trás dele.
+
+O gabarito não fica neste repositório: os revisores leem a pasta inteira.
 
 ## Tetos do piloto
 
@@ -111,4 +127,7 @@ Cada entrega é um PR ou mais, dentro do teto de linhas.
 | Retrato da estrutura | Rodar as migrations do zero | A pasta não reproduz o banco real |
 | Verificador não edita | Mesmo agent constrói e confere | Quem escreveu tende a confirmar o próprio raciocínio |
 | Princípios no `CLAUDE.md` | Documento novo | Duas fontes divergem, e ele já é lido em toda sessão |
+| Quatro revisores com papéis separados | Um revisor geral | Tela e isolamento entre clientes pedem um olhar só para isso. Verificador e código se sobrepuseram bastante na prova; depois de um mês, ver se compensa manter os dois |
+| Merge na `develop` pelo agent, com aprovação no quadro | O dono faz cada merge no GitHub | Um toque no celular em vez de abrir o PR. A `main` continua travada pelo ok no chat |
+| Crítico antes do dono | O dono filtra as propostas | O gasto a evitar é a atenção dele, e a proposta errada mais cara é a que já existe pronta |
 | Parar com 3 PRs na fila | Seguir produzindo | PR parado envelhece, conflita e aumenta a leitura |
