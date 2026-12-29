@@ -361,6 +361,19 @@ recusa é o endpoint.
 Em `/admin/config`, um select com os três tons, gravado por `tenant.put.ts` com
 validação contra a mesma lista de `shared/models/ai-tone.ts`.
 
+## No painel de gestão (2026-12-29)
+
+Quem cadastra pelo `/gestao` (corretor, recepção) não tem acesso ao `/admin`, e o
+bloco só existia lá. Mesma flag, mesma cota, mesmo tom e mesma ordem de guardas:
+`gerar-descricao.ts` e `entitlement.ts` são compartilhados.
+
+| Decisão | Alternativa descartada | Motivo |
+|---|---|---|
+| Endpoint próprio, `api/gestao/recursos/descricao-ia/[id]` | Abrir o do `/admin` | Aquele identifica por `tenant_members`; aqui é `gestao_members` |
+| Texto em prévia, com "Usar" e "Desfazer" | Gravar no campo direto, como no `/admin` | Dá para comparar e pedir outra sem perder o que estava escrito |
+| Permissão do cadastro (`criar` / `editar`) | Permissão nova na matriz | Quem pode escrever a descrição à mão pode pedir uma sugestão |
+| Vistoriador fora | Seguir a matriz | Costuma ser terceiro e nem vê o cadastro |
+
 ## Arquivos
 
 | Arquivo | O que muda |

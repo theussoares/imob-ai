@@ -22,6 +22,8 @@ export const IMOBILIARIAS = [
   { slug: 'hmg-imobiliaria', nome: 'Imobiliária de Teste', plano: 'imobiliaria', ativos: 4, rascunhos: 1, layout: 'portal', marca: ['#f2b705', '#1f2937'] },
 ]
 const FLAGS = ['portal', 'about', 'crm', 'gestao', 'vistorias']
+// Como nos planos: só o Imobiliária inclui a descrição por IA. A demo tem tudo.
+const COM_IA = ['demo', 'hmg-imobiliaria']
 const TIPOS = ['casa', 'apartamento', 'sobrado', 'terreno']
 const BAIRROS = ['Centro', 'Jardim Exemplo', 'Vila Modelo']
 
@@ -57,7 +59,7 @@ export async function semear({ url, chave }) {
 }
 
 async function preencher(db, tenant_id, i, comPlanos) {
-  await ok(db.from('tenant_features').insert(FLAGS.map((feature) => ({ tenant_id, feature, enabled: true }))), 'flags')
+  await ok(db.from('tenant_features').insert([...FLAGS, ...(COM_IA.includes(i.slug) ? ['ai'] : [])].map((feature) => ({ tenant_id, feature, enabled: true }))), 'flags')
 
   const email = `admin@${i.slug}.invalid`
   const { data, error } = await db.auth.admin.createUser({ email, password: SENHA, email_confirm: true })
