@@ -1,0 +1,64 @@
+# Roda em todo PR o mesmo `pnpm verify` da máquina de quem desenvolve.
+#
+# Nenhum segredo, de propósito: o repositório é público, e PR de fork executa o
+# código do autor. O banco é o da homologação em Docker, montado e jogado fora
+# dentro de cada job. Se um dia algo aqui precisar de chave, é sinal de que está
+# falando com serviço real, e o lugar disso não é este arquivo.
+#
+# As actions vão por commit, e não por tag: tag pode ser movida por quem publica.
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Commit novo no PR cancela a rodada anterior: o resultado dela já não decide nada.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  etapa:
+    name: ${{ matrix.etapa }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Quem corrige quer ver tudo que quebrou, não só a primeira.
+      fail-fast: false
+      matrix:
+        etapa: [typecheck, test, e2e, build]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 12.31.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.etapa == 'e2e'
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm verify ${{ matrix.etapa }}
+      - if: failure() && matrix.etapa == 'e2e'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: e2e
+          path: test-results/
+          retention-days: 7
+
+  # Um nome só para a proteção da branch exigir: etapa nova entra na matriz e já
+  # passa a valer, sem ninguém ter de lembrar de marcá-la nas configurações.
+  ci:
+    name: CI
+    needs: etapa
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.etapa.result }}" = success

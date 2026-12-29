@@ -24,7 +24,7 @@ gravando no banco de produção durante um teste.
 | Verificador | Subagent sem ferramenta de edição, com contexto limpo | `.claude/agents/verificador.md` |
 | Segurança | `tenant-security-reviewer`, já existente | `.claude/agents/` |
 | Verify | Um comando e a skill que o interpreta | `.claude/skills/verify/` |
-| CI | Typecheck, testes e build em todo PR | `.github/workflows/` |
+| CI | Typecheck, testes, E2E no Docker e build em todo PR | `.github/workflows/` |
 | Princípios | O `CLAUDE.md`, com uma seção curta sobre o fluxo | raiz |
 | Backlog e fila | Lista privada, fora deste repositório | ClickUp |
 

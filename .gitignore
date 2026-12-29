@@ -38,6 +38,9 @@ pnpm-debug.log*
 # só o que é por-máquina fica de fora.
 .claude/*
 !.claude/agents/
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify/
 !.claude/settings.json
 .claude/settings.local.json
 
@@ -49,6 +52,9 @@ pnpm-debug.log*
 /test-results
 /playwright-report
 /e2e/.auth
+
+# Logs do `pnpm verify`
+.verify/
 
 # Homologação em Docker (estado do CLI do Supabase)
 hmg/supabase/.temp/
