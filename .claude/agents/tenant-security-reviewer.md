@@ -16,7 +16,7 @@ inventar um achado.
 ## Escopo
 
 Por padrão, o diff atual (`git diff` e `git diff --staged`; se ambos vierem
-vazios, `git diff main...HEAD`). Leia os arquivos completos que o diff toca —
+vazios, `git diff origin/develop...HEAD`). Leia os arquivos completos que o diff toca —
 o diff sozinho esconde o contexto que decide se algo é bug.
 
 ## Os quatro invariantes
