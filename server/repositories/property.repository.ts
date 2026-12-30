@@ -14,6 +14,7 @@ import {
 } from '~~/server/mappers/property.mapper'
 import { toBrokerModel, toPublicBrokerModel } from '~~/server/mappers/broker.mapper'
 import { codigosEquivalentes, padraoCodigoEquivalente } from '~~/shared/utils/property-code'
+import { recusarPorLimite } from '~~/server/utils/limites-plano'
 
 type Client = SupabaseClient<Database>
 type PropertyRow = Database['public']['Tables']['properties']['Row']
@@ -514,6 +515,7 @@ export async function createProperty(
     .select('*')
     .single()
   assertCodigoLivre(error, input.code)
+  recusarPorLimite(error)
   if (error) throw error
   await replaceImages(client, data.id, input)
   return (await getPropertyById(client, tenantId, data.id))!
@@ -582,6 +584,7 @@ async function applyPropertyUpdate(
   if (expectedUpdatedAt) query = query.eq('updated_at', expectedUpdatedAt)
   const { data, error } = await query.select('id')
   assertCodigoLivre(error, input.code)
+  recusarPorLimite(error)
   if (error) throw error
 
   if (expectedUpdatedAt && !(data ?? []).length) {
@@ -642,6 +645,7 @@ export async function updatePropertyStatus(
     .update({ status, updated_by: updatedBy ?? null })
     .eq('tenant_id', tenantId)
     .eq('id', id)
+  recusarPorLimite(error)
   if (error) throw error
   return (await getPropertyById(client, tenantId, id))!
 }

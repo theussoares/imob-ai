@@ -13,6 +13,21 @@ const hashBuild = hashCurtoDoBuild(process.env, () =>
   execSync('git rev-parse --short=7 HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(),
 )
 
+/**
+ * Libera no CSP o Supabase da homologação em Docker; sem isso o navegador
+ * bloqueia o login do painel e as fotos. Só aceita http em máquina local: em
+ * produção a URL é https e o CSP sai idêntico ao que está escrito abaixo.
+ *
+ * Por fora, e não interpolado nas diretivas, porque o guardrail de privacidade
+ * lê aquelas linhas como texto para acusar terceiro novo.
+ */
+function cspComSupabaseLocal(csp: string): string {
+  const local = /^http:\/\/((?:localhost|127\.0\.0\.1):\d+)/.exec(process.env.SUPABASE_URL || '')?.[1]
+  if (!local) return csp
+  const extra: Record<string, string> = { img: ` http://${local}`, connect: ` http://${local} ws://${local}` }
+  return csp.split('; ').map((d) => d + (extra[d.split('-src ')[0]!] ?? '')).join('; ')
+}
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
   // Painel de gestão de contratos. Ver docs/superpowers/specs/2026-11-15-painel-gestao-design.md
@@ -187,6 +202,16 @@ export default defineNuxtConfig({
     // imobiliárias precisam reconectar a conta. Guarde-a como se guarda a
     // service_role.
     paymentsEncryptionKey: '',
+    // Chave-mestra da consulta cadastral (Rede Busca): cifra a senha de cada
+    // imobiliária e o XML das consultas, e deriva o HMAC do documento
+    // (`server/utils/cofre.ts`, cofre `consulta`). Separada da de pagamentos
+    // para vazar uma não abrir a outra. NUXT_CONSULTA_ENCRYPTION_KEY, 32+
+    // caracteres.
+    //
+    // ⚠️ Trocar esta chave torna ilegíveis as senhas e os XMLs gravados (as
+    // imobiliárias recadastram a senha) e muda todos os HMACs: as consultas
+    // antigas deixam de ser oferecidas para reaproveitar.
+    consultaEncryptionKey: '',
     // Pepper do HMAC do código do 2º fator e do token de convite do /gestao
     // (`server/utils/gestao-otp.ts`). Sem default, como as duas acima:
     // NUXT_GESTAO_OTP_PEPPER, 32+ caracteres aleatórios. Sem ele, em produção, o
@@ -254,7 +279,17 @@ export default defineNuxtConfig({
        * docs/runbooks/lgpd-site-publico.md. Trocar esta região de volta para
        * fora do Brasil reabre essa lacuna.
        */
-      functions: { regions: ['gru1'] },
+      /*
+       * `maxDuration: 60`: a consulta cadastral espera a Rede Busca até 30 s
+       * (`TIMEOUT_MS`) e depois grava o resultado. O padrão da Vercel é menor que
+       * isso: a função morria antes, com a consulta talvez cobrada e a linha
+       * órfã, sem resultado nem XML. O teto é 60 s, e não mais, porque passado
+       * `RESERVA_EXPIRA_MS` (60 s) o servidor trata a reserva como de função
+       * morta e a encerra. Vale para a função inteira (o Nitro gera uma só): uma
+       * requisição travada em outra rota também pode levar até 60 s.
+       * `test/server/rede-busca.test.ts` amarra os dois limites.
+       */
+      functions: { regions: ['gru1'], maxDuration: 60 },
       config: {
         /**
          * Lembrete de leads parados, 12:00 UTC = 9h em Brasília: chega no
@@ -292,7 +327,7 @@ export default defineNuxtConfig({
           // img-src é permissivo em https: de propósito: o painel deixa cadastrar
           // imagem colando URL de qualquer origem, então restringir a domínios
           // fixos quebraria imóveis já cadastrados.
-          'Content-Security-Policy': [
+          'Content-Security-Policy': cspComSupabaseLocal([
             "default-src 'self'",
             // va.vercel-scripts.com: o @vercel/speed-insights injeta esse script
             // em runtime (não aparece no HTML inicial — só o navegador revela).
@@ -319,7 +354,7 @@ export default defineNuxtConfig({
             "base-uri 'self'", // bloqueia injeção de <base> pra sequestrar URLs relativas
             "form-action 'self'",
             "object-src 'none'",
-          ].join('; '),
+          ].join('; ')),
         },
       },
     },

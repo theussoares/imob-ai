@@ -178,6 +178,8 @@ useHead({ title: "Imóveis · Painel" });
       >
     </div>
 
+    <AdminAvisoPlano recurso="imoveis" />
+
     <div v-if="properties?.length" class="admin-card filters-card">
       <button
         class="filters-toggle"

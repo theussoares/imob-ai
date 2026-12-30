@@ -176,6 +176,7 @@ const avisoCabecalhoMarca = computed(() =>
 );
 
 const temaAtual = computed(() => (form.siteTheme ?? "classico") as SiteTheme);
+
 const cabecalhoAtual = computed(() => (form.headerStyle ?? "claro") as HeaderStyle);
 
 // Preview ao vivo — reaproveita o componente público, alimentado pelo form em

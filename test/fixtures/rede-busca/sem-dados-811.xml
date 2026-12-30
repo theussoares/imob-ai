@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PROVISÓRIO: substituir pelo exemplo da documentação WS v1.00. -->
+<retorno>
+  <erro><codigo>811</codigo><mensagem>Documento nao encontrado</mensagem></erro>
+</retorno>

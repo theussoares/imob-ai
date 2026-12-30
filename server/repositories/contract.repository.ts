@@ -17,6 +17,7 @@ import {
   toContractModel,
   toContractRow,
 } from '~~/server/mappers/contract.mapper'
+import { recusarPorLimite } from '~~/server/utils/limites-plano'
 
 type Client = SupabaseClient<Database>
 
@@ -79,6 +80,7 @@ export async function createContract(
     .select('*')
     .single()
   assertCodigoContratoLivre(error, input.code)
+  recusarPorLimite(error)
   if (error) throw error
   return toContractModel(data)
 }
@@ -101,6 +103,7 @@ export async function updateContract(
     // resposta útil para quem chamou.
     .maybeSingle()
   assertCodigoContratoLivre(error, input.code)
+  recusarPorLimite(error)
   if (error) throw error
   if (!data) throw createError({ statusCode: 404, statusMessage: 'Contrato não encontrado.' })
   return toContractModel(data)

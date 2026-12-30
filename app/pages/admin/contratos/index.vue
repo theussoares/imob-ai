@@ -37,6 +37,8 @@ useHead({ title: 'Contratos · Painel' })
       <NuxtLink to="/admin/contratos/novo" class="admin-btn">Novo contrato</NuxtLink>
     </div>
 
+    <AdminAvisoPlano recurso="contratos" />
+
     <p v-if="pending" class="dica">Carregando…</p>
 
     <AdminLoadError v-else-if="loadError" what="os contratos" @retry="refresh()" />

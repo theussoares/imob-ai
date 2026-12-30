@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PROVISÓRIO: o código de credencial inválida vem da documentação WS v1.00. -->
+<retorno>
+  <erro><codigo>100</codigo><mensagem>Usuario ou senha invalidos</mensagem></erro>
+</retorno>

@@ -265,6 +265,29 @@ expurgo definitivo da lixeira, e se o titular dessas partes recebe um aviso por
 outro canal (o contrato, por exemplo). Se ela decidir publicar isso na política,
 a seção entra em `privacidade.vue` no mesmo PR da decisão.
 
+## Painel de gestão: consulta cadastral (Rede Busca)
+
+Entrou em 17/12 (spec `docs/superpowers/specs/2026-12-17-consulta-rede-busca-design.md`,
+migration `0076`). Diferente dos documentos das partes acima, este **muda
+`privacidade.vue`**: é serviço externo novo que recebe dado de pessoa, e quem é
+consultado (inquilino, comprador, fiador) é cliente da Área do Cliente. A política ganhou a
+Rede Busca em "Com quem compartilhamos" e o prazo em "Por quanto tempo
+guardamos"; `test/server/privacidade-guardrail.test.ts` trava as duas coisas.
+
+| Dado | Onde fica | Por quanto tempo | Quem acessa |
+|---|---|---|---|
+| CPF/CNPJ consultado | vai à Rede Busca no POST; no banco só a máscara e um HMAC (`gestao_consultas.documento_hmac`), nunca o número inteiro | máscara: com o registro; HMAC: **6 meses** (`CONSULTA_RETENCAO_MESES`) | membros com a permissão `consulta` |
+| Resultado (score, situação, restrições) e XML bruto cifrado (AES-256-GCM, `NUXT_CONSULTA_ENCRYPTION_KEY`) | `gestao_consultas` (Supabase, São Paulo) | **6 meses**, apagado pelo cron diário (`aplicarRetencaoConsultas`) | membros com a permissão `consulta`; o XML não sai em nenhum endpoint |
+| Quem consultou, quando, finalidade, produto, código de retorno, se foi cobrada | `gestao_consultas` + `gestao_eventos` | **sem prazo**: é a trilha que a imobiliária confere com a fatura da Rede Busca | idem |
+| Login e senha da imobiliária na Rede Busca | `gestao_rede_busca_conta` (senha cifrada) | até a imobiliária remover | só `admin`; a senha nunca volta ao navegador |
+
+Papéis: a imobiliária é **controladora** (decide consultar, com o login e a
+conta dela); a Rede Busca é **operadora/fonte**. Base legal provável: art. 7º,
+X (proteção do crédito) e V (procedimento preliminar a contrato, a pedido do
+titular). **Pendente:** a Rede Busca não informou a origem dos dados ("questão
+comercial", e-mail de 14/12). Se o titular pedir a fonte (art. 18, VII), a
+resposta hoje é "Rede Busca"; cobrar dela a informação antes de escalar o uso.
+
 ## Ações, por dono
 
 | # | Ação | Dono | Prioridade |

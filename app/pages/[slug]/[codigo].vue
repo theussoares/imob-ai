@@ -55,6 +55,7 @@ if (error.value || !property.value) {
 }
 
 const ativo = encerrado ? null : property.value;
+const layout = useSiteLayout();
 
 if (ativo) {
   // O primeiro segmento é decorativo e envelhece quando o imóvel é editado. Em vez
@@ -68,6 +69,9 @@ if (ativo) {
       { redirectCode: 301, replace: true },
     );
   }
+  // Aqui, e não no componente da ficha: são três desenhos (um por layout) e um
+  // SEO só. Ver o composable.
+  useImovelAtivoSeo(ativo);
 }
 </script>
 
@@ -77,5 +81,9 @@ if (ativo) {
     :imovel="encerrado.imovel"
     :semelhantes="encerrado.semelhantes"
   />
+  <!-- Só a ficha ATIVA muda por layout. O SEO (redirect canônico, 410) é
+       desta página e vale igual para os três. -->
+  <LayoutEditorialImovel v-else-if="ativo && layout === 'editorial'" :property="ativo" />
+  <LayoutPortalImovel v-else-if="ativo && layout === 'portal'" :property="ativo" />
   <ImovelAtivo v-else-if="ativo" :property="ativo" />
 </template>

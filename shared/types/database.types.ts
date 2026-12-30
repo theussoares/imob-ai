@@ -1917,6 +1917,7 @@ export type Database = {
           phone: string | null
           portal_enabled: boolean
           seo_pages: Json
+          site_layout: string
           site_theme: string
           slug: string
           state: string | null
@@ -1967,6 +1968,7 @@ export type Database = {
           phone?: string | null
           portal_enabled?: boolean
           seo_pages?: Json
+          site_layout?: string
           site_theme?: string
           slug: string
           state?: string | null
@@ -2017,6 +2019,7 @@ export type Database = {
           phone?: string | null
           portal_enabled?: boolean
           seo_pages?: Json
+          site_layout?: string
           site_theme?: string
           slug?: string
           state?: string | null
@@ -2131,6 +2134,11 @@ export type Database = {
           tenant_id: string
         }[]
       }
+      /** 0084. Só a service_role executa. */
+      uso_do_plano: {
+        Args: { p_tenant_id: string }
+        Returns: { recurso: string; plano: string; limite: number | null; uso: number }[]
+      }
       reservar_geracao_ia: {
         Args: {
           p_tenant_id: string
@@ -2159,7 +2167,7 @@ export type Database = {
         | "contrato_administracao"
       property_purpose: "venda" | "aluguel"
       property_status: "active" | "sold" | "rented" | "draft"
-      property_type: "casa" | "apartamento" | "sobrado" | "kitnet" | "chacara" | "rancho" | "terreno" | "barracao" | "sala" | "salao" | "predio" | "condominio"
+      property_type: "casa" | "apartamento" | "sobrado" | "kitnet" | "chacara" | "rancho" | "terreno" | "barracao" | "sala" | "salao" | "predio" | "condominio" | "loft"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -2301,7 +2309,7 @@ export const Constants = {
       ],
       property_purpose: ["venda", "aluguel"],
       property_status: ["active", "sold", "rented", "draft"],
-      property_type: ["casa", "apartamento", "sobrado", "kitnet", "chacara", "rancho", "terreno", "barracao", "sala", "salao", "predio", "condominio"],
+      property_type: ["casa", "apartamento", "sobrado", "kitnet", "chacara", "rancho", "terreno", "barracao", "sala", "salao", "predio", "condominio", "loft"],
     },
   },
 } as const

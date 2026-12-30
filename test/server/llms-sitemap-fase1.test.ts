@@ -3,7 +3,7 @@ import type { Tenant } from '~~/shared/models/tenant'
 import { buildLlmsTxt, propertyMarkdown, specsLine, textoPuro } from '~~/server/utils/markdown'
 import { buildPlataformaLlmsTxt } from '~~/server/utils/markdown-plataforma'
 import { sitemapUrls } from '~~/server/utils/sitemap'
-import { PRECOS } from '~~/app/utils/moradi-roteiro'
+import { brl, PRECOS } from '~~/app/utils/moradi-roteiro'
 import { imovelPublico } from '../helpers/imovel-publico'
 
 /**
@@ -54,9 +54,20 @@ describe('llms.txt do institucional', () => {
   const txt = buildPlataformaLlmsTxt({ origin: 'https://usemoradi.com.br', demoUrl: 'https://demo.usemoradi.com.br', whatsapp: '5567999999999' })
 
   // Preço digitado duas vezes envelhece no primeiro reajuste.
+  // `toContain` com campo inexistente passava em "R$ undefined/mês": foi assim
+  // que a troca da tabela de preços na main ficou invisível ao teste.
   test('os preços vêm da mesma constante da landing', () => {
-    expect(txt).toContain(`R$ ${PRECOS.corretor.contrato}/mês`)
-    expect(txt).toContain(`R$ ${PRECOS.imobiliaria.livre}/mês`)
+    expect(txt).not.toContain('undefined')
+    expect(txt).toContain(`${brl(PRECOS.essencial.mensal)}/mês`)
+    expect(txt).toContain(`${brl(PRECOS.imobiliaria.anual)}/mês no plano anual`)
+  })
+
+  test('a promoção do Corretor some do texto no fim do prazo', () => {
+    const base = { origin: 'https://usemoradi.com.br', demoUrl: 'https://d', whatsapp: '' }
+    const durante = buildPlataformaLlmsTxt({ ...base, agora: new Date('2027-01-15T12:00:00-03:00') })
+    const depois = buildPlataformaLlmsTxt({ ...base, agora: new Date(PRECOS.corretor.promocao.fim) })
+    expect(durante).toContain(`${brl(PRECOS.corretor.promocao.preco)}/mês para quem assinar até`)
+    expect(depois).toContain(`- Corretor: ${brl(PRECOS.corretor.mensal)}/mês\n`)
   })
 
   test('aponta a demo e o sitemap', () => {

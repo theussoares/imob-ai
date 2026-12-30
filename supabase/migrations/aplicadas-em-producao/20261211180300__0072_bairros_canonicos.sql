@@ -1,3 +1,11 @@
+-- ⚠️ JÁ ESTÁ EM PRODUÇÃO — registro, não fila.
+--
+-- Aplicada em 2026-12-11 a partir da branch claude/olmi-imoveis-seo-ui-4xohfo, que
+-- não foi mesclada: a main não tinha o arquivo. Copiada de lá em 2026-12-29; a
+-- estrutura que ela produz confere com a produção (docs/runbooks/homologacao-docker.md).
+--
+-- Identidade no banco: version=20261211180300, name=0072_bairros_canonicos
+--
 -- Bairro canônico por imobiliária, com as grafias antigas como alias.
 --
 -- Sintoma (auditoria de SEO de 11/12, conferido no banco): a Olmi tinha "Bela

@@ -12,12 +12,15 @@ Tailwind v4 · TypeScript · Vitest.
 pnpm dev          # http://localhost:3000 (site) | /admin (painel)
 pnpm typecheck    # vue-tsc — roda antes de dar qualquer coisa por pronta
 pnpm test         # vitest, Node puro, sem subir o Nuxt (segundos)
-pnpm test:e2e     # Playwright, sobe o app — minutos, não segundos. Roda sob demanda.
+pnpm hmg subir    # Supabase local em Docker, igual à produção e sem dado dela
+pnpm hmg:dev      # app em http://localhost:3100 ligado nesse banco
+pnpm test:e2e     # Playwright sobre a homologação — minutos, não segundos. Roda sob demanda.
 pnpm test:css-inline  # build de produção + @font-face inline no HTML. Sob demanda,
                       # ao mexer em fonte, CSS de componente ou @nuxt/fonts.
 ```
 
-Não existe script de lint. `pnpm typecheck && pnpm test` é a validação completa.
+Não existe script de lint. No dia a dia, `pnpm typecheck && pnpm test`. Antes do
+PR, `pnpm verify`: roda isso, o E2E e o build, igual ao CI, e remonta a homologação.
 
 Atalho de dev: `http://localhost:3000/?tenant=<slug>` troca o tenant e grava
 cookie (`?tenant=` vazio limpa). Desativado em produção.
@@ -165,8 +168,12 @@ Teste o que tem regra: lógica pura em `shared/`, repositories com
 
 Além disso existe `e2e/` (Playwright), fora do `pnpm test` de propósito: sobe o
 Nuxt de verdade e leva minutos, não segundos — rodar em toda suíte faria
-ninguém rodar o `pnpm test`. Cada execução cria e apaga um tenant `e2e-*` no
-MESMO projeto Supabase de produção (ver `e2e/support/tenant.ts`).
+ninguém rodar o `pnpm test`. Roda só na homologação em Docker
+(`docs/runbooks/homologacao-docker.md`) e recusa qualquer `SUPABASE_URL` que não
+seja local.
+
+**O `.env` comum e o preview da Vercel usam o banco dos clientes.** Teste que
+grava, print de tela e migration nova vão na homologação, nunca neles.
 
 ## Estilo de comentário
 
@@ -181,6 +188,19 @@ confunde ninguém, ele não devia existir.
 
 Vale para migrations e testes também — os testes deste repo documentam a ameaça
 que cobrem.
+
+## Do pedido à produção
+
+1. Branch a partir da `develop`, uma mudança por PR, até cerca de 400 linhas sem
+   contar testes e arquivos gerados.
+2. Skill `verify`, depois o agent `verificador`. PR sem evidência não entra na fila.
+3. PR para a `develop`, pelo modelo. O dono confere na demo e leva para a `main`,
+   que publica para os clientes.
+
+Merge na `main`, migration em produção, cobrança, login, dado e flag de cliente
+pedem ok do dono, um por um. Dúvida de preço, prazo ou promessa a cliente volta
+para ele antes de virar código. O repositório é público: nada disso, nem dado de
+cliente, entra em commit, spec ou PR.
 
 ## Specs e planos
 

@@ -120,6 +120,9 @@ describe('privacidade: o que a política afirma continua verdade', () => {
         // Cloudflare Turnstile — "Cloudflare (Turnstile)" na política (captcha do login do /gestao,
         // `server/utils/gestao-captcha.ts`; só o token e o IP vão no siteverify).
         'challenges.cloudflare.com',
+        // Rede Busca — "Rede Busca" na política (consulta cadastral pedida pela imobiliária no /gestao,
+        // `server/services/consulta/rede-busca.ts`; CPF/CNPJ do inquilino ou fiador, no Brasil).
+        'www.redebusca.com.br',
       ],
       sdks: [
         // Descrição por IA: recebe só dados do imóvel, nunca do visitante —
@@ -148,6 +151,21 @@ describe('privacidade: o que a política afirma continua verdade', () => {
     const retencao = ler('layers/gestao/domain/retencao-portal.ts')
     expect(retencao).toContain('PORTAL_ACESSO_DIAS_APOS_FIM')
     expect(retencao).toContain('PORTAL_RETENCAO_ANOS')
+  })
+
+  test('a consulta cadastral (Rede Busca) está na política com o prazo que o expurgo aplica', () => {
+    // A imobiliária manda o CPF/CNPJ de inquilino e fiador à Rede Busca e guarda o resultado (spec
+    // 2026-12-17-consulta-rede-busca). Essa pessoa lê a política da Área do Cliente: ela precisa achar ali
+    // quem recebe o documento e por quanto tempo o resultado fica. O prazo vem da constante que o cron
+    // aplica (`aplicarRetencaoConsultas`), como em LEAD_RETENCAO_MESES — "6 meses" à mão diverge no dia
+    // em que o prazo mudar.
+    const fonte = semComentarios(ler(POLITICA))
+    expect(fonte, 'Rede Busca fora de "Com quem compartilhamos".').toMatch(/<b>Rede Busca:<\/b>/)
+    // As finalidades incluem venda: o comprador consultado também lê esta frase sobre ele.
+    expect(fonte.match(/<b>Rede Busca:<\/b>[\s\S]*?<\/li>/)?.[0]).toMatch(/comprador/)
+    expect(fonte).toContain('{{ CONSULTA_RETENCAO_MESES }}')
+    expect(ler(POLITICA)).toMatch(/import \{[^}]*CONSULTA_RETENCAO_MESES[^}]*\} from '~~\/shared\/models\/consulta'/)
+    expect(ler('server/utils/consulta-retencao.ts')).toContain('corteDeRetencaoDeConsultas')
   })
 
   test('a Área do Cliente não grava endereço de internet (IP) de quem baixa ou envia', () => {

@@ -15,7 +15,7 @@ Mapa montado do banco em 11/12/2026 (todos os status, 108 imóveis).
 
 ## Antes de rodar
 
-- A migration `0072_bairros_canonicos.sql` precisa estar aplicada.
+- A migration `0072_bairros_canonicos` precisa estar aplicada (já está em produção desde 2026-12-11; registro em `supabase/migrations/aplicadas-em-producao/20261211180300__0072_bairros_canonicos.sql`).
 - **Develop e produção dividem o mesmo banco.** Rodar aqui vale para os dois.
 - **Revise o mapa com a Olmi.** Ele é proposta, não fato: quem sabe se "Costa
   Leste" e "Condomínio Costa Leste" são o mesmo lugar é quem vende lá. As linhas

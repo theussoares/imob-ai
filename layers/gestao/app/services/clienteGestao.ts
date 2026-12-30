@@ -6,6 +6,8 @@
  * O token NUNCA sai daqui para storage: quem o guarda é `tokensGestao.ts`, em memória.
  */
 
+import type { ConsultaFeita } from '../../domain/consulta'
+
 /** Falha já traduzida para a tela: a frase do servidor é a do domínio, a tela só a mostra. */
 export interface Falha {
   ok: false
@@ -19,6 +21,8 @@ export interface Falha {
   /** código do servidor (`bloqueado`, `invalido`, `conta_existente`…), quando há. */
   motivo?: string
   restantes?: number
+  /** 409 «já consultado»: a consulta que a tela oferece reaproveitar em vez de pagar outra. */
+  consultaExistente?: ConsultaFeita
 }
 
 export type Fetcher = <T = unknown>(
@@ -30,7 +34,7 @@ export class ErroGestao extends Error {
   constructor(
     mensagem: string,
     readonly status: number,
-    readonly extra: { motivo?: string; segundos?: number; restantes?: number } = {},
+    readonly extra: { motivo?: string; segundos?: number; restantes?: number; consultaExistente?: ConsultaFeita } = {},
   ) {
     super(mensagem)
   }
@@ -43,7 +47,7 @@ const MSG_REDE = 'Não foi possível falar com o servidor. Verifique a conexão 
 interface CorpoErro {
   statusMessage?: string
   message?: string
-  data?: { erro?: string; motivo?: string; segundos?: number; restantes?: number }
+  data?: { erro?: string; motivo?: string; segundos?: number; restantes?: number; consultaExistente?: ConsultaFeita }
 }
 
 /** Lê o erro do `$fetch` (FetchError do ofetch ou o `createError` do h3) sem depender da classe. */
@@ -58,6 +62,7 @@ export function traduzirErro(e: unknown): ErroGestao {
     motivo: corpo?.data?.motivo,
     segundos: corpo?.data?.segundos,
     restantes: corpo?.data?.restantes,
+    consultaExistente: corpo?.data?.consultaExistente,
   })
 }
 

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Três layouts da vitrine — Moradi</title>
+<!-- Comparação dos mockups. Spec: docs/superpowers/specs/2026-12-16-layouts-vitrine-design.md -->
+<style>
+  :root { --ink:#16181d; --mute:#5b616e; --line:#e3e5ea; --bg:#f6f7f9; --acc:#1F4D3A; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:40px 24px 8px; max-width:1360px; margin:0 auto; }
+  h1 { font-size:28px; margin:0 0 6px; letter-spacing:-.01em; }
+  header p { margin:0; color:var(--mute); max-width:760px; }
+  .eixos { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; font-size:13px; }
+  .eixos span { background:#fff; border:1px solid var(--line); border-radius:999px; padding:4px 10px; color:var(--mute); }
+  main { max-width:1360px; margin:24px auto 64px; padding:0 24px; display:grid; gap:20px; grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr)); }
+  article { background:#fff; border:1px solid var(--line); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; }
+  .frame { position:relative; height:420px; overflow:hidden; background:#eceef2; border-bottom:1px solid var(--line); }
+  .frame iframe { width:1440px; height:1680px; border:0; transform:scale(.27); transform-origin:0 0; pointer-events:none; }
+  @media (min-width:1200px){ .frame iframe { transform:scale(.29); } }
+  .frame img { width:100%; height:100%; object-fit:cover; object-position:top; display:block; }
+  .tag { position:absolute; top:12px; left:12px; background:rgba(22,24,29,.85); color:#fff; font-size:12px; padding:3px 9px; border-radius:999px; }
+  .body { padding:18px 20px 20px; display:flex; flex-direction:column; gap:10px; flex:1; }
+  h2 { margin:0; font-size:20px; }
+  .para { color:var(--mute); font-size:13px; margin:-6px 0 0; }
+  .ideia { margin:0; }
+  ul { margin:0; padding-left:18px; color:var(--mute); font-size:14px; }
+  .links { display:flex; gap:8px; flex-wrap:wrap; margin-top:auto; padding-top:8px; }
+  .links a { text-decoration:none; color:var(--acc); border:1px solid currentColor; border-radius:8px; padding:6px 12px; font-size:14px; font-weight:600; }
+  .links a:first-child { background:var(--acc); color:#fff; border-color:var(--acc); }
+  footer { max-width:1360px; margin:0 auto 48px; padding:0 24px; color:var(--mute); font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Três layouts da vitrine</h1>
+  <p>Layout é a estrutura da página; tema (Clássico, Moderno, Alto padrão, Acolhedor) continua sendo a pele e combina com qualquer um. Os dois novos são mockups estáticos com dados fictícios — em cada tela há um seletor “Mock: trocar tenant” no canto para ver a cor de outra imobiliária.</p>
+  <div class="eixos"><span>Vitrine → começando</span><span>Editorial → boutique, médio/alto padrão, venda</span><span>Portal → carteira grande, locação forte</span></div>
+</header>
+
+<main>
+  <article>
+    <div class="frame"><span class="tag">Hoje</span><img src="atual/print-catalogo.webp" alt="Print do layout atual da vitrine"></div>
+    <div class="body">
+      <h2>Vitrine</h2>
+      <p class="para">o layout de hoje</p>
+      <p class="ideia">Busca e grade, leve, tudo à vista.</p>
+      <ul>
+        <li>Faixa branca, hero de texto, busca, destaques em carrossel, grade</li>
+        <li>Quatro temas trocam fonte, cor e raio — não a estrutura</li>
+        <li>Seções premium da OLMI (branch) entram como peças avulsas</li>
+      </ul>
+      <div class="links"><a href="atual/print-catalogo.webp">Home</a><a href="atual/print-imovel.webp">Imóvel</a></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="frame"><span class="tag">Novo</span><iframe src="editorial/index.html" title="Prévia do layout Editorial" loading="lazy" tabindex="-1"></iframe></div>
+    <div class="body">
+      <h2>Editorial</h2>
+      <p class="para">tema sugerido: Alto padrão</p>
+      <p class="ideia">A casa e o bairro contam a história: menos imóveis, mais desejo.</p>
+      <ul>
+        <li>Capa em tela cheia com números e CRECI; busca sobe sobre a borda</li>
+        <li>Destaques 1 + 4, coleções curadas, guia de bairro como matéria</li>
+        <li>Corretor, avaliações, captação de proprietário, atendimento estruturado</li>
+      </ul>
+      <div class="links"><a href="editorial/index.html">Home</a><a href="editorial/busca.html">Resultados</a><a href="editorial/imovel.html">Imóvel</a></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="frame"><span class="tag">Novo</span><iframe src="portal/index.html" title="Prévia do layout Portal" loading="lazy" tabindex="-1"></iframe></div>
+    <div class="body">
+      <h2>Portal</h2>
+      <p class="para">tema sugerido: Moderno</p>
+      <p class="ideia">Achar rápido: busca na dobra e filtros sempre à mão.</p>
+      <ul>
+        <li>Busca dominante com abas Comprar/Alugar e contagem ao vivo</li>
+        <li>Resultados com filtros laterais e alternância lista ⇄ mapa por bairro</li>
+        <li>Bairros com contagem, “Novos esta semana”, “Anuncie seu imóvel”</li>
+      </ul>
+      <div class="links"><a href="portal/index.html">Home</a><a href="portal/busca.html">Resultados</a><a href="portal/imovel.html">Imóvel</a></div>
+    </div>
+  </article>
+</main>
+
+<footer>Mapa por bairro, nunca por imóvel: a localização do imóvel é coluna interna. Tudo que exigiria dado novo aparece nas telas com o selo “dado novo”.</footer>
+</body>
+</html>

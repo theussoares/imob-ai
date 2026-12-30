@@ -60,6 +60,18 @@ const lista = computed<PropertyCard[]>(() => {
   })
 })
 
+/**
+ * As seções de verdade vêm de `tenant_features` (0072). No mock, ligadas aqui,
+ * porque a página é de dev e não deve depender de linha no banco compartilhado.
+ */
+const secoes = reactive({
+  editorialFeatured: tenant.value?.siteSections?.editorialFeatured === true,
+  hoverTour: tenant.value?.siteSections?.hoverTour === true,
+})
+watchEffect(() => {
+  if (tenant.value) tenant.value = { ...tenant.value, siteSections: { ...secoes } }
+})
+
 const filters = reactive(createCatalogFilters())
 const { filtered } = useCatalog(lista, filters)
 
@@ -91,6 +103,8 @@ const casos = computed(() => {
           <option v-for="t in SITE_THEMES" :key="t" :value="t">{{ SITE_THEME_LABELS[t] }}</option>
         </select>
       </label>
+      <label><input v-model="secoes.editorialFeatured" type="checkbox" /> Cartões grandes</label>
+      <label><input v-model="secoes.hoverTour" type="checkbox" /> Tour nos destaques</label>
       <NuxtLink to="/mock/destaques-admin">Painel →</NuxtLink>
     </div>
 

@@ -61,7 +61,7 @@ async function invite() {
       if (r.emailEnviado) toast.success(`Convite enviado por e-mail para ${r.email}.`);
     }
     email.value = "";
-    await refresh();
+    await Promise.all([refresh(), refreshNuxtData("admin:plano")]);
   } catch (e: unknown) {
     const err = e as { data?: { statusMessage?: string } };
     error.value = err?.data?.statusMessage || "Não foi possível convidar.";
@@ -99,7 +99,7 @@ async function revoke(m: MemberView) {
   try {
     await adminFetch(`/api/admin/members/${m.id}`, { method: "DELETE" });
     toast.success("Acesso removido.");
-    await refresh();
+    await Promise.all([refresh(), refreshNuxtData("admin:plano")]);
   } catch (e: unknown) {
     const err = e as { data?: { statusMessage?: string } };
     toast.error(err?.data?.statusMessage || "Não foi possível remover.");
@@ -120,6 +120,8 @@ useHead({ title: "Usuários · Painel" });
         </p>
       </div>
     </div>
+
+    <AdminAvisoPlano recurso="usuarios" />
 
     <div class="admin-card">
       <h3 class="section-t">Convidar</h3>

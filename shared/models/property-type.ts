@@ -109,6 +109,18 @@ export const PROPERTY_TYPE_REGISTRY = {
     schema: 'Apartment',
     vrsync: 'Residential / Kitnet',
   },
+  loft: {
+    label: 'Loft',
+    plural: 'Lofts',
+    slug: 'lofts',
+    urlSegment: 'loft',
+    temQuartos: true,
+    schema: 'Apartment',
+    // Sai como apartamento para os portais: não confirmamos na documentação do
+    // Grupo OLX um valor próprio para loft, e string fora da lista faz o portal
+    // RECUSAR o anúncio. A VALIDAR no Canal Pro, como o condomínio.
+    vrsync: 'Residential / Apartment',
+  },
   chacara: {
     label: 'Chácara',
     plural: 'Chácaras',

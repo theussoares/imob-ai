@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- PROVISÓRIO: substituir pelo exemplo da documentação WS v1.00 (Rede Acerta, 28). -->
+<retorno>
+  <erro><codigo>0</codigo><mensagem></mensagem></erro>
+  <consulta>
+    <score>720</score>
+    <restricoes>
+      <restricao><credor>Loja Exemplo</credor><valor>350.00</valor><data>2025-03-15</data></restricao>
+      <restricao><credor>Banco Exemplo</credor><valor>1200.50</valor><data>2024-11-02</data></restricao>
+    </restricoes>
+  </consulta>
+</retorno>

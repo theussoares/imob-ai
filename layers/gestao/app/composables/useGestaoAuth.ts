@@ -27,6 +27,12 @@ const CHAVE_PENDENTE = 'gestao-2fa-pendente'
 // Bloqueio por tentativas: 5 min no demo, 15 fora (ver `CODIGO_BLOQUEIO_DEMO_MS`).
 const bloqueio = (demo: boolean) => (demo ? { bloqueioMs: CODIGO_BLOQUEIO_DEMO_MS } : {})
 
+interface SessaoHttp {
+  membro: { id: string; nome: string; perfil: Perfil }
+  sessao: Sessao
+  matriz: MatrizPermissoes
+}
+
 const ERRO_CAPTCHA = 'Confirme que você não é um robô.'
 
 /**
@@ -61,16 +67,30 @@ export function useGestaoAuth() {
 
   const marcarReenvio = (segundos: number) => (reenvioEm.value = Date.now() + Math.max(0, segundos) * 1000)
 
+  /** A sessão só nasce depois do 2º fator, e vem do servidor (perfil, nome e corretor). */
+  function abrirSessaoHttp(r: SessaoHttp) {
+    definir(r.sessao)
+    useState<string | null>('gestao:membro-id').value = r.membro.id
+    esquecerMarcaDeOutro(r.membro.id)
+    useState<MatrizPermissoes>('gestao:matriz').value = r.matriz
+    definirPendente(null)
+  }
+
   async function entrarComSenhaHttp(email: string, senha: string, captcha: string) {
     if (!captcha) return { ok: false as const, erro: ERRO_CAPTCHA }
     try {
-      const r = await api!.post<{ accessToken: string; expiresAt: number | null; codigo: { segundos?: number } }>(
+      const r = await api!.post<{ accessToken: string; expiresAt: number | null; codigo?: { segundos?: number }; pronto?: SessaoHttp }>(
         '/api/gestao/auth/login',
         { email, senha, captcha },
         { semToken: true },
       )
       // Acesso em memória; o refresh fica no cookie HttpOnly (ver tokensGestao.ts). Sozinhos não abrem nada: falta o código do e-mail.
       await guardarTokens(r)
+      // Homologação em Docker: sem e-mail, o servidor já deu o 2º fator por cumprido (`gestao-homologacao.ts`).
+      if (r.pronto) {
+        abrirSessaoHttp(r.pronto)
+        return { ok: true as const, direto: true }
+      }
       marcarReenvio(r.codigo?.segundos ?? 60)
       definirPendente(email.trim().toLowerCase())
       return { ok: true as const }
@@ -99,14 +119,9 @@ export function useGestaoAuth() {
       return { ok: false, erro: 'Sua sessão expirou. Entre de novo.', motivo: 'sem-pendente' }
     }
     try {
-      const r = await api!.post<{ membro: { id: string; nome: string; perfil: Perfil }; sessao: Sessao; matriz: MatrizPermissoes }>('/api/gestao/auth/codigo', { codigo })
-      // A sessão só nasce AQUI, depois do 2º fator, e vem do servidor (perfil, nome e corretor).
-      definir(r.sessao)
-      useState<string | null>('gestao:membro-id').value = r.membro.id
-      esquecerMarcaDeOutro(r.membro.id)
-      useState<MatrizPermissoes>('gestao:matriz').value = r.matriz
+      const r = await api!.post<SessaoHttp>('/api/gestao/auth/codigo', { codigo })
       const email = pendente.value
-      definirPendente(null)
+      abrirSessaoHttp(r)
       return { ok: true, conta: { email, nome: r.membro.nome, perfil: r.membro.perfil } }
     } catch (e) {
       const f = paraFalha(e)
@@ -124,8 +139,9 @@ export function useGestaoAuth() {
         codigos: [],
         contas: data.filter((m) => m.status === 'ativo').map((m) => ({ email: m.email, nome: m.nome, perfil: m.perfil, salt: '', senhaHash: '' })),
         // `token` é o id do registro: a revogação (`DELETE /membros/:id`) é por id, e o link nunca sai do servidor.
+        // O vencido vem junto: ele ocupa vaga do plano (0084) até ser cancelado, e a tela precisa mostrá-lo.
         convites: data
-          .filter((m) => m.status === 'pendente')
+          .filter((m) => m.status !== 'ativo')
           .map((m) => ({ token: m.id, email: m.email, perfil: m.perfil, criadoPor: m.convidadoPor, criadoEm: ms(m.criadoEm), expiraEm: ms(m.conviteExpiraEm), usadoEm: null, revogadoEm: null })),
       }
     } catch {

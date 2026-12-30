@@ -55,6 +55,9 @@ export default defineNitroPlugin(() => {
     // Sem ela nenhuma imobiliária conecta o Asaas (a chave de API é cifrada
     // com ela) — e as que já conectaram param de emitir.
     PAYMENTS_ENCRYPTION_KEY: segredoDeRuntime(config.paymentsEncryptionKey, 'PAYMENTS_ENCRYPTION_KEY'),
+    // Sem ela a consulta cadastral (Rede Busca) responde 503: nem cadastra a
+    // senha da imobiliária nem consulta.
+    CONSULTA_ENCRYPTION_KEY: segredoDeRuntime(config.consultaEncryptionKey, 'CONSULTA_ENCRYPTION_KEY'),
     // Sem ele o login do /gestao recusa todo mundo (gestao-otp.ts, falha fechado).
     GESTAO_OTP_PEPPER: segredoDeRuntime(config.gestaoOtpPepper, 'GESTAO_OTP_PEPPER'),
     // Sem ele a devolução do e-mail de vistoria não suspende o prazo de ciência: o decurso corre sobre um aviso

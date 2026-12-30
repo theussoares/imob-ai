@@ -1,10 +1,12 @@
-import { PRECOS } from '~~/app/utils/moradi-roteiro'
+import { brl, PRECOS, promocaoCorretor, REGRA_ANUAL } from '~~/app/utils/moradi-roteiro'
 
 export interface PlataformaLlmsContexto {
   origin: string
   demoUrl: string
   /** Só dígitos, ou vazio quando o WhatsApp da plataforma não está configurado. */
   whatsapp: string
+  /** Decide se a promoção do Corretor ainda vale; entra por parâmetro para o teste fixar a data. */
+  agora?: Date
 }
 
 /**
@@ -19,7 +21,11 @@ export interface PlataformaLlmsContexto {
  * deixar o arquivo mentindo. Nada de cliente citado: a landing também não cita.
  */
 export function buildPlataformaLlmsTxt(ctx: PlataformaLlmsContexto): string {
-  const { corretor: c, imobiliaria: i } = PRECOS
+  const { corretor, essencial, imobiliaria } = PRECOS
+  const promocao = promocaoCorretor(ctx.agora ?? new Date())
+  const corretorLinha = promocao
+    ? `- Corretor: ${brl(promocao.preco)}/mês para quem assinar até ${promocao.ate}; depois, ${brl(corretor.mensal)}/mês`
+    : `- Corretor: ${brl(corretor.mensal)}/mês`
   const lines = [
     '# Moradi',
     '',
@@ -37,8 +43,10 @@ export function buildPlataformaLlmsTxt(ctx: PlataformaLlmsContexto): string {
     '- Feed para portais, gestão de vendas e locações e Área do Cliente com login próprio',
     '',
     '## Planos',
-    `- Corretor: R$ ${c.contrato}/mês com contrato, ou R$ ${c.livre}/mês na mensalidade livre, sem contrato`,
-    `- Imobiliária: R$ ${i.contrato}/mês com contrato, ou R$ ${i.livre}/mês na mensalidade livre`,
+    corretorLinha,
+    `- Imobiliária Essencial: ${brl(essencial.mensal)}/mês, ou ${brl(essencial.anual)}/mês no plano anual`,
+    `- Imobiliária: ${brl(imobiliaria.mensal)}/mês, ou ${brl(imobiliaria.anual)}/mês no plano anual`,
+    `- ${REGRA_ANUAL}`,
     '- Sob medida: para redes e grandes carteiras, combinado caso a caso',
     '- Teste grátis de 3 dias, com acesso ao painel',
     '',

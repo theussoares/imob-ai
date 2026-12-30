@@ -1,6 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '~~/shared/types/database.types'
+import { temRegistroNoGestao } from '~~/server/repositories/gestao-member.repository'
 import { linkDeAcesso } from '~~/server/utils/auth-link'
+import { recusarPorLimite } from '~~/server/utils/limites-plano'
 
 type Client = SupabaseClient<Database>
 
@@ -93,9 +95,20 @@ export async function inviteMember(
   }
 
   const { error: insertError } = await service.from('tenant_members').insert({ tenant_id: tenantId, user_id: userId })
+  recusarPorLimite(insertError)
   if (insertError) throw insertError
 
   return { inviteLink, alreadyRegistered, alreadyMember: false, email }
+}
+
+/**
+ * Este e-mail pode já contar como usuário do plano? Sim se tem conta no Auth, ou
+ * convite pendente no /gestao desta imobiliária. "Pode": ter conta não diz em
+ * qual imobiliária, e a resposta exata é do trigger da 0084.
+ */
+export async function podeJaContar(service: Client, tenantId: string, rawEmail: string): Promise<boolean> {
+  const email = rawEmail.trim().toLowerCase()
+  return (await temRegistroNoGestao(service, tenantId, email)) || !!(await findUserIdByEmail(service, email))
 }
 
 /**

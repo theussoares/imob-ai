@@ -1,4 +1,5 @@
 import { HEADER_STYLES, SITE_THEMES } from '~~/shared/models/site-theme'
+import { layoutEfetivo } from '~~/shared/models/site-layout'
 import type { PropertyInput, PropertyPurpose } from '~~/shared/models/property'
 import { areaRangeError, priceRangeError, roomsRangeError } from '~~/shared/utils/property-limits'
 import type { TenantSettingsInput } from '~~/shared/models/tenant'
@@ -105,6 +106,12 @@ export function assertTenantSettingsInput(input: unknown): asserts input is Tena
   }
   if (t.headerStyle !== undefined && !(HEADER_STYLES as readonly string[]).includes(t.headerStyle as string)) {
     throw createError({ statusCode: 422, statusMessage: 'Estilo do cabeçalho inválido.' })
+  }
+  // Aceita só layout PRONTO, não só válido: o painel esconde os outros, e sem
+  // isto um POST direto gravaria um layout que o site ainda não sabe desenhar
+  // (ele cairia na Vitrine, e o cliente acharia que salvou e não funcionou).
+  if (t.siteLayout !== undefined && layoutEfetivo(t.siteLayout) !== t.siteLayout) {
+    throw createError({ statusCode: 422, statusMessage: 'Layout do site inválido.' })
   }
 
   // WhatsApp/telefone alimentam links wa.me/tel: — exigem DDI 55 (12–13 dígitos).

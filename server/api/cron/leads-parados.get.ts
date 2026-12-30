@@ -6,6 +6,7 @@ import { corteDeRetencaoDeLeads } from '~~/shared/models/lead'
 import { avisarFimDeAcesso } from '~~/server/utils/portal-aviso-fim-acesso'
 import { aplicarRetencaoPortal } from '~~/server/utils/portal-retencao'
 import { aplicarDecurso } from '~~/server/utils/vistoria-decurso'
+import { aplicarRetencaoConsultas } from '~~/server/utils/consulta-retencao'
 
 /**
  * Lembrete diário de leads parados, e a retenção dos cliques no WhatsApp e dos
@@ -93,6 +94,16 @@ export default defineEventHandler(async (event) => {
     logError('gestao.vistoria.decurso_falhou', { reason: errMessage(e) })
   }
 
+  // Consulta cadastral: o resultado some em CONSULTA_RETENCAO_MESES (prazo que a política de privacidade lê) e
+  // reserva órfã vira «não concluída, cobrança a conferir». Mesma regra dos blocos acima: a política promete o
+  // prazo, então a falha grita no log — sem esconder o lembrete. `null` = o bloco caiu inteiro.
+  let consultasExpurgadas: number | null = null
+  try {
+    consultasExpurgadas = (await aplicarRetencaoConsultas(serviceSupabase(), new Date())).expurgadas
+  } catch (e) {
+    logError('gestao.consulta_retencao_falhou', { reason: errMessage(e) })
+  }
+
   // Aviso de que o acesso à Área do Cliente de uma locação encerrada termina em até 15 dias (uma vez por pessoa e
   // locação). Fica por ÚLTIMO de propósito: manda e-mails um atrás do outro e, se a função for morta no meio, o
   // que ficaria sem rodar seria o decurso acima; aqui o pior caso é um grupo reservado sem e-mail, e o passo tem
@@ -107,6 +118,6 @@ export default defineEventHandler(async (event) => {
     logError('portal.aviso_fim_acesso_falhou', { reason: errMessage(e) })
   }
 
-  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, avisosFimDeAcesso, vistoriasDecorridas }
+  return { ...resultado, cliquesLimpos, leadsExpurgados, acessoLimpo, retencaoPortal, avisosFimDeAcesso, vistoriasDecorridas, consultasExpurgadas }
 })
 

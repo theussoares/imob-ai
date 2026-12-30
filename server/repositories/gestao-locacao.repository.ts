@@ -7,6 +7,7 @@ import {
   type GestaoLocacaoRow,
   type LocacaoVersionada,
 } from '~~/server/mappers/gestao-locacao'
+import { recusarPorLimite } from '~~/server/utils/limites-plano'
 
 /**
  * `gestao_locacoes` (0062) e as leituras que a locação precisa de tabelas vizinhas.
@@ -168,6 +169,7 @@ export async function ultimoIdDoAno(db: SupabaseClient, tenantId: string, ano: n
 export async function inserirLocacao(db: SupabaseClient, tenantId: string, locacao: Locacao): Promise<'ok' | 'duplicada'> {
   const { error } = await db.from('gestao_locacoes').insert({ ...toLocacaoRow(locacao, tenantId), versao: 1 })
   if ((error as { code?: string } | null)?.code === '23505') return 'duplicada'
+  recusarPorLimite(error)
   if (error) falha(error, 'criar')
   return 'ok'
 }
@@ -197,6 +199,7 @@ export async function gravarLocacao(
     .eq('id', locacao.id)
     .eq('versao', versaoAnterior)
     .select('id')
+  recusarPorLimite(error)
   if (error) falha(error, 'gravar')
   return ((data ?? []) as unknown[]).length ? 'ok' : 'conflito'
 }

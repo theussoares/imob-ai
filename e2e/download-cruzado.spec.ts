@@ -39,7 +39,8 @@ test('o inquilino baixa o documento liberado da locação dele', async ({ page }
   await entrarNoPortal(page, amb.slug, amb.inquilino)
   const r = await apiDoPortal(page, doc(LOCACAO_A, amb.documentos.contrato), { method: 'POST' })
   expect(r.status).toBe(200)
-  expect((r.corpo as { url?: string }).url).toMatch(/^https:\/\//)
+  // O esquema não entra: na homologação o Storage é http. O que importa é ser URL assinada do bucket certo.
+  expect((r.corpo as { url?: string }).url).toMatch(/^https?:\/\/[^/]+\/storage\/v1\/object\/sign\/gestao-docs\/.+[?&]token=/)
 })
 
 test('documento de outra locação dá 404, pela locação dele ou pela alheia', async ({ page }) => {
