@@ -41,6 +41,7 @@ pnpm-debug.log*
 !.claude/skills/
 .claude/skills/*
 !.claude/skills/verify/
+!.claude/skills/release/
 !.claude/settings.json
 .claude/settings.local.json
 

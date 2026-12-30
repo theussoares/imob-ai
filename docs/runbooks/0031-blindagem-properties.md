@@ -11,7 +11,7 @@ que o código já consome.
 Confirmado no projeto Vercel `imob-ai` (time `Matheus' projects`, plano hobby,
 ligado a `theussoares/imob-ai`):
 
-- **Produção sai de `main`.** Só commits de `main` recebem `target: production`.
+- **Na época, produção saía da `main`** (hoje sai da tag, ver `release.md`). Só commits de `main` recebem `target: production`.
 - `develop` e branches de feature recebem **preview** com URL própria.
 - Preview no plano hobby herda as variáveis de ambiente — ou seja, **a preview
   aponta para o Supabase de produção**. Dá para testar o código novo contra o
