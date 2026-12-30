@@ -13,29 +13,17 @@ A 0073 é pré-requisito duro: o código lê `tenants.premium_site` na resoluç�
 tenant. Sem a coluna e o grant, **todo site de todo cliente cai** com
 `permission denied`. A 0072 falha aberta (só loga), mas vai junto.
 
-## 1. Ligar as seções contratadas
-
-Uma linha por seção, vendidas avulsas:
-
-| Seção | Recurso |
-| --- | --- |
-| Página Minha Casa Minha Vida | `mcmv` |
-| Avaliações de clientes | `avaliacoes` |
-| Chamada do corretor na home | `corretor_home` |
-| Guia de bairro e categoria | `guia_bairros` |
+## 1. Ligar o pacote
 
 ```sql
 insert into public.tenant_features (tenant_id, feature, enabled, notes)
-select t.id, f.feature, true, 'Fase 2 SEO local (11/12)'
-from public.tenants t
-cross join (values ('mcmv'), ('avaliacoes'), ('corretor_home'), ('guia_bairros')) as f(feature)
-where t.slug = 'olmi'
+select id, 'premium', true, 'Fase 2 SEO local (11/12)'
+from public.tenants where slug = 'olmi'
 on conflict (tenant_id, feature) do update set enabled = true;
 ```
 
-Tire da lista o que não foi contratado. Depois disso a tela **Painel → Site
-premium** aparece para a equipe da OLMI, só com as seções contratadas. O guia de
-bairro e categoria pode ser ligado já (não depende de material).
+Depois disso a tela **Painel → Site premium** aparece para a equipe da OLMI.
+O guia de bairro e categoria pode ser ligado já (não depende de material).
 
 ## 2. Nome da marca (A CONFIRMAR com o Olmiton)
 

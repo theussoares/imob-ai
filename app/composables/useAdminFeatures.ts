@@ -1,4 +1,3 @@
-import { NENHUMA_SECAO, type SecoesAtivas } from '~~/shared/utils/premium-site'
 /**
  * Recursos opcionais ligados para esta imobiliária, do ponto de vista do painel.
  *
@@ -53,10 +52,7 @@ export function useAdminFeatures() {
     descricaoIa: computed(() => estado.value?.descricaoIa === true),
     crm: computed(() => estado.value?.crm === true),
     cobranca: computed(() => estado.value?.cobranca === true),
-    /** Cada seção premium, pelo recurso avulso dela. */
-    secoesPremium: computed<SecoesAtivas>(() => ({ ...NENHUMA_SECAO, ...estado.value?.secoesPremium })),
-    /** Alguma seção premium vale: é o que põe "Site premium" no menu. */
-    sitePremium: computed(() => Object.values(estado.value?.secoesPremium ?? {}).some(Boolean)),
+    sitePremium: computed(() => estado.value?.sitePremium === true),
     carregar,
     carregado: computed(() => estado.value !== null),
   }
@@ -69,7 +65,7 @@ interface Recursos {
   descricaoIa: boolean
   crm: boolean
   cobranca: boolean
-  secoesPremium: SecoesAtivas
+  sitePremium: boolean
 }
 
 /**

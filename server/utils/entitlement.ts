@@ -1,5 +1,3 @@
-import { PREMIUM_SECTIONS, PREMIUM_SECTION_FEATURE, type PremiumFeature, type PremiumSection } from '~~/shared/models/premium-site'
-import type { SecoesAtivas } from '~~/shared/utils/premium-site'
 import { recursoAtivo } from '~~/shared/utils/portal-access'
 
 /**
@@ -9,7 +7,7 @@ import { recursoAtivo } from '~~/shared/utils/portal-access'
  * (`FooterPageFeature`): uma tradução no meio faria quem lê o código procurar
  * uma linha que não existe com aquele nome.
  */
-export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias' | PremiumFeature
+export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias' | 'premium'
 
 /**
  * Este recurso está valendo para esta imobiliária?
@@ -41,43 +39,28 @@ export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | '
  * tratamento de erro, que foi exatamente o defeito descrito acima.
  */
 async function recursoLigado(tenantId: string, feature: RecursoOpcional): Promise<boolean> {
-  return (await recursosLigados(tenantId, [feature]))[feature]
-}
-
-/**
- * Vários recursos numa consulta só (as seções premium são lidas juntas a cada
- * resolução de tenant). É a MESMA leitura de `recursoLigado` — aquela agora
- * passa por aqui —, com o mesmo tratamento de erro: falha fecha todos.
- */
-async function recursosLigados<F extends RecursoOpcional>(tenantId: string, features: readonly F[]): Promise<Record<F, boolean>> {
-  const fechado = Object.fromEntries(features.map((f) => [f, false])) as Record<F, boolean>
-  if (!features.length) return fechado
   try {
     const { data, error } = await serviceSupabase()
       .from('tenant_features')
-      .select('feature, enabled, grace_until')
+      .select('enabled, grace_until')
       .eq('tenant_id', tenantId)
-      .in('feature', [...features])
+      .eq('feature', feature)
+      .maybeSingle()
 
     if (error) {
-      logError('entitlement.leitura_falhou', { tenant: tenantId, feature: features.join(','), reason: error.message })
-      return fechado
+      logError('entitlement.leitura_falhou', { tenant: tenantId, feature, reason: error.message })
+      return false
     }
 
-    const out = { ...fechado }
-    for (const linha of data ?? []) {
-      const f = linha.feature as F
-      // A MESMA função que o portal usa. A régua de carência não pode ter duas
-      // implementações que discordam — já errou por um dia neste repositório.
-      if (f in out) out[f] = recursoAtivo({ enabled: linha.enabled, graceUntil: linha.grace_until })
-    }
-    return out
+    // A MESMA função que o portal usa. A régua de carência não pode ter duas
+    // implementações que discordam — já errou por um dia neste repositório.
+    return recursoAtivo(data ? { enabled: data.enabled, graceUntil: data.grace_until } : null)
   } catch (e) {
     // `serviceSupabase()` lança quando a chave não está configurada. Sem este
     // catch, uma variável de ambiente ausente derrubaria a resolução de tenant
     // — ou seja, o site inteiro — em vez de esconder um item de menu.
-    logError('entitlement.leitura_falhou', { tenant: tenantId, feature: features.join(','), reason: errMessage(e) })
-    return fechado
+    logError('entitlement.leitura_falhou', { tenant: tenantId, feature, reason: errMessage(e) })
+    return false
   }
 }
 
@@ -161,17 +144,10 @@ export function vistoriasAtiva(tenantId: string): Promise<boolean> {
 }
 
 /**
- * Quais seções premium do site (MCMV, avaliações, chamada do corretor, guia de
- * bairro — 0073) estão valendo para esta imobiliária. Cada uma é um recurso
- * avulso; `secoes` limita a consulta às que interessam (a resolução de tenant
- * só pergunta pelas que a imobiliária ligou).
+ * O pacote premium do site (MCMV, avaliações, chamada do corretor, guia de
+ * bairro — 0073) está valendo para esta imobiliária? Um recurso só para o
+ * pacote; cada seção tem interruptor de conteúdo em `tenants.premium_site`.
  */
-export async function secoesPremiumAtivas(
-  tenantId: string,
-  secoes: readonly PremiumSection[] = PREMIUM_SECTIONS,
-): Promise<SecoesAtivas> {
-  const lidos = await recursosLigados(tenantId, secoes.map((s) => PREMIUM_SECTION_FEATURE[s]))
-  return Object.fromEntries(
-    PREMIUM_SECTIONS.map((s) => [s, secoes.includes(s) && lidos[PREMIUM_SECTION_FEATURE[s]] === true]),
-  ) as SecoesAtivas
+export function sitePremiumAtivo(tenantId: string): Promise<boolean> {
+  return recursoLigado(tenantId, 'premium')
 }
