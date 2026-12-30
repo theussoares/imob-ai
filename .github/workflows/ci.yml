@@ -12,6 +12,8 @@ on:
   pull_request:
     branches: [main, develop]
   workflow_dispatch:
+  # O release.yml roda isto no commit da tag antes de publicar.
+  workflow_call:
 
 permissions:
   contents: read

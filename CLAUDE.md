@@ -194,10 +194,13 @@ que cobrem.
 1. Branch a partir da `develop`, uma mudança por PR, até cerca de 400 linhas sem
    contar testes e arquivos gerados.
 2. Skill `verify`, depois o agent `verificador`. PR sem evidência não entra na fila.
-3. PR para a `develop`, pelo modelo. O dono confere na demo e leva para a `main`,
-   que publica para os clientes.
+3. PR para a `develop`, pelo modelo. O dono confere na demo.
+4. Skill `release`: branch a partir da `main`, cherry-pick só do que vai subir,
+   testes nela e PR para a `main`. **Chegar na `main` não publica.**
+5. Tag `vX.Y.Z` na `main`: é ela que publica para os clientes. Urgência e volta
+   atrás em `docs/runbooks/release.md`.
 
-Merge na `main`, migration em produção, cobrança, login, dado e flag de cliente
+Merge na `main`, tag de versão, migration em produção, cobrança, login, dado e flag de cliente
 pedem ok do dono, um por um. Dúvida de preço, prazo ou promessa a cliente volta
 para ele antes de virar código. O repositório é público: nada disso, nem dado de
 cliente, entra em commit, spec ou PR.
