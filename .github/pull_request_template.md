@@ -4,7 +4,7 @@
 
 ## Evidência
 
-<!-- Tabela do `pnpm verify`. Tela nova ou alterada leva print tirado na homologação. -->
+<!-- Tabela do `pnpm verify`. Tela nova ou alterada leva prints e vídeo da homologação, no celular e no computador (`pnpm hmg:gravar`). Sem tela, escreva "Não muda tela". -->
 
 ## Risco e reversão
 

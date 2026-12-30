@@ -42,8 +42,24 @@ Busca) é sempre com mock.
 ## 3. Monte a evidência
 
 No PR, pelo modelo de `.github/pull_request_template.md`: a tabela que o
-`pnpm verify` imprime, prints da homologação quando há tela, e o que não foi
+`pnpm verify` imprime, prints e vídeo quando há tela, e o que não foi
 verificado.
+
+**Tela nova ou alterada leva prints e vídeo**, no celular e no computador. O dono
+aprova pelo celular, sem abrir o código: é ali que ele vê o que vai entrar.
+Escreva o roteiro do caminho principal numa pasta temporária (o formato está no
+topo de `hmg/gravar.mjs`), com o `hmg:dev` no ar:
+
+```bash
+pnpm hmg:gravar <slug> <roteiro.mjs>   # .verify/evidencia/
+pnpm hmg:gravar --publicar             # guarda na branch e imprime o texto do PR
+```
+
+Olhe os prints e o vídeo antes de publicar: o repositório é público, e dado que
+não devia aparecer fica no histórico do PR. Resposta simulada (IA, consulta) é
+dita no PR ao lado do vídeo. A tela mudou depois: grave e publique de novo.
+Publicar cria commits, então vem **antes** dos revisores. PR sem tela escreve
+"Não muda tela" na evidência.
 
 Depois, passe o PR ao agent `verificador`. Se o diff toca `server/repositories`,
 `server/api`, `server/mappers` ou `supabase/migrations`, também ao

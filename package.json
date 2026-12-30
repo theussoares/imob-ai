@@ -18,6 +18,7 @@
     "hmg": "node hmg/hmg.mjs",
     "hmg:dev": "nuxt dev --dotenv .env.hmg --port 3100",
     "hmg:ver": "node hmg/ver.mjs",
+    "hmg:gravar": "node hmg/gravar.mjs",
     "test:css-inline": "NITRO_PRESET=node-server nuxt build --dotenv .env.hmg && node scripts/css-inline.mjs",
     "dev:gestao": "NUXT_MOCKER_SERVER_ENABLED=true NUXT_PUBLIC_GESTAO_ENABLED=true NUXT_PUBLIC_GESTAO_DEMO=true nuxt dev"
   },

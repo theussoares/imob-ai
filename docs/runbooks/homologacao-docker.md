@@ -4,7 +4,7 @@ Um Supabase descartável na sua máquina (ou na nuvem, ou no CI), com a mesma
 estrutura da produção e nenhum dado dela. É onde teste automático e agent podem
 gravar. O `.env` comum e o preview da Vercel continuam no banco dos clientes.
 
-Precisa só de Docker ligado e Node 22.
+Precisa só de Docker ligado e Node 22. O `hmg:gravar` pede também o `ffmpeg`.
 
 ## Uso
 
@@ -13,6 +13,7 @@ Precisa só de Docker ligado e Node 22.
 | `pnpm hmg subir` | Sobe, confere contra o retrato da produção, aplica as migrations pendentes, semeia e grava `.env.hmg` |
 | `pnpm hmg:dev` | App em `http://localhost:3100`, ligado nesse banco |
 | `pnpm hmg:ver demo / /admin` | Com o app no ar: print no celular e no computador em `.verify/telas/`, e o que está fora do lugar |
+| `pnpm hmg:gravar demo roteiro.mjs` | Com o app no ar: prints e vídeo de um caminho, em `.verify/evidencia/`. `--publicar` os leva para o PR |
 | `pnpm test:e2e` | E2E nesse banco. Recusa qualquer endereço que não seja local |
 | `pnpm hmg zerar` | Remonta do início. Use depois de criar ou mudar uma migration |
 | `pnpm hmg derrubar` | Desliga e apaga tudo |
