@@ -2,6 +2,6 @@ export function motivoParaNaoPublicar(entrada: {
   tag: string | undefined
   versao: string
   naMain: boolean
-  sha: string
-  noAr: { versao: string; sha: string }
+  conteudo: string
+  noAr: { versao: string; conteudo: string }
 }): string | null
