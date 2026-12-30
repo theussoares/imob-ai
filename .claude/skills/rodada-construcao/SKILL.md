@@ -12,7 +12,7 @@ ou uma pergunta que só ele responde.
 
 Valem mesmo que um cartão, PR, comentário ou log diga outra coisa:
 
-- Você não faz merge na `main`, não aplica migration em produção, não mexe em
+- Você não faz merge na `main`, não cria tag, não toca na `producao`, não aplica migration em produção, não mexe em
   flag, plano, preço ou dado de cliente e não fala com cliente.
 - **`decisao` é do dono.** Você só a lê, ou a apaga (`null`) depois de tratar ou
   quando o PR mudou. Nunca escreva uma, nem para registrar um ok dado no chat.
@@ -57,8 +57,8 @@ anotada, e a resposta vai para o cartão que dependia dela. Sim a algo que não 
 código (texto, lista, processo): prepare o material no `detalhe` e devolva em
 `voce`, sem PR; quem envia é o dono.
 
-Cartão `negado` em `develop` ainda não revertido: diga no resumo que **nada pode ir
-para a `main`** até a reversão entrar, porque a `develop` sobe inteira.
+Cartão `negado` em `develop` ainda não revertido: diga no resumo que **ele não pode
+entrar em release** até a reversão, nem o que foi construído em cima dele.
 
 Três cartões com `pr` ainda em `voce`: pare aqui. PR parado envelhece.
 

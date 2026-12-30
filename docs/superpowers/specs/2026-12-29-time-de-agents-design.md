@@ -70,8 +70,8 @@ os schemas `auth` e `storage` e os papéis `anon`, `authenticated` e
 5. A fila recebe até 5 linhas por PR, com prints do Docker.
 6. O dono aprova no quadro, e o agent faz o merge na `develop` **daquele commit**;
    commit novo derruba a aprovação. O dono confere na demo em
-   `dev.usemoradi.com.br` e autoriza no chat a ida para a `main`, que publica em
-   produção. **Migration, cobrança, login, permissão, flag e dado de cliente pedem
+   `dev.usemoradi.com.br` e autoriza no chat a ida para a `main` e, depois, a
+   tag que publica em produção (`docs/runbooks/release.md`). **Migration, cobrança, login, permissão, flag e dado de cliente pedem
    um ok próprio, no chat, antes até do merge na `develop`.**
 
 Nenhum agent leva para a `main`, aplica migration em produção ou liga flag de
