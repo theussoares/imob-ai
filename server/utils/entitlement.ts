@@ -7,7 +7,7 @@ import { recursoAtivo } from '~~/shared/utils/portal-access'
  * (`FooterPageFeature`): uma tradução no meio faria quem lê o código procurar
  * uma linha que não existe com aquele nome.
  */
-export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias' | 'premium'
+export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias'
 
 /**
  * Este recurso está valendo para esta imobiliária?
@@ -141,13 +141,4 @@ export function gestaoAtiva(tenantId: string): Promise<boolean> {
  */
 export function vistoriasAtiva(tenantId: string): Promise<boolean> {
   return recursoLigado(tenantId, 'vistorias')
-}
-
-/**
- * O pacote premium do site (MCMV, avaliações, chamada do corretor, guia de
- * bairro — 0073) está valendo para esta imobiliária? Um recurso só para o
- * pacote; cada seção tem interruptor de conteúdo em `tenants.premium_site`.
- */
-export function sitePremiumAtivo(tenantId: string): Promise<boolean> {
-  return recursoLigado(tenantId, 'premium')
 }

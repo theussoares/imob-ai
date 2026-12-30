@@ -52,7 +52,6 @@ export function useAdminFeatures() {
     descricaoIa: computed(() => estado.value?.descricaoIa === true),
     crm: computed(() => estado.value?.crm === true),
     cobranca: computed(() => estado.value?.cobranca === true),
-    sitePremium: computed(() => estado.value?.sitePremium === true),
     carregar,
     carregado: computed(() => estado.value !== null),
   }
@@ -65,7 +64,6 @@ interface Recursos {
   descricaoIa: boolean
   crm: boolean
   cobranca: boolean
-  sitePremium: boolean
 }
 
 /**

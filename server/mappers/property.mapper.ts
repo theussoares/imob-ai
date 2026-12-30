@@ -41,7 +41,6 @@ export type PublicPropertyRow = Pick<
   | 'features'
   | 'status'
   | 'featured'
-  | 'accepts_mcmv'
   | 'created_at'
   | 'updated_at'
 >
@@ -90,7 +89,6 @@ export function toPropertyModel(
     features: row.features ?? [],
     status: row.status,
     featured: row.featured,
-    acceptsMcmv: row.accepts_mcmv,
     images: sorted.map(toPropertyImageModel),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -115,7 +113,6 @@ export type PublicPropertyCardRow = Pick<
   | 'area'
   | 'high_standard'
   | 'featured'
-  | 'accepts_mcmv'
 >
 
 /** Modelo enxuto do card: até algumas fotos (capa sempre em [0]) para o carrossel da listagem. */
@@ -148,7 +145,6 @@ export function toPropertyCardModel(
     area: Number(row.area),
     highStandard: row.high_standard,
     featured: row.featured,
-    acceptsMcmv: row.accepts_mcmv,
     images,
   }
 }
@@ -215,9 +211,6 @@ export function toPropertyRow(input: PropertyInput, tenantId: string): PropertyI
     broker_id: input.brokerId ?? null,
     owner_name: input.ownerName ?? null,
     owner_phone: input.ownerPhone ?? null,
-    // Só quando veio: o default do banco é false, e o formulário antigo (que não
-    // conhece o campo) não pode desmarcar o que outro formulário marcou.
-    ...(input.acceptsMcmv !== undefined ? { accepts_mcmv: input.acceptsMcmv === true && input.purpose === 'venda' } : {}),
   }
 }
 

@@ -1532,7 +1532,6 @@ export type Database = {
       }
       properties: {
         Row: {
-          accepts_mcmv: boolean
           address_number: string | null
           address_street: string | null
           address_zip: string | null
@@ -1565,7 +1564,6 @@ export type Database = {
           updated_by: string | null
         }
         Insert: {
-          accepts_mcmv?: boolean
           address_number?: string | null
           address_street?: string | null
           address_zip?: string | null
@@ -1598,7 +1596,6 @@ export type Database = {
           updated_by?: string | null
         }
         Update: {
-          accepts_mcmv?: boolean
           address_number?: string | null
           address_street?: string | null
           address_zip?: string | null
@@ -1879,56 +1876,6 @@ export type Database = {
           },
         ]
       }
-      tenant_reviews: {
-        Row: {
-          author_name: string
-          body: string
-          created_at: string
-          id: string
-          rating: number
-          reviewed_on: string
-          source: string
-          status: string
-          tenant_id: string
-          updated_at: string
-          updated_by: string | null
-        }
-        Insert: {
-          author_name: string
-          body: string
-          created_at?: string
-          id?: string
-          rating: number
-          reviewed_on: string
-          source?: string
-          status?: string
-          tenant_id: string
-          updated_at?: string
-          updated_by?: string | null
-        }
-        Update: {
-          author_name?: string
-          body?: string
-          created_at?: string
-          id?: string
-          rating?: number
-          reviewed_on?: string
-          source?: string
-          status?: string
-          tenant_id?: string
-          updated_at?: string
-          updated_by?: string | null
-        }
-        Relationships: [
-          {
-            foreignKeyName: "tenant_reviews_tenant_id_fkey"
-            columns: ["tenant_id"]
-            isOneToOne: false
-            referencedRelation: "tenants"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       tenants: {
         Row: {
           about_content: Json
@@ -1969,7 +1916,6 @@ export type Database = {
           opening_hours: Json
           phone: string | null
           portal_enabled: boolean
-          premium_site: Json
           seo_pages: Json
           site_theme: string
           slug: string
@@ -2020,7 +1966,6 @@ export type Database = {
           opening_hours?: Json
           phone?: string | null
           portal_enabled?: boolean
-          premium_site?: Json
           seo_pages?: Json
           site_theme?: string
           slug: string
@@ -2071,7 +2016,6 @@ export type Database = {
           opening_hours?: Json
           phone?: string | null
           portal_enabled?: boolean
-          premium_site?: Json
           seo_pages?: Json
           site_theme?: string
           slug?: string

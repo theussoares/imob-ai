@@ -10,7 +10,6 @@ import type { PropertyCard } from "~~/shared/models/property";
 import { allCategories, categoryLabel, categorySlug } from "~~/shared/utils/category";
 import { neighborhoodMapsEmbedSrc, neighborhoodMapsLink } from "~~/shared/utils/address";
 import { similarProperties } from "~~/shared/utils/similar-properties";
-import type { TrilhaDoImovel } from "~~/shared/utils/property-trilha";
 
 /**
  * Detalhe do imóvel ATIVO, como era o corpo da página antes do 410.
@@ -56,39 +55,24 @@ const locality = [p.neighborhood, p.city].filter(Boolean).join(", ");
 const priceLabel = computed(() => formatBRL(p.price) + (isRent ? "/mês" : ""));
 
 /**
- * Trilha visível: Início › Casas à venda › Bairro › este imóvel (degraus do
- * meio abaixo, quando as páginas deles existem).
+ * Trilha visível: Início › Imóveis à venda › este imóvel.
  *
  * Existia só no JSON-LD — o Google via a hierarquia, a pessoa não. Quem chega
  * de uma busca direto no imóvel não passou pela home e só tinha "Voltar", que
  * sem histórico leva para a home, não para a lista do que ela procura.
  *
- * A pretensão ("Imóveis à venda") é o degrau de reserva: responde 200 sempre,
- * enquanto a de tipo e a de bairro dão 404 abaixo do piso de inventário.
+ * O degrau do meio é a página de PRETENSÃO, e não a de tipo ("Casas à venda"):
+ * a de pretensão responde 200 sempre, a de tipo dá 404 abaixo do piso de
+ * inventário, e saber disso aqui exigiria carregar o catálogo no SSR só para
+ * decidir um link.
  */
 const pretensao = allCategories().find(
   (c) => c.type === null && c.purpose === p.purpose,
 )!;
-const crumbReserva = {
+const crumbMeio = {
   label: categoryLabel(pretensao),
   href: `/imoveis/${categorySlug(pretensao)}`,
 };
-
-/**
- * Degraus de tipo e bairro, decididos pelo servidor sobre o cache do catálogo
- * (ver `trilhaDoImovel`). Falha vira `null` e a trilha fica na pretensão: o
- * link do meio nunca pode apontar para uma página que dá 404.
- *
- * Sem `await`: no SSR o Nuxt espera o dado antes de renderizar do mesmo jeito,
- * e assim ele corre junto com os semelhantes em vez de somar uma ida a mais.
- */
-const { data: trilha } = useAsyncData(
-  `trilha:${code.value}`,
-  () => requestFetch<TrilhaDoImovel | null>(`/api/properties/${code.value}/trilha`).catch(() => null),
-  { default: () => null },
-);
-const crumbMeio = computed(() => trilha.value?.categoria ?? crumbReserva);
-const crumbBairro = computed(() => trilha.value?.bairro ?? null);
 
 const mapSrc = neighborhoodMapsEmbedSrc(p);
 const mapLink = neighborhoodMapsLink(p);
@@ -163,25 +147,10 @@ const jsonLd = computed(() => [
       {
         "@type": "ListItem",
         position: 2,
-        name: crumbMeio.value.label,
-        item: url.origin + crumbMeio.value.href,
+        name: crumbMeio.label,
+        item: url.origin + crumbMeio.href,
       },
-      ...(crumbBairro.value
-        ? [
-            {
-              "@type": "ListItem",
-              position: 3,
-              name: crumbBairro.value.label,
-              item: url.origin + crumbBairro.value.href,
-            },
-          ]
-        : []),
-      {
-        "@type": "ListItem",
-        position: crumbBairro.value ? 4 : 3,
-        name: propertyTitle(p),
-        item: canonical,
-      },
+      { "@type": "ListItem", position: 3, name: propertyTitle(p), item: canonical },
     ],
   },
 ]);
@@ -210,10 +179,6 @@ useHead(() => ({
           <span aria-hidden="true">›</span>
           <NuxtLink :to="crumbMeio.href">{{ crumbMeio.label }}</NuxtLink>
           <span aria-hidden="true">›</span>
-          <template v-if="crumbBairro">
-            <NuxtLink :to="crumbBairro.href">{{ crumbBairro.label }}</NuxtLink>
-            <span aria-hidden="true">›</span>
-          </template>
           <span aria-current="page">{{ formatPropertyCode(p.code) }}</span>
         </nav>
       </div>

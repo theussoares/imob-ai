@@ -4,7 +4,7 @@ const { signOut } = useAdminAuth();
 const route = useRoute();
 const siteUrl = usePublicSiteUrl();
 
-const { areaCliente, quemSomos, crm, sitePremium, carregar } = useAdminFeatures();
+const { areaCliente, quemSomos, crm, carregar } = useAdminFeatures();
 onMounted(carregar);
 
 interface NavItem {
@@ -38,7 +38,6 @@ const TODOS: NavItem[] = [
   // a ordem do menu é a frequência de uso, não a hierarquia conceitual.
   { to: "/admin/site", label: "Meu site", exact: false, icon: "site", principal: true },
   { to: "/admin/quem-somos", label: "Quem somos", exact: false, icon: "notes", recurso: "quemSomos" },
-  { to: "/admin/site-premium", label: "Site premium", exact: false, icon: "star", recurso: "sitePremium" },
   { to: "/admin/usuarios", label: "Usuários", exact: false, icon: "key" },
   { to: "/admin/config", label: "Configurações", exact: false, icon: "settings" },
 ];
@@ -54,7 +53,6 @@ const RECURSOS = computed<Record<string, boolean>>(() => ({
   areaCliente: areaCliente.value,
   quemSomos: quemSomos.value,
   crm: crm.value,
-  sitePremium: sitePremium.value,
 }));
 
 const links = computed(() => TODOS.filter((l) => !l.recurso || RECURSOS.value[l.recurso] === true));

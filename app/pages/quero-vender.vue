@@ -6,7 +6,6 @@ import { isValidBrPhone } from '~~/shared/utils/phone'
 import { realEstateAgentJsonLd } from '~~/shared/utils/tenant-jsonld'
 
 const tenant = useTenant()
-const marca = useMarca()
 const url = useRequestURL({ xForwardedHost: true, xForwardedProto: true })
 const { whatsappLink } = useContact()
 
@@ -84,7 +83,7 @@ useSeoMeta({
   description: () =>
     `Anuncie seu imóvel${emCidade.value} com ${tenant.value?.name || 'a nossa imobiliária'}: ` +
     `avaliação do valor, divulgação com fotos e corretor cuidando das visitas e da negociação. Fale com a gente.`,
-  ogTitle: () => `${titulo.value}${marca.value ? ' · ' + marca.value : ''}`,
+  ogTitle: () => `${titulo.value}${tenant.value?.name ? ' · ' + tenant.value.name : ''}`,
   ogType: 'website',
 })
 

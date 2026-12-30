@@ -13,12 +13,10 @@ import { loteDoCatalogo } from '~~/shared/utils/catalog-lote'
 import { seekingTypeFor } from '~~/shared/models/lead'
 import { allNeighborhoods } from '~~/shared/utils/neighborhood'
 import { resolveSeoText } from '~~/shared/utils/seo-pages'
-import { frasesDoResumo, resumoDoCatalogo } from '~~/shared/utils/catalogo-resumo'
 import { listagemSeoTitulo } from '~~/shared/utils/seo-padrao'
 
 const route = useRoute()
 const tenant = useTenant()
-const marca = useMarca()
 const url = useRequestURL({ xForwardedHost: true, xForwardedProto: true })
 
 const category = parseCategorySlug(String(route.params.categoria))
@@ -113,7 +111,7 @@ const seo = computed(() =>
       title: listagemSeoTitulo(categoryLabel(category), tenant.value?.city ?? null, tenant.value?.state ?? null),
       description:
         `${heading.value}: ${inCategory.value.length} ${inCategory.value.length === 1 ? 'opção' : 'opções'} disponíveis` +
-        `${marca.value ? ' na ' + marca.value : ''}. Veja fotos, valores e fale direto com o corretor.`,
+        `${tenant.value?.name ? ' na ' + tenant.value.name : ''}. Veja fotos, valores e fale direto com o corretor.`,
       h1: heading.value,
     },
     inCategory.value.length,
@@ -127,7 +125,7 @@ useSeoMeta({
   title: () => seo.value.title,
   description: () => seo.value.description,
   ogTitle: () =>
-    `${seo.value.title}${!seo.value.titleProprio && marca.value ? ' · ' + marca.value : ''}`,
+    `${seo.value.title}${!seo.value.titleProprio && tenant.value?.name ? ' · ' + tenant.value.name : ''}`,
   ogType: 'website',
 })
 
@@ -184,23 +182,8 @@ useHead(() => ({
 // extrator de texto que o descarte cola as palavras.
 const introPadrao = computed(() => {
   const n = inCategory.value.length
-  const onde = marca.value ? ` na ${marca.value}` : ''
+  const onde = tenant.value?.name ? ` na ${tenant.value.name}` : ''
   return `${n} ${n === 1 ? 'imóvel disponível' : 'imóveis disponíveis'}${onde}. Compare fotos, valores e características, e fale direto com o corretor pelo WhatsApp.`
-})
-
-// Guia da categoria (pacote premium, `areaGuides`): faixa de preço e os
-// bairros onde há este tipo — link para bairro que de fato tem o que a pessoa
-// procura, e não para a lista geral.
-const guia = computed(() => {
-  if (!tenant.value?.premiumSite?.sections.areaGuides || !inCategory.value.length) return null
-  const r = resumoDoCatalogo(inCategory.value, properties.value ?? [], { bairrosDosItens: true })
-  const rotulo = categoryLabel(category).toLowerCase()
-  return {
-    titulo: `${categoryLabel(category)}${cityLabel.value}: o que temos`,
-    frases: frasesDoResumo(r, `nesta lista`),
-    bairros: r.bairros,
-    tituloBairros: `Bairros com ${rotulo}`,
-  }
 })
 </script>
 
@@ -295,13 +278,6 @@ const guia = computed(() => {
           </p>
         </div>
         <CatalogoLinksRestantes :itens="lote.ocultos" />
-        <CatalogoGuia
-          v-if="guia"
-          :titulo="guia.titulo"
-          :frases="guia.frases"
-          :bairros="guia.bairros"
-          :titulo-bairros="guia.tituloBairros"
-        />
       </template>
       <div v-else class="cat-vazio">
         <p>

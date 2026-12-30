@@ -5,8 +5,6 @@ import { formatTenantAddress, hasStructuredAddress } from "~~/shared/utils/addre
 import { realEstateAgentJsonLd } from "~~/shared/utils/tenant-jsonld";
 
 const tenant = useTenant();
-const marca = useMarca();
-const { data: avaliacoes } = useAvaliacoes();
 const url = useRequestURL({ xForwardedHost: true, xForwardedProto: true });
 const { whatsappLink } = useContact();
 const requestFetch = useRequestFetch();
@@ -38,7 +36,7 @@ if (!tenant.value?.aboutEnabled) {
  */
 const titulo = "Quem somos";
 const tituloCompleto = computed(
-  () => `Quem somos${marca.value ? " · " + marca.value : ""}`,
+  () => `Quem somos${tenant.value?.name ? " · " + tenant.value.name : ""}`,
 );
 const canonical = `${url.origin}/quem-somos`;
 
@@ -150,13 +148,6 @@ useHead(() => ({
           : "Estamos preparando esta página. Fale com a gente pelos canais abaixo."
       }}
     </p>
-
-    <LazyAvaliacoesSecao
-      v-if="avaliacoes.length"
-      :reviews="avaliacoes"
-      :google-review-url="tenant?.premiumSite.googleReviewUrl"
-      :google-business-url="tenant?.googleBusinessUrl"
-    />
 
     <section class="qs-close" aria-labelledby="qs-close-t">
       <h2 id="qs-close-t">Vamos conversar?</h2>

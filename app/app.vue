@@ -4,7 +4,6 @@ import { homeOgUrl } from '~~/shared/utils/og-image'
 import { safeBrandColor, temaCss } from '~~/shared/utils/brand-color'
 import { COR_APP_GESTAO } from '~~/shared/pwa-gestao-icone'
 import { noGestao } from '~~/shared/pwa-workbox'
-import { marcaCurta } from '~~/shared/utils/marca'
 
 type TenantResponse = Tenant | { platformRoot: true }
 
@@ -65,7 +64,7 @@ useHead(() => ({
 
 useHead({
   titleTemplate: (title?: string) => {
-    const base = platformRoot.value ? 'Moradi' : marcaCurta(tenantState.value?.name) || 'Imóveis'
+    const base = platformRoot.value ? 'Moradi' : tenantState.value?.name || 'Imóveis'
     return title ? `${title} · ${base}` : base
   },
 })
@@ -80,8 +79,8 @@ useSeoMeta({
     tenantState.value?.heroSubtitle ||
     'Casas, apartamentos e terrenos à venda e para alugar. Fale direto com o corretor.',
   ogType: 'website',
-  ogSiteName: () => marcaCurta(tenantState.value?.name) || 'Imóveis',
-  ogTitle: () => marcaCurta(tenantState.value?.name) || 'Imóveis',
+  ogSiteName: () => tenantState.value?.name || 'Imóveis',
+  ogTitle: () => tenantState.value?.name || 'Imóveis',
   ogDescription: () =>
     tenantState.value?.heroSubtitle || 'Encontre o imóvel certo e fale direto com o corretor.',
   ogUrl: () => canonicalUrl.value,

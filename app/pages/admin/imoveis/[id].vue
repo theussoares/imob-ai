@@ -49,7 +49,6 @@ const form = reactive<
   features: [],
   status: "active",
   featured: false,
-  acceptsMcmv: false,
   images: [],
   location: "",
   addressZip: "",
@@ -160,7 +159,6 @@ watchEffect(() => {
     features: p.features,
     status: p.status,
     featured: p.featured,
-    acceptsMcmv: p.acceptsMcmv === true,
     // urlSm precisa vir junto: replaceImages regrava as linhas do zero, e sem
     // isto a derivada de 640px seria perdida a cada edição do imóvel.
     images: p.images.map((i) => ({
@@ -671,10 +669,6 @@ useHead(() => ({
           >
           <label
             ><input v-model="form.featured" type="checkbox" /> Destaque</label
-          >
-          <label v-if="form.purpose === 'venda'"
-            ><input v-model="form.acceptsMcmv" type="checkbox" /> Aceita Minha
-            Casa Minha Vida</label
           >
         </div>
       </fieldset>
