@@ -40,6 +40,15 @@ else if (!alvo || !roteiroArq) {
   process.exit(1)
 } else await gravar(alvo, await import(pathToFileURL(resolve(roteiroArq)).href))
 
+/** Aba nova (link do WhatsApp) ainda não tem frame, e o Playwright lança erro em vez de devolver null. */
+function emIframe(pedido) {
+  try {
+    return !!pedido.frame().parentFrame()
+  } catch {
+    return false
+  }
+}
+
 async function gravar(slug, roteiro) {
   // Antes de tudo: sem ele o roteiro inteiro roda e só quebra na hora do vídeo.
   if (spawnSync('ffmpeg', ['-version']).error) {
@@ -67,7 +76,7 @@ async function gravar(slug, roteiro) {
       // Só a página: iframe também conta como navegação, e o mapa do imóvel sairia cinza.
       await contexto.route(
         (u) => u.origin !== BASE,
-        (r) => (r.request().isNavigationRequest() && !r.request().frame().parentFrame() ? r.abort() : r.fallback()),
+        (r) => (r.request().isNavigationRequest() && !emIframe(r.request()) ? r.abort() : r.fallback()),
       )
       const inicio = Date.now()
       let corte = 0
