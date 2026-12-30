@@ -23,16 +23,15 @@
  * evidência: exigiria do agent agendado escrever fora da branch da sessão.
  */
 import { chromium } from '@playwright/test'
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BASE, ESCONDER_DEVTOOLS, TELAS, entrar } from './navegador.mjs'
+import { TETO_MB, motivoParaNaoPublicar, nomeDoPrint } from './evidencia.mjs'
+import { BASE, TELAS, assentar, entrar } from './navegador.mjs'
 
 const SAIDA = '.verify/evidencia'
-/** Acima disto o PR demora a abrir no celular, que é onde o dono aprova. */
-const TETO_MB = 5
 
 const [alvo, roteiroArq] = process.argv.slice(2)
 if (alvo === '--publicar') publicar()
@@ -41,22 +40,12 @@ else if (!alvo || !roteiroArq) {
   process.exit(1)
 } else await gravar(alvo, await import(pathToFileURL(resolve(roteiroArq)).href))
 
-/**
- * Espera dois prints seguidos iguais. `networkidle` não basta: os painéis abrem
- * com uma animação que cobre a tela já carregada, e o vídeo começaria nela.
- * Desiste em 10 s, porque uma tela com animação contínua nunca fica igual.
- */
-async function assentar(page) {
-  let antes = null
-  for (const fim = Date.now() + 10_000; Date.now() < fim; ) {
-    const agora = await page.screenshot()
-    if (antes?.equals(agora)) return
-    antes = agora
-    await page.waitForTimeout(250)
-  }
-}
-
 async function gravar(slug, roteiro) {
+  // Antes de tudo: sem ele o roteiro inteiro roda e só quebra na hora do vídeo.
+  if (spawnSync('ffmpeg', ['-version']).error) {
+    console.error('Falta o ffmpeg, que monta o vídeo. Instale com: apt-get install ffmpeg (ou brew install ffmpeg)')
+    process.exit(1)
+  }
   // Só o que este comando escreveu: evidência de outra tarefa não pode ir junto.
   rmSync(SAIDA, { recursive: true, force: true })
   mkdirSync(SAIDA, { recursive: true })
@@ -74,17 +63,20 @@ async function gravar(slug, roteiro) {
 
       const bruto = mkdtempSync(join(tmpdir(), 'hmg-gravar-'))
       const contexto = await browser.newContext({ ...opcoes, storageState, recordVideo: { dir: bruto, size: tela.viewport } })
+      // O roteiro recebe `page` inteira; sem isto, um endereço errado gravaria o site de um cliente.
+      await contexto.route(
+        (u) => u.origin !== BASE,
+        (r) => (r.request().isNavigationRequest() ? r.abort() : r.fallback()),
+      )
       const inicio = Date.now()
       let corte = 0
       const page = await contexto.newPage()
-      const limpar = () => page.addStyleTag({ content: ESCONDER_DEVTOOLS })
       await roteiro.default({
         page,
         tela: nome,
         abrir: async (rota) => {
           if (!/^\/(?!\/)/.test(rota)) throw new Error(`Rota da homologação, começando com "/": ${rota}`)
           await page.goto(`${BASE}${rota}`, { waitUntil: 'networkidle' })
-          await limpar()
           await assentar(page)
         },
         comecar: async () => {
@@ -93,8 +85,7 @@ async function gravar(slug, roteiro) {
           await page.waitForTimeout(700) // um instante parado, para dar tempo de reconhecer a tela
         },
         foto: async (titulo) => {
-          await limpar()
-          await page.screenshot({ path: join(SAIDA, `${titulo.replace(/[^\w-]+/g, '-')}-${nome}.png`) })
+          await page.screenshot({ path: join(SAIDA, nomeDoPrint(titulo, nome)) })
         },
       })
       await page.waitForTimeout(1200) // o último quadro precisa dar tempo de ler
@@ -121,10 +112,12 @@ async function gravar(slug, roteiro) {
 function publicar() {
   const git = (args, env) => execFileSync('git', args, { encoding: 'utf8', env: { ...process.env, ...env } }).trim()
   const branch = git(['branch', '--show-current'])
-  if (!branch || ['main', 'develop'].includes(branch)) throw new Error(`Evidência vai na branch do PR, não em "${branch || 'HEAD solto'}".`)
-  const arquivos = readdirSync(SAIDA).sort()
-  const grandes = arquivos.filter((f) => statSync(join(SAIDA, f)).size > TETO_MB * 1024 * 1024)
-  if (!arquivos.length || grandes.length) throw new Error(grandes.length ? `Acima de ${TETO_MB} MB: ${grandes.join(', ')}` : 'Nada gravado.')
+  const arquivos = existsSync(SAIDA) ? readdirSync(SAIDA).sort() : []
+  const motivo = motivoParaNaoPublicar(branch, arquivos.map((nome) => ({ nome, bytes: statSync(join(SAIDA, nome)).size })))
+  if (motivo) {
+    console.error(motivo)
+    process.exit(1)
+  }
 
   // Índice à parte: não toca nos arquivos da pasta nem no que estiver em stage.
   const tmp = mkdtempSync(join(tmpdir(), 'hmg-indice-'))

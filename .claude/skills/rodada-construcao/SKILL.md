@@ -39,7 +39,7 @@ Trate cada cartão em `voce` ou `develop` que tenha `decisao`:
 
 | Decisão | Faça |
 |---|---|
-| `aprovado`, com `pr` | Confira os limites acima, faça o merge na `develop`, mova para `develop` |
+| `aprovado`, com `pr` | Confira os limites acima, faça o merge na `develop` com squash (`merge_method=squash`: sem ele, os vídeos do PR entram no histórico), mova para `develop` |
 | `aprovado`, sem `pr` | É um sim à proposta: trate como `respondido` |
 | `negado`, em `voce`, com `pr` | O motivo pede um ajuste claro: `pronta`, e a correção continua no mesmo PR. Ele não quer, ou o motivo deixa dúvida: feche o PR sem merge e mova para `ideia` |
 | `negado`, em `develop` | **Desfaça primeiro.** PR que reverte o merge, CI verde, merge dele (o "não" já autoriza). Só então mova: `pronta` se o motivo pede um ajuste claro, refeito em branch nova; senão, `ideia`. Conflito ou migration já aplicada: não force, pergunte no chat |

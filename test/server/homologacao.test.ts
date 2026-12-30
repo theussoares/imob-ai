@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { motivoParaNaoPublicar, nomeDoPrint } from '../../hmg/evidencia.mjs'
 import { diferencas } from '../../hmg/hmg.mjs'
 import { exigirLocal } from '../../hmg/local.mjs'
 
@@ -63,5 +64,38 @@ describe('retrato da produção', () => {
 
   it('a comparação aponta o que falta, sobra e difere', () => {
     expect(diferencas({ a: '1', b: '1', c: '1' }, { a: '1', b: '2', d: '1' })).toEqual(['b: diferente', 'c: falta', 'd: sobra'])
+  })
+})
+
+/**
+ * A ameaça: `--publicar` cria commits sozinho. Na branch errada, escreve direto na
+ * `develop`; com a gravação pela metade, o dono aprova sem ver uma das telas.
+ */
+describe('publicar a evidência de tela', () => {
+  const completa = [
+    { nome: 'video-celular.gif', bytes: 1000 },
+    { nome: 'video-computador.gif', bytes: 1000 },
+    { nome: 'inicio-celular.png', bytes: 1000 },
+  ]
+
+  it('aceita a gravação completa na branch do PR', () => {
+    expect(motivoParaNaoPublicar('feat/tela', completa)).toBeNull()
+  })
+
+  it.each(['main', 'develop', ''])('recusa a branch "%s"', (branch) => {
+    expect(motivoParaNaoPublicar(branch, completa)).toContain('branch do PR')
+  })
+
+  it.each([
+    ['nada gravado', [], 'video-celular.gif'],
+    ['roteiro que caiu no computador', completa.filter((a) => a.nome !== 'video-computador.gif'), 'video-computador.gif'],
+    ['sem print', completa.slice(0, 2), 'Nenhum print'],
+    ['arquivo pesado', [...completa, { nome: 'x.png', bytes: 6 * 1024 * 1024 }], 'x.png'],
+  ])('recusa %s', (_caso, arquivos, trecho) => {
+    expect(motivoParaNaoPublicar('feat/tela', arquivos)).toContain(trecho)
+  })
+
+  it('tira o acento do nome em vez de comer a letra', () => {
+    expect(nomeDoPrint('Início: ação', 'celular')).toBe('Inicio-acao-celular.png')
   })
 })

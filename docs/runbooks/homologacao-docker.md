@@ -4,7 +4,7 @@ Um Supabase descartável na sua máquina (ou na nuvem, ou no CI), com a mesma
 estrutura da produção e nenhum dado dela. É onde teste automático e agent podem
 gravar. O `.env` comum e o preview da Vercel continuam no banco dos clientes.
 
-Precisa só de Docker ligado e Node 22.
+Precisa só de Docker ligado e Node 22. O `hmg:gravar` pede também o `ffmpeg`.
 
 ## Uso
 

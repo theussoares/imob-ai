@@ -11,7 +11,7 @@ export const TELAS = [
   { nome: 'celular', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
   { nome: 'computador', viewport: { width: 1280, height: 800 } },
 ]
-export const ESCONDER_DEVTOOLS = '#nuxt-devtools-container, [id^="nuxt-devtools"] { display: none !important; }'
+const ESCONDER_DEVTOOLS = '#nuxt-devtools-container, [id^="nuxt-devtools"] { display: none !important; }'
 
 export async function entrar(page, slug, painel) {
   await page.goto(`${BASE}/${painel}/login`, { waitUntil: 'networkidle' })
@@ -31,4 +31,23 @@ export async function entrar(page, slug, painel) {
   }
   await enviar.click({ timeout: 5_000 })
   await page.waitForURL((u) => !u.pathname.endsWith('/login'), { timeout: 30_000 })
+}
+
+/**
+ * Espera a tela parar de mexer: a abertura do `/gestao` sair e dois prints
+ * seguidos iguais. `networkidle` não basta, porque a abertura cobre a tela já
+ * carregada; e só comparar prints também não, porque com movimento reduzido ela
+ * fica parada e passa por tela pronta. Desiste em 10 s: tela com animação
+ * contínua nunca fica igual.
+ */
+export async function assentar(page) {
+  await page.addStyleTag({ content: ESCONDER_DEVTOOLS })
+  await page.locator('.gestao-splash').waitFor({ state: 'detached', timeout: 20_000 })
+  let antes = null
+  for (const fim = Date.now() + 10_000; Date.now() < fim; ) {
+    const agora = await page.screenshot()
+    if (antes?.equals(agora)) return
+    antes = agora
+    await page.waitForTimeout(250)
+  }
 }

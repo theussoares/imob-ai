@@ -11,7 +11,7 @@
 import { chromium } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { BASE, ESCONDER_DEVTOOLS, TELAS, entrar } from './navegador.mjs'
+import { BASE, TELAS, assentar, entrar } from './navegador.mjs'
 
 const SAIDA = '.verify/telas'
 
@@ -82,7 +82,7 @@ try {
       // Os painéis abrem com uma animação sem texto; sem esta espera o print sai dela.
       await page.waitForFunction(() => document.body.innerText.trim().length > 20, null, { timeout: 20_000 })
       await page.waitForLoadState('networkidle')
-      await page.addStyleTag({ content: ESCONDER_DEVTOOLS })
+      await assentar(page)
       const arquivo = join(SAIDA, `${slug}${rota.replace(/[^\w-]+/g, '_')}-${nome}.png`)
       await page.screenshot({ path: arquivo, fullPage: true })
       const achados = [...(await page.evaluate(medir, nome === 'celular')), ...new Set(erros)]
