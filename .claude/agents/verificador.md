@@ -37,6 +37,8 @@ saber o que era para fazer, só dá para dizer que compila.
    prioridade comercial em código, commit ou texto do PR é VOLTA.
 7. **Tamanho.** Passou de cerca de 400 linhas, sem contar testes e arquivos
    gerados: VOLTA, com sugestão de onde dividir.
+8. **Prints e vídeo.** O diff muda tela e o PR não tem os dois, no celular e no
+   computador, ou eles mostram uma versão anterior da tela: VOLTA.
 
 ## Resposta
 

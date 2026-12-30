@@ -90,7 +90,8 @@ outra, resolva a causa e diga isso no resumo.
 ## 4. Construa
 
 Branch nova a partir da `develop`. Teste que falha antes do código. Migration, com
-o `migration-author`. Depois a skill `verify`, inteira, e o PR para a `develop`.
+o `migration-author`. Depois a skill `verify`, inteira, e o PR para a `develop`,
+com prints e vídeo se muda tela.
 
 ## 5. Revise
 

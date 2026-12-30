@@ -7,20 +7,13 @@
  *
  * Existe para o agent `revisor-experiencia` gastar a atenção na tela, e não em
  * reescrever login e viewport a cada PR. Só mede; quem julga é quem olha o print.
- *
- * O endereço é fixo em localhost de propósito: com URL por parâmetro, um agent
- * acabaria apontando para o preview da Vercel, que usa o banco dos clientes.
  */
 import { chromium } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { BASE, ESCONDER_DEVTOOLS, TELAS, entrar } from './navegador.mjs'
 
-const BASE = 'http://localhost:3100'
 const SAIDA = '.verify/telas'
-const TELAS = [
-  { nome: 'celular', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
-  { nome: 'computador', viewport: { width: 1280, height: 800 } },
-]
 
 const [slug, ...rotas] = process.argv.slice(2)
 if (!slug || !rotas.length || rotas.some((r) => !r.startsWith('/') || r.startsWith('//'))) {
@@ -66,26 +59,6 @@ function medir(celular) {
   return [...new Set(achados)]
 }
 
-async function entrar(page, painel) {
-  await page.goto(`${BASE}/${painel}/login`, { waitUntil: 'networkidle' })
-  const enviar = page.locator('button[type=submit]').first()
-  // Preenche de novo enquanto o botão não libera: o que se digita antes de a
-  // página hidratar some, e no primeiro acesso o Vite ainda está compilando.
-  for (let i = 0; i < 20; i++) {
-    await page.locator('input[type=email]').fill('')
-    await page.locator('input[type=email]').fill(`admin@${slug}.invalid`)
-    await page.locator('input[type=password]').fill('')
-    await page.locator('input[type=password]').fill('homologacao-local')
-    // O desafio simulado do /gestao; sem chave do Turnstile, é só um clique.
-    const robo = page.getByTestId('captcha-caixa')
-    if ((await robo.isVisible()) && (await robo.getAttribute('aria-checked')) !== 'true') await robo.click()
-    await page.waitForTimeout(800)
-    if (await enviar.isEnabled()) break
-  }
-  await enviar.click({ timeout: 5_000 })
-  await page.waitForURL((u) => !u.pathname.endsWith('/login'), { timeout: 30_000 })
-}
-
 mkdirSync(SAIDA, { recursive: true })
 const browser = await chromium.launch()
 try {
@@ -94,7 +67,7 @@ try {
     const page = await contexto.newPage()
     await page.goto(`${BASE}/?tenant=${slug}`)
     for (const painel of ['admin', 'gestao']) {
-      if (rotas.some((r) => r === `/${painel}` || r.startsWith(`/${painel}/`))) await entrar(page, painel)
+      if (rotas.some((r) => r === `/${painel}` || r.startsWith(`/${painel}/`))) await entrar(page, slug, painel)
     }
     let erros = []
     page.on('pageerror', (e) => erros.push(`erro de script: ${e.message}`))
@@ -109,7 +82,7 @@ try {
       // Os painéis abrem com uma animação sem texto; sem esta espera o print sai dela.
       await page.waitForFunction(() => document.body.innerText.trim().length > 20, null, { timeout: 20_000 })
       await page.waitForLoadState('networkidle')
-      await page.addStyleTag({ content: '#nuxt-devtools-container, [id^="nuxt-devtools"] { display: none !important; }' })
+      await page.addStyleTag({ content: ESCONDER_DEVTOOLS })
       const arquivo = join(SAIDA, `${slug}${rota.replace(/[^\w-]+/g, '_')}-${nome}.png`)
       await page.screenshot({ path: arquivo, fullPage: true })
       const achados = [...(await page.evaluate(medir, nome === 'celular')), ...new Set(erros)]
