@@ -1,5 +1,7 @@
 import type { Property } from '~~/shared/models/property'
 import { PROPERTY_TYPE_LABELS, PROPERTY_TYPE_REGISTRY, temQuartos } from '~~/shared/models/property'
+import { quartosEfetivos } from './quartos'
+import { propertyTitle } from './property-title'
 
 /**
  * JSON-LD do imóvel — o que o robô de busca lê da página de detalhe.
@@ -46,7 +48,10 @@ export function propertyJsonLd(p: Property, ctx: PropertyJsonLdContext) {
     // ficariam penduradas num Product, onde não são válidas — que era o estado
     // anterior, e o motivo de elas simplesmente não existirem no JSON-LD.
     '@type': ['Product', schemaType],
-    name: p.title,
+    // O título composto, não o do cadastro: `p.title` é texto interno da
+    // imobiliária ("CASA ALTO PADRAO JARDIM DOS IPES") e era o nome que o
+    // Google lia, diferente do <title> da mesma página.
+    name: propertyTitle(p),
     sku: p.code,
     category: PROPERTY_TYPE_LABELS[p.type],
     description: p.description || undefined,
@@ -76,7 +81,9 @@ export function propertyJsonLd(p: Property, ctx: PropertyJsonLdContext) {
      */
     ...(temQuartos(p.type)
       ? {
-          numberOfRooms: p.bedrooms || undefined,
+          // Suítes contam quando quartos ficou zerado: o VD-102 (3 suítes,
+          // quartos 0) saía para o Google como casa sem quarto.
+          numberOfRooms: quartosEfetivos(p) || undefined,
           floorSize: p.area
             ? { '@type': 'QuantitativeValue', value: p.area, unitCode: 'MTK' }
             : undefined,

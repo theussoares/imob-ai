@@ -3,6 +3,32 @@ import type { Property } from '~~/shared/models/property'
 import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { temQuartos } from '~~/shared/models/property'
 import { propertyPath } from '~~/shared/utils/property-url'
+import { propertyTitle } from '~~/shared/utils/property-title'
+import { propertySpecs } from '~~/shared/utils/property-specs'
+import { quartosEfetivos } from '~~/shared/utils/quartos'
+import { categoryLabel, categorySlug, qualifyingCategories } from '~~/shared/utils/category'
+import { qualifyingNeighborhoods } from '~~/shared/utils/neighborhood'
+
+/**
+ * Texto do cadastro sem marcação HTML.
+ *
+ * O llms.txt da demo publicou `<b>negrito</b>` (11/12): o campo é texto livre,
+ * e o markdown deixa HTML passar cru para quem lê o arquivo. Tira a tag e
+ * mantém o conteúdo; entidades comuns viram o caractere. Não é sanitização de
+ * segurança (o arquivo é `text/markdown`, não renderizado aqui): é para o
+ * agente ler o que o corretor quis dizer, e não a marcação.
+ */
+export function textoPuro(texto: string): string {
+  return texto
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/[ \t]+/g, ' ')
+    .trim()
+}
 
 /**
  * Neutraliza marcação no INÍCIO de linha de um texto que vai para dentro do
@@ -44,9 +70,19 @@ function priceLabel(p: Property): string {
   return brl(p.price) + (p.purpose === 'aluguel' ? '/mês' : '')
 }
 
-function specsLine(p: Property): string {
-  if (!temQuartos(p.type)) return `${p.area} m² de área`
-  return `${p.bedrooms} quartos · ${p.bathrooms} banheiros · ${p.parking} vagas · ${p.area} m²`
+/**
+ * Medidas em texto, só as que existem.
+ *
+ * Antes eram interpoladas cruas, e o llms.txt da Olmi publicava "0 quartos ·
+ * 0 m² · 0 vagas" para cadastro incompleto: o agente lia zero como medida. A
+ * regra de "zero não é medida" é a mesma da ficha (`propertySpecs`), e o quarto
+ * é o efetivo (suítes contam quando quartos ficou zerado).
+ */
+export function specsLine(p: Property): string {
+  if (!temQuartos(p.type)) return p.area > 0 ? `${p.area} m² de área` : ''
+  return propertySpecs({ ...p, bedrooms: quartosEfetivos(p) })
+    .map((s) => `${s.value} ${s.long}`)
+    .join(' · ')
 }
 
 function contactBlock(t: Tenant): string {
@@ -76,15 +112,16 @@ export function tenantCatalogMarkdown(tenant: Tenant, properties: Property[], or
     if (!list.length) return
     lines.push(`\n## ${title} (${list.length})`)
     for (const p of list) {
-      lines.push(`\n### ${p.title} — ${priceLabel(p)}`)
+      lines.push(`\n### ${propertyTitle(p)} — ${priceLabel(p)}`)
       lines.push(`- Código: ${p.code}`)
       lines.push(`- Tipo: ${PROPERTY_TYPE_LABELS[p.type]}`)
       const loc = [p.neighborhood, p.city, p.state].filter(Boolean).join(', ')
       if (loc) lines.push(`- Localização: ${loc}`)
-      lines.push(`- Características: ${specsLine(p)}`)
+      const specs = specsLine(p)
+      if (specs) lines.push(`- Características: ${specs}`)
       if (p.highStandard) lines.push(`- Alto padrão`)
       if (p.features.length) lines.push(`- Diferenciais: ${p.features.join(', ')}`)
-      if (p.description) lines.push(`- ${escaparMarkdown(p.description)}`)
+      if (p.description) lines.push(`- ${escaparMarkdown(textoPuro(p.description))}`)
       lines.push(`- Página: ${origin}${propertyPath(p)}`)
     }
   }
@@ -119,14 +156,29 @@ export function buildLlmsTxt(tenant: Tenant, properties: Property[], origin: str
     lines.push(`\n## ${title}`)
     for (const p of list) {
       const loc = [p.neighborhood, p.city].filter(Boolean).join(', ')
+      const specs = specsLine(p)
       lines.push(
-        `- [${p.title} — ${priceLabel(p)}](${origin}${propertyPath(p)}): ` +
-          `${PROPERTY_TYPE_LABELS[p.type]}${loc ? ` em ${loc}` : ''}. ${specsLine(p)}.`,
+        `- [${propertyTitle(p)} — ${priceLabel(p)}](${origin}${propertyPath(p)}): ` +
+          `${PROPERTY_TYPE_LABELS[p.type]}${loc ? ` em ${loc}` : ''}.${specs ? ` ${specs}.` : ''}`,
       )
     }
   }
   section('Imóveis à venda', venda)
   section('Imóveis para alugar', aluguel)
+
+  // As páginas do site, com a mesma regra do sitemap (piso de conteúdo nas
+  // listagens e bairros, Quem somos só quando responde 200). Antes o arquivo só
+  // listava imóveis, e o agente não tinha como saber que existe página de bairro.
+  lines.push(`\n## Páginas`)
+  lines.push(`- [Quero vender ou alugar meu imóvel](${origin}/quero-vender)`)
+  if (tenant.aboutEnabled) lines.push(`- [Quem somos](${origin}/quem-somos)`)
+  for (const c of qualifyingCategories(properties)) {
+    lines.push(`- [${categoryLabel(c)}](${origin}/imoveis/${categorySlug(c)})`)
+  }
+  for (const b of qualifyingNeighborhoods(properties)) {
+    lines.push(`- [Imóveis no bairro ${b.label}](${origin}/imoveis/bairro/${b.slug}): ${b.count} imóveis`)
+  }
+  lines.push(`- [Política de privacidade](${origin}/privacidade)`)
 
   lines.push(`\n## Recursos`)
   lines.push(`- [Catálogo completo (Markdown)](${origin}/): peça com \`Accept: text/markdown\``)
@@ -139,13 +191,14 @@ export function buildLlmsTxt(tenant: Tenant, properties: Property[], origin: str
 /** Markdown da página de um imóvel. */
 export function propertyMarkdown(tenant: Tenant, p: Property, origin: string): string {
   const lines: string[] = []
-  lines.push(`# ${p.title}`)
+  lines.push(`# ${propertyTitle(p)}`)
   lines.push(`\n**${priceLabel(p)}** — ${p.purpose === 'aluguel' ? 'Para alugar' : 'À venda'} · Código ${p.code}`)
   const loc = [p.neighborhood, p.city, p.state].filter(Boolean).join(', ')
   if (loc) lines.push(`\nLocalização: ${loc}`)
-  lines.push(`\nCaracterísticas: ${specsLine(p)}`)
+  const specs = specsLine(p)
+  if (specs) lines.push(`\nCaracterísticas: ${specs}`)
   if (p.highStandard) lines.push(`\nAlto padrão.`)
-  if (p.description) lines.push(`\n## Sobre o imóvel\n\n${escaparMarkdown(p.description)}`)
+  if (p.description) lines.push(`\n## Sobre o imóvel\n\n${escaparMarkdown(textoPuro(p.description))}`)
   if (p.features.length) lines.push(`\n## Diferenciais\n\n${p.features.map((f) => `- ${f}`).join('\n')}`)
   const contact = contactBlock(tenant)
   if (contact) lines.push(`\n## Contato\n\n${contact}`)

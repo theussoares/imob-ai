@@ -2,6 +2,7 @@
 import type { PropertyCard } from '~~/shared/models/property'
 import { PROPERTY_TYPE_LABELS, temQuartos } from '~~/shared/models/property'
 import { propertyPath } from '~~/shared/utils/property-url'
+import { quartosEfetivos } from '~~/shared/utils/quartos'
 import { formatArea, formatPropertyCode } from '~~/shared/utils/property-specs'
 import { cardQualifier, CARD_QUALIFIER_LABELS } from '~~/shared/utils/property-badges'
 
@@ -41,7 +42,7 @@ const medidas = computed(() => {
   const q = temQuartos(p.type)
   const n = (v: number) => (q && v > 0 ? String(v) : '—')
   return [
-    { icon: 'bed', valor: n(p.bedrooms), rotulo: 'quartos' },
+    { icon: 'bed', valor: n(quartosEfetivos(p)), rotulo: 'quartos' },
     { icon: 'bath', valor: n(p.bathrooms), rotulo: 'banheiros' },
     { icon: 'car', valor: n(p.parking), rotulo: 'vagas' },
     { icon: 'area', valor: p.area > 0 ? formatArea(p.area) : '—', rotulo: 'm² de área', un: p.area > 0 ? 'm²' : '' },
