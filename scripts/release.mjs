@@ -1,6 +1,7 @@
 /**
- * Decide se uma tag pode ir para produção. Roda em `.github/workflows/release.yml`,
- * antes de qualquer coisa ser publicada:
+ * Decide se uma tag pode ir para produção. Roda duas vezes em
+ * `.github/workflows/release.yml`: antes do CI, para falhar cedo, e logo antes de
+ * publicar, porque outra tag pode ter ido ao ar nesse meio-tempo.
  *
  *   node scripts/release.mjs v1.2.0
  *
@@ -11,20 +12,32 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
-/** Devolve o motivo da recusa, ou null. */
-export function motivoParaNaoPublicar({ tag, versao, naMain }) {
+const comparar = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number))
+  return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]
+}
+
+/** `noAr` é a versão e o commit da branch `producao`. Devolve o motivo da recusa, ou null. */
+export function motivoParaNaoPublicar({ tag, versao, naMain, sha, noAr }) {
   const m = /^v(\d+\.\d+\.\d+)(-urgente)?$/.exec(tag ?? '')
   if (!m) return `Tag "${tag}" fora do padrão. Use v1.2.0, ou v1.2.0-urgente.`
   // O rodapé do /gestao mostra a versão do package.json: diferente da tag, o
   // suporte procuraria o defeito na versão errada.
   if (m[1] !== versao) return `A tag diz ${m[1]} e o package.json diz ${versao}. Suba a versão na branch de release.`
   if (!m[2] && !naMain) return `O commit de ${tag} não está na main. Leve por PR, ou use ${tag}-urgente se não puder esperar.`
+  // Rodar de novo uma tag velha derrubaria a versão nova, com tudo verde. Voltar
+  // atrás é o Instant Rollback da Vercel, não uma tag antiga. O mesmo commit passa,
+  // para dar para repetir uma publicação que falhou no fim.
+  const d = comparar(versao, noAr.versao)
+  if (d < 0 || (d === 0 && sha !== noAr.sha)) return `A ${noAr.versao} já está em produção. Publique uma versão maior que ela.`
   return null
 }
 
+const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim()
+
 function estaNaMain() {
   try {
-    execFileSync('git', ['merge-base', '--is-ancestor', 'HEAD', 'origin/main'])
+    git('merge-base', '--is-ancestor', 'HEAD', 'origin/main')
     return true
   } catch {
     return false
@@ -33,7 +46,8 @@ function estaNaMain() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { version } = JSON.parse(readFileSync('package.json', 'utf8'))
-  const motivo = motivoParaNaoPublicar({ tag: process.argv[2], versao: version, naMain: estaNaMain() })
+  const noAr = { sha: git('rev-parse', 'origin/producao'), versao: JSON.parse(git('show', 'origin/producao:package.json')).version }
+  const motivo = motivoParaNaoPublicar({ tag: process.argv[2], versao: version, naMain: estaNaMain(), sha: git('rev-parse', 'HEAD'), noAr })
   if (motivo) {
     console.error(motivo)
     process.exit(1)

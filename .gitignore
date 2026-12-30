@@ -43,6 +43,7 @@ pnpm-debug.log*
 !.claude/skills/verify/
 !.claude/skills/rodada-construcao/
 !.claude/skills/rodada-produto/
+!.claude/skills/release/
 !.claude/settings.json
 .claude/settings.local.json
 

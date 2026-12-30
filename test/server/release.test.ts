@@ -7,21 +7,37 @@ import { motivoParaNaoPublicar } from '../../scripts/release.mjs'
  * tag criada na branch errada ou por um fluxo que deixou de esperar os testes.
  */
 describe('tag de release', () => {
+  const base = { sha: 'nova', noAr: { versao: '1.0.9', sha: 'atual' } }
+
   it('aceita a versão do package.json que está na main', () => {
-    expect(motivoParaNaoPublicar({ tag: 'v1.2.0', versao: '1.2.0', naMain: true })).toBeNull()
+    expect(motivoParaNaoPublicar({ ...base, tag: 'v1.2.0', versao: '1.2.0', naMain: true })).toBeNull()
   })
 
   it('recusa commit fora da main, a não ser que a tag diga que é urgente', () => {
-    expect(motivoParaNaoPublicar({ tag: 'v1.2.0', versao: '1.2.0', naMain: false })).toContain('não está na main')
-    expect(motivoParaNaoPublicar({ tag: 'v1.2.0-urgente', versao: '1.2.0', naMain: false })).toBeNull()
+    expect(motivoParaNaoPublicar({ ...base, tag: 'v1.2.0', versao: '1.2.0', naMain: false })).toContain('não está na main')
+    expect(motivoParaNaoPublicar({ ...base, tag: 'v1.2.0-urgente', versao: '1.2.0', naMain: false })).toBeNull()
   })
 
   it.each(['v1.2.0', 'v1.2.0-urgente'])('recusa %s com outra versão no package.json', (tag) => {
-    expect(motivoParaNaoPublicar({ tag, versao: '1.1.0', naMain: true })).toContain('package.json')
+    expect(motivoParaNaoPublicar({ ...base, tag, versao: '1.1.0', naMain: true })).toContain('package.json')
+  })
+
+  it.each([
+    ['v1.2.0', '1.3.0'],
+    ['v1.2.0-urgente', '1.3.0'],
+    ['v1.9.0', '1.10.0'],
+    ['v1.2.0', '1.2.0'],
+  ])('recusa %s com a %s no ar', (tag, versaoNoAr) => {
+    const versao = /[\d.]+/.exec(tag)![0]
+    expect(motivoParaNaoPublicar({ tag, versao, naMain: true, sha: 'nova', noAr: { versao: versaoNoAr, sha: 'atual' } })).toContain('já está em produção')
+  })
+
+  it('deixa repetir a publicação do mesmo commit', () => {
+    expect(motivoParaNaoPublicar({ tag: 'v1.2.0', versao: '1.2.0', naMain: true, sha: 'igual', noAr: { versao: '1.2.0', sha: 'igual' } })).toBeNull()
   })
 
   it.each(['1.2.0', 'v1.2', 'v1.2.0-beta', 'vteste', '', undefined])('recusa o nome "%s"', (tag) => {
-    expect(motivoParaNaoPublicar({ tag, versao: '1.2.0', naMain: true })).toContain('fora do padrão')
+    expect(motivoParaNaoPublicar({ ...base, tag, versao: '1.2.0', naMain: true })).toContain('fora do padrão')
   })
 })
 
@@ -37,6 +53,9 @@ describe('release.yml', () => {
     expect(publicar).toContain('needs: [conferir, ci]')
     expect(publicar).toContain("needs.conferir.result == 'success'")
     expect(publicar).toContain("needs.ci.result == 'success'")
+    // A segunda conferência é a que segura a corrida entre duas tags.
+    expect(publicar.indexOf('scripts/release.mjs')).toBeLessThan(publicar.indexOf('refs/heads/producao'))
+    expect(publicar.indexOf('scripts/release.mjs')).toBeGreaterThan(0)
     expect(yml.indexOf('contents: write')).toBeGreaterThan(yml.indexOf('\n  publicar:'))
   })
 

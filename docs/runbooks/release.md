@@ -14,6 +14,8 @@ Nesta ordem. Trocada, a Vercel fica sem branch de produção para acompanhar:
    trocar `main` por `producao`.
 4. Conferir: um commit novo na `main` aparece na Vercel como *Preview*, e o site dos
    clientes continua no deploy anterior.
+5. Acompanhar a primeira tag até o site mostrar a versão nova: Actions verde só prova
+   que a `producao` andou, não que a Vercel publicou.
 
 Antes do passo 3, chegar na `main` ainda publica. `dev.usemoradi.com.br` não muda:
 segue a `develop`.
@@ -22,9 +24,13 @@ segue a `develop`.
 
 Defeito em cliente no ar que não pode esperar o caminho normal, com ok do dono:
 
-1. Branch a partir da **última tag**, só com a correção e o último número da versão a mais.
+1. Branch a partir de **`origin/producao`**, só com a correção e a versão subida. Não
+   parta da última tag: ela pode ter sido reprovada pelo CI e nunca ter ido ao ar.
+   Depois de um Instant Rollback, parta do commit do deploy ativo na Vercel, com
+   versão maior que a da `producao`.
 2. Tag `vX.Y.Z-urgente` nela. Publica sem estar na `main` e **sem o CI**: rode
-   `pnpm verify typecheck test` antes.
+   `pnpm verify typecheck test` antes. Há release rodando? Cancele no GitHub, em Actions:
+   a urgente espera na mesma fila.
 3. No mesmo dia, PR da correção para a `main` e para a `develop`. Sem isso, a próxima
    versão traz o defeito de volta.
 
