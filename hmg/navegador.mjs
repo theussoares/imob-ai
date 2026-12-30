@@ -11,7 +11,7 @@ export const TELAS = [
   { nome: 'celular', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
   { nome: 'computador', viewport: { width: 1280, height: 800 } },
 ]
-const ESCONDER_DEVTOOLS = '#nuxt-devtools-container, [id^="nuxt-devtools"] { display: none !important; }'
+export const ESCONDER_DEVTOOLS = '#nuxt-devtools-container, [id^="nuxt-devtools"] { display: none !important; }'
 
 export async function entrar(page, slug, painel) {
   await page.goto(`${BASE}/${painel}/login`, { waitUntil: 'networkidle' })

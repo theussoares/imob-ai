@@ -29,7 +29,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { TETO_MB, motivoParaNaoPublicar, nomeDoPrint } from './evidencia.mjs'
-import { BASE, TELAS, assentar, entrar } from './navegador.mjs'
+import { BASE, ESCONDER_DEVTOOLS, TELAS, assentar, entrar } from './navegador.mjs'
 
 const SAIDA = '.verify/evidencia'
 
@@ -64,9 +64,10 @@ async function gravar(slug, roteiro) {
       const bruto = mkdtempSync(join(tmpdir(), 'hmg-gravar-'))
       const contexto = await browser.newContext({ ...opcoes, storageState, recordVideo: { dir: bruto, size: tela.viewport } })
       // O roteiro recebe `page` inteira; sem isto, um endereço errado gravaria o site de um cliente.
+      // Só a página: iframe também conta como navegação, e o mapa do imóvel sairia cinza.
       await contexto.route(
         (u) => u.origin !== BASE,
-        (r) => (r.request().isNavigationRequest() ? r.abort() : r.fallback()),
+        (r) => (r.request().isNavigationRequest() && !r.request().frame().parentFrame() ? r.abort() : r.fallback()),
       )
       const inicio = Date.now()
       let corte = 0
@@ -85,6 +86,7 @@ async function gravar(slug, roteiro) {
           await page.waitForTimeout(700) // um instante parado, para dar tempo de reconhecer a tela
         },
         foto: async (titulo) => {
+          await page.addStyleTag({ content: ESCONDER_DEVTOOLS }) // o roteiro pode ter recarregado a página
           await page.screenshot({ path: join(SAIDA, nomeDoPrint(titulo, nome)) })
         },
       })
