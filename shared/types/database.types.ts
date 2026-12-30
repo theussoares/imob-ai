@@ -1970,7 +1970,6 @@ export type Database = {
           phone: string | null
           portal_enabled: boolean
           premium_site: Json
-          site_sections: Json
           seo_pages: Json
           site_theme: string
           slug: string
@@ -2022,7 +2021,6 @@ export type Database = {
           phone?: string | null
           portal_enabled?: boolean
           premium_site?: Json
-          site_sections?: Json
           seo_pages?: Json
           site_theme?: string
           slug: string
@@ -2074,7 +2072,6 @@ export type Database = {
           phone?: string | null
           portal_enabled?: boolean
           premium_site?: Json
-          site_sections?: Json
           seo_pages?: Json
           site_theme?: string
           slug?: string

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { itensDoMenu, itensDoMenuCompleto } from "~~/shared/utils/header-menu";
+import { itensDoMenu } from "~~/shared/utils/header-menu";
 
 const tenant = useTenant();
 const { whatsappLink } = useContact();
@@ -11,12 +11,7 @@ const route = useRoute();
  * registrada no `vitest.config.ts`) e a condição da Área do Cliente já quebrou
  * antes, sem deixar erro.
  */
-const flutuante = computed(() => tenant.value?.siteSections?.floatingHeader === true);
-const itens = computed(() =>
-  flutuante.value
-    ? itensDoMenuCompleto(tenant.value, whatsappLink())
-    : itensDoMenu(tenant.value, whatsappLink(), route.path),
-);
+const itens = computed(() => itensDoMenu(tenant.value, whatsappLink(), route.path));
 
 const aberto = ref(false);
 const barra = ref<HTMLElement | null>(null);
@@ -44,7 +39,7 @@ onKeyStroke("Escape", () => { aberto.value = false });
 </script>
 
 <template>
-  <header class="bar" :class="{ flutuante }">
+  <header class="bar">
     <div ref="barra" class="bar-in">
       <!--
         Com logo, o nome some no celular porque a própria arte já o carrega e

@@ -14,9 +14,6 @@ const props = withDefaults(
 )
 
 const { whatsappLink } = useContact()
-const tenant = useTenant()
-/** Lido aqui, e não passado por prop, porque o card aparece em seis páginas: todas seguem a mesma seção. */
-const tour = computed(() => tenant.value?.siteSections?.hoverTour === true)
 
 /**
  * Bairro e cidade só entram quando têm conteúdo de verdade.
@@ -64,7 +61,6 @@ const detailPath = computed(() => propertyPath(props.property))
         :lcp-candidate="lcpCandidate"
         :to="detailPath"
         :alt="local ? `${tipoLabel} em ${local}` : tipoLabel"
-        :tour="tour"
       />
       <div class="badges">
         <span class="badge" :class="{ rent: isRent }">{{ isRent ? 'Aluguel' : 'Venda' }}</span>

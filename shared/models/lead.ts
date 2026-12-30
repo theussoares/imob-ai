@@ -72,15 +72,7 @@ export const LEAD_TYPE_LABELS: Record<LeadType, string> = {
  * vêm meus contatos?"), e o endpoint que grava é público: valor livre vindo do
  * body significaria gráfico envenenado por qualquer um.
  */
-export type LeadSource =
-  | 'property_page'
-  | 'catalog_empty'
-  | 'catalog_footer'
-  | 'quero_vender'
-  | 'manual'
-  | 'outro'
-  /** Formulário de atendimento da home (seção `contactForm`, 0074). */
-  | 'atendimento'
+export type LeadSource = 'property_page' | 'catalog_empty' | 'catalog_footer' | 'quero_vender' | 'manual' | 'outro'
 
 export const LEAD_SOURCES: LeadSource[] = [
   'property_page',
@@ -89,7 +81,6 @@ export const LEAD_SOURCES: LeadSource[] = [
   'quero_vender',
   'manual',
   'outro',
-  'atendimento',
 ]
 
 export const LEAD_SOURCE_LABELS: Record<LeadSource, string> = {
@@ -99,7 +90,6 @@ export const LEAD_SOURCE_LABELS: Record<LeadSource, string> = {
   quero_vender: 'Quero vender',
   manual: 'Cadastro manual',
   outro: 'Outro',
-  atendimento: 'Atendimento (home)',
 }
 
 /**

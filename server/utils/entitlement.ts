@@ -1,6 +1,5 @@
 import { PREMIUM_SECTIONS, PREMIUM_SECTION_FEATURE, type PremiumFeature, type PremiumSection } from '~~/shared/models/premium-site'
 import type { SecoesAtivas } from '~~/shared/utils/premium-site'
-import { SITE_SECTIONS, SITE_SECTION_FEATURE, type SiteSection, type SiteSectionFeature, type SiteSections } from '~~/shared/models/site-sections'
 import { recursoAtivo } from '~~/shared/utils/portal-access'
 
 /**
@@ -10,10 +9,7 @@ import { recursoAtivo } from '~~/shared/utils/portal-access'
  * (`FooterPageFeature`): uma tradução no meio faria quem lê o código procurar
  * uma linha que não existe com aquele nome.
  */
-export type RecursoOpcional =
-  | 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias'
-  | PremiumFeature
-  | SiteSectionFeature
+export type RecursoOpcional = 'portal' | 'about' | 'ai' | 'crm' | 'cobranca' | 'gestao' | 'vistorias' | PremiumFeature
 
 /**
  * Este recurso está valendo para esta imobiliária?
@@ -178,40 +174,4 @@ export async function secoesPremiumAtivas(
   return Object.fromEntries(
     PREMIUM_SECTIONS.map((s) => [s, secoes.includes(s) && lidos[PREMIUM_SECTION_FEATURE[s]] === true]),
   ) as SecoesAtivas
-}
-
-/**
- * Quais seções opcionais do site (fase 3 — 0074) a plataforma liberou para esta
- * imobiliária. Mesma regra das premium: um recurso por seção, `secoes` limita a
- * consulta.
- */
-export async function secoesDoSiteLiberadas(
-  tenantId: string,
-  secoes: readonly SiteSection[] = SITE_SECTIONS,
-): Promise<SiteSections> {
-  return (await recursosDoSite(tenantId, [], secoes)).site
-}
-
-/**
- * Premium e seções do site numa consulta só: a resolução de tenant precisa das
- * duas, e é o caminho mais quente do site — duas idas ao banco em sequência
- * (ou em paralelo, duas conexões) por cache frio, para a mesma tabela, à toa.
- */
-export async function recursosDoSite(
-  tenantId: string,
-  premium: readonly PremiumSection[],
-  site: readonly SiteSection[],
-): Promise<{ premium: SecoesAtivas; site: SiteSections }> {
-  const lidos = await recursosLigados(tenantId, [
-    ...premium.map((s) => PREMIUM_SECTION_FEATURE[s]),
-    ...site.map((s) => SITE_SECTION_FEATURE[s]),
-  ])
-  return {
-    premium: Object.fromEntries(
-      PREMIUM_SECTIONS.map((s) => [s, premium.includes(s) && lidos[PREMIUM_SECTION_FEATURE[s]] === true]),
-    ) as SecoesAtivas,
-    site: Object.fromEntries(
-      SITE_SECTIONS.map((s) => [s, site.includes(s) && lidos[SITE_SECTION_FEATURE[s]] === true]),
-    ) as SiteSections,
-  }
 }
