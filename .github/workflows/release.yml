@@ -1,0 +1,51 @@
+# Tag de versão publica para os clientes. É o único caminho: a `main` não publica.
+#
+# A Vercel não publica por tag, só por branch. Por isso a branch `producao`, que é
+# a de produção na Vercel e que ninguém edita à mão: este arquivo a aponta para o
+# commit da tag. A alternativa, publicar daqui pelo CLI da Vercel, também é comum,
+# mas pede um token da conta para guardar e renovar, e o build sairia da Vercel.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# Uma por vez e sem cancelar: a segunda tag espera a primeira terminar.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  conferir:
+    name: Conferir a tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: node scripts/release.mjs "$GITHUB_REF_NAME"
+
+  # De novo, e não o resultado do PR: a `main` pode ter andado entre o CI e o merge.
+  ci:
+    needs: conferir
+    if: ${{ !endsWith(github.ref_name, '-urgente') }}
+    uses: ./.github/workflows/ci.yml
+
+  publicar:
+    name: Publicar
+    needs: [conferir, ci]
+    if: ${{ !cancelled() && needs.conferir.result == 'success' && (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && endsWith(github.ref_name, '-urgente'))) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # `force`: depois de uma urgente, a tag seguinte não descende dela. Quem manda é a tag.
+      - run: gh api -X PATCH "repos/$GH_REPO/git/refs/heads/producao" -f sha="$GITHUB_SHA" -F force=true --jq .object.sha
+      - run: gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes

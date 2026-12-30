@@ -17,7 +17,7 @@ repositório é público: o resultado fica **só no quadro**.
   `config/licoes`. `pausado: true`: pare. Não reproponha o que ele negou, a não
   ser com fato novo, e diga qual.
 - O plano do ano, no endereço que vier no pedido.
-- O que entrou no ar desde a última rodada: `git log origin/main --since="7 days ago"`.
+- O que entrou no ar desde a última rodada: `git log origin/producao --since="7 days ago"`.
 - Números de uso, se houver acesso só de leitura. Sem eles, escreva "sem dado de
   uso" na proposta em vez de estimar.
 
