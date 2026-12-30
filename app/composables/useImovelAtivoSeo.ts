@@ -61,7 +61,7 @@ export function useImovelAtivoSeo(p: Property) {
         itemListElement: [
           { '@type': 'ListItem', position: 1, name: 'Início', item: url.origin + '/' },
           { '@type': 'ListItem', position: 2, name: meio.label, item: url.origin + meio.href },
-          { '@type': 'ListItem', position: 3, name: p.title, item: canonical },
+          { '@type': 'ListItem', position: 3, name: propertyTitle(p), item: canonical },
         ],
       },
     ].map((node) => ({ type: 'application/ld+json', innerHTML: JSON.stringify(node) })),

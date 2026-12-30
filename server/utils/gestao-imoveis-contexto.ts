@@ -5,6 +5,7 @@ import { armazenarFotoImovel } from '~~/server/utils/gestao-fotos'
 import { locacoesAtivasDoImovel } from '~~/server/repositories/gestao-locacao.repository'
 import type { ContextoGestao } from '~~/server/utils/gestao-auth'
 import type { ContextoImoveis } from '~~/server/utils/gestao-imoveis'
+import { canonizarBairroDoCadastro } from '~~/server/utils/bairros'
 
 /**
  * Único ponto do cadastro de imóveis que depende da fundação da F1 (`requireGestaoMember`,
@@ -26,5 +27,6 @@ export function contextoImoveis(g: ContextoGestao): ContextoImoveis {
     invalidarCache: () => invalidateTenantCache(tenant.id),
     armazenarFoto: (foto) => armazenarFotoImovel(db, tenant.slug, foto),
     locacoesDoImovel: (imovelId) => locacoesAtivasDoImovel(db, tenant.id, imovelId),
+    canonizarBairro: (nome) => canonizarBairroDoCadastro(db, tenant.id, nome),
   }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { PropertyCard } from '~~/shared/models/property'
 import { propertyPath } from '~~/shared/utils/property-url'
+import { propertyTitle } from '~~/shared/utils/property-title'
 
 defineProps<{ itens: PropertyCard[] }>()
 </script>
@@ -19,8 +20,7 @@ defineProps<{ itens: PropertyCard[] }>()
     <summary>Mais imóveis desta lista ({{ itens.length }})</summary>
     <ul>
       <li v-for="p in itens" :key="p.id">
-        <NuxtLink :to="propertyPath(p)">{{ p.title }}</NuxtLink>
-        <span v-if="p.neighborhood"> — {{ p.neighborhood }}</span>
+        <NuxtLink :to="propertyPath(p)">{{ propertyTitle(p) }}</NuxtLink>
       </li>
     </ul>
   </details>

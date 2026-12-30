@@ -70,3 +70,25 @@ export function padraoCodigoEquivalente(code: string): string | null {
   const c = codigoNumerado(code)
   return c ? `${c.prefixo}${c.separador}%${c.numero}` : null
 }
+
+/**
+ * Formato de código para cadastro NOVO (ou código alterado): letras e dígitos
+ * em blocos separados por um hífen, como o `/gestao` gera (`IM-0001`).
+ *
+ * Mais estreito que `codigoImovelValido` de propósito, e só para o que nasce
+ * agora: em produção há "LC 012", "VD3315" e "V.D- 0010", que viram
+ * `LC%20012` na URL. Os existentes NÃO são renomeados: o código é o
+ * `ListingID` do feed dos portais (`vrsync-feed.ts`), e trocar duplicaria o
+ * anúncio no ZAP/OLX. "VD3315" (sem hífen) continua aceito: o formato não
+ * obriga prefixo, e um código só de dígitos também serve.
+ */
+const CODIGO_NOVO = /^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/
+
+export function erroCodigoNovo(code: string): string | null {
+  const c = code.trim()
+  if (c.length > 32) return 'Código muito longo: use até 32 caracteres.'
+  if (!CODIGO_NOVO.test(c)) {
+    return 'Código inválido: use letras e números, com hífen entre as partes (ex.: VD-0102). Sem espaço nem ponto.'
+  }
+  return null
+}

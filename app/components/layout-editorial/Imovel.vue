@@ -5,6 +5,7 @@ import { neighborhoodMapsEmbedSrc } from '~~/shared/utils/address'
 import { formatPropertyCode, propertySpecs } from '~~/shared/utils/property-specs'
 import { similarProperties } from '~~/shared/utils/similar-properties'
 import { trilhaDoImovel } from '~~/shared/utils/property-trilha'
+import { propertyTitle } from '~~/shared/utils/property-title'
 import { corSobre } from '~~/shared/utils/editorial-vitrine'
 
 /**
@@ -108,7 +109,7 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
         </span>
       </nav>
 
-      <PropertyGallery :images="p.images" :title="p.title" dissolve />
+      <PropertyGallery :images="p.images" :title="propertyTitle(p)" dissolve />
 
       <div class="ed-im-lay">
         <article>

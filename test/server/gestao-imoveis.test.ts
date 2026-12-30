@@ -92,6 +92,8 @@ function montar(perfil: Perfil, results: Res, over: Partial<ContextoImoveis> = {
     invalidarCache: async () => void (estado.cache += 1),
     armazenarFoto: async () => ({ url: `https://cdn/acme/${++estado.subidas}.webp`, urlSm: `https://cdn/acme/${estado.subidas}@sm.webp` }),
     locacoesDoImovel: async () => locacoes,
+    // Identidade: a canonização tem teste próprio (bairro-canonico); aqui importa o resto do cadastro.
+    canonizarBairro: async (nome) => nome,
     ...over,
   }
   return { ctx, calls, eventos, estado }
@@ -219,6 +221,22 @@ describe('criar', () => {
     expect(ins.updated_by).toBe('u1')
     expect(eventos).toEqual([`imovel.criar:${IMOVEL_A}`])
     expect(estado.cache).toBe(1)
+  })
+
+  // Bairro canônico (0072): o que vai para o banco é o que a canonização
+  // devolveu, não o que foi digitado ("BELA VISTA DA LAGA" da Olmi, 11/12).
+  test('grava o bairro canônico, e uma recusa da canonização (422) não insere nada', async () => {
+    const ok = montar('dono', fila(), { canonizarBairro: async () => 'Bela Vista da Lagoa' })
+    await criarImovel(ok.ctx, corpo({ neighborhood: 'BELA VISTA DA LAGA' }))
+    expect(inserido(ok.calls).neighborhood).toBe('Bela Vista da Lagoa')
+
+    const recusa = montar('dono', fila(), {
+      canonizarBairro: async () => {
+        throw createError({ statusCode: 422, statusMessage: 'título' })
+      },
+    })
+    expect(await status(criarImovel(recusa.ctx, corpo({ neighborhood: 'CASA SANTA RITA' })))).toBe(422)
+    expect(inserido(recusa.calls)).toBeUndefined()
   })
 
   test('dono escolhe o corretor, que precisa ser do tenant (consulta brokers com tenant_id)', async () => {

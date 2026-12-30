@@ -1,5 +1,6 @@
 import type { PropertyType } from '~~/shared/models/property'
-import { PROPERTY_TYPE_REGISTRY, temQuartos } from '~~/shared/models/property'
+import { PROPERTY_TYPE_REGISTRY } from '~~/shared/models/property'
+import { quartosEfetivos } from './quartos'
 
 /**
  * URL pública do imóvel: /{slug-descritivo}/{codigo}.
@@ -15,6 +16,12 @@ import { PROPERTY_TYPE_REGISTRY, temQuartos } from '~~/shared/models/property'
 export interface PropertyUrlFields {
   type: PropertyType
   bedrooms: number
+  /**
+   * Obrigatório de propósito: sem ele o card montaria `/casa-vila-nova` e a
+   * página, que tem as suítes, responderia 301 para `/casa-3-quartos-vila-nova`
+   * em todo clique. O compilador aponta quem esquecer.
+   */
+  suites: number
   neighborhood?: string | null
   code: string
 }
@@ -32,12 +39,28 @@ export function slugify(text: string): string {
 /** Segmento descritivo. Trecho ausente some inteiro, sem deixar hífen duplo. */
 export function propertySlug(p: PropertyUrlFields): string {
   // Terreno não tem quartos; imóvel construído com 0 também não deve anunciar.
-  const quartos = temQuartos(p.type) && p.bedrooms > 0 ? `${p.bedrooms}-quartos` : ''
+  // Suíte conta quando quartos ficou zerado (ver `quartosEfetivos`).
+  const n = quartosEfetivos(p)
+  const quartos = n > 0 ? `${n}-${n === 1 ? 'quarto' : 'quartos'}` : ''
   // `urlSegment`, e não `p.type`: a chave é valor de enum do Postgres e precisa
   // ser uma palavra só, o segmento decorativo não. Os dois só divergem no
   // condomínio, que aparece como `casa-de-condominio` — ver o registro.
   const tipo = PROPERTY_TYPE_REGISTRY[p.type].urlSegment
-  return [tipo, quartos, p.neighborhood ? slugify(p.neighborhood) : ''].filter(Boolean).join('-')
+  return [tipo, quartos, bairroSemTipo(p.neighborhood, tipo)].filter(Boolean).join('-')
+}
+
+/**
+ * Slug do bairro sem o tipo repetido na frente.
+ *
+ * Em produção o campo bairro recebeu o título do anúncio ("CASA BAIRRO SANTA
+ * HELENA"), e a URL saía `casa-3-quartos-casa-bairro-santa-helena`. O conserto
+ * de verdade é o dado (bairro canônico, runbook); isto só evita que o cadastro
+ * que ainda não passou por ele gere o tipo duas vezes. Só o tipo DESTE imóvel e
+ * só no começo: "Vila Casa Verde" continua intacto.
+ */
+function bairroSemTipo(neighborhood: string | null | undefined, tipo: string): string {
+  const s = neighborhood ? slugify(neighborhood) : ''
+  return s.startsWith(`${tipo}-`) ? s.slice(tipo.length + 1) : s
 }
 
 /** Caminho completo. O código vai cru: é a chave que a consulta usa. */

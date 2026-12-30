@@ -4,6 +4,7 @@ import { PROPERTY_TYPE_LABELS } from '~~/shared/models/property'
 import { temQuartos } from '~~/shared/models/property'
 import { propertyPath } from '~~/shared/utils/property-url'
 import { formatArea, formatPropertyCode } from '~~/shared/utils/property-specs'
+import { quartosEfetivos } from '~~/shared/utils/quartos'
 import { cardQualifier, CARD_QUALIFIER_LABELS, QUALIFIER_CLASS } from '~~/shared/utils/property-badges'
 
 // `lcpCandidate` só atravessa daqui para o carrossel — ver o porquê lá.
@@ -36,7 +37,8 @@ const tipoLabel = computed(() => PROPERTY_TYPE_LABELS[props.property.type])
 const medida = computed(() => {
   const p = props.property
   if (temQuartos(p.type)) {
-    if (p.bedrooms > 0) return `${p.bedrooms} ${p.bedrooms === 1 ? 'quarto' : 'quartos'}`
+    const q = quartosEfetivos(p)
+    if (q > 0) return `${q} ${q === 1 ? 'quarto' : 'quartos'}`
   }
   return p.area > 0 ? `${formatArea(p.area)} m²` : ''
 })
