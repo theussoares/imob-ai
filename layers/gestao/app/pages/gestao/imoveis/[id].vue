@@ -126,6 +126,8 @@ const bairros = computed(() => allNeighborhoods(store.imoveis.value).map((g) => 
       rotulo-salvar="Salvar alterações"
       :somente-leitura="!permissoes.editar"
       :resumo-fotos="`${imovel.images.length}/${FOTOS_IMOVEL_MAX}`"
+      :imovel-id="imovel.id"
+      :imagem-url="(imovel.images.find((f) => f.isCover) ?? imovel.images[0])?.url ?? null"
       @salvar="salvar"
     >
       <template #fotos>

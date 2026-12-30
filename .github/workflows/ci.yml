@@ -43,8 +43,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Sem `--with-deps`: a imagem do GitHub já traz as bibliotecas do Chromium, e
+      # o que ele instalava a mais eram fontes de outros alfabetos, pelo apt. Num
+      # dia de espelho lento isso levou 3min19, mais que os testes. Guardar o
+      # navegador em cache não ajudaria: ele baixa em 5 segundos. Se a imagem
+      # deixar de trazer uma biblioteca, o Chromium não abre e o E2E falha.
       - if: matrix.etapa == 'e2e'
-        run: pnpm exec playwright install --with-deps chromium
+        run: pnpm exec playwright install chromium
       - run: pnpm verify ${{ matrix.etapa }}
       - if: failure() && matrix.etapa == 'e2e'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

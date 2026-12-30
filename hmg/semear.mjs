@@ -10,14 +10,20 @@ export const SENHA = 'homologacao-local'
  * O Corretor nasce com 29 de 30 imóveis e dois rascunhos porque é a borda que
  * importa: publicar um passa, publicar o segundo tem de ser recusado. É o
  * cenário de docs/runbooks/limites-por-plano.md.
+ *
+ * Uma marca por imobiliária: com todas na cor padrão, uma cor escrita no código
+ * passa por cor do tenant. A amarela é clara de propósito, para a letra branca
+ * sobre ela aparecer ilegível aqui e não no cliente. A demo fica com a padrão.
  */
 export const IMOBILIARIAS = [
   { slug: 'demo', nome: 'Aurora Imóveis', plano: null, ativos: 8, rascunhos: 1, layout: 'vitrine' },
-  { slug: 'hmg-corretor', nome: 'Corretor de Teste', plano: 'corretor', ativos: 29, rascunhos: 2, layout: 'vitrine' },
-  { slug: 'hmg-essencial', nome: 'Essencial de Teste', plano: 'essencial', ativos: 4, rascunhos: 1, layout: 'editorial' },
-  { slug: 'hmg-imobiliaria', nome: 'Imobiliária de Teste', plano: 'imobiliaria', ativos: 4, rascunhos: 1, layout: 'portal' },
+  { slug: 'hmg-corretor', nome: 'Corretor de Teste', plano: 'corretor', ativos: 29, rascunhos: 2, layout: 'vitrine', marca: ['#1e3a8a', '#b45309'] },
+  { slug: 'hmg-essencial', nome: 'Essencial de Teste', plano: 'essencial', ativos: 4, rascunhos: 1, layout: 'editorial', marca: ['#7f1d1d', '#a16207'] },
+  { slug: 'hmg-imobiliaria', nome: 'Imobiliária de Teste', plano: 'imobiliaria', ativos: 4, rascunhos: 1, layout: 'portal', marca: ['#f2b705', '#1f2937'] },
 ]
 const FLAGS = ['portal', 'about', 'crm', 'gestao', 'vistorias']
+// Como nos planos: só o Imobiliária inclui a descrição por IA. A demo tem tudo.
+const COM_IA = ['demo', 'hmg-imobiliaria']
 const TIPOS = ['casa', 'apartamento', 'sobrado', 'terreno']
 const BAIRROS = ['Centro', 'Jardim Exemplo', 'Vila Modelo']
 
@@ -38,6 +44,7 @@ export async function semear({ url, chave }) {
     const tenant = await ok(db.from('tenants').insert({
       slug: i.slug, name: i.nome, tagline: 'Dados fictícios de homologação', site_layout: i.layout,
       city: 'Cidade Exemplo', state: 'MS', whatsapp: '5500900000000', phone: '5500900000000', email: `contato@${i.slug}.invalid`,
+      ...(i.marca && { brand_primary: i.marca[0], brand_accent: i.marca[1] }),
     }).select('id').single(), `criar ${i.slug}`)
 
     try {
@@ -52,7 +59,7 @@ export async function semear({ url, chave }) {
 }
 
 async function preencher(db, tenant_id, i, comPlanos) {
-  await ok(db.from('tenant_features').insert(FLAGS.map((feature) => ({ tenant_id, feature, enabled: true }))), 'flags')
+  await ok(db.from('tenant_features').insert([...FLAGS, ...(COM_IA.includes(i.slug) ? ['ai'] : [])].map((feature) => ({ tenant_id, feature, enabled: true }))), 'flags')
 
   const email = `admin@${i.slug}.invalid`
   const { data, error } = await db.auth.admin.createUser({ email, password: SENHA, email_confirm: true })

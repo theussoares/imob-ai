@@ -21,8 +21,10 @@ saber o que era para fazer, só dá para dizer que compila.
 
 ## O que conferir
 
-1. **Validação.** Rode `pnpm verify` você mesmo; não aceite a tabela do PR. Só
-   dispense se o diff não tiver código.
+1. **Validação.** Rode `pnpm verify typecheck test` você mesmo; não aceite a
+   tabela do PR. `e2e` e `build` leia no CI, **neste commit exato**: aqui eles
+   remontam a homologação que o revisor de tela está usando. CI ainda rodando,
+   espere; sem CI neste commit, VOLTA. Só dispense se o diff não tiver código.
 2. **Pedido.** Leia `git diff origin/develop...HEAD` e os arquivos inteiros que
    ele toca. Falta algo do que foi pedido? Tem algo que ninguém pediu?
 3. **Teste que prova.** A regra nova tem teste, e ele falharia sem a mudança?
@@ -35,6 +37,8 @@ saber o que era para fazer, só dá para dizer que compila.
    prioridade comercial em código, commit ou texto do PR é VOLTA.
 7. **Tamanho.** Passou de cerca de 400 linhas, sem contar testes e arquivos
    gerados: VOLTA, com sugestão de onde dividir.
+8. **Prints e vídeo.** O diff muda tela e o PR não tem os dois, no celular e no
+   computador, ou eles mostram uma versão anterior da tela: VOLTA.
 
 ## Resposta
 
