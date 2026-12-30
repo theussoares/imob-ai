@@ -5,6 +5,7 @@ import { formatPropertyCode } from '~~/shared/utils/property-specs'
 import { neighborhoodMapsLink } from '~~/shared/utils/address'
 import { similarProperties } from '~~/shared/utils/similar-properties'
 import { trilhaDoImovel } from '~~/shared/utils/property-trilha'
+import { propertyTitle } from '~~/shared/utils/property-title'
 
 /**
  * Ficha do imóvel ATIVO no Portal. O imóvel encerrado (410) é o mesmo nos três
@@ -75,7 +76,7 @@ const cartaoContato = ref<HTMLElement | null>(null)
         </nav>
       </div>
 
-      <PropertyGallery :images="p.images" :title="p.title" />
+      <PropertyGallery :images="p.images" :title="propertyTitle(p)" />
 
       <div class="pl-det">
         <article class="pl-main">

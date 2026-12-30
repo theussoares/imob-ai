@@ -1277,6 +1277,59 @@ export type Database = {
           },
         ]
       }
+      neighborhood_aliases: {
+        Row: {
+          alias_slug: string
+          created_at: string
+          neighborhood_id: string
+          tenant_id: string
+        }
+        Insert: {
+          alias_slug: string
+          created_at?: string
+          neighborhood_id: string
+          tenant_id: string
+        }
+        Update: {
+          alias_slug?: string
+          created_at?: string
+          neighborhood_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "neighborhood_aliases_neighborhood_id_fkey"
+            columns: ["neighborhood_id"]
+            isOneToOne: false
+            referencedRelation: "neighborhoods"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      neighborhoods: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          slug: string
+          tenant_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          slug: string
+          tenant_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          slug?: string
+          tenant_id?: string
+        }
+        Relationships: []
+      }
       portal_document_access: {
         Row: {
           created_at: string

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { allNeighborhoods } from '~~/shared/utils/neighborhood'
 import { formImovelVazio } from '../../../../domain/imoveis-acoes'
 import { FOTOS_IMOVEL_MAX } from '../../../../domain/imoveis-fotos'
 
@@ -35,6 +36,8 @@ async function salvar() {
   else toast.success(`Imóvel ${r.imovel.id} cadastrado.`)
   await navigateTo(`/gestao/imoveis/${r.imovel.id}`)
 }
+// Sugestões do campo bairro: a grafia que o site já mostra, os mais usados primeiro.
+const bairros = computed(() => allNeighborhoods(store.imoveis.value).map((g) => g.label))
 </script>
 
 <template>
@@ -46,6 +49,7 @@ async function salvar() {
     </header>
     <GestaoImovelForm
       v-model="form"
+      :bairros="bairros"
       :corretores="store.corretores.value"
       :pode-trocar-corretor="store.permissoesDoImovel().trocarCorretor"
       :telefone-site="store.config.value.imobiliaria.telefone"

@@ -113,7 +113,7 @@ const contactCard = ref<HTMLElement | null>(null);
 
       <div class="detail-grid">
         <div>
-          <PropertyGallery :images="p.images" :title="p.title" />
+          <PropertyGallery :images="p.images" :title="propertyTitle(p)" />
 
           <div class="block">
             <div class="m-badges">

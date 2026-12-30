@@ -40,6 +40,7 @@ function montar(perfil: Perfil, results: Res) {
     invalidarCache: async () => {},
     armazenarFoto: async () => ({ url: 'u', urlSm: null }),
     locacoesDoImovel: async () => [],
+    canonizarBairro: async (nome) => nome,
   }
   return { ctx, calls }
 }

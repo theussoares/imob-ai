@@ -1,4 +1,5 @@
 import { listNeighborhoods } from '~~/server/repositories/property.repository'
+import { catalogoBairrosOuVazio } from '~~/server/utils/bairros'
 
 /**
  * Bairros já cadastrados na imobiliária, os mais usados primeiro.
@@ -14,5 +15,9 @@ import { listNeighborhoods } from '~~/server/repositories/property.repository'
  */
 export default defineEventHandler(async (event) => {
   const { tenant } = await requireTenantMember(event)
+  // Com bairros canônicos (0072), a sugestão é a lista oficial; sem, as grafias
+  // já gravadas, como antes.
+  const catalogo = await catalogoBairrosOuVazio(serviceSupabase(), tenant.id)
+  if (catalogo.canonicos.length) return catalogo.canonicos.map((b) => b.name)
   return await listNeighborhoods(serviceSupabase(), tenant.id)
 })

@@ -1,6 +1,6 @@
 import type { PropertyInput } from '~~/shared/models/property'
-import { canonicalNeighborhood } from '~~/shared/utils/neighborhood'
-import { updateProperty, listNeighborhoods } from '~~/server/repositories/property.repository'
+import { getPropertyById, updateProperty } from '~~/server/repositories/property.repository'
+import { erroCodigoNovo } from '~~/shared/utils/property-code'
 
 /**
  * Atualiza um imóvel.
@@ -25,14 +25,18 @@ export default defineEventHandler(async (event) => {
   const body = await readBody<PropertyInput & { expectedUpdatedAt?: string | null }>(event)
   assertPropertyInput(body)
 
-  // Alinha o bairro à grafia que a imobiliária já usa. Sem isto, "Bela vista
-  // da lagoa " entra como bairro novo e fragmenta a página do bairro — em
-  // produção uma imobiliária tinha SEIS grafias do mesmo lugar. A lista sai
-  // escopada pelo tenant, como todo o resto.
-  body.neighborhood = canonicalNeighborhood(
-    body.neighborhood,
-    await listNeighborhoods(serviceSupabase(), tenant.id),
-  )
+  // Código legado ("LC 012") continua aceito enquanto não mudar: é o
+  // `ListingID` do feed, e recusar a edição obrigaria a renomear (duplicando o
+  // anúncio nos portais) só para trocar um preço. Código alterado segue o padrão.
+  const atual = await getPropertyById(serviceSupabase(), tenant.id, id)
+  if (atual && atual.code !== body.code) {
+    const erroCodigo = erroCodigoNovo(body.code)
+    if (erroCodigo) throw createError({ statusCode: 422, statusMessage: erroCodigo })
+  }
+
+  // Alinha o bairro ao canônico da imobiliária (alias, grafia já usada) e
+  // recusa título de anúncio ou rua no campo. Ver `canonizarBairroDoCadastro`.
+  body.neighborhood = await canonizarBairroDoCadastro(serviceSupabase(), tenant.id, body.neighborhood)
 
   const property = await updateProperty(
     serviceSupabase(),
