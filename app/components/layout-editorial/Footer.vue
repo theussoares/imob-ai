@@ -3,6 +3,7 @@ import { resolveFooterPages, STATIC_FOOTER_PAGES } from '~~/shared/utils/footer-
 import { formatTenantAddress, googleMapsLink, hasStructuredAddress } from '~~/shared/utils/address'
 import { qualifyingNeighborhoods } from '~~/shared/utils/neighborhood'
 import { horariosEmTexto } from '~~/shared/utils/editorial-vitrine'
+import { logoDoRodape } from '~~/shared/utils/logo-por-fundo'
 
 /**
  * Rodapé do layout Editorial: marca, navegação, bairros e atendimento.
@@ -27,6 +28,7 @@ import { horariosEmTexto } from '~~/shared/utils/editorial-vitrine'
  * faria de qualquer jeito.
  */
 const tenant = useTenant()
+const logo = computed(() => logoDoRodape(tenant.value, 'editorial'))
 const { whatsappLink } = useContact()
 const { data: cards } = useCatalogCards()
 const route = useRoute()
@@ -76,7 +78,8 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
     <div class="ed-wrap">
       <div class="ed-ft-g" :class="{ 'ed-ft-g--home': naHome }">
         <div>
-          <p class="ed-ft-marca ed-d">{{ tenant?.name || 'Imóveis' }}</p>
+          <img v-if="logo" class="ed-ft-logo" :src="logo" :alt="tenant?.name || 'Imóveis'" loading="lazy" />
+          <p v-else class="ed-ft-marca ed-d">{{ tenant?.name || 'Imóveis' }}</p>
           <p class="ed-ft-txt">{{ texto }}</p>
         </div>
 
@@ -197,5 +200,13 @@ const { name: construidoPor, link: linkConstrutor } = useBuiltBy()
   padding-top: 20px;
   border-top: 1px solid rgba(255, 255, 255, 0.16);
   font-size: 13px;
+}
+.ed-ft-logo {
+  display: block;
+  height: 40px;
+  max-width: 200px;
+  margin: 0 0 16px;
+  object-fit: contain;
+  object-position: left center;
 }
 </style>

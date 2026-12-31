@@ -9,7 +9,9 @@ import {
   googleMapsLink,
   hasStructuredAddress,
 } from "~~/shared/utils/address";
+import { logoDoRodape } from "~~/shared/utils/logo-por-fundo";
 const tenant = useTenant();
+const logo = computed(() => logoDoRodape(tenant.value, "vitrine"));
 const { whatsappLink } = useContact();
 
 const address = computed(() =>
@@ -97,7 +99,8 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
     <div class="foot-in">
       <div>
         <div class="foot-brand">
-          {{ tenant?.name || "Imóveis" }}
+          <img v-if="logo" class="foot-logo" :src="logo" :alt="tenant?.name || 'Imóveis'" loading="lazy" />
+          <template v-else>{{ tenant?.name || "Imóveis" }}</template>
         </div>
         <p>{{ footerText }}</p>
       </div>
@@ -289,6 +292,14 @@ const builtByLink = computed(() => builtByLinkOrNull.value || "#");
 .foot-links a:hover {
   color: #fff;
   text-decoration: underline;
+}
+
+.foot-logo {
+  display: block;
+  height: 40px;
+  max-width: 200px;
+  object-fit: contain;
+  object-position: left center;
 }
 
 /* .foot-brand .mark não tinha overflow nem regra de img (só existia o ícone),

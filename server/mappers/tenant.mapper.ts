@@ -83,6 +83,8 @@ export function toTenantModel(row: TenantPublicRow): Tenant {
     brandAccent: row.brand_accent,
     whatsappButtonColor: row.whatsapp_button_color,
     logoUrl: row.logo_url,
+    // Preenchida na resolução de tenant. Fora de TENANT_PUBLIC_COLUMNS de propósito: ver `getLogoEscura`.
+    logoDarkUrl: null,
     faviconUrl: row.favicon_url,
     instagram: row.instagram,
     website: row.website,

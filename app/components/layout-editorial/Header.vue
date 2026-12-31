@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { corSobre } from '~~/shared/utils/editorial-vitrine'
+import { fundoDoCabecalho, logoPorFundo } from '~~/shared/utils/logo-por-fundo'
 
 /**
  * Cabeçalho do layout Editorial.
@@ -62,6 +63,9 @@ onKeyStroke('Escape', () => {
 /** Transparente só flutuando sobre a capa, no topo e com o menu fechado. */
 const solido = computed(() => !flutua.value || rolou.value || aberto.value)
 
+/** Transparente, o fundo é a sombra escura sobre a capa, seja qual for a cor da marca. */
+const logo = computed(() => logoPorFundo(tenant.value, solido.value ? fundoDoCabecalho(tenant.value) : 'escuro'))
+
 const itens = computed(() => {
   const t = tenant.value
   const lista = [
@@ -81,7 +85,7 @@ const estilo = computed(() => ({ '--ed-on-accent': corSobre(tenant.value?.brandA
   <header class="ed-hd" :class="{ 'ed-hd--fixo': flutua, 'ed-hd--solido': solido }" :style="estilo">
     <div ref="barra" class="ed-hd-in ed-wrap">
       <NuxtLink class="ed-logo" to="/" :aria-label="`${tenant?.name || 'Imóveis'} — início`">
-        <img v-if="tenant?.logoUrl" :src="tenant.logoUrl" alt="" height="40" />
+        <img v-if="logo" :src="logo" alt="" height="40" />
         <b v-else>{{ tenant?.name || 'Imóveis' }}</b>
       </NuxtLink>
 

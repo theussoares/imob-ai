@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import type { Tenant } from '~~/shared/models/tenant'
-import { getTenantByDomain, getTenantBySlug } from '~~/server/repositories/tenant.repository'
+import { getLogoEscura, getTenantByDomain, getTenantBySlug } from '~~/server/repositories/tenant.repository'
 import { areaClienteAtiva, quemSomosAtiva, secoesDoSiteLiberadas } from '~~/server/utils/entitlement'
 
 declare module 'h3' {
@@ -173,15 +173,26 @@ async function comLinksEfetivos(tenant: Tenant | null): Promise<Tenant | null> {
   //
   // As duas consultas vão juntas quando os dois estão ligados. Sequenciar seria
   // somar duas idas ao banco no caminho mais quente do site.
-  const [portalEnabled, aboutEnabled, siteSections] = await Promise.all([
+  const [portalEnabled, aboutEnabled, siteSections, logoDarkUrl] = await Promise.all([
     tenant.portalEnabled ? areaClienteAtiva(tenant.id) : Promise.resolve(false),
     tenant.aboutEnabled ? quemSomosAtiva(tenant.id) : Promise.resolve(false),
     // Sem interruptor do cliente, então não há flag para curto-circuitar: uma
     // consulta por resolução de host com cache frio, que cobre as duas seções.
     secoesDoSiteLiberadas(tenant.id),
+    logoEscura(tenant.id),
   ])
 
-  return { ...tenant, portalEnabled, aboutEnabled, siteSections }
+  return { ...tenant, portalEnabled, aboutEnabled, siteSections, logoDarkUrl }
+}
+
+/** Falha de leitura custa a logo escura, nunca o site: fica a clara, e o erro vai para o log. */
+async function logoEscura(tenantId: string): Promise<string | null> {
+  try {
+    return await getLogoEscura(serviceSupabase(), tenantId)
+  } catch (e) {
+    logError('tenant.logo_escura_falhou', { tenant: tenantId, reason: errMessage(e) })
+    return null
+  }
 }
 
 /**
@@ -215,7 +226,8 @@ export async function findRegisteredBaseDomain(hostname: string): Promise<string
 export async function resolveTenantBySlug(slug: string): Promise<Tenant | null> {
   const cached = getCached('slug:' + slug)
   if (cached !== undefined) return cached
-  const tenant = await getTenantBySlug(publicSupabase(), slug)
+  const lido = await getTenantBySlug(publicSupabase(), slug)
+  const tenant = lido && { ...lido, logoDarkUrl: await logoEscura(lido.id) }
   setCached('slug:' + slug, tenant)
   return tenant
 }
