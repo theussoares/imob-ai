@@ -1,6 +1,6 @@
 # Proteção da `main`
 
-A `main` publica para os clientes. Esta regra faz o GitHub recusar push direto,
+A `main` é de onde sai toda versão publicada (`docs/runbooks/release.md`). Esta regra faz o GitHub recusar push direto,
 push forçado e merge com o check `CI` vermelho ou ausente. Quem liga é o dono.
 
 1. **Settings → Rules → Rulesets → New ruleset → Import a ruleset.**
