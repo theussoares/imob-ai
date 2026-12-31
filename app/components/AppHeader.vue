@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { itensDoMenu } from "~~/shared/utils/header-menu";
+import { fundoDoCabecalho, logoPorFundo } from "~~/shared/utils/logo-por-fundo";
 
 const tenant = useTenant();
 const { whatsappLink } = useContact();
@@ -12,6 +13,8 @@ const route = useRoute();
  * antes, sem deixar erro.
  */
 const itens = computed(() => itensDoMenu(tenant.value, whatsappLink(), route.path));
+
+const logo = computed(() => logoPorFundo(tenant.value, fundoDoCabecalho(tenant.value)));
 
 const aberto = ref(false);
 const barra = ref<HTMLElement | null>(null);
@@ -51,17 +54,17 @@ onKeyStroke("Escape", () => { aberto.value = false });
         Escondido com `sr-only`, não `hidden`: o link continua se chamando pelo
         nome da imobiliária no leitor de tela, e não "Compra · Venda · Locação".
       -->
-      <NuxtLink class="brand" :class="{ 'sem-logo': !tenant?.logoUrl }" to="/">
+      <NuxtLink class="brand" :class="{ 'sem-logo': !logo }" to="/">
         <span class="mark" aria-hidden="true">
           <img
-            v-if="tenant?.logoUrl"
-            :src="tenant.logoUrl"
+            v-if="logo"
+            :src="logo"
             alt=""
           />
           <AppIcon v-else name="home" />
         </span>
         <span>
-          <b :class="tenant?.logoUrl ? 'sr-only md:not-sr-only md:flex' : ''">{{ tenant?.name || "Imóveis" }}</b>
+          <b :class="logo ? 'sr-only md:not-sr-only md:flex' : ''">{{ tenant?.name || "Imóveis" }}</b>
           <small v-if="tenant?.tagline">{{ tenant.tagline }}</small>
         </span>
       </NuxtLink>

@@ -73,6 +73,8 @@ export interface Tenant {
   /** Cor do botão/CTA de WhatsApp. Vazio cai no verde padrão do WhatsApp (`--wa` em main.css). */
   whatsappButtonColor: string | null
   logoUrl: string | null
+  /** Logo para fundo escuro. Preenchida na resolução de tenant (`getLogoEscura`), fora das colunas públicas. */
+  logoDarkUrl: string | null
   /** Ícone do site. Vazio cai no /favicon.svg gerado (inicial + cor da marca). */
   faviconUrl: string | null
   instagram: string | null

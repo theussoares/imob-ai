@@ -49,5 +49,6 @@ export default defineEventHandler(async (event) => {
     ...updated,
     portalEnabled: updated.portalEnabled && temPortal,
     aboutEnabled: updated.aboutEnabled && temQuemSomos,
+    logoDarkUrl: tenant.logoDarkUrl,
   }
 })

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { resolveFooterPages, STATIC_FOOTER_PAGES } from '~~/shared/utils/footer-pages'
 import { formatTenantAddress, googleMapsLink, hasStructuredAddress } from '~~/shared/utils/address'
+import { logoDoRodape } from '~~/shared/utils/logo-por-fundo'
 
 /**
  * Rodapé do layout Portal.
@@ -17,6 +18,7 @@ import { formatTenantAddress, googleMapsLink, hasStructuredAddress } from '~~/sh
  * cliente pode renomeá-la, não escondê-la — LGPD art. 9º.
  */
 const tenant = useTenant()
+const logo = computed(() => logoDoRodape(tenant.value, 'portal'))
 const { whatsappLink } = useContact()
 const { name: builtByName, link: builtByLinkOrNull } = useBuiltBy()
 
@@ -55,7 +57,8 @@ const ano = new Date().getFullYear()
   <footer class="pl-ft">
     <div class="pl-wrap pl-ft-g">
       <div class="pl-ft-marca">
-        <p class="pl-ft-nome">{{ tenant?.name || 'Imóveis' }}</p>
+        <img v-if="logo" class="pl-ft-logo" :src="logo" :alt="tenant?.name || 'Imóveis'" loading="lazy" />
+        <p v-else class="pl-ft-nome">{{ tenant?.name || 'Imóveis' }}</p>
         <p>{{ texto }}</p>
       </div>
 
@@ -198,5 +201,13 @@ const ano = new Date().getFullYear()
   padding-top: 18px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   color: #9ba8ae;
+}
+.pl-ft-logo {
+  display: block;
+  height: 40px;
+  max-width: 200px;
+  margin: 0 0 10px;
+  object-fit: contain;
+  object-position: left center;
 }
 </style>

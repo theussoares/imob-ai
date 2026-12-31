@@ -1910,6 +1910,7 @@ export type Database = {
           instagram: string | null
           latitude: number | null
           lead_distribution: string
+          logo_dark_url: string | null
           logo_url: string | null
           longitude: number | null
           name: string
@@ -1961,6 +1962,7 @@ export type Database = {
           instagram?: string | null
           latitude?: number | null
           lead_distribution?: string
+          logo_dark_url?: string | null
           logo_url?: string | null
           longitude?: number | null
           name: string
@@ -2012,6 +2014,7 @@ export type Database = {
           instagram?: string | null
           latitude?: number | null
           lead_distribution?: string
+          logo_dark_url?: string | null
           logo_url?: string | null
           longitude?: number | null
           name?: string

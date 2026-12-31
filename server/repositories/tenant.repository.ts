@@ -48,6 +48,23 @@ export async function getTenantBySlug(client: Client, slug: string): Promise<Ten
   return data ? toTenantModel(data as unknown as TenantPublicRow) : null
 }
 
+/** `undefined_column` do Postgres. */
+const COLUNA_NAO_EXISTE = '42703'
+
+/**
+ * Logo para fundo escuro (0085), numa consulta própria e pela service role.
+ *
+ * O caminho óbvio seria somá-la a `TENANT_PUBLIC_COLUMNS`. Descartado: o código no ar
+ * antes da migration pediria uma coluna que não existe, e a resolução de tenant cai em
+ * toda página de todo cliente. Assim, sem a coluna, o site segue com a logo de sempre.
+ */
+export async function getLogoEscura(client: Client, tenantId: string): Promise<string | null> {
+  const { data, error } = await client.from('tenants').select('logo_dark_url').eq('id', tenantId).maybeSingle()
+  if (error?.code === COLUNA_NAO_EXISTE) return null
+  if (error) throw error
+  return data?.logo_dark_url ?? null
+}
+
 /**
  * Tenant pelo id. Para quem não tem requisição de onde tirar o tenant — o cron
  * de lembrete de leads, que recebe só o `tenant_id` da linha.
