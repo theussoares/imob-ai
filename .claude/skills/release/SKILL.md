@@ -53,11 +53,13 @@ a lista do passo 1 deixaria de reconhecer o que já subiu.
 
 ## 4. Publique pela tag
 
-Com o segundo ok, no commit do merge:
+O segundo ok é o dono criar a tag. Sessão na nuvem não consegue: o GitHub recusa tag
+vinda dela, e não procure outro caminho. Mande o link pronto, ele clica em **Publish
+release**:
 
-```bash
-git push origin <commit na main>:refs/tags/v1.2.0
-```
+`https://github.com/theussoares/imob-ai/releases/new?tag=v1.2.0&target=main&title=v1.2.0`
+
+Até ele publicar, nada mais entra na `main`: o link usa o último commit dela.
 
 O `release.yml` confere a tag, roda o CI de novo e leva o conteúdo dela para a
 branch `producao`; a Vercel publica. Acompanhe até o deploy ficar pronto e abra o site de um
