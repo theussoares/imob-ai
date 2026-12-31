@@ -35,8 +35,9 @@ git cherry-pick -x <commit> [commit...]   # na ordem em que entraram na develop
 `-x` anota de onde o commit veio. Conflito: resolva mantendo só o que foi pedido, e
 conte no PR o que decidiu. Se a solução exigir trazer outro commit, pergunte.
 
-Suba a versão no `package.json`, num commit próprio: o último número para correção,
-o do meio para recurso novo. Sem isso a tag é recusada. Sessão que só pode empurrar
+Suba a versão no `package.json`, num commit próprio, pelo SemVer: o último número para
+correção, o do meio para recurso novo, o primeiro para mudança que quebra algo de quem
+já usa. Sem isso a tag é recusada. Sessão que só pode empurrar
 para uma branch usa essa branch, recriada a partir da `main`.
 
 ## 3. Teste e abra o PR para a `main`
@@ -52,14 +53,16 @@ a lista do passo 1 deixaria de reconhecer o que já subiu.
 
 ## 4. Publique pela tag
 
-Com o segundo ok, no commit do merge:
+O segundo ok é o dono criar a tag. Sessão na nuvem não consegue: o GitHub recusa tag
+vinda dela, e não procure outro caminho. Mande o link pronto, ele clica em **Publish
+release**:
 
-```bash
-gh api -X POST repos/{owner}/{repo}/git/refs -f ref=refs/tags/v1.2.0 -f sha=<commit na main>
-```
+`https://github.com/theussoares/imob-ai/releases/new?tag=v1.2.0&target=main&title=v1.2.0`
 
-O `release.yml` confere a tag, roda o CI de novo e aponta a branch `producao` para
-ela; a Vercel publica. Acompanhe até o deploy ficar pronto e abra o site de um
+Até ele publicar, nada mais entra na `main`: o link usa o último commit dela.
+
+O `release.yml` confere a tag, roda o CI de novo e leva o conteúdo dela para a
+branch `producao`; a Vercel publica. Acompanhe até o deploy ficar pronto e abra o site de um
 cliente e o `/gestao`: o rodapé mostra a versão. Só então diga que está no ar.
 
 Nunca empurre para a `producao` à mão, nem mova ou apague tag publicada.

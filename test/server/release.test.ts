@@ -7,7 +7,7 @@ import { motivoParaNaoPublicar } from '../../scripts/release.mjs'
  * tag criada na branch errada ou por um fluxo que deixou de esperar os testes.
  */
 describe('tag de release', () => {
-  const base = { sha: 'nova', noAr: { versao: '1.0.9', sha: 'atual' } }
+  const base = { conteudo: 'nova', noAr: { versao: '1.0.9', conteudo: 'atual' } }
 
   it('aceita a versão do package.json que está na main', () => {
     expect(motivoParaNaoPublicar({ ...base, tag: 'v1.2.0', versao: '1.2.0', naMain: true })).toBeNull()
@@ -15,28 +15,28 @@ describe('tag de release', () => {
 
   it('recusa commit fora da main, a não ser que a tag diga que é urgente', () => {
     expect(motivoParaNaoPublicar({ ...base, tag: 'v1.2.0', versao: '1.2.0', naMain: false })).toContain('não está na main')
-    expect(motivoParaNaoPublicar({ ...base, tag: 'v1.2.0-urgente', versao: '1.2.0', naMain: false })).toBeNull()
+    expect(motivoParaNaoPublicar({ ...base, tag: 'v1.2.0+urgente', versao: '1.2.0', naMain: false })).toBeNull()
   })
 
-  it.each(['v1.2.0', 'v1.2.0-urgente'])('recusa %s com outra versão no package.json', (tag) => {
+  it.each(['v1.2.0', 'v1.2.0+urgente'])('recusa %s com outra versão no package.json', (tag) => {
     expect(motivoParaNaoPublicar({ ...base, tag, versao: '1.1.0', naMain: true })).toContain('package.json')
   })
 
   it.each([
     ['v1.2.0', '1.3.0'],
-    ['v1.2.0-urgente', '1.3.0'],
+    ['v1.2.0+urgente', '1.3.0'],
     ['v1.9.0', '1.10.0'],
     ['v1.2.0', '1.2.0'],
   ])('recusa %s com a %s no ar', (tag, versaoNoAr) => {
     const versao = /[\d.]+/.exec(tag)![0]
-    expect(motivoParaNaoPublicar({ tag, versao, naMain: true, sha: 'nova', noAr: { versao: versaoNoAr, sha: 'atual' } })).toContain('já está em produção')
+    expect(motivoParaNaoPublicar({ tag, versao, naMain: true, conteudo: 'nova', noAr: { versao: versaoNoAr, conteudo: 'atual' } })).toContain('já está em produção')
   })
 
-  it('deixa repetir a publicação do mesmo commit', () => {
-    expect(motivoParaNaoPublicar({ tag: 'v1.2.0', versao: '1.2.0', naMain: true, sha: 'igual', noAr: { versao: '1.2.0', sha: 'igual' } })).toBeNull()
+  it('deixa repetir a publicação do mesmo conteúdo', () => {
+    expect(motivoParaNaoPublicar({ tag: 'v1.2.0', versao: '1.2.0', naMain: true, conteudo: 'igual', noAr: { versao: '1.2.0', conteudo: 'igual' } })).toBeNull()
   })
 
-  it.each(['1.2.0', 'v1.2', 'v1.2.0-beta', 'vteste', '', undefined])('recusa o nome "%s"', (tag) => {
+  it.each(['1.2.0', 'v1.2', 'v1.2.0-beta', 'v1.2.0-urgente', 'vteste', '', undefined])('recusa o nome "%s"', (tag) => {
     expect(motivoParaNaoPublicar({ ...base, tag, versao: '1.2.0', naMain: true })).toContain('fora do padrão')
   })
 })
@@ -57,6 +57,14 @@ describe('release.yml', () => {
     expect(publicar.indexOf('scripts/release.mjs')).toBeLessThan(publicar.indexOf('refs/heads/producao'))
     expect(publicar.indexOf('scripts/release.mjs')).toBeGreaterThan(0)
     expect(yml.indexOf('contents: write')).toBeGreaterThan(yml.indexOf('\n  publicar:'))
+  })
+
+  // A Vercel ignora commit que já montou, e o da tag já saiu como preview da main:
+  // apontar a producao direto para ele deixava tudo verde e nada no ar.
+  it('publica um commit novo, sem atropelar a producao', () => {
+    expect(yml).toContain('/git/commits"')
+    expect(yml).not.toContain('sha="$GITHUB_SHA"')
+    expect(yml).not.toMatch(/force=true/)
   })
 
   it('não guarda segredo e prende as actions num commit', () => {
