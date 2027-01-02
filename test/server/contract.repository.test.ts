@@ -10,8 +10,8 @@ import {
 
 const TENANT = 'tenant-olmi'
 const OUTRO_TENANT = 'tenant-vizinha'
-const INQUILINO = 'pu-giane'
-const PROPRIETARIO = 'pu-thiago'
+const INQUILINO = 'pu-marina'
+const PROPRIETARIO = 'pu-proprietario'
 
 function contractRow(over: Record<string, unknown> = {}) {
   return {
@@ -19,7 +19,7 @@ function contractRow(over: Record<string, unknown> = {}) {
     tenant_id: TENANT,
     code: 'LOC-001',
     property_id: null,
-    address_label: 'Rua Capitão Ramão Nunes, 1359',
+    address_label: 'Rua das Acácias, 120',
     status: 'ativo',
     started_on: '2026-09-11',
     ends_on: '2027-09-11',
@@ -56,8 +56,8 @@ describe('listContracts (painel)', () => {
 describe('listContractsForClient', () => {
   test('devolve só os papéis DESTA pessoa, não os das outras partes', async () => {
     // O embed do PostgREST pode trazer as outras partes do mesmo contrato. Sem
-    // refiltrar, a Giane receberia roles ['inquilino','proprietario'] porque o
-    // Thiago também está no contrato — e passaria a ver o extrato de repasse.
+    // refiltrar, a Marina receberia roles ['inquilino','proprietario'] porque o
+    // O proprietário também está no contrato — e passaria a ver o extrato de repasse.
     const { client } = fakeSupabase({
       contracts: {
         data: [

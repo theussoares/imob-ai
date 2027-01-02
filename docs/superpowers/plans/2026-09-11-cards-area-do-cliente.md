@@ -256,7 +256,7 @@ A imobiliária cadastra o contrato de locação: qual imóvel, quem é o inquili
 quem é o proprietário, vigência e valor. É o registro que sustenta tudo que o
 cliente vê depois.
 
-Carteira inicial: **10 contratos**. Não otimizar para volume.
+Carteira inicial pequena. Não otimizar para volume.
 
 ### 🔧 Tech Lead
 - Telas: `app/pages/admin/contratos/index.vue` e `[id].vue`

@@ -1,7 +1,7 @@
 # LGPD da Área do Cliente — mapa de dados e retenção
 
 > ⚠️ **Antes de publicar a política atualizada: conferir os 5 anos de guarda
-> (`PORTAL_RETENCAO_ANOS`) com o jurídico da Olmi.** O número é decisão aprovada
+> (`PORTAL_RETENCAO_ANOS`) com o jurídico da imobiliária piloto.** O número é decisão aprovada
 > pelo usuário e tem fundamento (cobrança de aluguel prescreve em 3 anos, guarda
 > fiscal costuma ser de 5), mas é proposta de engenharia, não parecer. A política
 > lê a constante: se o jurídico mandar outro prazo, muda em
@@ -167,7 +167,7 @@ envia e os dados do fiador existem para cobrar e provar o pagamento do aluguel
 daquele contrato. Depois de 5 anos o dado deixa de ser necessário e é apagado
 (art. 15, I e 16).
 
-⚠️ **Conferir os 5 anos com o jurídico da Olmi antes de publicar.**
+⚠️ **Conferir os 5 anos com o jurídico da imobiliária piloto antes de publicar.**
 
 ### Documentos e cadastro (legado)
 
@@ -229,7 +229,7 @@ O que o cliente final precisa saber, e que o sistema de fato faz:
 
 ## Preocupações em aberto (25/11)
 
-- **Os 5 anos** esperam conferência com o jurídico da Olmi antes de a política
+- **Os 5 anos** esperam conferência com o jurídico da imobiliária piloto antes de a política
   ir ao ar (nota no topo).
 - **IP nas linhas antigas.** `portal_document_access` guarda IP em cada download
   feito antes de o portal ler o gestão (consulta de leitura em 30/11: 12 linhas,

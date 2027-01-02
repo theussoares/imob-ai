@@ -6,7 +6,7 @@ Continuação de `2026-11-15-painel-gestao-design.md`, `2026-11-16-gestao-locaca
 ## Motivo
 
 Todas as telas do `/gestao` existem em mock (localStorage + seed + `mocker-nuxt`) e foram validadas pela
-Olmi. O próximo passo, decidido em 17/11, é o backend real: login de verdade, dados no Supabase, arquivos
+imobiliária piloto. O próximo passo, decidido em 17/11, é o backend real: login de verdade, dados no Supabase, arquivos
 no Storage, permissões checadas no servidor. As regras já moram em módulos puros
 (`layers/gestao/domain`), escritos para migrar para o servidor sem reescrita.
 
@@ -25,7 +25,7 @@ no Storage, permissões checadas no servidor. As regras já moram em módulos pu
 7. **Financeiro, Dashboard, Auditoria, Configurações, Consulta cadastral (simulada)** lidos/gravados no
    servidor.
 8. **Troca do mock pelo HTTP no front** atrás das interfaces de repository, com chave
-   `NUXT_PUBLIC_GESTAO_BACKEND = mock | http` (padrão `mock` até a Olmi validar).
+   `NUXT_PUBLIC_GESTAO_BACKEND = mock | http` (padrão `mock` até a imobiliária piloto validar).
 
 ## Fora do escopo por decisão
 

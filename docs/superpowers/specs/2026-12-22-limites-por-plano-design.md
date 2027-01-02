@@ -44,8 +44,8 @@ já paga nem as imobiliárias que hoje não têm plano registrado.
 ## Comportamento
 
 - **Sem plano registrado:** nada muda. Não bloqueia nem avisa.
-- **Olmi:** não terá limites (decisão do dono, 2026-12-22). Fica sem linha em `tenant_planos`, ou com `sob_medida` e os
-  três máximos vazios. Nunca registrar para ela um plano com número.
+- **Cliente sem limite combinado:** fica sem linha em `tenant_planos`, ou com `sob_medida` e os três máximos vazios.
+  Nunca registrar para ele um plano com número. Quem está nesse caso fica anotado fora do repositório, que é público.
 - **Já acima do limite:** nada é despublicado, removido ou encerrado. Editar o que está ativo, despublicar e
   remover continuam livres. Só o próximo item novo é recusado, até o uso ficar abaixo do limite.
 - **De 80% até o limite:** aviso nas telas de imóveis, usuários e contratos, sem bloquear.
@@ -108,7 +108,7 @@ O servidor também confere **antes** em dois fluxos que têm efeito colateral an
 | Limites em `shared/models/planos.ts`; landing e chat importam de lá | Servidor importar de `app/utils/moradi-roteiro.ts` | O servidor não deve depender de arquivo da landing |
 | Função SQL `limites_do_plano` com os números, e teste que a compara com `shared/models/planos.ts` | Copiar os números para a linha de cada cliente | Mudar o limite de um plano exigiria atualizar cliente a cliente. Com o teste, mudar só um dos lados quebra a suíte |
 | `tenant_id` do trigger vem da linha gravada, e o do servidor vem da sessão | Aceitar do corpo | Invariante 1 do `CLAUDE.md` |
-| Flag `limites` além da linha do plano | A linha do plano já ligar a trava | Permite registrar o plano do cliente pagante e conferir o uso antes de travar |
+| Flag `limites` além da linha do plano | A linha do plano já ligar a trava | Permite registrar o plano de um cliente e conferir o uso antes de travar |
 | Falha ao ler a flag não bloqueia, e é registrada em log | Bloquear na dúvida | Mesma regra de `entitlement.ts`; erro de leitura não pode parar a imobiliária |
 
 ## Fora do escopo, por decisão

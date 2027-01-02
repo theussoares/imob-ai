@@ -30,7 +30,7 @@ schema vivo depois de aplicar. Nenhuma lógica, endpoint ou tela.
   **`revoke all ... from anon`**, e policy por `is_tenant_member(tenant_id)`.
 - **Nenhuma policy para o papel do portal.** O cliente não lê estas tabelas na v1.
 - O Supabase é o **mesmo de produção**, com quatro imobiliárias reais (`demo`,
-  `olmi`, `tatiane`, `tres-lagoas`). Nada aqui toca dado existente.
+  `cliente-a`, `cliente-b`, `tres-lagoas`). Nada aqui toca dado existente.
 
 ---
 
@@ -709,7 +709,7 @@ Expected: zero em todas. As tabelas nascem vazias — esta migration não semeia
 select slug from public.tenants order by slug;
 ```
 
-Expected: `demo`, `olmi`, `tatiane`, `tres-lagoas`. A migration não toca `tenants`,
+Expected: `demo`, `cliente-a`, `cliente-b`, `tres-lagoas`. A migration não toca `tenants`,
 e isto é a confirmação de que não tocou mesmo.
 
 ---

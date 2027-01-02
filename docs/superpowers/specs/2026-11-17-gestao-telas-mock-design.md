@@ -4,7 +4,7 @@ Continuação de `2026-11-15-painel-gestao-design.md` e `2026-11-16-gestao-locac
 
 ## Motivo
 
-A Olmi valida as telas conforme elas são entregues. Decisão de 17/11: terminar **todas** as telas em
+A imobiliária piloto valida as telas conforme elas são entregues. Decisão de 17/11: terminar **todas** as telas em
 mock (localStorage + seed + `mocker-nuxt`) antes de começar o backend real e as integrações (Asaas,
 SPC/Serasa, Turnstile, e-mail). Cada tela já nasce com o formato que o servidor vai assumir: regra em
 módulo puro de `layers/gestao/domain`, testada em Node.

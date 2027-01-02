@@ -9,10 +9,10 @@ ligar `gestao` no tenant → `http`. Cada passo abaixo diz como conferir e como
 desfazer. Não pule a ordem: com `http` ligado e sem as tabelas, o painel responde
 500; sem o Dono, ninguém entra.
 
-> ✅ **Aplicado em produção (19/11/2026) para a Olmi.** Migrations 0059–0063 no
+> ✅ **Aplicado em produção (19/11/2026) para a imobiliária piloto.** Migrations 0059–0063 no
 > banco real, `NUXT_PUBLIC_GESTAO_BACKEND=http`, `NUXT_PUBLIC_GESTAO_DEMO=false`,
 > captcha Turnstile ativo (`NUXT_PUBLIC_TURNSTILE_SITE_KEY` + `NUXT_TURNSTILE_SECRET`)
-> e remetente `suporte@olmiimoveis.com.br` em `tenant_mail_sender`. O roteiro abaixo
+> e remetente `suporte@imobiliaria.exemplo` em `tenant_mail_sender`. O roteiro abaixo
 > segue valendo para ligar o **próximo** cliente — develop e produção dividem o mesmo
 > banco (`supabase/migrations/README.md`), então um erro aqui é erro em produção.
 
@@ -30,7 +30,7 @@ Requer conta com permissão de dono do projeto; não dá para fazer pelo código
 - [ ] `pnpm typecheck && pnpm test` verdes nesse commit.
 - [ ] Acesso de escrita ao Supabase **de teste** e ao **real**, e ao painel da
       hospedagem (Vercel) para variáveis de ambiente.
-- [ ] Decidido qual imobiliária liga primeiro (hoje: Olmi) e o e-mail do Dono dela.
+- [ ] Decidido qual imobiliária liga primeiro (hoje: imobiliária piloto) e o e-mail do Dono dela.
 - [ ] Os envs de e-mail já funcionam em produção (`MAIL_API_KEY`, `MAIL_FROM`): o
       código do 2º fator sai por eles. Sem e-mail, ninguém passa do login.
 

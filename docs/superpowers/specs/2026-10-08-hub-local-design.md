@@ -1,7 +1,7 @@
 # Hub local: "Imobiliária em <cidade> - <UF>"
 
 **Data:** 2026-10-08
-**Motivo:** a OLMI já aparece bem para a marca e para "imóveis para alugar em
+**Motivo:** a imobiliária piloto já aparece bem para a marca e para "imóveis para alugar em
 Três Lagoas", mas `imobiliaria em tres lagoas` está na 4ª página e
 `imobiliaria tres lagoas` perto da 10ª posição. Quem digita isso não conhece o
 nome da imobiliária. Nenhuma página do site diz, no título e no H1, que é uma
@@ -40,17 +40,17 @@ institucional e opcional (recurso `about`).
 | 404 para qualquer segmento que não seja o slug da cidade do tenant | Aceitar `/imobiliaria-<qualquer-coisa>` | Cada URL inventada seria conteúdo duplicado indexável, com canonical se afirmando autoritativo |
 | Sem cidade, 404 e fora do sitemap | Publicar "Imobiliária em " | Página sem lugar nenhum |
 | Descrição só com o que o cadastro sabe (nome, lugar, contagem real) | "Casas, apartamentos, terrenos e imóveis comerciais" do plano | Prometeria tipo de imóvel que a imobiliária pode não ter |
-| Textos corridos usam a marca (parte antes de " \| " no nome) | Usar `tenant.name` inteiro | O nome da OLMI é "OLMI Imóveis \| Imobiliária em Três Lagoas": o lugar saía duas vezes na mesma frase |
-| Título pelo `titleTemplate` do app ("… · <nome>") | `\| OLMI Imóveis` do plano | Um separador a mais de configuração por página; as demais páginas já seguem o template |
+| Textos corridos usam a marca (parte antes de " \| " no nome) | Usar `tenant.name` inteiro | O nome da imobiliária piloto é "Imobiliária Exemplo \| Imobiliária em Três Lagoas": o lugar saía duas vezes na mesma frase |
+| Título pelo `titleTemplate` do app ("… · <nome>") | `\| Imobiliária Exemplo` do plano | Um separador a mais de configuração por página; as demais páginas já seguem o template |
 | Link no rodapé fora do registro `STATIC_FOOTER_PAGES` | Registrar a página | O registro é de caminhos fixos; este depende da cidade. Consequência: a imobiliária não consegue escondê-lo pelo painel |
 | Hub primeiro no "Explore" da home | Bloco novo | Reaproveita o bloco de links de texto que já leva o rastreador às categorias |
 
 ## Observação sobre os dados
 
-O nome da OLMI no cadastro ("OLMI Imóveis | Imobiliária em Três Lagoas") faz o
-`<title>` sair "Imobiliária em Três Lagoas - MS · OLMI Imóveis | Imobiliária em
+O nome da imobiliária piloto no cadastro ("Imobiliária Exemplo | Imobiliária em Três Lagoas") faz o
+`<title>` sair "Imobiliária em Três Lagoas - MS · Imobiliária Exemplo | Imobiliária em
 Três Lagoas". Não é bug do hub: é o nome que o tenant escolheu, e já se repete em
-todas as páginas. Se a OLMI trocar para "OLMI Imóveis", o título fica limpo.
+todas as páginas. Se a imobiliária piloto trocar para "Imobiliária Exemplo", o título fica limpo.
 
 ## Como medir
 

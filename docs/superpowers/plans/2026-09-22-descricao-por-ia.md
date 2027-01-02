@@ -1850,7 +1850,7 @@ Confirme que a página chama `carregar()` de `useAdminFeatures` no `onMounted` �
 pnpm dev
 ```
 
-Abra `http://localhost:3000/admin/imoveis/novo?tenant=tatiane`. Com o recurso desligado, o bloco não aparece. Ligue `tenant_features` (`feature='ai'`, `enabled=true`) para o tenant e recarregue: o bloco aparece, gerar preenche o textarea, "desfazer" volta o texto anterior.
+Abra `http://localhost:3000/admin/imoveis/novo?tenant=cliente-b`. Com o recurso desligado, o bloco não aparece. Ligue `tenant_features` (`feature='ai'`, `enabled=true`) para o tenant e recarregue: o bloco aparece, gerar preenche o textarea, "desfazer" volta o texto anterior.
 
 - [ ] **Step 5: Run checks e commit**
 

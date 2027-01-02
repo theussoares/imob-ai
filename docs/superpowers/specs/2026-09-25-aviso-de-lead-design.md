@@ -2,7 +2,7 @@
 
 ## Motivo
 
-Em 09/09/2026 chegou um lead pelo site da OLMI e ninguém retornou. O
+Um lead chegou pelo site de uma imobiliária e ninguém retornou. O
 `POST /api/leads` gravava o contato e não avisava ninguém: o lead só existia
 para quem abrisse o painel. É o "funil invisível" que a 0016 quis atacar, só
 que agora dentro do próprio sistema.

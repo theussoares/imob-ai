@@ -750,7 +750,7 @@ Conferir cada task no navegador em `http://localhost:3000/area-cliente?tenant=de
 
 - [ ] **Step 1:** Rodar `pnpm vitest run test/server/privacidade-guardrail.test.ts` e anotar o que caiu (upload do cliente, dado de fiador, retenção nova).
 - [ ] **Step 2:** Política: o cliente envia comprovante de pagamento pela Área do Cliente; fiador tem dados cadastrados e pode ter acesso; guarda de `PORTAL_RETENCAO_ANOS` anos após o fim do contrato e acesso encerrado `PORTAL_ACESSO_DIAS_APOS_FIM` dias após o fim (importar as constantes, como `LEAD_RETENCAO_MESES`); a segunda via só monta um link do WhatsApp no aparelho do cliente, nada sai do servidor; tema no navegador, sem cookie. Conferir se a seção de WhatsApp cobre o portal e ajustar.
-- [ ] **Step 3:** Runbooks: base legal "execução de contrato" para comprovante, boleto e dados do fiador; tabela de tratamentos atualizada; nota "conferir os 5 anos com o jurídico da Olmi antes de publicar".
+- [ ] **Step 3:** Runbooks: base legal "execução de contrato" para comprovante, boleto e dados do fiador; tabela de tratamentos atualizada; nota "conferir os 5 anos com o jurídico da imobiliária piloto antes de publicar".
 - [ ] **Step 4:** Atualizar as listas do guardrail **junto** com o texto da política. **Run** `pnpm test` — PASS.
 - [ ] **Step 5: Commit** `docs(privacidade): comprovante, fiador e prazo de guarda da Área do Cliente`
 

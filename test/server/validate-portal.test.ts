@@ -7,7 +7,7 @@ import {
 
 const CONTRATO_OK = {
   code: 'LOC-001',
-  addressLabel: 'Rua Capitão Ramão Nunes, 1359',
+  addressLabel: 'Rua das Acácias, 120',
   startedOn: '2026-09-11',
   endsOn: '2027-09-11',
   rentAmount: 3000,
@@ -50,9 +50,9 @@ describe('assertContractInput', () => {
 describe('assertPortalUserInput', () => {
   test('exige nome e e-mail válido', () => {
     // E-mail errado aqui não é campo errado: é convite entregue a outra pessoa.
-    expect(() => assertPortalUserInput({ name: 'Giane', email: 'giane@exemplo.com' })).not.toThrow()
-    expect(() => assertPortalUserInput({ name: '', email: 'giane@exemplo.com' })).toThrow()
-    expect(() => assertPortalUserInput({ name: 'Giane', email: 'giane-arroba' })).toThrow()
+    expect(() => assertPortalUserInput({ name: 'Marina', email: 'marina@exemplo.com' })).not.toThrow()
+    expect(() => assertPortalUserInput({ name: '', email: 'marina@exemplo.com' })).toThrow()
+    expect(() => assertPortalUserInput({ name: 'Marina', email: 'marina-arroba' })).toThrow()
   })
 })
 

@@ -62,7 +62,7 @@
 - [ ] **Step 1: Testes que falham**
 
 ```ts
-it('lista padrão segue a da Olmi, na ordem', () => {
+it('lista padrão segue a da imobiliária piloto, na ordem', () => {
   expect(AMBIENTES_PADRAO.map((a) => a.nome)).toEqual(['Sala', 'Cozinha', 'Banheiro', 'Corredor', 'Dormitório 1', 'Dormitório 2', 'Área de serviço / Quintal', 'Frente do imóvel', 'Medidores'])
 })
 it('medidores usam leitura, não material', () => {
@@ -451,4 +451,4 @@ Objetivo: provar que o `/gestao` instalado **abre sem rede** e mostra uma rota d
 - [ ] **Step 1:** `pnpm typecheck && pnpm test` → tudo verde.
 - [ ] **Step 2:** `pnpm test:css-inline` (mexeu em PWA e build).
 - [ ] **Step 3:** Roteiro manual em celular real, tenant de demo com a flag: criar entrada → campo em modo avião → reabrir sem rede → subir → revisar → publicar (com e sem conta ativada) → inquilino abre, contesta 1 item → adendo → inquilino aceita → PDF → saída comparada → encerrar. Registrar o resultado no PR.
-- [ ] **Step 4:** Revisar o diff inteiro com `tenant-security-reviewer` e abrir o PR para a `main`, listando as migrations a aplicar e a pendência da Olmi (cláusula no contrato de locação, seção "Base legal" da spec).
+- [ ] **Step 4:** Revisar o diff inteiro com `tenant-security-reviewer` e abrir o PR para a `main`, listando as migrations a aplicar e a pendência da imobiliária piloto (cláusula no contrato de locação, seção "Base legal" da spec).

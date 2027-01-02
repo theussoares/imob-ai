@@ -140,12 +140,12 @@ prazo:
    Fase 1 inclui envio em lote, e por isso a integração com ERP é a sequência
    natural (e o schema já está preparado para ela).
 
-## Atualização de 2026-09-11: a carteira tem 10 casas
+## Atualização de 2026-09-11: a carteira é pequena
 
-A cliente informou o tamanho real: **10 imóveis locados**. Isso recalibra três
+A cliente informou o tamanho real da carteira, e é pequeno. Isso recalibra três
 coisas do plano acima e não muda o prazo.
 
-- **O custo operacional do upload manual deixa de ser argumento.** 10 boletos por
+- **O custo operacional do upload manual deixa de ser argumento.** Poucos boletos por
   mês são minutos, não fadiga. O envio em lote sai da Fase 1 (economia de ~1 dia,
   total passa a 15–19 dias úteis); entra de volta quando a carteira crescer, que
   é exatamente a preocupação que ela verbalizou ("quando tivermos mais imóveis
@@ -153,8 +153,8 @@ coisas do plano acima e não muda o prazo.
 - **O que ela está comprando é organização, não alívio.** Ela não está em dor
   hoje; está evitando a dor futura. Isso favorece a Área do Cliente como está
   desenhada e desfavorece antecipar cobrança automática.
-- **A cobrança automática vira decisão de produto, não atendimento.** A 10
-  contratos, a integração não se paga por esta cliente. Se for feita, é porque
+- **A cobrança automática vira decisão de produto, não atendimento.** Nesse
+  volume, a integração não se paga por esta cliente. Se for feita, é porque
   serve os outros tenants e as vendas seguintes — não porque ela precisa.
 
 **Como o inquilino paga hoje: Pix.** Não existe boleto na operação dela — a
@@ -177,9 +177,7 @@ seguinte) e é mais barato que boleto. O caminho que evita a escolha é a cobran
 híbrida: um documento só, com código de barras e QR, que o inquilino paga como
 preferir e que concilia por um caminho só.
 
-Registrado também: o **Cora** que apareceu na conversa é do contador dela, usado
-para cobrar a imobiliária — a imobiliária não tem conta de cobrança nenhuma. Ela vai abrir uma (Cora ou
-Asaas, escolha dela). Os dois têm API de emissão e webhook de baixa; o passo mais
+A imobiliária vai abrir a conta de cobrança (Cora ou Asaas, escolha dela). Os dois têm API de emissão e webhook de baixa; o passo mais
 barato da integração continua sendo assinar só o webhook, sem emitir nada, para o
 portal mostrar "pago / em aberto" sozinho.
 
@@ -366,7 +364,7 @@ Advisors de segurança rodados depois: só os avisos pré-existentes (os cinco
 proteção de senha vazada, que é configuração de Auth). Nada regrediu.
 
 O banco também mostrou o que já está em uso: **2 clientes cadastrados** e o
-entitlement `portal` ligado para `olmi` e `demo`.
+entitlement `portal` ligado para `cliente-a` e `demo`.
 
 **A 0034 também foi aplicada, isolada e verificada contra o banco real.**
 
@@ -394,7 +392,7 @@ contra teste ou fake.
 **Dois itens de configuração que o banco revelou:**
 
 - `tenants.portal_enabled` está `false` para todos. O link no site não aparece
-  em lugar nenhum até alguém ligar para a OLMI — que é o padrão desejado, mas
+  em lugar nenhum até alguém ligar para a imobiliária piloto — que é o padrão desejado, mas
   precisa ser ligado antes de anunciar.
 - **Proteção de senha vazada está desligada no Auth.** Um clique no painel do
   Supabase, e vale especialmente aqui: o portal é para cliente final, que
@@ -591,7 +589,7 @@ contra as policies reais**, personificando clientes de verdade com
 
 O bloco do entitlement desliga e religa dentro do mesmo `do $$` — sendo um só
 comando, se algo falhar no meio o Postgres desfaz tudo. Conferido depois que
-`demo` e `olmi` voltaram a `enabled=true, grace_until=null`.
+`demo` e `cliente-a` voltaram a `enabled=true, grace_until=null`.
 
 **Por que as duas camadas.** A de código prova o que o código faz; não prova o
 que o banco faz, e é o banco que isola. A migration descartada em 16/09 teria
@@ -637,7 +635,7 @@ alinhada ao prazo de prescrição de reparação civil. É proposta de engenhari
 parecer — precisa de confirmação.
 
 **Dívida registrada:** não há rotina de expurgo nem de exportação. Hoje as duas
-seriam manuais. Aceitável com 10 contratos e nenhum pedido; deixa de ser no dia
+seriam manuais. Aceitável com poucos contratos e nenhum pedido; deixa de ser no dia
 em que alguém exercer o art. 18.
 - Deploy, primeiro contrato real cadastrado junto com a imobiliária — 1 dia
 
@@ -674,7 +672,7 @@ pessoa espera encontrar na tela.
 ## Atualização de 2026-09-15: o primeiro contrato real chegou
 
 A imobiliária entregou o material da semana 1 — três PDFs de um contrato real
-(imóvel da Rua Cap. Ramão Nunes, Três Lagoas): **laudo de vistoria inicial**,
+(partes, endereço e valores ficam fora daqui: o repositório é público): **laudo de vistoria inicial**,
 **contrato de locação** e **contrato de administração**. É o pré-requisito que
 sustentava o prazo, e ele fez exatamente o que devia: mudou o desenho antes da
 tela existir.
@@ -686,8 +684,7 @@ audiência `['inquilino', 'proprietario', 'fiador']`. O terceiro PDF não estava
 previsto em lugar nenhum, e é o mais sigiloso dos três: o contrato de
 administração é firmado entre a **imobiliária e o proprietário**, e traz
 
-- a taxa de administração — 10% a partir do segundo aluguel, e 100% do primeiro
-  a título de intermediação;
+- a taxa de administração e a de intermediação;
 - a **conta bancária e a chave Pix pessoais do proprietário**, onde cai o
   repasse;
 - a multa rescisória e a comissão de venda devidas à imobiliária.
@@ -708,18 +705,17 @@ passar a incluir inquilino ou fiador.
 
 Nada aqui bloqueia o demo da semana 2. Tudo aqui bloqueia a semana 4.
 
-1. **O aluguel não é o que o inquilino paga.** O contrato é de R$ 3.000,00 mais
-   **11 parcelas de R$ 530,95 de seguro fiança** (Porto Seguro), pagas pelo
-   locatário. `contracts.rent_amount` guarda 3.000 — e uma tela que anuncia
-   "R$ 3.000,00" para quem paga R$ 3.530,95 durante onze meses vai gerar
-   ligação no primeiro mês. Decidir antes da Fase 1: encargo é campo do
+1. **O aluguel não é o que o inquilino paga.** O contrato tem o aluguel mais
+   **parcelas de seguro fiança**, pagas pelo locatário. `contracts.rent_amount`
+   guarda só o aluguel — e uma tela que anuncia esse valor para quem paga mais
+   durante quase um ano vai gerar ligação no primeiro mês. Decidir antes da Fase 1: encargo é campo do
    contrato, ou é sempre um documento de pagamento com o valor cheio.
 2. **A garantia é seguro fiança, não fiador.** O papel `fiador` existe no enum e
    **não é exercido neste contrato**. Em compensação apareceu um documento que o
    plano não tinha: a **apólice do seguro**. O inquilino paga por ela e vai
    procurá-la no portal. Cabe em `outro` hoje; se repetir na carteira, vira
    categoria.
-3. **Dois inquilinos no mesmo contrato.** Giane e Cesar assinam juntos. O schema
+3. **Dois inquilinos no mesmo contrato.** Um casal assina junto. O schema
    aguenta (duas linhas em `contract_parties` com `role='inquilino'`), mas a
    operação precisa saber: são **duas contas e dois convites**. E o índice
    `(tenant_id, lower(email))` de `portal_users` impede que o casal compartilhe
@@ -730,22 +726,19 @@ Nada aqui bloqueia o demo da semana 2. Tudo aqui bloqueia a semana 4.
    convenção no primeiro cadastro — melhor combinar antes do card 1.1 do que
    deixar cada contrato nascer com um formato diferente.
 5. **Os documentos divergem no endereço, e isso vira requisito de produto.**
-   Contrato de locação e contrato de administração dizem *"Rua Capitão Ramão
-   Nunes, nº 1359, Jardim Caçula"*; o laudo de vistoria diz *"Rua Cap. Ramão
-   Nunes nº 1539, Vila São João, CEP 79621-290"*.
+   Os dois contratos trazem um número e um bairro; o laudo de vistoria traz a
+   mesma rua com outro número e outro bairro.
 
-   A primeira leitura foi "a vistoria é de outra casa". Os CPFs dizem que não:
-   Thiago (003.590.581-67) é locador nos três, Giane (068.801.178-05) e Cesar
-   (368.633.941-20) são locatários na vistoria **e** na locação, e as duas
-   testemunhas se repetem. Mesma rua, e 1359 ↔ 1539 é transposição de dígito. É
-   o mesmo negócio, com a vistoria saída de um modelo cujo número e bairro não
+   A primeira leitura foi "a vistoria é de outra casa". As partes dizem que não:
+   locador, locatários e testemunhas se repetem, e a diferença no número é
+   transposição de dígito. É o mesmo negócio, com a vistoria saída de um modelo cujo número e bairro não
    foram atualizados.
 
    **O que importa não é o typo — é que o sistema não teria como saber.** Um
    documento é amarrado a um contrato porque uma pessoa escolheu o contrato num
    select e subiu o PDF. Errou o select, o portal publica o CPF, o endereço e os
    dados bancários de um terceiro para quem não é parte daquele contrato. Com
-   upload manual, 10 contratos e vários documentos por mês, isso é questão de
+   upload manual e vários documentos por mês, isso é questão de
    quando, não de se — e quem descobre é o cliente da cliente. É incidente de
    LGPD, não bug de tela.
 
@@ -795,7 +788,7 @@ seção dizia que o convite mandaria e-mail para as partes; estava errado.
 
 O problema real é **quem loga**. Para a tela do proprietário existir, alguém
 precisa de conta ligada ao contrato com papel `proprietario`. Cadastrar com o
-e-mail do Thiago cria uma conta no Auth para uma pessoa real que não combinou
+e-mail do proprietário cria uma conta no Auth para uma pessoa real que não combinou
 nada disso — e obriga a imobiliária a **entrar como ele** para demonstrar.
 
 **Como o demo roda sem esse problema:** cadastrar o contrato real (o dado é
@@ -807,7 +800,7 @@ o e-mail da parte para o do cliente final é uma edição de cadastro, feita no 
 em que ela disser que avisou as pessoas.
 
 Isso também remove a pressa de decidir se este é *o* contrato do demo: qualquer
-um dos 10 serve, e a escolha deixa de bloquear a semana 2.
+um serve, e a escolha deixa de bloquear a semana 2.
 
 ### Decisão (15/09): o demo roda com dado fictício
 
@@ -836,7 +829,7 @@ esperando acontecer — e num demo ninguém precisa que ele seja indistinguível
 real.
 
 **A armadilha, que este repositório já pisou:** a migration 0006 semeou 50
-imóveis fictícios no tenant `olmi`, que é cliente real, e a 0010 existe só para
+imóveis fictícios no tenant `cliente-a`, que é cliente real, e a 0010 existe só para
 limpar a sujeira — imóveis falsos com nome e WhatsApp inventados ficaram visíveis
 no site público do cliente. Aqui o estrago seria menor (portal fechado, bucket
 privado, nada aparece no site), mas o contrato de demo apareceria na lista de
