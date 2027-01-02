@@ -176,7 +176,7 @@ describe('isolamento por tenant (service_role, sem RLS)', () => {
 })
 
 /**
- * O runbook da Olmi escreve slug em SQL (`pg_temp.slug`). Se ele divergir do
+ * O runbook escreve slug em SQL (`pg_temp.slug`). Se ele divergir do
  * `slugify` do JS, o alias gravado nunca casa com a URL que o site gera, e o
  * 301 de bairro antigo simplesmente não acontece, sem erro nenhum. Este teste
  * reimplementa o `translate` do SQL e compara com o JS em toda grafia do mapa.

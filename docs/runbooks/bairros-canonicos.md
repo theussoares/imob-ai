@@ -22,8 +22,9 @@ Mapa montado do banco em 11/12/2026 (todos os status).
   marcadas `A CONFIRMAR` ficam comentadas e não mudam nada até alguém decidir.
 - Idempotente: canônico e alias entram com `on conflict do nothing`, e o
   `update` só toca imóvel cuja grafia ainda não é a canônica.
-- Troque `<slug>` pelo slug da imobiliária, nas quatro ocorrências. Com o valor
-  errado o bloco roda e não muda nada.
+- Troque `<slug>` pelo slug da imobiliária, nas quatro ocorrências. Slug que
+  não existe não muda nada, mas o de **outra imobiliária altera os dados dela**:
+  confira antes de rodar.
 - Rode no SQL Editor do Supabase, o bloco inteiro de uma vez (a função
   `pg_temp.slug` só existe dentro da mesma sessão).
 

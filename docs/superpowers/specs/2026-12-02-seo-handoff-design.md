@@ -54,7 +54,7 @@ cada um.
 |---|---|---|
 | Padrão gerado para todos + texto próprio por tenant | só texto próprio | os outros tenants também ganham título com cidade; a imobiliária piloto recebe o texto exato do handoff |
 | Texto próprio numa coluna `jsonb` em `tenants` | tabela `tenant_seo_pages` | são poucas páginas por tenant, lidas junto com o tenant que o middleware já carrega e cacheia; uma tabela pediria outra query por página |
-| Texto próprio substitui o título inteiro, sem o "· Marca" do template | manter o template | os títulos do handoff já terminam em "imobiliária piloto" e sairiam com a marca duas vezes |
+| Texto próprio substitui o título inteiro, sem o "· Marca" do template | manter o template | os títulos do handoff já terminam na marca e sairiam com a marca duas vezes |
 | `{total}` como marcador na descrição | número fixo no texto | o número envelhece no primeiro imóvel novo; o handoff mesmo aponta isso (ponto aberto 3) |
 | Encerrado responde 410 com página útil | 301 para a listagem | o Google costuma tratar redirecionamento para página genérica como soft 404, e a pessoa não fica sabendo o que houve com o imóvel |
 | Encerrado responde 410 com página útil | manter 404 | quem chega por link antigo de WhatsApp ou de anúncio vê erro e vai embora |
@@ -130,10 +130,10 @@ campo malformado.
 parte, em `docs/runbooks/`, rodado uma vez no SQL Editor. Não vão na
 migration, porque ela também roda num banco limpo, onde a imobiliária piloto não existe.
 
-**Textos da imobiliária piloto:** os do Apêndice, copiados do handoff, com duas adaptações:
+**Textos da imobiliária piloto:** os do runbook `seo-olmi.md`, copiados do handoff, com duas adaptações:
 
 - a description de `/imoveis/a-venda` usa `{total}` no lugar do número fixo;
-- os títulos entram como o handoff os escreveu, terminando em "imobiliária piloto".
+- os títulos entram como o handoff os escreveu, terminando na marca.
 
 São seis chaves: `home` e cinco listagens. O handoff não traz texto de bairro,
 então nenhuma chave `bairro:` entra agora.

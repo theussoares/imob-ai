@@ -518,7 +518,7 @@ Expected: FAIL.
   `CamposDaImobiliaria` e à saída.
 - **Runbook:**
   - `update public.tenants set seo_pages = '<json>'::jsonb where slug = '<slug>';`
-    com os textos literais do Apêndice da spec, com `{total}` na description
+    com os textos literais do handoff, com `{total}` na description
     de `a-venda`;
   - os `update`s de `opening_hours` e `google_business_url` comentados, com
     nota: aguardam o endereço e o horário confirmados (ponto aberto 1 do

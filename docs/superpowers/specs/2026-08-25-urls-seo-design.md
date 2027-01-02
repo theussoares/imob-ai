@@ -153,9 +153,9 @@ ninguém.
 `ogTitle` segue a mesma composição, mantendo o preço no fim como já faz hoje.
 
 **Medido contra imóveis reais**, e não estimado: 1 título duplicado, maior
-com 64 caracteres, e só 1 dos 48 passando de 60. Duas variantes foram testadas e
+com 64 caracteres, e só 1 passando de 60. Duas variantes foram testadas e
 descartadas com número: incluir área também nas casas não elimina a duplicata e
-leva 22 dos 48 acima de 60 caracteres; tirar a cidade resolve o comprimento
+leva quase metade acima de 60 caracteres; tirar a cidade resolve o comprimento
 (máx. 53) mas abre mão do termo de busca local, que é o mais valioso da frase.
 
 **O que NÃO muda:** o `<h1>` e o texto do card continuam exibindo o título que a
