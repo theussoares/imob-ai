@@ -79,21 +79,21 @@ https://usemoradi.com.br
 **Redirect URLs** — precisa terminar em `/**`:
 
 ```
-https://*.tpimobiliaria.com.br/**
+https://*.imobiliaria.exemplo/**
 https://*.usemoradi.com.br/**
-https://tpimobiliaria.com.br/**
+https://imobiliaria.exemplo/**
 https://usemoradi.com.br/**
 http://localhost:3000/**
 ```
 
 O `/**` não é enfeite. Na regra do Supabase, `*` casa com "qualquer sequência de
 caracteres que não sejam separadores", e os separadores são `.` e `/`. Logo
-`https://*.tpimobiliaria.com.br` casa só com a URL SEM caminho — e o
+`https://*.imobiliaria.exemplo` casa só com a URL SEM caminho — e o
 `redirect_to` que enviamos é `.../admin/definir-senha`. Sem o `/**` ele não casa,
 o Supabase descarta e manda a pessoa para o Site URL.
 
 Foi exatamente o que aconteceu no primeiro teste: o convite gerado a partir de
-`painel.tpimobiliaria.com.br` foi parar em `localhost:3000` (o Site URL da
+`painel.imobiliaria.exemplo` foi parar em `localhost:3000` (o Site URL da
 época), com o token no fragmento de uma página que o ignora.
 
 Mitigação em código: o plugin `auth-hash-rescue.client.ts` detecta token de

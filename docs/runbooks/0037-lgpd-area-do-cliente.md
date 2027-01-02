@@ -182,7 +182,7 @@ precedente condenando isso), e os arquivos permanecem devolvíveis a ela.
 
 **Nada disso está automatizado.** Não há job de expurgo, não há exportação em um
 clique. Hoje a eliminação seria manual, e a exportação também. Isso é aceitável
-enquanto a carteira é de 10 contratos e nenhum cliente pediu; deixa de ser no
+enquanto a carteira é pequena e nenhum cliente pediu; deixa de ser no
 dia em que alguém exercer o direito do art. 18 e a resposta depender de alguém
 lembrar de rodar um SQL.
 

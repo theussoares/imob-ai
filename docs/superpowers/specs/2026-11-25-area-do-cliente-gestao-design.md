@@ -55,7 +55,7 @@ Situação no banco em 25/11 (leitura): os acessos de portal existentes são das
 | Item | Por quê |
 |---|---|
 | Integração com banco (Sicoob ou Asaas) | Entra em janeiro de 2027. Até lá, boleto à mão e conferência manual. O campo de boleto é desenhado para receber o `externo` da spec de 19/11 sem refazer nada. A Cora foi descartada. |
-| Envio de boletos em lote e leitura automática do PDF | Carteira pequena (3 imóveis alugados). A tela do Financeiro recebe isso depois, se a carteira crescer. |
+| Envio de boletos em lote e leitura automática do PDF | Carteira pequena. A tela do Financeiro recebe isso depois, se a carteira crescer. |
 | Fluxo de Solicitações (abrir pedido, caixa de entrada no gestão) | Decisão do usuário: por ora Solicitações e Ajuda mostram WhatsApp e e-mail da imobiliária. O fluxo completo vem com o projeto do chat. |
 | Vendas no portal | Primeira entrega é só locação. |
 | Avisos por WhatsApp | Projeto do chat. Aqui só e-mail. |

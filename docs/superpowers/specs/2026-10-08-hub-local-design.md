@@ -1,9 +1,8 @@
 # Hub local: "Imobiliária em <cidade> - <UF>"
 
 **Data:** 2026-10-08
-**Motivo:** a imobiliária piloto já aparece bem para a marca e para "imóveis para alugar em
-Três Lagoas", mas `imobiliaria em tres lagoas` está na 4ª página e
-`imobiliaria tres lagoas` perto da 10ª posição. Quem digita isso não conhece o
+**Motivo:** o site de uma imobiliária aparece bem para quem busca a marca, e mal para
+"imobiliária em <cidade>". Quem digita isso não conhece o
 nome da imobiliária. Nenhuma página do site diz, no título e no H1, que é uma
 imobiliária e onde: a home responde a quem já a conhece, e o "Quem somos" é
 institucional e opcional (recurso `about`).
@@ -25,7 +24,7 @@ institucional e opcional (recurso `about`).
 - **URLs novas do plano** (`/casas-venda-tres-lagoas`, `/imoveis-tres-lagoas`…).
   A spec de 25/08 decidiu não trocar URLs que já ranqueiam, e `/imoveis/a-venda`,
   `/imoveis/para-alugar` e `/imoveis/casas-a-venda` já existem com título "… em
-  <cidade>". `imoveis tres lagoas` e `imoveis para alugar` já estão no topo.
+  <cidade>". Trocar URL que já aparece bem é risco sem ganho.
 - **Páginas de bairro novas.** Já existem em `/imoveis/bairro/<slug>`, com piso de
   conteúdo; o hub só as linka.
 - **Blog, Google Business Profile, avaliações, backlinks.** Não são código.

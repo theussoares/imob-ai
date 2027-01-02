@@ -45,7 +45,7 @@ já paga nem as imobiliárias que hoje não têm plano registrado.
 
 - **Sem plano registrado:** nada muda. Não bloqueia nem avisa.
 - **Cliente sem limite combinado:** fica sem linha em `tenant_planos`, ou com `sob_medida` e os três máximos vazios.
-  Nunca registrar para ele um plano com número. Quem está nesse caso fica anotado fora do repositório, que é público.
+  Nunca registrar para ele um plano com número.
 - **Já acima do limite:** nada é despublicado, removido ou encerrado. Editar o que está ativo, despublicar e
   remover continuam livres. Só o próximo item novo é recusado, até o uso ficar abaixo do limite.
 - **De 80% até o limite:** aviso nas telas de imóveis, usuários e contratos, sem bloquear.

@@ -152,7 +152,7 @@ ninguém.
 
 `ogTitle` segue a mesma composição, mantendo o preço no fim como já faz hoje.
 
-**Medido contra os 48 imóveis reais**, e não estimado: 1 título duplicado, maior
+**Medido contra imóveis reais**, e não estimado: 1 título duplicado, maior
 com 64 caracteres, e só 1 dos 48 passando de 60. Duas variantes foram testadas e
 descartadas com número: incluir área também nas casas não elimina a duplicata e
 leva 22 dos 48 acima de 60 caracteres; tirar a cidade resolve o comprimento
@@ -165,7 +165,7 @@ composto. É o mesmo limite adotado na URL.
 **Risco aceito:** sobra uma duplicata (duas casas de 3 quartos no mesmo bairro,
 na mesma imobiliária). São imóveis de fato quase idênticos, e resolver exigiria a página de
 detalhe conhecer os irmãos — consulta que ela hoje não faz e que não se paga por
-um caso em 48.
+um caso isolado.
 
 ## Arquivos de rota
 

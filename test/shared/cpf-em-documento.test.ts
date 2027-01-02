@@ -4,10 +4,9 @@ import { describe, expect, test } from 'vitest'
 import { tipoDeDocumento } from '../../shared/utils/cpf-cnpj'
 
 /**
- * O repositório é público, e um plano chegou a citar o CPF das partes de um
- * contrato de verdade, copiado do material que a imobiliária mandou de exemplo.
- * Ninguém percebeu na revisão: no meio de um texto longo, CPF real e CPF de
- * exemplo são iguais para quem lê.
+ * O repositório é público, e documento copia trecho de material de trabalho.
+ * No meio de um texto longo, CPF real e CPF de exemplo são iguais para quem
+ * lê, então a revisão humana não basta.
  *
  * Só olha CPF com dígito verificador válido: número inventado ao acaso quase
  * nunca passa, e assim o teste não reclama de máscara nem de telefone. Nome e

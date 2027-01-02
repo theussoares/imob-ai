@@ -181,9 +181,9 @@ describe('isolamento por tenant (service_role, sem RLS)', () => {
  * 301 de bairro antigo simplesmente não acontece, sem erro nenhum. Este teste
  * reimplementa o `translate` do SQL e compara com o JS em toda grafia do mapa.
  */
-describe('runbook bairros-olmi.md', () => {
-  const md = readFileSync(resolve(__dirname, '../../docs/runbooks/bairros-olmi.md'), 'utf8')
-  const trecho = md.slice(md.indexOf('-- bairros-olmi:inicio'), md.indexOf('-- bairros-olmi:fim'))
+describe('runbook bairros-canonicos.md', () => {
+  const md = readFileSync(resolve(__dirname, '../../docs/runbooks/bairros-canonicos.md'), 'utf8')
+  const trecho = md.slice(md.indexOf('-- bairros:inicio'), md.indexOf('-- bairros:fim'))
   const linhasAtivas = trecho.split('\n').filter((l) => !l.trim().startsWith('--'))
   const pares = [...linhasAtivas.join('\n').matchAll(/\('((?:[^']|'')*)', '((?:[^']|'')*)'\)/g)].map((m) => ({
     canonico: m[1]!.replace(/''/g, "'"),

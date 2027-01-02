@@ -1,15 +1,15 @@
-# SEO local da Olmi, fase 1: dados e higiene do template
+# SEO local da imobiliária piloto, fase 1: dados e higiene do template
 
 **Data:** 2026-12-11
-**Origem:** handoff "SEO local + paridade de UI da OLMI Imóveis" (auditoria de
+**Origem:** handoff "SEO local + paridade de UI da Imobiliária Exemplo" (auditoria de
 11/12, só leitura). Ele tem quatro fases; esta spec cobre a primeira. As fases
 2 a 4 ganham spec própria.
 
 ## Motivo
 
-A Olmi não aparece nas buscas locais. A base técnica existe (sitemap, llms.txt,
+A imobiliária piloto não aparece nas buscas locais. A base técnica existe (sitemap, llms.txt,
 JSON-LD, 410 do encerrado, textos por tenant da spec de 02/12). O que falta é
-dado limpo: o mesmo bairro digitado de oito jeitos, título de anúncio gravado
+dado limpo: o mesmo bairro digitado de vários jeitos, título de anúncio gravado
 no campo bairro, quarto zerado em casa de três suítes. Página nova sobre dado
 sujo só multiplica o problema, por isso a higiene vem antes.
 
@@ -17,29 +17,26 @@ sujo só multiplica o problema, por isso a higiene vem antes.
 
 | Item do handoff | Situação no código |
 |---|---|
-| BreadcrumbList "só na demo" | Já existe no imóvel, na listagem, no bairro e no Quem somos (`ImovelAtivo.vue`). A Olmi está no mesmo deploy (migration 0025). Se o teste do Google não detectou, é deploy ou URL, não template. |
+| BreadcrumbList "só na demo" | Já existe no imóvel, na listagem, no bairro e no Quem somos (`ImovelAtivo.vue`). A imobiliária piloto está no mesmo deploy (migration 0025). Se o teste do Google não detectou, é deploy ou URL, não template. |
 | H1 do imóvel em caixa alta | O H1 é "{Tipo} em {bairro}", e o `<title>` é composto (`propertyTitle`). A caixa alta vem do **bairro** cru. |
-| Título longo da home | É dado da Olmi em `tenants.seo_pages` (runbook `seo-olmi.md`), não template. |
-| Página sobre/corretor | Existe (`/quem-somos`, recurso `about`). Para a Olmi responde 404 porque o recurso está desligado ou vazio. |
+| Título longo da home | É dado da imobiliária piloto em `tenants.seo_pages` (runbook `seo-olmi.md`), não template. |
+| Página sobre/corretor | Existe (`/quem-somos`, recurso `about`). Para a imobiliária piloto responde 404 porque o recurso está desligado ou vazio. |
 | Página da cidade no breadcrumb | Saiu de propósito em 02/12 (301 para `/`). A home é a página da cidade. |
 | Zero na ficha do imóvel | `propertySpecs` já esconde zero. O vazamento é só no `llms.txt`/markdown. |
 | Sitemap do institucional com 1 URL | A landing é uma página só; a lista está completa. Falta o `llms.txt`. |
 | "disponíveisna" | Não reproduzido: o template compilado (SSR e cliente) mantém o espaço. A frase passou para um `computed` mesmo assim. |
-| Sufixo de marca longo no título | Vem do **dado**: `tenants.name` da Olmi é "OLMI Imóveis \| Imobiliária em Três Lagoas", e o `titleTemplate` acrescenta "· {nome}" a todo título. Correção é renomear no cadastro, não código. |
+| Sufixo de marca longo no título | Vem do **dado**: `tenants.name` da imobiliária piloto já traz a descrição e a cidade, e o `titleTemplate` acrescenta "· {nome}" a todo título. Correção é renomear no cadastro, não código. |
 
-Conferido no banco de produção (leitura), tenant `olmi`: "Bela Vista da Lagoa"
-em 8 grafias e "BELA VISTA DA LAGA"; "CASA BAIRRO SANTA HELENA", "CASA SANTA
-RITA", "Casa residencial à venda – Próxima à Lagoa Maior" no campo bairro; ruas
-("AV CAPITAO OLINTO MANCINI", "Avenida Sobral"); VD-102 com `bedrooms 0,
-suites 3`; VD3315 todo zerado; código "LC 012". O imóvel de teste IM-9002 da
-demo virou rascunho em 11/12 (autorizado).
+Conferido no banco de produção (só leitura): o mesmo bairro em várias grafias,
+título de anúncio e nome de rua no campo bairro, casa com suítes e zero quartos,
+imóvel com todas as medidas zeradas e código com espaço.
 
 ## Escopo
 
 | Frente | O que muda | Quem vê |
 |---|---|---|
 | A. Bairro canônico | tabelas `neighborhoods` + `neighborhood_aliases`; escrita resolve pelo alias; 301 de URL antiga de bairro; recusa título/rua no campo bairro | todos os tenants |
-| B. Runbook da Olmi | SQL revisável que cria os bairros canônicos, os aliases e regrava o campo dos imóveis | só a Olmi, rodado à mão |
+| B. Runbook da imobiliária piloto | SQL revisável que cria os bairros canônicos, os aliases e regrava o campo dos imóveis | só a imobiliária piloto, rodado à mão |
 | C. Quartos efetivos | suíte conta como quarto quando quartos = 0: ficha, título, slug, JSON-LD, llms | todos |
 | D. Publicar exige medida | imóvel ativo com quartos (ou suítes) e banheiros; área já era exigida no `/gestao` | todos |
 | E. Código novo sem espaço/ponto | só em código novo ou alterado no `/admin` | todos |
@@ -54,13 +51,13 @@ não tem flag: é correção de dado e de bug, e vale para todos.
 
 **Fora do escopo, por decisão:**
 
-- **Renomear código existente** ("LC 012", "VD3315", "V.D- 0010"). O código é o
+- **Renomear código existente** (com espaço, sem hífen). O código é o
   `ListingID` do feed dos portais (`vrsync-feed.ts`); trocar duplica o anúncio
   no ZAP/OLX. Só código novo ou alterado segue o padrão.
 - **Exigir vaga > 0.** Kitnet e casa sem garagem existem. Zero de vaga já não
   aparece em lugar nenhum.
 - **Reescrever bairro na migration.** Dev e produção dividem o banco, e a
-  migration também roda num banco limpo. O dado da Olmi vai no runbook.
+  migration também roda num banco limpo. O dado da imobiliária piloto vai no runbook.
 - **Sugestão de título limpo por IA.** Fica para depois da fase 2; aqui só a
   caixa do título é normalizada na exibição.
 
@@ -104,7 +101,7 @@ Página `/imoveis/bairro/{slug}` que não existe: se o slug é alias registrado,
 
 ## B. Runbook
 
-`docs/runbooks/bairros-olmi.md`: o mapa grafia → canônico proposto a partir do
+`docs/runbooks/bairros-canonicos.md`: o mapa grafia → canônico proposto a partir do
 banco de 11/12, em SQL idempotente. Itens que pedem decisão humana (rua no campo
 bairro, "Próxima à Lagoa Maior", "Condomínio X" × bairro) vêm marcados e fora do
 `update` até alguém confirmar.

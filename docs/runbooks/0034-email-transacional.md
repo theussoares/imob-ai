@@ -29,7 +29,7 @@ manda pelo `server/utils/mailer.ts`, com `From: <nome da imobiliária>
 
 ## Escolha do provedor
 
-O volume aqui é pequeno: 10 contratos, convites uma vez por pessoa, mais
+O volume aqui é pequeno: poucos contratos, convites uma vez por pessoa, mais
 recuperações esporádicas. Dezenas de e-mails por mês.
 
 | Provedor | Gratuito | Pega no quê |

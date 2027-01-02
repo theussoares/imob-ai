@@ -57,7 +57,7 @@ describe('listContractsForClient', () => {
   test('devolve só os papéis DESTA pessoa, não os das outras partes', async () => {
     // O embed do PostgREST pode trazer as outras partes do mesmo contrato. Sem
     // refiltrar, a Marina receberia roles ['inquilino','proprietario'] porque o
-    // O proprietário também está no contrato — e passaria a ver o extrato de repasse.
+    // proprietário também está no contrato — e passaria a ver o extrato de repasse.
     const { client } = fakeSupabase({
       contracts: {
         data: [
