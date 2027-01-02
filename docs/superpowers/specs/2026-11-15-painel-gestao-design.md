@@ -1,11 +1,11 @@
 # Painel de gestão de contratos (layer `gestao`) — MVP de demonstração
 
-Protótipo: artifact "OLMI Imóveis — Sistema de gestão" (claude.ai/artifact/Em4j4Ck4u1NA32HJGfwQPx).
+Protótipo: artifact "Imobiliária Exemplo — Sistema de gestão" (claude.ai/artifact/Em4j4Ck4u1NA32HJGfwQPx).
 Backlog: ClickUp, lista "Desenvolvimento (épicos e tarefas)" (52 itens).
 
 ## Motivo
 
-A Olmi (tenant do Moradi) apresenta o sistema numa reunião em 16/11/2026. O
+A imobiliária piloto (tenant do Moradi) apresenta o sistema numa reunião em 16/11/2026. O
 `/admin` atual é CRM de leads e catálogo; o fluxo de **contrato de venda em 8
 etapas, com 4 perfis de permissão** não existe nele. O prazo é um dia, então o
 entregável é a estrutura definitiva (layer, domínio, permissões) com telas
@@ -96,7 +96,7 @@ comparação do hash em tempo constante; tudo escopado por `tenant_id` do servid
 
 ## Anotações da reunião com o cliente (15/11)
 
-Cruzadas com o protótipo e com o checklist impresso da Olmi.
+Cruzadas com o protótipo e com o checklist impresso da imobiliária piloto.
 
 | Anotação | Situação |
 |---|---|

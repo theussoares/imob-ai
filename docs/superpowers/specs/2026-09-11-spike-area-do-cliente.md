@@ -270,7 +270,7 @@ O claim é gravado no token no momento da emissão. Desativar um cliente
 token expirar. O critério de aceite do card 1.2 diz "desativar cliente bloqueia o
 login imediatamente", e isso é o comportamento certo para dado de contrato.
 
-Com 10 contratos, a consulta por policy não é gargalo. Fica registrado como a saída
+Com poucos contratos, a consulta por policy não é gargalo. Fica registrado como a saída
 para quando for — e com o preço explícito.
 
 ---

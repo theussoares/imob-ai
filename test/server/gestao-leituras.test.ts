@@ -38,8 +38,9 @@ function venda(corretorId: string, tenant = T, id = 'V-2026-0142') {
 function locacaoAtiva(corretorId: string, tenant = T): Locacao {
   const r = abrirLocacao({ processos: [], documentos: [], locacoes: [] }, { locador: 'Ana', locatario: 'Bruno', imovelId: IMOVEL, imovel: 'Casa 1', corretorId }, { nome: 'C' }, '17/11/2026 10:00')
   if (!r.ok) throw new Error(r.erro)
+  // Id fixo: `abrirLocacao` numera pelo ano corrente, e a suíte inteira caiu na virada para 2027.
   return {
-    ...r.estado.locacoes[0]!,
+    ...r.estado.locacoes[0]!, id: 'L-2026-0001',
     status: 'Ativa',
     contrato: { valor: 3200, diaVencimento: 10, inicio: '2026-01-01', fim: '2027-01-01', reajuste: 'IGP-M', taxaPct: 8 },
     cobrancas: [{ id: 'cb-2020-01', competencia: '2020-01', valor: 3200, vencimento: '2020-01-10' }],

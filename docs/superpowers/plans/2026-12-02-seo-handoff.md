@@ -1,4 +1,4 @@
-# SEO do handoff da Olmi — Plano de implementação
+# SEO do handoff da imobiliária piloto — Plano de implementação
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -16,7 +16,7 @@ próprio, e a página de detalhe só o consulta quando o imóvel ativo não exis
 
 **Tech Stack:** Nuxt 4 (SSR), Nitro, Supabase (Postgres), Vitest em Node puro.
 
-**Spec:** `docs/superpowers/specs/2026-12-02-seo-handoff-olmi-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-02-seo-handoff-design.md`
 
 ## Global Constraints
 
@@ -79,9 +79,9 @@ próprio, e a página de detalhe só o consulta quando o imóvel ativo não exis
 - [ ] **Step 0: Criar a branch a partir da `main` e commitar spec e plano**
 
 ```bash
-git switch -c feat/seo-handoff-olmi origin/main
-git add docs/superpowers/specs/2026-12-02-seo-handoff-olmi-design.md docs/superpowers/plans/2026-12-02-seo-handoff-olmi.md
-git commit -m "docs(seo): spec e plano do handoff de SEO da Olmi"
+git switch -c feat/seo-handoff origin/main
+git add docs/superpowers/specs/2026-12-02-seo-handoff-design.md docs/superpowers/plans/2026-12-02-seo-handoff.md
+git commit -m "docs(seo): spec e plano do handoff de SEO da imobiliária piloto"
 ```
 
 - [ ] **Step 1: Escrever os testes que falham**
@@ -108,7 +108,7 @@ git commit -m "docs(seo): spec e plano do handoff de SEO da Olmi"
 - `[{ days: ['Mo','Fr'], opens: '08:00', closes: '18:00' }]` passa igual.
 - Dia fora da lista é removido; item sem nenhum dia válido, ou com hora fora de
   `^([01]\d|2[0-3]):[0-5]\d$`, é descartado; não array → `[]`.
-- `sanitizeGoogleBusinessUrl('https://g.page/olmi')` → a própria URL;
+- `sanitizeGoogleBusinessUrl('https://g.page/exemplo')` → a própria URL;
   `'http://x'`, `'javascript:alert(1)'`, `''` e `42` → `null`.
 
 - [ ] **Step 2: Rodar e ver falhar**
@@ -170,8 +170,8 @@ Expected: FAIL.
   - `google_business_url text`.
 - `grant select (seo_pages, opening_hours, google_business_url) on public.tenants to anon;`
 - No topo, o porquê: texto de SEO por tenant, em vez de texto fixo no `.vue`,
-  que publicaria a Olmi no site dos outros. É público porque vai inteiro para
-  o HTML. Os dados da Olmi não entram aqui, porque a migration também roda em
+  que publicaria a imobiliária piloto no site dos outros. É público porque vai inteiro para
+  o HTML. Os dados da imobiliária piloto não entram aqui, porque a migration também roda em
   banco limpo.
 
 - [ ] **Step 4: Ligar as colunas ao código**
@@ -217,9 +217,9 @@ git commit -m "feat(seo): colunas públicas de texto próprio, horário e Perfil
 
 - [ ] **Step 1: Escrever os testes que falham**
 
-- `homeSeoPadrao({ name: 'OLMI Imóveis', city: 'Três Lagoas', state: 'MS' }, 99)`
+- `homeSeoPadrao({ name: 'Imobiliária Exemplo', city: 'Três Lagoas', state: 'MS' }, 99)`
   → `title: 'Imobiliária em Três Lagoas - MS'` e
-  `description === hubDescricao({ name: 'OLMI Imóveis', city: 'Três Lagoas', state: 'MS', imoveis: 99 })`.
+  `description === hubDescricao({ name: 'Imobiliária Exemplo', city: 'Três Lagoas', state: 'MS', imoveis: 99 })`.
 - Com `city: null` ou `'  '` → `null`.
 - `listagemSeoTitulo('Casas à venda', 'Três Lagoas', 'MS')` →
   `'Casas à venda em Três Lagoas/MS'`.
@@ -250,8 +250,8 @@ Run: `pnpm typecheck && pnpm test`. Expected: PASS.
 
 - [ ] **Step 5: Verificar no navegador**
 
-- `pnpm dev`, abrir `http://localhost:3000/?tenant=olmi`.
-- Com `seo_pages` vazio: `<title>` = `Imobiliária em Três Lagoas - MS · OLMI…`.
+- `pnpm dev`, abrir `http://localhost:3000/?tenant=<slug>`.
+- Com `seo_pages` vazio: `<title>` = `Imobiliária em Três Lagoas - MS · Imobiliária Exemplo…`.
 - Em `/imoveis/a-venda`: `<title>` = `Imóveis à venda em Três Lagoas/MS · …`.
 - Confirmar pelo `preview_eval` com `document.title`.
 
@@ -294,13 +294,13 @@ Run: `pnpm vitest run test/shared/catalog-lote.test.ts`. Expected: FAIL.
   bairro em texto.
 - Usa `v-if="itens.length"`. Entra logo abaixo do bloco `.ver-mais` nas três
   páginas, com `:itens="lote.ocultos"`.
-- Comentário com o porquê: só os 12 do lote viravam `<a>`, e foram 18 páginas
+- Comentário com o porquê: só os 12 do lote viravam `<a>`, e o resto ficou como páginas
   "detectadas, mas não indexadas" no Search Console.
 
 - [ ] **Step 4: Validar**
 
 - `pnpm typecheck && pnpm test` → PASS.
-- No navegador, a home da Olmi tem `document.querySelectorAll('details a').length`
+- No navegador, a home da imobiliária piloto tem `document.querySelectorAll('details a').length`
   igual ao total menos 12.
 
 - [ ] **Step 5: Commit**
@@ -356,7 +356,7 @@ Expected: FAIL.
 - [ ] **Step 4: Validar**
 
 - `pnpm typecheck && pnpm test` → PASS.
-- `curl -sI "http://localhost:3000/imobiliaria-tres-lagoas?tenant=olmi"` →
+- `curl -sI "http://localhost:3000/imobiliaria-tres-lagoas?tenant=<slug>"` →
   `301` com `location: /`.
 
 - [ ] **Step 5: Commit**
@@ -465,9 +465,9 @@ git commit -m "feat(imovel): leitura pública e enxuta do imóvel vendido, aluga
 - [ ] **Step 2: Validar**
 
 - `pnpm typecheck && pnpm test` → PASS.
-- Com `pnpm dev`, pegar um código vendido da Olmi:
-  `curl -s "http://localhost:3000/api/properties/<CODIGO>/encerrado?tenant=olmi"`.
-- `curl -s -o /dev/null -w "%{http_code}" "http://localhost:3000/x/<CODIGO>?tenant=olmi"` → `410`.
+- Com `pnpm dev`, pegar um código vendido da imobiliária piloto:
+  `curl -s "http://localhost:3000/api/properties/<CODIGO>/encerrado?tenant=<slug>"`.
+- `curl -s -o /dev/null -w "%{http_code}" "http://localhost:3000/x/<CODIGO>?tenant=<slug>"` → `410`.
 - O mesmo com `/imovel/<CODIGO>` → `410`. O middleware legado não acha o
   código na lista ativa, devolve `null`, e a rota `[slug]/[codigo]` assume
   com slug `imovel`. Se der 404, investigar antes de seguir.
@@ -481,7 +481,7 @@ git add app/components/ImovelEncerrado.vue "app/pages/[slug]/[codigo].vue"
 git commit -m "feat(imovel): link de imóvel vendido ou alugado responde 410 com semelhantes, não 404"
 ```
 
-### Task 8: Horário e Perfil do Google no JSON-LD, e runbook da Olmi
+### Task 8: Horário e Perfil do Google no JSON-LD, e runbook da imobiliária piloto
 
 **Files:**
 - Modify: `shared/utils/tenant-jsonld.ts`
@@ -517,13 +517,13 @@ Expected: FAIL.
 - **JSON-LD:** acrescentar `openingHours` e `googleBusinessUrl` ao
   `CamposDaImobiliaria` e à saída.
 - **Runbook:**
-  - `update public.tenants set seo_pages = '<json>'::jsonb where slug = 'olmi';`
-    com os textos literais do Apêndice da spec, com `{total}` na description
+  - `update public.tenants set seo_pages = '<json>'::jsonb where slug = '<slug>';`
+    com os textos literais do handoff, com `{total}` na description
     de `a-venda`;
   - os `update`s de `opening_hours` e `google_business_url` comentados, com
     nota: aguardam o endereço e o horário confirmados (ponto aberto 1 do
     handoff);
-  - a lista de ações fora do código: a Olmi troca o e-mail para um
+  - a lista de ações fora do código: a imobiliária piloto troca o e-mail para um
     institucional e põe "imobiliária em Três Lagoas" no `heroSubtitle`; o
     Perfil da Empresa e o Search Console vêm depois do deploy.
 
@@ -535,15 +535,14 @@ Expected: FAIL.
 
 ```bash
 git add shared/utils/tenant-jsonld.ts test/shared/tenant-jsonld.test.ts test/shared/seo-olmi-runbook.test.ts docs/runbooks/seo-olmi.md
-git commit -m "feat(seo): horário e Perfil do Google no JSON-LD; runbook com os textos da Olmi"
+git commit -m "feat(seo): horário e Perfil do Google no JSON-LD; runbook com os textos da imobiliária piloto"
 ```
 
 ### Task 9: Conferência final
 
 - [ ] **Step 1:** `pnpm typecheck && pnpm test` → PASS.
 - [ ] **Step 2:** com permissão do usuário, porque é o banco de produção,
-  consultar só leitura o `status` das cinco URLs do item 4 (`LC-010`, `VD-63`,
-  `VD-055`, `LC-009`, `LC-007`) no tenant `olmi`. Registrar no PR quais viram
+  consultar só leitura o `status` das cinco URLs do item 4 no tenant `cliente-a`. Registrar no PR quais viram
   410 e quais seguem 404 por terem sido excluídas.
 - [ ] **Step 3:** `privacidade.vue` não muda. Nada novo coleta dado, grava
   cookie ou fala com terceiro. Confirmar que

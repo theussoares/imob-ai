@@ -22,8 +22,9 @@ const CONTRATO = { valor: 3200, diaVencimento: 10, inicio: '2026-01-01', fim: '2
 function locacao(analiseFin?: AnaliseFinanceira, over: Partial<Locacao> = {}): Locacao {
   const r = abrirLocacao({ processos: [], documentos: [], locacoes: [] }, { locador: 'Ana', locatario: 'Bruno', imovelId: IMOVEL, imovel: 'Casa 1', corretorId: BROKER_A }, { nome: 'C' }, '17/11/2026 10:00')
   if (!r.ok) throw new Error(r.erro)
+  // Id fixo: `abrirLocacao` numera pelo ano corrente, e a suíte inteira caiu na virada para 2027.
   return {
-    ...r.estado.locacoes[0]!, etapa: 7, concluidas: [true, true, true, true, true, true, false, false], status: 'Contrato e aluguel',
+    ...r.estado.locacoes[0]!, id: 'L-2026-0001', etapa: 7, concluidas: [true, true, true, true, true, true, false, false], status: 'Contrato e aluguel',
     contrato: CONTRATO,
     cobrancas: [{ id: 'cb-2026-10', competencia: '2026-10', valor: 3200, vencimento: '2026-10-10', repasse: { valor: 2944, feito: false } }],
     ...(analiseFin && { analiseFin }),

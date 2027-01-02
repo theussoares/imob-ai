@@ -12,9 +12,8 @@ import { ADICIONAIS, LIMITES } from '~~/shared/models/planos'
 /**
  * Mensal ou anual, e não mais "com contrato" ou "mensalidade livre" (tabela de
  * 20/12/2026, spec 2026-12-20-planos-design.md). O anual dá 10% de desconto e
- * só existe no Essencial e na Imobiliária: o Corretor, a R$ 39,90 a R$ 49,90,
- * não comporta desconto e é só mensal. O contrato, nele, não muda o valor: só
- * garante o preço da promoção até o fim.
+ * só existe no Essencial e na Imobiliária: o Corretor é só mensal. O contrato,
+ * nele, não muda o valor: só garante o preço da promoção até o fim.
  */
 export type PeriodoPlano = 'mensal' | 'anual'
 

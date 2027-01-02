@@ -124,7 +124,7 @@ describe('enderecoDeEnvio', () => {
 
 describe('templates', () => {
   const CONVITE = {
-    nomeCliente: 'Giane de Cassia Martins Colli',
+    nomeCliente: 'Marina de Souza Prado Lima',
     nomeImobiliaria: 'OLMI IMÓVEIS',
     link: 'https://olmi.com.br/area-cliente/definir-senha?code=abc',
   }
@@ -191,7 +191,7 @@ describe('esc', () => {
 
 describe('emailAcessoLiberado — o aviso SEM token', () => {
   const DADOS = {
-    nomeCliente: 'Giane de Cassia Martins Colli',
+    nomeCliente: 'Marina de Souza Prado Lima',
     nomeImobiliaria: 'OLMI IMÓVEIS',
     urlPortal: 'https://olmi.com.br/area-cliente/login',
   }

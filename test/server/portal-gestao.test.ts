@@ -34,7 +34,8 @@ const ID = 'L-2026-0001'
 function locacao(): Locacao {
   const r = abrirLocacao({ processos: [], documentos: [], locacoes: [] }, { locador: 'Ana', locatario: 'Bruno', imovelId: IMOVEL, imovel: 'Rua das Flores, 10', corretorId: BROKER }, { nome: 'C' }, '17/11/2026 10:00')
   if (!r.ok) throw new Error(r.erro)
-  return r.estado.locacoes[0]!
+  // Id fixo: `abrirLocacao` numera pelo ano corrente, e a suíte inteira caiu na virada para 2027.
+  return { ...r.estado.locacoes[0]!, id: 'L-2026-0001' }
 }
 
 const linhaLoc = (l: Locacao = locacao()) => ({ ...toLocacaoRow(l, T), versao: 1, updated_at: '2026-11-17T10:00:00Z' })

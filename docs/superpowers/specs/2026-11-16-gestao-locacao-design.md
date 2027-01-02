@@ -1,7 +1,7 @@
 # Painel de gestão — Locação e próximas telas
 
-Continuação de `2026-11-15-painel-gestao-design.md`. Contrato de venda aprovado pela Olmi em 16/11.
-Fonte das regras: ClickUp, épico «Contratos de locação: fluxo de 8 etapas» (OLMI Imóveis — Sistema de gestão).
+Continuação de `2026-11-15-painel-gestao-design.md`. Contrato de venda aprovado pela imobiliária piloto em 16/11.
+Fonte das regras: ClickUp, épico «Contratos de locação: fluxo de 8 etapas» (Imobiliária Exemplo — Sistema de gestão).
 
 ## Motivo
 

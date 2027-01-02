@@ -4,7 +4,7 @@ Data: 2026-11-19 · Status: **preparação (nada emitido ainda)**
 
 ## Motivo
 
-A Olmi usa o `/gestao` em produção. Hoje as cobranças de locação são
+A imobiliária piloto usa o `/gestao` em produção. Hoje as cobranças de locação são
 **registros**: a recepção gera a cobrança do mês, registra o pagamento (com ou
 sem comprovante) e o repasse ao locador. Nada sai para o banco. A decisão do
 cliente (19/11): por ora continua só registro, mas a integração com o Asaas
@@ -46,13 +46,13 @@ precisa estar desenhada para entrar sem refazer o que existe.
 | Valor cobrado no Asaas = valor atualizado (aluguel + multa + juros) no dia da emissão; multa/juros do Asaas ficam **zerados** | Deixar o Asaas calcular encargos | Nosso cálculo é o que a tela mostra (fuso Campo Grande); dois cálculos divergem por centavos |
 | Conta Asaas é por imobiliária (`tenant_payment_accounts`), chave em `serviceSupabase` apenas | Chave da plataforma única | O dinheiro é do cliente; chave compartilhada mistura saldos |
 | Baixa feita à mão no painel quando há `externo` chama `baixarPorFora` | Deixar o boleto pagável | Evita pagamento em duplicidade (o provedor já faz isso para o portal) |
-| Ligação atrás de flag por tenant (`tenant_payment_accounts` existir e estar ativa) | Flag global | A Olmi liga quando quiser; Aurora (demo) continua simulada |
+| Ligação atrás de flag por tenant (`tenant_payment_accounts` existir e estar ativa) | Flag global | A imobiliária piloto liga quando quiser; Aurora (demo) continua simulada |
 
 ## Riscos e pré-requisitos
 
 - **LGPD**: dados do pagador (nome, CPF/CNPJ, e-mail, telefone) vão ao Asaas.
   Já coberto na política; reconferir a seção ao ligar.
-- Conta Asaas da Olmi aberta e verificada; webhook cadastrado (já há rota).
+- Conta Asaas da imobiliária piloto aberta e verificada; webhook cadastrado (já há rota).
 - Testar primeiro no **sandbox** do Asaas (o adaptador já tem ambiente).
 - Cada evento do webhook entra pelo tenant provado pela URL + segredo, nunca
   pelo corpo (invariante nº 1).

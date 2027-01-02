@@ -22,7 +22,7 @@ const CODIGO_DUPLICADO = {
 
 const ENTRADA = {
   code: 'LOC-001',
-  addressLabel: 'Rua Capitão Ramão Nunes, 1359',
+  addressLabel: 'Rua das Acácias, 120',
   rentAmount: 3000,
   dueDay: 11,
 }
@@ -112,7 +112,7 @@ describe('partes do contrato', () => {
             id: 'p1',
             role: 'inquilino',
             portal_user_id: 'pu-1',
-            portal_users: { name: 'Giane', email: 'g@x.com', active: true },
+            portal_users: { name: 'Marina', email: 'g@x.com', active: true },
           },
         ],
         error: null,
@@ -120,7 +120,7 @@ describe('partes do contrato', () => {
     })
 
     const partes = await listContractParties(client, TENANT, 'ct-1')
-    expect(partes[0]).toMatchObject({ nome: 'Giane', role: 'inquilino', ativo: true })
+    expect(partes[0]).toMatchObject({ nome: 'Marina', role: 'inquilino', ativo: true })
 
     // Sem este filtro, um id de contrato de outra imobiliária devolveria as
     // partes dela — a tabela de vínculos não tem coluna de tenant.

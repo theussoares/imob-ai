@@ -31,8 +31,9 @@ const BROKER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 function base(extra: Partial<Locacao> = {}): Locacao {
   const r = abrirLocacao({ processos: [], documentos: [], locacoes: [] }, { locador: 'Ana', locatario: 'Bruno', imovelId: IMOVEL, imovel: 'Casa 1', corretorId: BROKER }, { nome: 'C' }, '17/11/2026 10:00')
   if (!r.ok) throw new Error(r.erro)
+  // Id fixo: `abrirLocacao` numera pelo ano corrente, e a suíte inteira caiu na virada para 2027.
   return {
-    ...r.estado.locacoes[0]!,
+    ...r.estado.locacoes[0]!, id: 'L-2026-0001',
     status: 'Ativa',
     etapa: 8,
     concluidas: [true, true, true, true, true, true, true, false],

@@ -11,12 +11,12 @@ defeitos, os dois silenciosos para nós:
    onde guardar CEP e rua: o único campo era `location`, texto livre interno.
    O erro só aparecia no relatório de carga do portal.
 2. **O link copiado apontava para um redirect.** O painel derivava o host da
-   barra de endereço (`painel.olmiimoveis.com.br` → `olmiimoveis.com.br`), e a
+   barra de endereço (`painel.<dominio>` → `<dominio>`), e a
    Vercel redireciona esse apex (308) para o `www.`. Robô de portal não tem
    obrigação de seguir redirect.
 
-Além disso, em produção (29/09): `tatiane` tinha 20 de 20 imóveis ativos com
-descrição abaixo dos 50 caracteres que o VRSync exige; `olmi`, 5 de 62.
+Além disso, em produção (29/09) havia imóvel ativo com descrição abaixo dos 50
+caracteres que o VRSync exige, e numa das imobiliárias eram todos.
 
 ## Escopo
 

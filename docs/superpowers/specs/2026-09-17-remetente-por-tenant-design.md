@@ -5,10 +5,10 @@
 `config.mailFrom` ([mailer.ts:111](../../../server/utils/mailer.ts)), igual para
 todos os tenants, e o `Remetente` carrega só `nome` e `replyTo`.
 
-O plano em que a OLMI se encaixa prevê domínio dedicado. `olmiimoveis.com.br` já
+O plano em que a imobiliária piloto se encaixa prevê domínio dedicado. `imobiliaria.exemplo` já
 está verificado na conta Resend — DKIM em `resend._domainkey`, SPF e MX de
 bounce em `send.` —, e essa verificação está ali **sem ninguém usar**: hoje o
-e-mail dela sai como `OLMI IMÓVEIS <nao-responda@usemoradi.com.br>`.
+e-mail dela sai como `IMOBILIÁRIA EXEMPLO <nao-responda@usemoradi.com.br>`.
 
 Remetente por tenant é mudança de código, não de configuração.
 
@@ -122,11 +122,11 @@ passar.
 
 ## D. O `Reply-To` e o MX que não existe
 
-O apex de `olmiimoveis.com.br` não tem MX — só `send.` tem, e é para bounce.
+O apex de `imobiliaria.exemplo` não tem MX — só `send.` tem, e é para bounce.
 
 Hoje isso não incomoda: o `From` é `@usemoradi.com.br`, ninguém responde para
 lá, e o rodapé manda responder sabendo que o `Reply-To` aponta para a
-imobiliária. Com o `From` virando `@olmiimoveis.com.br`, o endereço passa a
+imobiliária. Com o `From` virando `@imobiliaria.exemplo`, o endereço passa a
 **parecer** dela, e responder fica natural — enquanto o texto do rodapé continua
 dizendo "responda a este e-mail"
 ([email-templates.ts:94](../../../server/utils/email-templates.ts)).
@@ -171,7 +171,7 @@ linha de log, que é o que falta hoje.
 
 ## Pendente fora do código
 
-**DMARC ausente nos dois domínios.** `usemoradi.com.br` e `olmiimoveis.com.br`
+**DMARC ausente nos dois domínios.** `usemoradi.com.br` e `imobiliaria.exemplo`
 têm DKIM e SPF corretos, e nenhum tem `_dmarc`. Comece permissivo
 (`v=DMARC1; p=none`) e aponte o `rua` para um endereço que receba de verdade — o
 apex de nenhum dos dois tem MX. Ver o

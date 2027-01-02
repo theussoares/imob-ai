@@ -121,7 +121,7 @@ Pré-condição: login com o atalho de demonstração como `perfil-dono` ou `per
 
 1. Como dono, menu «Usuários e permissões» → `/gestao/usuarios`. Como jurídico o item também
    aparece; como recepção e corretor NÃO (acessar a URL redireciona para `/gestao/vendas`).
-2. Em `convite-email` digitar «novo@olmi.exemplo», `convite-perfil` = Corretor, clicar
+2. Em `convite-email` digitar «novo@aurora.exemplo», `convite-perfil` = Corretor, clicar
    `convite-criar` → aparece `convite-link` com `/gestao/convite/<token>` e botão copiar.
    E-mail repetido de conta existente ou e-mail inválido → mensagem de erro, sem convite.
 3. Como jurídico: a opção de perfil «Dono» NÃO existe em `convite-perfil`.

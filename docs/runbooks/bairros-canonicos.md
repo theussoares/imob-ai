@@ -1,4 +1,4 @@
-# Bairros da Olmi: canônicos, aliases e faxina do cadastro
+# Bairros da imobiliária piloto: canônicos, aliases e faxina do cadastro
 
 Junta as grafias do mesmo bairro, tira o título de anúncio do campo bairro e
 registra cada grafia antiga como alias. Depois de rodar:
@@ -10,18 +10,21 @@ registra cada grafia antiga como alias. Depois de rodar:
   (`redirectCanonicoDoImovel`);
 - o próximo cadastro com "Bela Vista da Laga" grava "Bela Vista da Lagoa".
 
-Spec: `docs/superpowers/specs/2026-12-11-seo-local-olmi-fase1-design.md`.
-Mapa montado do banco em 11/12/2026 (todos os status, 108 imóveis).
+Spec: `docs/superpowers/specs/2026-12-11-seo-local-fase1-design.md`.
+Mapa montado do banco em 11/12/2026 (todos os status).
 
 ## Antes de rodar
 
 - A migration `0072_bairros_canonicos` precisa estar aplicada (já está em produção desde 2026-12-11; registro em `supabase/migrations/aplicadas-em-producao/20261211180300__0072_bairros_canonicos.sql`).
 - **Develop e produção dividem o mesmo banco.** Rodar aqui vale para os dois.
-- **Revise o mapa com a Olmi.** Ele é proposta, não fato: quem sabe se "Costa
+- **Revise o mapa com a imobiliária piloto.** Ele é proposta, não fato: quem sabe se "Costa
   Leste" e "Condomínio Costa Leste" são o mesmo lugar é quem vende lá. As linhas
   marcadas `A CONFIRMAR` ficam comentadas e não mudam nada até alguém decidir.
 - Idempotente: canônico e alias entram com `on conflict do nothing`, e o
   `update` só toca imóvel cuja grafia ainda não é a canônica.
+- Troque `<slug>` pelo slug da imobiliária, nas quatro ocorrências. Slug que
+  não existe não muda nada, mas o de **outra imobiliária altera os dados dela**:
+  confira antes de rodar.
 - Rode no SQL Editor do Supabase, o bloco inteiro de uma vez (a função
   `pg_temp.slug` só existe dentro da mesma sessão).
 
@@ -34,7 +37,7 @@ Mapa montado do banco em 11/12/2026 (todos os status, 108 imóveis).
 | Título no campo ("CASA BAIRRO SANTA HELENA", "CASA SANTA RITA") | alias do bairro que o título cita |
 | Fase de loteamento ("Nova Três Lagoas 2", "Jardim dos Ipês 3") | bairro próprio, como já era: juntar apagaria uma diferença real |
 | Condomínio × bairro ("Condomínio Costa Leste" × "Costa leste") | A CONFIRMAR |
-| Rua no campo ("Avenida Sobral") | A CONFIRMAR: falta o bairro de verdade, só a Olmi sabe |
+| Rua no campo ("Avenida Sobral") | A CONFIRMAR: falta o bairro de verdade, só a imobiliária piloto sabe |
 | Acento acrescentado ("Jardim Brasília", "Jardim das Américas") | aplicado; conferir a grafia oficial |
 
 ## SQL
@@ -53,7 +56,7 @@ $$;
 
 create temp table mapa (canonico text not null, grafia text not null) on commit drop;
 
--- bairros-olmi:inicio
+-- bairros:inicio
 insert into mapa (canonico, grafia) values
   -- Bela Vista da Lagoa: oito grafias e um erro de digitação
   ('Bela Vista da Lagoa', 'Bela Vista da Lagoa'),
@@ -131,20 +134,20 @@ insert into mapa (canonico, grafia) values
   -- ('?', 'AV CAPITAO OLINTO MANCINI'), ('?', 'Avenida Sobral')                          -- rua: qual é o bairro?
   -- ('?', 'Casa residencial à venda – Próxima à Lagoa Maior')                            -- qual é o bairro?
 ;
--- bairros-olmi:fim
+-- bairros:fim
 
 -- 1. Bairros canônicos.
 insert into public.neighborhoods (tenant_id, name, slug)
 select distinct t.id, m.canonico, pg_temp.slug(m.canonico)
 from mapa m cross join public.tenants t
-where t.slug = 'olmi'
+where t.slug = '<slug>'
 on conflict (tenant_id, slug) do nothing;
 
 -- 2. Aliases: toda grafia cujo slug não é o do próprio canônico.
 insert into public.neighborhood_aliases (tenant_id, alias_slug, neighborhood_id)
 select n.tenant_id, pg_temp.slug(m.grafia), n.id
 from mapa m
-join public.tenants t on t.slug = 'olmi'
+join public.tenants t on t.slug = '<slug>'
 join public.neighborhoods n on n.tenant_id = t.id and n.slug = pg_temp.slug(m.canonico)
 where pg_temp.slug(m.grafia) <> n.slug
 on conflict (tenant_id, alias_slug) do nothing;
@@ -154,7 +157,7 @@ on conflict (tenant_id, alias_slug) do nothing;
 update public.properties p
 set neighborhood = n.name
 from public.tenants t, public.neighborhoods n
-where t.slug = 'olmi'
+where t.slug = '<slug>'
   and p.tenant_id = t.id
   and n.tenant_id = t.id
   and p.neighborhood is distinct from n.name
@@ -175,7 +178,7 @@ commit;
 -- Grafias que sobraram (devem ser só as A CONFIRMAR):
 select p.neighborhood, count(*)
 from public.properties p join public.tenants t on t.id = p.tenant_id
-where t.slug = 'olmi'
+where t.slug = '<slug>'
   and not exists (select 1 from public.neighborhoods n where n.tenant_id = t.id and n.name = p.neighborhood)
 group by 1 order by 1;
 ```

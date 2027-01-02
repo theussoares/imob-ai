@@ -20,9 +20,8 @@ redigitar o que o gestão já tem.
 "Melhorada", nas palavras do usuário, é **facilitar o lado da imobiliária**. É o critério de desempate
 de toda decisão abaixo.
 
-Situação no banco em 25/11 (leitura): a Olmi tem 0 locações no gestão, 1 contrato no admin, 0 clientes
-com acesso ao portal e 14 imóveis de aluguel no catálogo (3 `rented`, 11 `active`). Os 15 acessos de
-portal existentes são das contas `apresentacao` e `demo`. Nenhum cliente real usa o portal hoje.
+Situação no banco em 25/11 (leitura): os acessos de portal existentes são das contas `apresentacao` e
+`demo`. Nenhum cliente real usa o portal hoje.
 
 ## Escopo
 
@@ -55,14 +54,14 @@ portal existentes são das contas `apresentacao` e `demo`. Nenhum cliente real u
 
 | Item | Por quê |
 |---|---|
-| Integração com banco (Sicoob ou Asaas) | Entra em janeiro de 2027. Até lá, boleto à mão e conferência manual. O campo de boleto é desenhado para receber o `externo` da spec de 19/11 sem refazer nada. A Cora foi descartada (a Olmi não ficou com ela). |
-| Envio de boletos em lote e leitura automática do PDF | Carteira pequena (3 imóveis alugados). A tela do Financeiro recebe isso depois, se a carteira crescer. |
+| Integração com banco (Sicoob ou Asaas) | Entra em janeiro de 2027. Até lá, boleto à mão e conferência manual. O campo de boleto é desenhado para receber o `externo` da spec de 19/11 sem refazer nada. A Cora foi descartada. |
+| Envio de boletos em lote e leitura automática do PDF | Carteira pequena. A tela do Financeiro recebe isso depois, se a carteira crescer. |
 | Fluxo de Solicitações (abrir pedido, caixa de entrada no gestão) | Decisão do usuário: por ora Solicitações e Ajuda mostram WhatsApp e e-mail da imobiliária. O fluxo completo vem com o projeto do chat. |
 | Vendas no portal | Primeira entrega é só locação. |
 | Avisos por WhatsApp | Projeto do chat. Aqui só e-mail. |
 | Importar a carteira por planilha | Volume não justifica. "Contrato já vigente" resolve. |
 | Desligar o `/admin` e apagar `contracts`/`contract_charges` | As tabelas ficam até o admin sair. Esta entrega só deixa de lê-las no portal. |
-| Migrar os contratos do admin para o gestão | A Olmi tem 1 contrato no admin; é recadastrado à mão como "contrato já vigente". |
+| Migrar os contratos do admin para o gestão | O volume no admin é mínimo; é recadastrado à mão como "contrato já vigente". |
 | Locações de exemplo para as contas `apresentacao` e `demo` | Decisão do usuário ("agora não"). Os 15 acessos dessas contas ficam com o portal vazio até alguém cadastrar locações no gestão delas. |
 | Recepção com acesso às cobranças | A permissão nova existe, mas por ora só Dono e Jurídico/financeiro a têm. Ligar para a recepção é mudar a matriz depois, sem código. |
 
@@ -75,7 +74,7 @@ portal existentes são das contas `apresentacao` e `demo`. Nenhum cliente real u
 | 3. Portal novo dentro do layer `gestao`, com login próprio | Refaz convite, senha e RLS já endurecidos (0037, 0053) | Descartada. Trabalho de segurança repetido, sem ganho |
 
 **Backend real, não mock.** A regra "telas em mock antes do backend" era da fase de aprovação de telas.
-A Olmi já usa o `/gestao` com backend, então esta entrega é real, atrás de flag.
+A imobiliária piloto já usa o `/gestao` com backend, então esta entrega é real, atrás de flag.
 
 ## Decisões
 
@@ -96,7 +95,7 @@ A Olmi já usa o `/gestao` com backend, então esta entrega é real, atrás de f
 | Mensagem do WhatsApp sem CPF | Mensagem com todos os dados do cadastro | Ela fica no aparelho do cliente e no WhatsApp da imobiliária; o código da locação basta para achar a cobrança |
 | Permissão nova (`PermChave`) "Cobranças do aluguel": anexar boleto, ver a fila, aceitar e recusar comprovante. Matriz padrão: Dono e Jurídico/financeiro `sim`, Recepção e Corretor `nao`. Quem tem `valores` continua podendo tudo isso | Ligar `valores` para a recepção; ou separar anexar (sem valores) de aceitar (com valores) | Decisão do usuário. Não abre comissão e repasse para quem só cuida de cobrança. Exige recorte "cobranças sem comissão e sem repasse" no mapper |
 | Liberar e revogar o acesso ao portal: quem tem `convidar` | Permissão própria | Já é a permissão de "dar acesso a alguém" do painel |
-| Retenção: comprovantes, boletos e dados do fiador guardados até **5 anos após o fim do contrato**, depois apagados por rotina; vínculos do portal revogados sozinhos **90 dias após o encerramento** | Guardar para sempre; apagar no encerramento | Cobrança de aluguel prescreve em 3 anos e a guarda fiscal costuma ser de 5. Aprovado pelo usuário; conferir com o jurídico da Olmi antes de publicar a política |
+| Retenção: comprovantes, boletos e dados do fiador guardados até **5 anos após o fim do contrato**, depois apagados por rotina; vínculos do portal revogados sozinhos **90 dias após o encerramento** | Guardar para sempre; apagar no encerramento | Cobrança de aluguel prescreve em 3 anos e a guarda fiscal costuma ser de 5. Aprovado pelo usuário; conferir com o jurídico da imobiliária piloto antes de publicar a política |
 | Portal exige as flags `portal` **e** `gestao`. Quem tem só `portal` vê "nenhum contrato disponível" | Portal antigo até migrar; 403 | Minha decisão. Coerente com "só o gestão como fonte"; ninguém real está nessa situação |
 | e2e do portal reescrito sobre locações do gestão | Manter o e2e sobre `contracts` | Minha decisão. O caminho antigo sai |
 | "Contrato já vigente": etapas 2 a 6 marcadas como **dispensadas** ("contrato anterior ao sistema"), registradas na auditoria; documentos podem ser anexados depois sem bloquear | Passar pelas 8 etapas com "concluir sem documento" | Decisão do usuário. Não enfraquece o bloqueio das locações novas e deixa claro para sempre por que faltam documentos |
@@ -104,7 +103,7 @@ A Olmi já usa o `/gestao` com backend, então esta entrega é real, atrás de f
 | Avisos por e-mail (remetente por imobiliária, já existe) | WhatsApp | WhatsApp é o projeto do chat |
 | Cores do **painel de gestão** (`gestao-tema.css`), com **tema claro e escuro**; o **logo da imobiliária** onde o mockup mostra "morada." | Verde fixo do mockup; cores do site da imobiliária | Decisão do usuário. O mockup define estrutura e componentes, não a paleta |
 | Solicitações e Ajuda mostram WhatsApp e e-mail da imobiliária | Fluxo de pedidos | Decisão do usuário |
-| Atrás das flags já existentes: `gestao` e `portal` em `tenant_features` | Flag nova | Sem migration de constraint; a Olmi liga quando quiser. Develop e produção dividem o banco |
+| Atrás das flags já existentes: `gestao` e `portal` em `tenant_features` | Flag nova | Sem migration de constraint; a imobiliária piloto liga quando quiser. Develop e produção dividem o banco |
 
 ## O que cada papel vê
 

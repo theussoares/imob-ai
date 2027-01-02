@@ -22,7 +22,8 @@ const IMOVEL = '22222222-2222-4222-8222-222222222222'
 function locacao(corretorId = BROKER_A): Locacao {
   const r = abrirLocacao({ processos: [], documentos: [], locacoes: [] }, { locador: 'Ana', locatario: 'Bruno', imovelId: IMOVEL, imovel: 'Casa 1', corretorId }, { nome: 'C' }, '17/11/2026 10:00')
   if (!r.ok) throw new Error(r.erro)
-  return r.estado.locacoes[0]!
+  // Id fixo: `abrirLocacao` numera pelo ano corrente, e a suíte inteira caiu na virada para 2027.
+  return { ...r.estado.locacoes[0]!, id: 'L-2026-0001' }
 }
 
 function ativa(): Locacao {

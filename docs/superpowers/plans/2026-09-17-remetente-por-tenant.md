@@ -165,10 +165,10 @@ Crie `supabase/migrations/0038_tenant_mail_sender.sql`:
 -- De qual endereço sai o e-mail desta imobiliária.
 --
 -- O `mailer.ts` tinha UM remetente global: o endereço vinha de
--- `config.mailFrom`, igual para todos os tenants. O plano em que a OLMI se
--- encaixa prevê domínio dedicado, e `olmiimoveis.com.br` já estava verificado
+-- `config.mailFrom`, igual para todos os tenants. O plano em que a imobiliária piloto se
+-- encaixa prevê domínio dedicado, e `imobiliaria.exemplo` já estava verificado
 -- na conta Resend — a verificação estava lá sem ninguém usar, porque o e-mail
--- dela continuava saindo como `OLMI IMÓVEIS <nao-responda@usemoradi.com.br>`.
+-- dela continuava saindo como `IMOBILIÁRIA EXEMPLO <nao-responda@usemoradi.com.br>`.
 --
 -- ⚠️ POR QUE UMA TABELA, E NÃO UMA COLUNA. As duas alternativas naturais
 -- entregam o endereço de envio à própria imobiliária:
@@ -206,7 +206,7 @@ create table if not exists public.tenant_mail_sender (
 comment on table public.tenant_mail_sender is
   'Endereço do From por imobiliária. Escrita SÓ pela service role — a imobiliária não escolhe de qual domínio o e-mail dela sai. Ver server/utils/mail-sender.ts.';
 comment on column public.tenant_mail_sender.from_address is
-  'Endereço completo, ex.: nao-responda@olmiimoveis.com.br. O domínio precisa estar verificado na conta do provedor, senão o envio falha com 502 e mail.falhou no log.';
+  'Endereço completo, ex.: nao-responda@imobiliaria.exemplo. O domínio precisa estar verificado na conta do provedor, senão o envio falha com 502 e mail.falhou no log.';
 
 alter table public.tenant_mail_sender enable row level security;
 
@@ -357,12 +357,12 @@ function comBanco(
   return eventos
 }
 
-const TENANT = { id: 't1', slug: 'olmi', email: 'contato@olmi.com.br' } as Tenant
+const TENANT = { id: 't1', slug: 'cliente-a', email: 'contato@imobiliaria.exemplo' } as Tenant
 
 describe('remetenteDoTenant', () => {
   test('devolve o endereço dedicado quando há linha', async () => {
-    comBanco({ data: { from_address: 'nao-responda@olmiimoveis.com.br' }, error: null })
-    expect(await remetenteDoTenant(TENANT)).toBe('nao-responda@olmiimoveis.com.br')
+    comBanco({ data: { from_address: 'nao-responda@imobiliaria.exemplo' }, error: null })
+    expect(await remetenteDoTenant(TENANT)).toBe('nao-responda@imobiliaria.exemplo')
   })
 
   test('sem linha, cai na plataforma', async () => {
@@ -393,11 +393,11 @@ describe('remetenteDoTenant', () => {
   })
 
   test('avisa quando há remetente dedicado e nenhum Reply-To', async () => {
-    // O apex de olmiimoveis.com.br não tem MX. Com o From parecendo da
+    // O apex de imobiliaria.exemplo não tem MX. Com o From parecendo da
     // imobiliária, responder fica natural — e sem `tenant.email` não vai
     // `Reply-To`, então a resposta bounce em silêncio.
     const avisos = comBanco({
-      data: { from_address: 'nao-responda@olmiimoveis.com.br' },
+      data: { from_address: 'nao-responda@imobiliaria.exemplo' },
       error: null,
     })
     await remetenteDoTenant({ ...TENANT, email: null } as Tenant)
@@ -523,8 +523,8 @@ describe('enderecoDeEnvio', () => {
   const FALLBACK = 'nao-responda@usemoradi.com.br'
 
   test('aceita o endereço dedicado', () => {
-    expect(enderecoDeEnvio('nao-responda@olmiimoveis.com.br', FALLBACK)).toBe(
-      'nao-responda@olmiimoveis.com.br',
+    expect(enderecoDeEnvio('nao-responda@imobiliaria.exemplo', FALLBACK)).toBe(
+      'nao-responda@imobiliaria.exemplo',
     )
   })
 
@@ -837,13 +837,13 @@ git commit -m "feat(email): convite e recuperação de senha saem do domínio da
 1. **Aplicar a 0038 em produção.** Só cria tabela; é compatível com a versão no
    ar (sem linha = plataforma), então pode ir **antes** do deploy — a regra que o
    cabeçalho da 0018 registra depois do incidente de 18/08.
-2. **Inserir a linha da OLMI**, por service role / SQL Editor:
+2. **Inserir a linha da imobiliária piloto**, por service role / SQL Editor:
    ```sql
    insert into public.tenant_mail_sender (tenant_id, from_address, notes)
-   select id, 'nao-responda@olmiimoveis.com.br', 'plano com domínio dedicado'
-   from public.tenants where slug = '<slug da olmi>';
+   select id, 'nao-responda@imobiliaria.exemplo', 'plano com domínio dedicado'
+   from public.tenants where slug = '<slug da cliente-a>';
    ```
-3. **Conferir que a OLMI tem e-mail em Configurações** — senão o convite sai sem
+3. **Conferir que a imobiliária piloto tem e-mail em Configurações** — senão o convite sai sem
    `Reply-To` e `remetente.dedicado_sem_reply_to` aparece no log.
 4. **DMARC**, pendente nos dois domínios. Ver o
    [runbook 0034](../../runbooks/0034-email-transacional.md).

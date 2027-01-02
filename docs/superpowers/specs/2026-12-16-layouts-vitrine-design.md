@@ -13,7 +13,7 @@ não estrutura. A branch `claude/olmi-imoveis-seo-ui-4xohfo` começou o caminho
 "premium" como **oito seções avulsas** ligadas por flag (capa em tela cheia,
 faixa de números, destaques editoriais 1+4, busca por bairro, tour de fotos,
 formulário de atendimento, rodapé completo, cabeçalho flutuante), para igualar
-a demo concorrente da OLMI.
+a demo concorrente da imobiliária piloto.
 
 Seção avulsa resolve um cliente; não vira produto que se mostra numa venda. A
 proposta é ter três **layouts** — estruturas de página inteiras — que o cliente

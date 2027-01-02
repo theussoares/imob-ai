@@ -17,7 +17,7 @@ uso interno.
 
 
 3. O `<title>` da página de detalhe sai do mesmo campo digitado pelo corretor, e
-   em produção rende `Terreno · Terreno · Tatiane Pacheco`. É a linha clicável
+   em produção rende `Terreno · Terreno · <nome da imobiliária>`. É a linha clicável
    do resultado de busca — vale mais que a URL.
 
 ## Escopo
@@ -115,7 +115,7 @@ responde 200 com estado vazio e CTA de contato, leva `noindex,follow` e fica
 fora do sitemap. As categorias tipo+pretensão continuam com 404 — ninguém chega
 nelas pelo menu, então 404 ali não aparece para visitante.
 
-Com o inventário atual: `tatiane` (0 aluguel) e `olmi` (1 aluguel) recebem a
+Com o inventário atual, quem tem menos de 3 aluguéis recebe a
 página desindexada; `demo` e `tres-lagoas` (3 cada) recebem a página indexada.
 
 **Home.** Perde o `?purpose=` da URL e volta a ser só a vitrine da marca:
@@ -131,7 +131,7 @@ navegação.
 
 Mesma raiz do problema da URL: o `<title>` sai do texto digitado pelo corretor
 (`title: ${p.title} · ${PROPERTY_TYPE_LABELS[p.type]}`), então em produção o
-resultado de busca mostra `Terreno · Terreno · Tatiane Pacheco` e
+resultado de busca mostra `Terreno · Terreno · <nome da imobiliária>` e
 `J.D-Alvorada · Terreno`. O primeiro duplica porque o corretor digitou o tipo
 como título; o segundo é uma abreviação interna que não é termo de busca de
 ninguém.
@@ -152,10 +152,10 @@ ninguém.
 
 `ogTitle` segue a mesma composição, mantendo o preço no fim como já faz hoje.
 
-**Medido contra os 48 imóveis reais**, e não estimado: 1 título duplicado, maior
-com 64 caracteres, e só 1 dos 48 passando de 60. Duas variantes foram testadas e
+**Medido contra imóveis reais**, e não estimado: 1 título duplicado, maior
+com 64 caracteres, e só 1 passando de 60. Duas variantes foram testadas e
 descartadas com número: incluir área também nas casas não elimina a duplicata e
-leva 22 dos 48 acima de 60 caracteres; tirar a cidade resolve o comprimento
+leva quase metade acima de 60 caracteres; tirar a cidade resolve o comprimento
 (máx. 53) mas abre mão do termo de busca local, que é o mais valioso da frase.
 
 **O que NÃO muda:** o `<h1>` e o texto do card continuam exibindo o título que a
@@ -163,9 +163,9 @@ imobiliária escreveu. O conteúdo visível é dela; só o metadado passa a ser
 composto. É o mesmo limite adotado na URL.
 
 **Risco aceito:** sobra uma duplicata (duas casas de 3 quartos no mesmo bairro,
-em olmi). São imóveis de fato quase idênticos, e resolver exigiria a página de
+na mesma imobiliária). São imóveis de fato quase idênticos, e resolver exigiria a página de
 detalhe conhecer os irmãos — consulta que ela hoje não faz e que não se paga por
-um caso em 48.
+um caso isolado.
 
 ## Arquivos de rota
 

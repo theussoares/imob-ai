@@ -51,7 +51,7 @@ const REDIRECT = 'https://olmi.com.br/area-cliente/definir-senha'
 const PORTAL = 'https://olmi.com.br/area-cliente/login'
 const REMETENTE = { nome: NOME_IMOB, endereco: ENDERECO_REMETENTE, replyTo: 'contato@olmi.com.br' }
 
-const ENTRADA = { name: 'Giane', email: 'Giane@Exemplo.com', doc: null, phone: null }
+const ENTRADA = { name: 'Marina', email: 'Marina@Exemplo.com', doc: null, phone: null }
 
 /** Linha de `portal_users` como o banco devolve. */
 function linha(over: Record<string, unknown> = {}) {
@@ -59,8 +59,8 @@ function linha(over: Record<string, unknown> = {}) {
     id: 'pu-1',
     tenant_id: TENANT,
     user_id: 'u-1',
-    name: 'Giane',
-    email: 'giane@exemplo.com',
+    name: 'Marina',
+    email: 'marina@exemplo.com',
     doc: null,
     phone: null,
     active: true,
@@ -197,7 +197,7 @@ describe('caso 3 — o e-mail já tem conta na plataforma e não é cliente daqu
   test('avisa SEM token', async () => {
     const { client, authCalls } = fakeSupabaseWithAuth({
       results: { portal_users: [{ data: null, error: null }, { data: linha(), error: null }] },
-      users: [{ id: 'u-de-outro-tenant', email: 'giane@exemplo.com' }],
+      users: [{ id: 'u-de-outro-tenant', email: 'marina@exemplo.com' }],
     })
 
     const r = await convidar(client)
@@ -212,7 +212,7 @@ describe('caso 3 — o e-mail já tem conta na plataforma e não é cliente daqu
   test('a linha nasce SEM confirmação — é ela que barra a segunda chamada', async () => {
     const { client, calls } = fakeSupabaseWithAuth({
       results: { portal_users: [{ data: null, error: null }, { data: linha(), error: null }] },
-      users: [{ id: 'u-de-outro-tenant', email: 'giane@exemplo.com' }],
+      users: [{ id: 'u-de-outro-tenant', email: 'marina@exemplo.com' }],
     })
 
     await convidar(client)
@@ -228,7 +228,7 @@ describe('caso 3 — o e-mail já tem conta na plataforma e não é cliente daqu
     // pode ser o critério.
     const { client, authCalls } = fakeSupabaseWithAuth({
       results: { portal_users: { data: linha({ access_confirmed_at: null }), error: null } },
-      users: [{ id: 'u-de-outro-tenant', email: 'giane@exemplo.com' }],
+      users: [{ id: 'u-de-outro-tenant', email: 'marina@exemplo.com' }],
     })
 
     const r = await convidar(client)
@@ -245,7 +245,7 @@ describe('caso 3 — o e-mail já tem conta na plataforma e não é cliente daqu
     for (let i = 0; i < 10; i++) {
       const { client, authCalls } = fakeSupabaseWithAuth({
         results: { portal_users: { data: linha({ access_confirmed_at: null }), error: null } },
-        users: [{ id: 'u-de-outro-tenant', email: 'giane@exemplo.com' }],
+        users: [{ id: 'u-de-outro-tenant', email: 'marina@exemplo.com' }],
       })
       const r = await convidar(client)
       expect(r.semToken, `tentativa ${i + 1}`).toBe(true)
@@ -264,7 +264,7 @@ describe('caso 2 — reenvio para cliente confirmado', () => {
           error: null,
         },
       },
-      users: [{ id: 'u-1', email: 'giane@exemplo.com' }],
+      users: [{ id: 'u-1', email: 'marina@exemplo.com' }],
     })
 
     const r = await convidar(client)
@@ -285,7 +285,7 @@ describe('caso 2 — reenvio para cliente confirmado', () => {
           error: null,
         },
       },
-      users: [{ id: 'u-1', email: 'giane@exemplo.com' }],
+      users: [{ id: 'u-1', email: 'marina@exemplo.com' }],
     })
 
     const r = await convidar(client)
@@ -305,7 +305,7 @@ describe('caso 2 — reenvio para cliente confirmado', () => {
       enviados.length = 0
       const { client } = fakeSupabaseWithAuth({
         results: { portal_users: { data: linha({ access_confirmed_at: confirmado }), error: null } },
-        users: [{ id: 'u-1', email: 'giane@exemplo.com' }],
+        users: [{ id: 'u-1', email: 'marina@exemplo.com' }],
       })
       await convidar(client)
       expect(levouToken(), `confirmado=${confirmado}`).toBe(esperaToken)
@@ -320,7 +320,7 @@ describe('conta de equipe', () => {
         portal_users: [{ data: null, error: null }],
         tenant_members: { data: { id: 'tm-1' }, error: null },
       },
-      users: [{ id: 'u-admin', email: 'giane@exemplo.com' }],
+      users: [{ id: 'u-admin', email: 'marina@exemplo.com' }],
     })
 
     await expect(convidar(client)).rejects.toMatchObject({ statusCode: 409 })
@@ -339,7 +339,7 @@ describe('o e-mail em si', () => {
 
     expect(enviados[0]?.remetente).toEqual(REMETENTE)
     // Normalizado: o índice único do banco é sobre lower(email).
-    expect(enviados[0]?.para).toBe('giane@exemplo.com')
+    expect(enviados[0]?.para).toBe('marina@exemplo.com')
   })
 })
 
@@ -380,7 +380,7 @@ describe('cliente sem acesso ganhando acesso', () => {
         portal_users: [{ data: semAcesso(), error: null }, { data: linha({ user_id: 'u-de-outro-tenant' }), error: null }],
         tenant_members: { data: null, error: null },
       },
-      users: [{ id: 'u-de-outro-tenant', email: 'giane@exemplo.com' }],
+      users: [{ id: 'u-de-outro-tenant', email: 'marina@exemplo.com' }],
     })
 
     const r = await convidar(client)
@@ -398,7 +398,7 @@ describe('cliente sem acesso ganhando acesso', () => {
         portal_users: [{ data: semAcesso(), error: null }],
         tenant_members: { data: { id: 'm-1' }, error: null },
       },
-      users: [{ id: 'u-operador', email: 'giane@exemplo.com' }],
+      users: [{ id: 'u-operador', email: 'marina@exemplo.com' }],
     })
 
     await expect(convidar(client)).rejects.toMatchObject({ statusCode: 409 })

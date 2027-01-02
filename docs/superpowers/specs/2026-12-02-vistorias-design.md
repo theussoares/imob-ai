@@ -8,8 +8,8 @@ e a lista de ambientes desse mesmo sistema.
 
 ## Motivo
 
-A Olmi não tem ferramenta de vistoria. A alternativa dela é **contratar um sistema só para isso**; pediu
-que o imob-ai fizesse. O sucesso é medido assim: **a Olmi faz uma vistoria de entrada real de ponta a
+A imobiliária piloto não tem ferramenta de vistoria. A alternativa dela é **contratar um sistema só para isso**; pediu
+que o imob-ai fizesse. O sucesso é medido assim: **a imobiliária piloto faz uma vistoria de entrada real de ponta a
 ponta sem papel e sem WhatsApp** — vistoriador no imóvel, laudo publicado, ciência do inquilino, PDF pronto
 para assinar fora — e, no fim da locação, uma vistoria de saída comparada com a de entrada.
 
@@ -17,7 +17,7 @@ Hoje a vistoria é a etapa 6 da locação (`locacao-requisitos.ts`) e vive no js
 `{ data, responsavel, fotos, observacao }`. `fotos` guarda **só nomes de arquivo**, inclusive no backend:
 nenhuma foto de vistoria é gravada. Não há laudo por cômodo, não há vistoriador, não há ciência do inquilino.
 
-Fluxo combinado com a Olmi (decisão dela, não nossa):
+Fluxo combinado com a imobiliária piloto (decisão dela, não nossa):
 
 1. A vistoria é publicada direto pelo vistoriador **ou** passa pela revisão da imobiliária antes de chegar ao
    inquilino.
@@ -73,10 +73,10 @@ Fluxo combinado com a Olmi (decisão dela, não nossa):
 
 | Item | Por quê |
 |---|---|
-| Assinatura digital | Decisão da Olmi: gov.br ou ZapSign, fora do sistema. O imob-ai entrega o PDF |
+| Assinatura digital | Decisão da imobiliária piloto: gov.br ou ZapSign, fora do sistema. O imob-ai entrega o PDF |
 | Chamado de manutenção (estados, responsável, aviso ao proprietário) | Decisão do usuário: por ora o problema relatado é **registro**. O chamado completo é o fluxo de Solicitações, que a spec de 25/11 já deixou para o projeto do chat |
 | Cálculo do valor de reparos e abatimento da caução | A comparação mostra a diferença; quanto custa é negociação da imobiliária |
-| Lista de ambientes e itens editável por imobiliária | Uma lista padrão serve à Olmi; a edição vira tela de configuração depois, sem mudar o modelo (o laudo guarda o que foi usado) |
+| Lista de ambientes e itens editável por imobiliária | Uma lista padrão serve à imobiliária piloto; a edição vira tela de configuração depois, sem mudar o modelo (o laudo guarda o que foi usado) |
 | App nativo (loja) | Decisão do usuário: PWA do `/gestao`. Um app nativo seria um segundo sistema para manter |
 | Criar vistoria nova sem sinal | Só a fila do que já foi aberto com sinal. Criar offline exige resolver conflito entre aparelhos |
 | Vistoria de imóvel sem locação (captação, imóvel vago) | Não foi pedido. O modelo admite depois (`locacao_id` é a âncora hoje) |
@@ -93,7 +93,7 @@ Fluxo combinado com a Olmi (decisão dela, não nossa):
 | **2. Tabela própria com o laudo em jsonb, mídias, eventos e ocorrências em tabelas à parte** | Quatro tabelas novas e um bucket | **Escolhida pelo usuário.** O vistoriador só toca o que é dele; a mídia sobe uma a uma, idempotente pelo id gerado no aparelho; os eventos são a prova; a saída é cópia do jsonb da entrada |
 | 3. Tudo normalizado (linha por ambiente e por item) | O dobro de tabelas; sincronização item a item | Descartada. Ninguém consulta "todas as portas de metal"; o laudo é lido e gravado inteiro |
 
-**Backend real, não mock.** A Olmi vai usar de verdade, e um mock não guarda foto nenhuma. Mesmo motivo da
+**Backend real, não mock.** A imobiliária piloto vai usar de verdade, e um mock não guarda foto nenhuma. Mesmo motivo da
 spec de 25/11. Tudo atrás de flag.
 
 ## Decisões
@@ -110,7 +110,7 @@ spec de 25/11. Tudo atrás de flag.
 | Data e hora da foto: **`capturada_em`** (aparelho, lida antes de reduzir) e **`recebida_em`** (servidor). O laudo mostra `capturada_em`, como o print | Só a hora do upload | Com a fila, a foto pode subir horas depois; o laudo precisa da hora da vistoria. A do servidor fica como contraprova, porque o relógio do aparelho é ajustável |
 | **SHA-256** de cada arquivo gravado na linha da mídia e listado no PDF | Sem hash | Prova de que a foto no PDF assinado é a mesma guardada, sem custo relevante |
 | Vídeo de **até 60 s** por arquivo, limite de tamanho do bucket conforme o plano do Supabase (ver riscos) | Sem limite | Vídeo longo de celular passa de 100 MB e trava a fila |
-| **Laudo publicado é imutável**: o servidor recusa escrita em vistoria publicada e nas mídias dela | Edição com histórico | Decisão da Olmi. Correção vira adendo ou nova vistoria |
+| **Laudo publicado é imutável**: o servidor recusa escrita em vistoria publicada e nas mídias dela | Edição com histórico | Decisão da imobiliária piloto. Correção vira adendo ou nova vistoria |
 | Eventos (`publicada`, `aberta_pelo_inquilino`, `aceita`, `contestada`, `adendo_publicado`, `aprovada_por_decurso`, `devolvida`...) em tabela **append-only** | Estado só na linha da vistoria | É a prova de quem fez o quê e quando. A linha guarda o estado atual para filtrar; o evento guarda a história |
 | Prazo: **5 dias corridos a partir do envio do e-mail de publicação** | A partir do primeiro acesso do inquilino; dias úteis | Decisão do usuário. O `/gestao` mostra se o inquilino abriu, para a imobiliária agir se não abriu |
 | "Aprovada por decurso de prazo" é **derivada na leitura** (prazo vencido sem resposta) e **materializada** como evento pelo cron diário já existente | Depender só do cron | O cron da Vercel no plano atual é diário; a leitura nunca mostra "aguardando" com prazo vencido, e o evento fica registrado para o PDF e a auditoria |
@@ -126,10 +126,10 @@ spec de 25/11. Tudo atrás de flag.
 | **Mídia nunca se perde por conflito**: o upload é por id e aceito enquanto a vistoria não estiver publicada, de qualquer aparelho do vistoriador atribuído no momento do envio. Se o laudo voltar com 409 (mesmo vistoriador em dois aparelhos, ou a vistoria mudou de estado), o app guarda a cópia local, mostra a diferença e o vistoriador escolhe "manter a minha" (sobrescreve, se ele ainda for o escritor) ou "usar a do servidor". Recusa por perda de direito (reatribuída, publicada) deixa a cópia local para exportar, nunca apaga | Descartar o trabalho do aparelho | Minha decisão. Perder as fotos de uma vistoria inteira é o pior erro possível |
 | Saída de locação **sem entrada no módulo** (anterior a ele, ou entrada em papel): nasce da lista padrão, sem comparação, com campo para anexar o laudo antigo em PDF como referência (`gestao_documentos`, categoria `vistoria`) | Bloquear a saída | Minha decisão. As locações já vigentes vão encerrar antes de ter entrada no módulo |
 | PDF por **página de impressão** do laudo (`window.print`, CSS de impressão), no gestão e no portal | Gerar PDF no servidor | Cem fotos estouram o tempo da função da Vercel. A página de impressão não tem dependência nova |
-| Permissões novas na matriz: **`vistorias`** (criar, atribuir, revisar, publicar, responder contestação, marcar problema visto) e **`publicarVistoria`** (vistoriador publica sem revisão). Padrão: `vistorias` sim para Recepção, Jurídico/financeiro e Dono, não para Corretor e Vistoriador; `publicarVistoria` **não** para Vistoriador (a imobiliária liga para quem confia) | Uma permissão só | Os dois caminhos do fluxo 1 da Olmi viram configuração, não código |
+| Permissões novas na matriz: **`vistorias`** (criar, atribuir, revisar, publicar, responder contestação, marcar problema visto) e **`publicarVistoria`** (vistoriador publica sem revisão). Padrão: `vistorias` sim para Recepção, Jurídico/financeiro e Dono, não para Corretor e Vistoriador; `publicarVistoria` **não** para Vistoriador (a imobiliária liga para quem confia) | Uma permissão só | Os dois caminhos do fluxo 1 da imobiliária piloto viram configuração, não código |
 | Vistoriador preenche **só as vistorias atribuídas a ele**, em rascunho ou devolvidas. Esse recorte é do perfil, não de uma `PermChave` | Chave `proprio` na matriz | O vistoriador não tem outra coisa no painel; uma chave a mais na matriz só criaria combinações sem sentido (corretor vistoriando) |
 | Proprietário vê laudo publicado, adendos e situação; **não** vê contestação nem problemas relatados. Fiador não vê vistoria | Proprietário vê tudo | Contestação e problema relatado trazem foto de dentro de casa habitada; a imobiliária repassa o necessário |
-| Flag nova **`vistorias`** em `tenant_features` (migration da constraint, padrão da 0056) | Reusar `gestao` | A Olmi já tem `gestao` ligada: reusar mostraria o módulo pela metade em produção. Develop e produção dividem o banco |
+| Flag nova **`vistorias`** em `tenant_features` (migration da constraint, padrão da 0056) | Reusar `gestao` | A imobiliária piloto já tem `gestao` ligada: reusar mostraria o módulo pela metade em produção. Develop e produção dividem o banco |
 | Guarda de mídias, eventos e problemas relatados: **`PORTAL_RETENCAO_ANOS` (5) após o fim do contrato**, pelo expurgo da Área do Cliente | Prazo próprio | Mesmo fundamento (prova contratual) e a política já lê essa constante |
 
 ## Modelo
@@ -176,7 +176,7 @@ ambientes: [{ id, nome, ordem, itens: [{ id, nome, ordem,
 Numeração "1 - SALA" / "1.1 Porta" derivada da ordem, nunca guardada. `id` de ambiente e item é estável
 (gerado no aparelho), porque mídia, contestação e comparação de saída apontam para ele.
 
-### Lista padrão (minha proposta; a Olmi ajusta)
+### Lista padrão (minha proposta; a imobiliária piloto ajusta)
 
 | Ambiente | Itens |
 |---|---|
@@ -273,14 +273,14 @@ O construtor deve provar isso primeiro (spike), antes do resto da fase de campo.
 
 ## Base legal (pesquisa de 02/12, não é parecer jurídico)
 
-O que a lei diz e o que isso pede do sistema. **O jurídico da Olmi confere antes de publicar.**
+O que a lei diz e o que isso pede do sistema. **O jurídico da imobiliária piloto confere antes de publicar.**
 
 - **A lei não obriga a vistoria.** A Lei 8.245/91 obriga o locador a entregar "descrição minuciosa do estado
   do imóvel" **se o locatário pedir** (art. 22, V) e obriga o locatário a devolver o imóvel no estado em que
   recebeu, salvo o desgaste normal (art. 23, III). O laudo é a prova dessas duas coisas.
 - **A lei não fixa prazo para contestar, nem diz que o silêncio vale como aceite.** Nos casos julgados, o
   prazo que conta é o **do contrato**. Portanto, os 5 dias e a "aprovação por decurso" só valem se o
-  **contrato de locação da Olmi** os prever. O sistema aplica a regra; quem a cria é o contrato.
+  **contrato de locação da imobiliária piloto** os prever. O sistema aplica a regra; quem a cria é o contrato.
 - **Laudo sem participação do inquilino é prova fraca.** Há decisões recentes negando indenização com base
   em vistoria feita sem o locatário. Isso sustenta duas decisões desta spec: publicar só com a conta ativada
   e registrar abertura, aceite e contestação como eventos.
@@ -289,7 +289,7 @@ O que a lei diz e o que isso pede do sistema. **O jurídico da Olmi confere ante
   (MP 2.200-2/2001, art. 10, § 2º). O desenho já dá a prova técnica: login do inquilino, eventos append-only
   com data e hora e o SHA-256 de cada mídia. A concordância com o meio vem de uma **cláusula no contrato**.
 
-**Pendente com a Olmi, fora do código:** o contrato de locação precisa de cláusula que (a) aceite a
+**Pendente com a imobiliária piloto, fora do código:** o contrato de locação precisa de cláusula que (a) aceite a
 Área do Cliente como meio de ciência e aceite do laudo, (b) fixe os 5 dias corridos a partir do e-mail e
 (c) diga que o silêncio no prazo vale como aceite. Sem essa cláusula, a tela continua funcionando, mas
 "aprovada por decurso" perde força numa disputa. O PDF continua indo para gov.br ou ZapSign, que dão a

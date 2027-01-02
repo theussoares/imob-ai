@@ -195,13 +195,6 @@ Cada uma vira teste antes de qualquer módulo 3/4 ir para produção.
 - **Dados fiscais** (CNPJ, inscrição municipal, código de serviço, ISS) para a
   NFS-e — sem isso a nota é rejeitada pela prefeitura.
 
-## Monetização (por que isso é receita, não custo)
-
-Cada módulo é um **plano ou add-on** com margem sobre o custo do provedor: um
-"módulo locação" mensal, ou uma pequena taxa sobre o repasse. A evolução da
-plataforma e o faturamento passam a crescer no mesmo trilho — e o cliente que sobe
-de plano é o que menos sai.
-
 ## Fora do escopo do conjunto, por decisão
 
 - **Ser instituição de pagamento / custodiar dinheiro.** Regulatório do Banco

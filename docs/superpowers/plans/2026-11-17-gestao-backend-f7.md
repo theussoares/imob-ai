@@ -3,7 +3,7 @@
 > Detalha a F7 de `2026-11-17-gestao-backend.md`. Spec: `specs/2026-11-17-gestao-backend-design.md`.
 > Escrito inline: os skills `superpowers:*` não existem nesta sessão (mesmo caso da F4). TDD onde há regra (contrato dos repositories); telas conferidas por `pnpm typecheck` e pelo roteiro de QA.
 
-**Goal:** o `/gestao` fala com o backend real quando `NUXT_PUBLIC_GESTAO_BACKEND=http`, sem mudar o que a Olmi validou em `mock` (padrão).
+**Goal:** o `/gestao` fala com o backend real quando `NUXT_PUBLIC_GESTAO_BACKEND=http`, sem mudar o que a imobiliária piloto validou em `mock` (padrão).
 
 ## Contratos consumidos (reais, lidos dos endpoints)
 
@@ -50,7 +50,7 @@ composables/useGestaoAuth.ts     mock = domínio/localStorage (igual); http = ro
 | Corretores vêm de `GET /api/gestao/corretores` (novo, leitura, escopo do tenant) | Continuar com `CORRETORES` do seed | O seed tem ids `c1…`; o servidor exige `brokers.id` do tenant. Sem a lista o Dono não abre contrato em `http` |
 | Foto sobe pela rota da F5 (data URL, 4 por requisição); documento pela URL assinada da F3 | URL assinada também para foto | A F5 decidiu assim (corretor não tem policy de storage); o pedido citava as duas, vale o que o servidor tem |
 | Documentos carregados por processo, sob demanda, + lixeira | Listagem global | Não existe `GET documentos` sem `alvo`; a página «Documentos» carrega os visíveis (máx. 50, 6 em paralelo) |
-| Dashboard/Financeiro/Auditoria seguem calculados no cliente sobre o que o store já carregou | Chamar `/dashboard`, `/financeiro`, `/auditoria` | Mesmas funções de domínio do servidor; trocar a fonte muda a tela e a Olmi não pediu. Ficam para quando a Olmi pedir; os endpoints existem (F6) |
+| Dashboard/Financeiro/Auditoria seguem calculados no cliente sobre o que o store já carregou | Chamar `/dashboard`, `/financeiro`, `/auditoria` | Mesmas funções de domínio do servidor; trocar a fonte muda a tela e a imobiliária piloto não pediu. Ficam para quando a imobiliária piloto pedir; os endpoints existem (F6) |
 | Página do contrato chama `carregarDetalhe` (GET do agregado) ao abrir, em `http` | Usar só a lista | A lista traz o CPF das partes mascarado; o formulário regravaria o CPF mascarado ao salvar |
 | Conflito 409: o store relê o agregado e devolve a falha com a frase do servidor | Só mostrar o erro | Sem reler, a segunda tentativa tomaria 409 de novo |
 | Venda manda `versao` mas o servidor ainda não a exige (F2 confere só dentro da requisição) | Mudar a F2 aqui | Fora do escopo da F7; está no relatório como lacuna (locação já exige) |

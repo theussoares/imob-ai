@@ -53,8 +53,8 @@ on conflict (tenant_id) do update
 
 `imoveis_max`, `usuarios_max` e `contratos_max` guardam o limite combinado e substituem o do plano com os adicionais.
 
-**A Olmi não tem limites** (decisão do dono, 2026-12-22). Deixe-a sem linha nesta tabela, ou use `sob_medida` com os
-três máximos vazios. Nunca registre para ela um plano com número.
+**Confirme com o dono antes de registrar o plano de cada cliente.** Quem combinou não ter limite fica sem linha nesta
+tabela, ou com `sob_medida` e os três máximos vazios, nunca com número.
 
 ## 3. Conferir o uso antes de ligar (só leitura)
 

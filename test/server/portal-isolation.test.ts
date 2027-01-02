@@ -54,8 +54,8 @@ import { listDocumentsForClient } from '~~/server/repositories/portal-document.r
 const TENANT = 'tenant-olmi'
 const PUBLICADO = '2026-09-16T12:00:00.000Z'
 
-const INQUILINO = 'pu-giane'
-const PROPRIETARIO = 'pu-thiago'
+const INQUILINO = 'pu-marina'
+const PROPRIETARIO = 'pu-proprietario'
 const FIADOR = 'pu-fiador'
 
 function doc(over: Record<string, unknown> = {}) {
